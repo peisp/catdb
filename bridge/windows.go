@@ -14,8 +14,3 @@ func OpenChildWindow(name, title, url string, width, height int) {
 func OpenSettingsWindow(section string) {
 	OpenChildWindow("settings", Tr("window.settings"), section, 680, 500)
 }
-
-// OpenAgentTraceWindow opens (or focuses) the agent trace window.
-func OpenAgentTraceWindow(sessID string) {
-	OpenChildWindow("agent-trace", Tr("window.agentTrace"), sessID, 1150, 720)
-}

@@ -75,6 +75,7 @@ func main() {
 	})
 	agentSvc := services.NewAgentService(store, agentEngine)
 	agentSettingsSvc := services.NewAgentSettingsService(store, secrets)
+	traceSvc := services.NewAgentTraceService(store)
 	go agentSettingsSvc.AutoCleanAudit(context.Background())
 	launcher := launch.New(conns, store, secrets)
 	launcher.CleanupEphemeral(context.Background())
@@ -97,6 +98,7 @@ func main() {
 		Sync:          sync,
 		Agent:         agentSvc,
 		AgentSettings: agentSettingsSvc,
+		Traces:        traceSvc,
 		SavedQueries:  savedQueries,
 		Settings:      settings,
 	})

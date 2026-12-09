@@ -27,6 +27,7 @@ type Deps struct {
 	Sync          syncService
 	Agent         agentService
 	AgentSettings agentSettingsService
+	Traces        traceService
 	SavedQueries  savedQueryService
 	Settings      settingsService
 }

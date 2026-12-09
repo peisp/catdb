@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"catdb/bridge"
 	"catdb/internal/agenttrace"
 	"catdb/internal/storage"
 )
@@ -70,13 +69,4 @@ func (s *AgentTraceService) ClearTraces(ctx context.Context) error {
 		return nil
 	}
 	return agenttrace.Clear()
-}
-
-// OpenTraceWindow opens (or focuses) the Trace child window, optionally
-// pre-selecting a session.
-func (s *AgentTraceService) OpenTraceWindow(ctx context.Context, sessID string) {
-	if !agenttrace.Enabled {
-		return
-	}
-	bridge.OpenAgentTraceWindow(sessID)
 }

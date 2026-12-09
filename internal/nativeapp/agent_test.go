@@ -290,3 +290,35 @@ func TestAgentCancelEdit(t *testing.T) {
 		t.Fatalf("edit state = %v composer = %q", w.editMsg.Peek(), w.composer.Peek())
 	}
 }
+
+func TestAgentTraceDialog(t *testing.T) {
+	a, _, w, tt := agentTestWindow(t)
+	ft := a.deps.Traces.(*fakeTrace)
+	ft.text = `{"t":"2026-01-01","kind":"user","data":{"text":"hi"}}`
+
+	w.openTrace()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if !w.traceBusy.Peek() && w.traceBody.Peek() != "" {
+			break
+		}
+	}
+	tt.Frame()
+	if !w.traceOpen.Peek() || !tt.HasText(`"kind":"user"`) {
+		t.Fatalf("trace dialog = %q", tt.Texts())
+	}
+	w.clearTrace()
+	if ft.cleared != 1 || w.traceBody.Peek() != "" {
+		t.Fatalf("cleared = %d body = %q", ft.cleared, w.traceBody.Peek())
+	}
+}
+
+func TestAgentTraceHiddenWithoutService(t *testing.T) {
+	a, _, _, _ := agentTestWindow(t)
+	a.deps.Traces = nil
+	w := newAgentPanel(a, "1", "One")
+	if w.traceOn {
+		t.Fatal("trace enabled without a service")
+	}
+}

@@ -13,6 +13,21 @@ import (
 	"catdb/internal/storage"
 )
 
+type fakeTrace struct {
+	text    string
+	cleared int
+}
+
+func (f *fakeTrace) TraceEnabled(context.Context) bool { return true }
+
+func (f *fakeTrace) GetTrace(context.Context, string) (string, error) { return f.text, nil }
+
+func (f *fakeTrace) ClearTraces(context.Context) error {
+	f.cleared++
+	f.text = ""
+	return nil
+}
+
 type fakeConnections struct {
 	drivers    []services.DriverInfo
 	conns      []storage.ConnectionProfile
@@ -574,6 +589,7 @@ func newTestApp(t *testing.T, conns *fakeConnections) *App {
 		AgentSettings: &fakeAgentSettings{},
 		SavedQueries:  &fakeSavedQueries{},
 		Settings:      &fakeSettings{},
+		Traces:        &fakeTrace{},
 	})
 	a.loadDrivers()
 	a.m.set(conns.conns, conns.groups, conns.live)

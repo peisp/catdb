@@ -75,6 +75,13 @@ type agentService interface {
 	SetGrants(ctx context.Context, sessID string, grants []string) error
 }
 
+// traceService exposes the dev-only agent traces to the panel's Trace dialog.
+type traceService interface {
+	TraceEnabled(ctx context.Context) bool
+	GetTrace(ctx context.Context, sessID string) (string, error)
+	ClearTraces(ctx context.Context) error
+}
+
 // agentSettingsService configures the LLM provider from the agent panel.
 type agentSettingsService interface {
 	ListProviders(ctx context.Context) ([]llmconfig.ProviderConfig, error)
