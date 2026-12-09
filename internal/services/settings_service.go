@@ -8,8 +8,9 @@ import (
 )
 
 const (
-	settingsKeyLocale = "ui.locale"
-	settingsKeyTheme  = "ui.theme"
+	settingsKeyLocale    = "ui.locale"
+	settingsKeyTheme     = "ui.theme"
+	settingsKeyWorkspace = "ui.workspace"
 )
 
 // themeSystem is the default theme preference: follow the OS appearance.
@@ -77,4 +78,14 @@ func (s *SettingsService) SetTheme(ctx context.Context, theme string) error {
 	bridge.ApplyTheme(theme)
 	bridge.Emit("app:theme-changed", map[string]any{"theme": theme})
 	return nil
+}
+
+// GetWorkspace returns the persisted open-query-tabs snapshot (JSON), or "".
+func (s *SettingsService) GetWorkspace(ctx context.Context) (string, error) {
+	return s.store.GetSetting(ctx, settingsKeyWorkspace)
+}
+
+// SetWorkspace persists the open-query-tabs snapshot (JSON).
+func (s *SettingsService) SetWorkspace(ctx context.Context, raw string) error {
+	return s.store.SetSetting(ctx, settingsKeyWorkspace, raw)
 }

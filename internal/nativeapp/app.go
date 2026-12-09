@@ -88,7 +88,8 @@ type App struct {
 	tabSeq       int
 	lastTab      map[string]string
 
-	pendingLaunch *services.LaunchOutcome
+	pendingLaunch     *services.LaunchOutcome
+	workspaceRestored bool
 }
 
 // groupEdit is the group named in the group dialog: ID empty for a new one.
@@ -190,6 +191,7 @@ func (a *App) Start() {
 	a.buildMenu()
 
 	a.win.OnClose(a.onClose)
+	a.win.OnShow(func() { a.post(a.restoreWorkspaceOnce) })
 	a.subscribeLaunchAuth()
 	a.win.OnClosed(func() {
 		bridge.ClearMainWindow()
@@ -385,6 +387,9 @@ func (a *App) toggleSidebar() {
 // onClose asks before discarding unsaved SQL tabs. The tab count is zero
 // until the query workspace lands, so this is a no-op today.
 func (a *App) onClose(e *mygo.CloseEvent) {
+	// Snapshot the open query tabs before the close guard so quitting loses
+	// nothing that was on screen.
+	a.saveWorkspace()
 	if bridge.DirtyTabs() == 0 || bridge.ConsumeCloseOverride() {
 		return
 	}

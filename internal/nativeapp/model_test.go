@@ -691,8 +691,9 @@ func (f *fakeQuery) PreviewTableSQL(context.Context, string, string, string, str
 }
 
 type fakeSettings struct {
-	theme  string
-	locale string
+	theme     string
+	locale    string
+	workspace string
 }
 
 func (f *fakeSettings) GetTheme(context.Context) (string, error)  { return f.theme, nil }
@@ -705,6 +706,15 @@ func (f *fakeSettings) SetTheme(_ context.Context, theme string) error {
 
 func (f *fakeSettings) SetLocale(_ context.Context, locale string) error {
 	f.locale = locale
+	return nil
+}
+
+func (f *fakeSettings) GetWorkspace(context.Context) (string, error) {
+	return f.workspace, nil
+}
+
+func (f *fakeSettings) SetWorkspace(_ context.Context, raw string) error {
+	f.workspace = raw
 	return nil
 }
 

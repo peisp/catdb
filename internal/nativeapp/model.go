@@ -157,6 +157,8 @@ type settingsService interface {
 	SetTheme(ctx context.Context, theme string) error
 	GetLocale(ctx context.Context) (string, error)
 	SetLocale(ctx context.Context, locale string) error
+	GetWorkspace(ctx context.Context) (string, error)
+	SetWorkspace(ctx context.Context, raw string) error
 }
 
 func equalSlices[T any](a, b []T) bool { return reflect.DeepEqual(a, b) }

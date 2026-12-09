@@ -1,6 +1,7 @@
 package nativeapp
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -377,5 +378,73 @@ func TestFormatQuery(t *testing.T) {
 	a.formatQuery(blank)
 	if got := blank.buffer.String(); got != "   " {
 		t.Fatalf("blank buffer changed: %q", got)
+	}
+}
+
+func TestWorkspaceSaveAndRestore(t *testing.T) {
+	settings := &fakeSettings{}
+	a := newTestApp(t, &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", "One", ""), testConn("2", "Two", "")},
+		live:  []string{"1", "2"},
+	})
+	a.deps.Settings = settings
+	a.workspaceRestored = true
+	a.selectConn("1")
+	first := a.newQueryTab("1", "SELECT 1", "One", "db", "", "", "")
+	second := a.newQueryTab("2", "SELECT 2", "Two", "db2", "", "saved-1", "Saved")
+	if first == second {
+		t.Fatal("tabs should differ")
+	}
+	a.activateTab(first.id)
+	a.saveWorkspace()
+
+	var snap workspaceSnapshot
+	if err := json.Unmarshal([]byte(settings.workspace), &snap); err != nil {
+		t.Fatalf("snapshot: %v %q", err, settings.workspace)
+	}
+	if len(snap.Tabs) != 2 || snap.Active != 0 || snap.SelConn != "1" {
+		t.Fatalf("snapshot = %+v", snap)
+	}
+	if snap.Tabs[0].SQL != "SELECT 1" || snap.Tabs[1].SavedID != "saved-1" ||
+		snap.Tabs[1].Title != "Two" {
+		t.Fatalf("tabs = %+v", snap.Tabs)
+	}
+
+	b := newTestApp(t, &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", "One", ""), testConn("2", "Two", "")},
+		live:  []string{"1", "2"},
+	})
+	b.deps.Settings = settings
+	tt := ui.NewTester(b.view, 1200, 760)
+	b.restoreWorkspaceOnce()
+	tt.Frame()
+	tabs := b.tabs.Peek()
+	if len(tabs) != 2 {
+		t.Fatalf("restored tabs = %d", len(tabs))
+	}
+	if tabs[0].buffer.String() != "SELECT 1" || tabs[0].title.Peek() != "One" ||
+		tabs[1].buffer.String() != "SELECT 2" || tabs[1].savedID != "saved-1" {
+		t.Fatalf("restored = %+v %+v", tabs[0], tabs[1])
+	}
+	if b.activeTab() != tabs[0] {
+		t.Fatal("active tab was not restored")
+	}
+	if b.m.sel.Peek() != "1" {
+		t.Fatalf("selected connection = %q", b.m.sel.Peek())
+	}
+}
+
+func TestWorkspaceRestoreSkipsMissingConnection(t *testing.T) {
+	settings := &fakeSettings{workspace: `{"tabs":[{"connId":"gone","sql":"SELECT 1"}],"active":0}`}
+	a := newTestApp(t, &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", "One", "")},
+		live:  []string{"1"},
+	})
+	a.deps.Settings = settings
+	tt := ui.NewTester(a.view, 1200, 760)
+	a.restoreWorkspaceOnce()
+	tt.Frame()
+	if got := len(a.tabs.Peek()); got != 0 {
+		t.Fatalf("restored %d tabs for a missing connection", got)
 	}
 }
