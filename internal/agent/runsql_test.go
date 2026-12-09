@@ -259,6 +259,10 @@ func TestRunSQLReadNoApproval(t *testing.T) {
 	if r.IsError || !strings.Contains(r.Content, `"id"`) {
 		t.Fatalf("tool result = %+v", r)
 	}
+	if r.Table == nil || len(r.Table.Columns) != 2 || r.Table.Columns[0] != "id" ||
+		len(r.Table.Rows) != 2 || r.Table.Truncated {
+		t.Fatalf("persisted table = %+v", r.Table)
+	}
 	audits, _ := store.ListAgentAudit(context.Background(), storage.AgentAuditFilter{SessionID: sessID})
 	if len(audits) != 1 || audits[0].Status != "ok" || audits[0].Class != "read" {
 		t.Fatalf("audit = %+v", audits)
@@ -430,4 +434,31 @@ func TestTaskVerbAutoApprove(t *testing.T) {
 		t.Fatalf("txExecs = %v", probe.txExecs)
 	}
 	_ = e.RollbackTx(context.Background(), sessID)
+}
+
+func TestHistoryTableSanitizes(t *testing.T) {
+	long := strings.Repeat("x", historyCellChars+10)
+	rows := [][]any{{long, []byte("raw"), int64(7)}}
+	kept, omitted := historyTable(rows)
+	if omitted || len(kept) != 1 {
+		t.Fatalf("kept = %+v omitted=%v", kept, omitted)
+	}
+	if s, _ := kept[0][0].(string); !strings.HasSuffix(s, "…") || len(s) != historyCellChars+len("…") {
+		t.Fatalf("long cell = %q", kept[0][0])
+	}
+	if kept[0][1] != "bytes(3)" {
+		t.Fatalf("bytes cell = %v", kept[0][1])
+	}
+	if kept[0][2] != int64(7) {
+		t.Fatalf("int cell = %v", kept[0][2])
+	}
+
+	many := make([][]any, historyTableRows+5)
+	for i := range many {
+		many[i] = []any{i}
+	}
+	kept, omitted = historyTable(many)
+	if !omitted || len(kept) != historyTableRows {
+		t.Fatalf("rows kept = %d omitted=%v", len(kept), omitted)
+	}
 }

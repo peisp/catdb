@@ -60,6 +60,80 @@ type storedResult struct {
 	CallID  string `json:"callId"`
 	Content string `json:"content"`
 	IsError bool   `json:"isError,omitempty"`
+	// Table is the compact user-facing result table (run_sql only), kept so
+	// reopening a session still shows what the query returned.
+	Table *storedTable `json:"table,omitempty"`
+}
+
+// storedTable is a result table as persisted in message history: the live
+// view shows up to userResultRowCap rows, history keeps a smaller, sanitized
+// copy so sessions stay small.
+type storedTable struct {
+	Columns   []string `json:"columns"`
+	Rows      [][]any  `json:"rows"`
+	Truncated bool     `json:"truncated,omitempty"`
+}
+
+const (
+	historyTableRows = 200
+	historyCellChars = 1000
+)
+
+// resultTableSlot lets a tool hand its user-facing table back to execTools
+// without changing the Tool interface: run_sql records it in the context.
+type resultTableSlot struct{ table *storedTable }
+
+type resultTableKey struct{}
+
+func withResultTable(ctx context.Context, slot *resultTableSlot) context.Context {
+	return context.WithValue(ctx, resultTableKey{}, slot)
+}
+
+// recordResultTable stores the compact history copy of a result set.
+func recordResultTable(ctx context.Context, cols []string, rows [][]any, truncated bool) {
+	slot, ok := ctx.Value(resultTableKey{}).(*resultTableSlot)
+	if !ok || slot == nil {
+		return
+	}
+	kept, omitted := historyTable(rows)
+	slot.table = &storedTable{
+		Columns: append([]string(nil), cols...), Rows: kept,
+		Truncated: truncated || omitted,
+	}
+}
+
+// historyTable sanitizes rows for JSON persistence: bytes become summaries,
+// times a readable string, long strings are cut, and only the first
+// historyTableRows rows are kept.
+func historyTable(rows [][]any) ([][]any, bool) {
+	n := len(rows)
+	if n > historyTableRows {
+		n = historyTableRows
+	}
+	out := make([][]any, n)
+	for i := 0; i < n; i++ {
+		row := rows[i]
+		cp := make([]any, len(row))
+		for j, v := range row {
+			cp[j] = historyCell(v)
+		}
+		out[i] = cp
+	}
+	return out, len(rows) > historyTableRows
+}
+
+func historyCell(v any) any {
+	switch x := v.(type) {
+	case []byte:
+		return fmt.Sprintf("bytes(%d)", len(x))
+	case time.Time:
+		return x.Format("2006-01-02 15:04:05")
+	case string:
+		if len(x) > historyCellChars {
+			return x[:historyCellChars] + "…"
+		}
+	}
+	return v
 }
 
 // msgMentions is the Extra payload of a user message carrying @table mentions
@@ -508,11 +582,12 @@ func (e *Engine) execTools(ctx context.Context, em *emitter, sessID string, byNa
 			return
 		}
 		start := time.Now()
-		out, err := tool.Run(withToolCallID(ctx, c.ID), c.Args)
+		slot := &resultTableSlot{}
+		out, err := tool.Run(withToolCallID(withResultTable(ctx, slot), c.ID), c.Args)
 		if err != nil {
 			results[i] = storedResult{CallID: c.ID, Content: err.Error(), IsError: true}
 		} else {
-			results[i] = storedResult{CallID: c.ID, Content: out}
+			results[i] = storedResult{CallID: c.ID, Content: out, Table: slot.table}
 		}
 		e.trace.Rec(sessID, "tool", map[string]any{
 			"callId": c.ID, "name": c.Name, "args": string(c.Args),

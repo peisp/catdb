@@ -46,6 +46,7 @@ type agentMsgView struct {
 	thinking string
 	tools    []string
 	result   string
+	table    *agentResult
 	notice   string
 	count    int
 	mentions []string
@@ -95,6 +96,11 @@ type agentContent struct {
 		CallID  string `json:"callId"`
 		Content string `json:"content"`
 		IsError bool   `json:"isError"`
+		Table   *struct {
+			Columns   []string `json:"columns"`
+			Rows      [][]any  `json:"rows"`
+			Truncated bool     `json:"truncated"`
+		} `json:"table"`
 	} `json:"result"`
 	Notice string          `json:"notice"`
 	Count  int             `json:"count"`
@@ -478,6 +484,9 @@ func (w *agentPanel) messageRow(m agentMsgView) {
 		}
 		if m.result != "" {
 			ui.Text(truncateText(m.result, 6000)).Style(agentMono).Selectable()
+		}
+		if m.table != nil {
+			w.resultTable(*m.table)
 		}
 		if len(m.mentions) > 0 {
 			ui.Row().Style(s.Gap(4), s.Wrap(true)).Children(func() {
@@ -1012,6 +1021,9 @@ func (w *agentPanel) loadMessages() {
 		views = append(views, parseAgentMessage(m))
 	}
 	w.messages.Set(views)
+	// Persisted tables now render inline with their tool message; drop the
+	// live-only copies so a finished run does not show them twice.
+	w.results.Set(nil)
 	w.scrollBottom()
 }
 
@@ -1042,6 +1054,12 @@ func parseAgentMessage(m storage.AgentMessage) agentMsgView {
 	}
 	if c.Result != nil {
 		v.result = c.Result.Content
+		if t := c.Result.Table; t != nil && len(t.Columns) > 0 {
+			v.table = &agentResult{
+				id: "hist-" + v.id, callID: c.Result.CallID,
+				columns: t.Columns, rows: t.Rows, truncated: t.Truncated,
+			}
+		}
 	}
 	if v.id == "" {
 		v.id = fmt.Sprintf("%s-%d", m.SessionID, m.Seq)
@@ -1522,7 +1540,11 @@ func (w *agentPanel) scrollBottom() {
 	w.bottom.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.End, Animation: &ui.Smooth})
 }
 
-func (w *agentPanel) resultRow(r agentResult) {
+func (w *agentPanel) resultRow(r agentResult) { w.resultTable(r) }
+
+// resultTable renders one inline result grid, shared by live events and the
+// tables restored from message history.
+func (w *agentPanel) resultTable(r agentResult) {
 	cols := make([]ui.TableColumn, 0, len(r.columns)+1)
 	cols = append(cols, ui.TableColumn{Title: "#", Width: 44, RowHeader: true, Align: s.End})
 	for i, name := range r.columns {

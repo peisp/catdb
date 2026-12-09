@@ -322,3 +322,25 @@ func TestAgentTraceHiddenWithoutService(t *testing.T) {
 		t.Fatal("trace enabled without a service")
 	}
 }
+
+func TestParseAgentMessageRestoresResultTable(t *testing.T) {
+	content := `{"result":{"callId":"t","content":"{\"columns\":[\"id\"]}","table":{"columns":["id","name"],"rows":[[1,"a"],[2,"b"]],"truncated":true}}}`
+	v := parseAgentMessage(storage.AgentMessage{ID: "m9", SessionID: "s1", Seq: 9, Role: "tool", Content: content})
+	if v.table == nil {
+		t.Fatalf("table not restored: %+v", v)
+	}
+	if len(v.table.columns) != 2 || v.table.columns[0] != "id" || len(v.table.rows) != 2 {
+		t.Fatalf("table = %+v", v.table)
+	}
+	if !v.table.truncated || v.table.rows[1][1] != "b" {
+		t.Fatalf("table = %+v", v.table)
+	}
+	if v.table.rows[0][0] != float64(1) {
+		t.Fatalf("json number = %#v", v.table.rows[0][0])
+	}
+
+	plain := parseAgentMessage(storage.AgentMessage{ID: "m10", Role: "tool", Content: `{"result":{"callId":"t","content":"ok"}}`})
+	if plain.table != nil {
+		t.Fatalf("unexpected table: %+v", plain.table)
+	}
+}

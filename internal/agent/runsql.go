@@ -289,6 +289,7 @@ func (rs *runState) execRead(ctx context.Context, db string, st sqlclass.Classif
 		"sessId": rs.sessID, "callId": toolCallID(ctx), "columns": cols, "rows": userRows,
 		"truncated": len(userRows) >= userResultRowCap, "done": true,
 	})
+	recordResultTable(ctx, cols, userRows, len(userRows) >= userResultRowCap)
 	rs.auditRows(ctx, st, "n/a", rows, &started, "ok", "")
 	if !rs.e.settingBool(ctx, "agent.privacy.sendRowData", true) {
 		// Privacy switch off (§7): the model gets shape only — row data goes
