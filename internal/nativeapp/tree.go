@@ -369,7 +369,25 @@ func (a *App) activateTree(n *treeNode) {
 func (a *App) treeMenu(n *treeNode) func(*ui.Menu) {
 	return func(m *ui.Menu) {
 		switch n.kind {
-		case treeTable, treeView:
+		case treeTable:
+			m.Item(bridge.Tr("ctx.tree.openData")).OnClick(func() { a.openTableTab(n) })
+			m.Item(bridge.Tr("ctx.tree.previewQuery")).OnClick(func() { a.openPreviewQuery(n) })
+			m.Separator()
+			m.Item(bridge.Tr("ctx.tree.renameTable")).OnClick(func() {
+				if t := a.tableTabState(a.tree.connID, n.db, n.schema, n.table); t != nil {
+					a.askRenameTable(t)
+				}
+			})
+			m.Item(bridge.Tr("ctx.tree.dropTable")).Danger().OnClick(func() {
+				if t := a.tableTabState(a.tree.connID, n.db, n.schema, n.table); t != nil {
+					a.askDropTable(t)
+				}
+			})
+			m.Separator()
+			m.Item(bridge.Tr("ctx.tree.copyName")).OnClick(func() {
+				bridge.SetClipboardText(n.label)
+			})
+		case treeView:
 			m.Item(bridge.Tr("ctx.tree.openData")).OnClick(func() { a.openTableTab(n) })
 			m.Item(bridge.Tr("ctx.tree.previewQuery")).OnClick(func() { a.openPreviewQuery(n) })
 			m.Separator()

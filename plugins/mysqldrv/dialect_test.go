@@ -173,3 +173,12 @@ func TestReplaceViewSQL(t *testing.T) {
 		t.Errorf("ReplaceViewSQL = %v, want %v", got, want)
 	}
 }
+
+func TestRenameTableSQL(t *testing.T) {
+	d := dialect{}
+	got := d.RenameTableSQL("db", "", "old", "new")
+	want := "RENAME TABLE `db`.`old` TO `db`.`new`"
+	if got != want {
+		t.Errorf("RenameTableSQL = %q, want %q", got, want)
+	}
+}

@@ -210,6 +210,60 @@ func (s *MetadataService) GetCreateTable(ctx context.Context, connID, db, schema
 	return m.GetCreateTable(ctx, db, schema, table)
 }
 
+// RenameTable renames a table in place and returns the statement that ran.
+// The new name lives in the same namespace; drivers that need the target
+// qualified (MySQL) build it themselves.
+func (s *MetadataService) RenameTable(ctx context.Context, connID, db, schema, table, newName string) (string, error) {
+	table = strings.TrimSpace(table)
+	newName = strings.TrimSpace(newName)
+	if table == "" || newName == "" {
+		return "", fmt.Errorf("rename-table: table and new name are required")
+	}
+	d, err := s.resolveDialect(ctx, connID)
+	if err != nil {
+		return "", err
+	}
+	stmt := d.RenameTableSQL(db, schema, table, newName)
+	if err := s.execDDL(ctx, connID, db, stmt); err != nil {
+		return "", err
+	}
+	return stmt, nil
+}
+
+// DropTable permanently drops a table and returns the statement that ran.
+func (s *MetadataService) DropTable(ctx context.Context, connID, db, schema, table string) (string, error) {
+	if strings.TrimSpace(table) == "" {
+		return "", fmt.Errorf("drop-table: table is required")
+	}
+	d, err := s.resolveDialect(ctx, connID)
+	if err != nil {
+		return "", err
+	}
+	stmt := "DROP TABLE " + dbdriver.QualifyTable(d, db, schema, table)
+	if err := s.execDDL(ctx, connID, db, stmt); err != nil {
+		return "", err
+	}
+	return stmt, nil
+}
+
+// execDDL runs one namespace-addressed DDL statement. The statement qualifies
+// the table itself, so only database routing is needed here.
+func (s *MetadataService) execDDL(ctx context.Context, connID, db, stmt string) error {
+	conn, err := s.mgr.Get(connID)
+	if err != nil {
+		conn, err = s.mgr.Open(ctx, connID)
+		if err != nil {
+			return err
+		}
+	}
+	q, err := dbdriver.RouteQuerier(ctx, conn, db)
+	if err != nil {
+		return err
+	}
+	_, err = q.Exec(ctx, stmt)
+	return err
+}
+
 // TableSummary bundles columns/indexes/FKs into one round-trip — handy for
 // the structure viewer so it can render the whole panel without sequencing
 // three calls from the front-end.

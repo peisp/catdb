@@ -45,6 +45,8 @@ type metadataService interface {
 	GetCreateTable(ctx context.Context, connID, db, schema, table string) (string, error)
 	BuildAlterPlan(ctx context.Context, connID string, req services.AlterPlanRequest) (services.AlterPlanResult, error)
 	BuildCreateTable(ctx context.Context, connID string, req services.CreateTableRequest) (string, error)
+	RenameTable(ctx context.Context, connID, db, schema, table, newName string) (string, error)
+	DropTable(ctx context.Context, connID, db, schema, table string) (string, error)
 }
 
 // editService is the slice of *services.EditService that the table browser

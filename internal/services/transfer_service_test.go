@@ -38,6 +38,9 @@ func (fakeDialect) GenerateAlterTable(_, _, _ string, _ dbdriver.ChangeSet) ([]s
 	return nil, nil
 }
 func (fakeDialect) TruncateTableSQL(qualified string) string { return "TRUNCATE TABLE " + qualified }
+func (fakeDialect) RenameTableSQL(_, _, table, newName string) string {
+	return "RENAME TABLE " + table + " TO " + newName
+}
 func (fakeDialect) ReplaceViewSQL(qualified, definition string) []string {
 	return []string{"CREATE OR REPLACE VIEW " + qualified + " AS " + definition + ";"}
 }

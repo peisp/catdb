@@ -148,20 +148,23 @@ type fakeMetadata struct {
 	views   map[string][]dbdriver.ViewInfo
 	err     error
 
-	browse     services.BrowseResult
-	browseErr  error
-	count      int64
-	summary    services.TableSummary
-	ddl        string
-	ddlErr     error
-	alterReq   *services.AlterPlanRequest
-	alterPlan  services.AlterPlanResult
-	alterErr   error
-	createReq  *services.CreateTableRequest
-	createSQL  string
-	whereSeen  string
-	limitSeen  int
-	offsetSeen int
+	browse       services.BrowseResult
+	browseErr    error
+	count        int64
+	summary      services.TableSummary
+	ddl          string
+	ddlErr       error
+	alterReq     *services.AlterPlanRequest
+	alterPlan    services.AlterPlanResult
+	alterErr     error
+	createReq    *services.CreateTableRequest
+	createSQL    string
+	renamedTable string
+	renamedTo    string
+	droppedTable string
+	whereSeen    string
+	limitSeen    int
+	offsetSeen   int
 }
 
 func (f *fakeMetadata) BrowseTable(_ context.Context, _, _, _, _, _, _ string, limit, offset int, where, _ string) (services.BrowseResult, error) {
@@ -189,6 +192,15 @@ func (f *fakeMetadata) BuildAlterPlan(_ context.Context, _ string, req services.
 func (f *fakeMetadata) BuildCreateTable(_ context.Context, _ string, req services.CreateTableRequest) (string, error) {
 	f.createReq = &req
 	return f.createSQL, f.alterErr
+}
+func (f *fakeMetadata) RenameTable(_ context.Context, _, _, _, table, newName string) (string, error) {
+	f.renamedTable, f.renamedTo = table, newName
+	return "RENAME TABLE " + table + " TO " + newName, f.err
+}
+
+func (f *fakeMetadata) DropTable(_ context.Context, _, _, _, table string) (string, error) {
+	f.droppedTable = table
+	return "DROP TABLE " + table, f.err
 }
 
 type fakeTransfer struct {

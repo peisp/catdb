@@ -150,6 +150,11 @@ func (dialect) NormalizeType(nativeType string) string {
 	return out
 }
 
+func (dialect) RenameTableSQL(db, schema, table, newName string) string {
+	q := dbdriver.QualifyTable(dialect{}, db, schema, table)
+	return "ALTER TABLE " + q + " RENAME TO " + dialect{}.QuoteIdentifier(newName)
+}
+
 func (dialect) TruncateTableSQL(qualified string) string {
 	return "TRUNCATE TABLE " + qualified
 }

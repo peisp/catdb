@@ -10,7 +10,7 @@
 
 ## 迁移现状（MyGo native，进行中）
 
-已完成 **M1：主窗口骨架**、**M2：连接管理与对象树**、**M3：查询工作区**、**M4：表浏览与编辑**、**M5：数据编辑补齐**、**M6：结构编辑与导入导出**、**M7：系统能力**、**M8：数据工具（传输/结构同步/数据同步）**、**M9：结构编辑补齐（索引/外键）**、**M10：Agent 面板**、**M11：表选项与建表**。**M12 进行中**：Excel / JSON 导入、DBeaver `-f` 已完成；Agent 打磨与表重命名 / 删除待做。
+已完成 **M1：主窗口骨架**、**M2：连接管理与对象树**、**M3：查询工作区**、**M4：表浏览与编辑**、**M5：数据编辑补齐**、**M6：结构编辑与导入导出**、**M7：系统能力**、**M8：数据工具（传输/结构同步/数据同步）**、**M9：结构编辑补齐（索引/外键）**、**M10：Agent 面板**、**M11：表选项与建表**。**M12 进行中**：Excel / JSON 导入、DBeaver `-f`、表重命名 / 删除已完成；Agent 打磨待做。
 
 - `main.go`：装配 storage / session / 设置 / 连接服务，启动 MyGo App。
 - `internal/nativeapp/`：主窗口（隐藏标题栏 + 毛玻璃 + 记忆位置）、连接侧栏（真实数据、分组、右键菜单、连接/断开、状态）、工具栏、Tab 条、状态栏、原生菜单、明暗主题；
@@ -23,7 +23,7 @@
 - `bridge/`：框架防腐层，取代已删除的 `wailsbridge/`：事件总线、对话框、剪贴板、主题、多语言、Windows 子窗口占位。
 - **系统能力（M7）**：MyGo `plugins/updater` 自动更新（About 下方菜单项）、单实例（`RequestSingleInstanceLock` + `OnSecondInstance`）、`-con` / DBeaver 命令行（`internal/cli` + `internal/launch`）。
 - **AI Agent（M10）**：`main.go` 装配 `agent.Engine`（`llmconfig.Resolve`）+ `AgentService` / `AgentSettingsService`；右侧面板消费 `agent:*` 事件并回写审批 / 计划 / 事务决策。
-- **未迁移**：DBeaver 的 `-newInstance` 等 flag；Agent 的 @表 mention / grants 编辑 / Trace / 逐条审批等打磨项；表重命名 / 删除。
+- **未迁移**：DBeaver 的 `-newInstance` 等 flag；Agent 的 @表 mention / grants 编辑 / Trace / 逐条审批等打磨项。
 - 旧 `frontend/`（Vue）、`build/`（Wails 打包）、`wailsbridge/` 已删除；仓库只保留 Go 原生实现。**新增代码不要再写 Wails。**
 
 ## 技术栈（不要擅自替换）

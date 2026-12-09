@@ -155,6 +155,11 @@ func (dialect) MapType(nativeType string) dbdriver.LogicalType {
 	}
 }
 
+func (dialect) RenameTableSQL(db, schema, table, newName string) string {
+	q := dbdriver.QualifyTable(dialect{}, db, "", table)
+	return "RENAME TABLE " + q + " TO " + dbdriver.QualifyTable(dialect{}, db, "", newName)
+}
+
 func (dialect) TruncateTableSQL(qualified string) string {
 	return "TRUNCATE TABLE " + qualified
 }

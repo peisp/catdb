@@ -253,6 +253,12 @@ type Dialect interface {
 	// ChangeSet yields an empty slice.
 	GenerateAlterTable(db, schema, table string, cs ChangeSet) ([]string, error)
 
+	// RenameTableSQL returns the statement that renames a table within its
+	// own namespace. The dialect renders both the qualified source and the
+	// bare target name; target databases that accept a bare RENAME TO (all
+	// current ones) leave the target namespace implicit.
+	RenameTableSQL(db, schema, table, newName string) string
+
 	// TruncateTableSQL returns the statement that removes all rows of the
 	// (already-qualified) table as fast as the database allows — TRUNCATE
 	// TABLE where supported, DELETE FROM otherwise (SQLite). Callers may still

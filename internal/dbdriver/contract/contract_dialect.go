@@ -72,6 +72,26 @@ func testDialect(t *testing.T, ctx context.Context, d dbdriver.Driver, c dbdrive
 		t.Fatalf("TruncateTableSQL(%q) = %q, must be non-empty and reference the qualified table", qualified, stmt)
 	}
 
+	// RenameTableSQL is used by the "rename table" action — run it and check
+	// the table really moved, then drop the renamed table so the cleanup of
+	// the original stays harmless.
+	renamed := tn + "_renamed"
+	mustExec(t, ctx, c, dia.RenameTableSQL(db, schema, tn, renamed))
+	tables, err := c.Metadata().ListTables(ctx, db, schema)
+	if err != nil {
+		t.Fatalf("ListTables after rename: %v", err)
+	}
+	found := false
+	for _, ti := range tables {
+		if ti.Name == renamed {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("RenameTableSQL(%q → %q) did not rename the table", tn, renamed)
+	}
+	mustExec(t, ctx, c, "DROP TABLE "+dbdriver.QualifyTable(dia, db, schema, renamed))
+
 	// ReplaceViewSQL is used by structure sync to (re)create a view — it must
 	// return at least one statement, and the final one must define the view
 	// with the given body (statements run in order, so a preceding DROP is

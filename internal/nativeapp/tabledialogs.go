@@ -55,6 +55,39 @@ func (a *App) tableDialogs() {
 			})
 		})
 	})
+
+	ui.DialogFor(a.tableRename, func(req *tableRenameRequest, panel ui.Element) {
+		t := req.tab
+		if t == nil {
+			return
+		}
+		panel.Style(s.Width(420))
+		close := func() { a.tableRename.Set(nil) }
+		ui.Column().Style(s.Gap(10)).Children(func() {
+			ui.Text(bridge.Tr("table.renameTitle")).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+			ui.Text(tr("table.renameHint", "name", t.table)).Style(welcomeHint)
+			ui.TextInput(req.name).OnSubmit(func() { a.renameTable(req) }).
+				Label(bridge.Tr("table.newName")).
+				Style(s.Width(s.Fill), s.Height(30), s.FontSize(13))
+			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
+				ui.PrimaryButton(bridge.Tr("table.rename")).OnClick(func() { a.renameTable(req) })
+			})
+		})
+	})
+
+	ui.DialogFor(a.tableDrop, func(t *tableState, panel ui.Element) {
+		panel.Style(s.Width(460))
+		close := func() { a.tableDrop.Set(nil) }
+		ui.Column().Style(s.Gap(10)).Children(func() {
+			ui.Text(bridge.Tr("table.dropTitle")).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+			ui.Text(tr("table.dropMessage", "name", t.table)).Style(welcomeHint)
+			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
+				ui.Button(bridge.Tr("table.drop")).Style(s.TextColor(colorDanger)).OnClick(func() { a.dropTable(t) })
+			})
+		})
+	})
 }
 
 var (

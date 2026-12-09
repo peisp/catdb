@@ -197,3 +197,12 @@ func TestMapTypeStripsParams(t *testing.T) {
 		t.Error("MapType(varchar2(32)) should be string")
 	}
 }
+
+func TestRenameTableSQL(t *testing.T) {
+	d := dialect{}
+	got := d.RenameTableSQL("SALES", "", "old", "new")
+	want := `ALTER TABLE "SALES"."old" RENAME TO "new"`
+	if got != want {
+		t.Errorf("RenameTableSQL = %q, want %q", got, want)
+	}
+}

@@ -149,6 +149,11 @@ func (a *App) tableViewBar(t *tableState) {
 				OnClick(func() { a.reloadStructure(t) }).Children(func() {
 				ui.Icon(icons.refresh).Style(s.Width(14), s.Height(14))
 			})
+			ui.MenuButton("⋯", func(m *ui.Menu) {
+				m.Item(bridge.Tr("table.renameTable")).OnClick(func() { a.askRenameTable(t) })
+				m.Separator()
+				m.Item(bridge.Tr("table.dropTable")).Danger().OnClick(func() { a.askDropTable(t) })
+			}).Style(s.Width(26), s.Height(24), s.FontSize(12))
 		})
 	})
 }

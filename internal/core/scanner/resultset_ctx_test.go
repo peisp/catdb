@@ -104,6 +104,9 @@ func (sqliteDialect) GenerateAlterTable(db, schema, table string, cs dbdriver.Ch
 	return nil, nil
 }
 func (sqliteDialect) TruncateTableSQL(qualified string) string { return "DELETE FROM " + qualified }
+func (sqliteDialect) RenameTableSQL(_, _, table, newName string) string {
+	return "ALTER TABLE " + table + " RENAME TO " + newName
+}
 func (sqliteDialect) ReplaceViewSQL(qualified, definition string) []string {
 	return []string{"CREATE VIEW " + qualified + " AS " + definition + ";"}
 }

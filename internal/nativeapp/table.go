@@ -216,6 +216,96 @@ func (a *App) openCreateTableTab(n *treeNode) {
 	a.newCreateTableTab(a.tree.connID, n.db, n.schema)
 }
 
+// tableTabState focuses (or opens) a table's tab and returns its state.
+func (a *App) tableTabState(connID, db, schema, table string) *tableState {
+	a.openTableTabAt(connID, db, schema, table, false)
+	for _, tab := range a.tabsForConn(connID) {
+		if tab.kind != tabTable || tab.table == nil {
+			continue
+		}
+		if tab.table.db == db && tab.table.schema == schema && tab.table.table == table {
+			return tab.table
+		}
+	}
+	return nil
+}
+
+// tableRenameRequest carries the table being renamed and its draft name.
+type tableRenameRequest struct {
+	tab  *tableState
+	name *ui.Signal[string]
+}
+
+// askRenameTable opens the rename dialog seeded with the current name.
+func (a *App) askRenameTable(t *tableState) {
+	if t == nil || t.isView || t.creating {
+		return
+	}
+	a.tableRename.Set(&tableRenameRequest{tab: t, name: ui.NewSignal(t.table)})
+}
+
+// renameTable runs the rename and reopens the tab under the new name.
+func (a *App) renameTable(req *tableRenameRequest) {
+	if req == nil || req.tab == nil || a.deps.Metadata == nil {
+		return
+	}
+	t := req.tab
+	name := strings.TrimSpace(req.name.Peek())
+	a.tableRename.Set(nil)
+	if name == "" || name == t.table || t.altering.Peek() {
+		return
+	}
+	t.altering.Set(true)
+	connID, db, schema, oldName := t.connID, t.db, t.schema, t.table
+	meta := a.deps.Metadata
+	go func() {
+		_, err := meta.RenameTable(context.Background(), connID, db, schema, oldName, name)
+		a.post(func() {
+			t.altering.Set(false)
+			if err != nil {
+				a.toast(tr("table.renameFailed", "error", err.Error()))
+				return
+			}
+			a.closeTabNow(t.tab)
+			a.reloadTableScope(db, schema)
+			a.openTableTabAt(connID, db, schema, name, false)
+			a.toast(tr("table.renamed", "name", name))
+		})
+	}()
+}
+
+// askDropTable asks for confirmation before dropping a table.
+func (a *App) askDropTable(t *tableState) {
+	if t == nil || t.isView || t.creating {
+		return
+	}
+	a.tableDrop.Set(t)
+}
+
+// dropTable drops the table and closes its tab.
+func (a *App) dropTable(t *tableState) {
+	if t == nil || a.deps.Metadata == nil || t.altering.Peek() {
+		return
+	}
+	a.tableDrop.Set(nil)
+	t.altering.Set(true)
+	connID, db, schema, name := t.connID, t.db, t.schema, t.table
+	meta := a.deps.Metadata
+	go func() {
+		_, err := meta.DropTable(context.Background(), connID, db, schema, name)
+		a.post(func() {
+			t.altering.Set(false)
+			if err != nil {
+				a.toast(tr("table.dropFailed", "error", err.Error()))
+				return
+			}
+			a.closeTabNow(t.tab)
+			a.reloadTableScope(db, schema)
+			a.toast(tr("table.dropped", "name", name))
+		})
+	}()
+}
+
 // reloadTableScope refreshes the tree node the created table belongs to.
 func (a *App) reloadTableScope(db, schema string) {
 	key := "db:" + db

@@ -118,6 +118,11 @@ func (dialect) MapType(nativeType string) dbdriver.LogicalType {
 }
 
 // TruncateTableSQL: SQLite has no TRUNCATE statement.
+func (dialect) RenameTableSQL(db, schema, table, newName string) string {
+	q := dbdriver.QualifyTable(dialect{}, db, schema, table)
+	return "ALTER TABLE " + q + " RENAME TO " + dialect{}.QuoteIdentifier(newName)
+}
+
 func (dialect) TruncateTableSQL(qualified string) string {
 	return "DELETE FROM " + qualified
 }

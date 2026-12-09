@@ -160,3 +160,12 @@ func TestGenerateAlterTableUnsupportedChanges(t *testing.T) {
 		t.Fatalf("comment option should yield no statements, got %v", stmts)
 	}
 }
+
+func TestRenameTableSQL(t *testing.T) {
+	d := dialect{}
+	got := d.RenameTableSQL("main", "", "old", "new")
+	want := `ALTER TABLE "main"."old" RENAME TO "new"`
+	if got != want {
+		t.Errorf("RenameTableSQL = %q, want %q", got, want)
+	}
+}
