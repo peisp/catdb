@@ -2,10 +2,12 @@ package nativeapp
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -41,6 +43,7 @@ type tableState struct {
 	total    *ui.Signal[int64] // -1 until counted
 	counting *ui.Signal[bool]
 	selected *ui.Signal[int]
+	picked   *ui.Set[int]
 
 	gridRev    *ui.Signal[int]
 	pendingRev *ui.Signal[int]
@@ -120,6 +123,7 @@ func newTableState(connID, db, schema, table string, isView bool) *tableState {
 		total:         ui.NewSignal(int64(-1)),
 		counting:      ui.NewSignal(false),
 		selected:      ui.NewSignal(-1),
+		picked:        ui.NewSet[int](),
 		gridRev:       ui.NewSignal(0),
 		pendingRev:    ui.NewSignal(0),
 		editKey:       ui.NewSignal(""),
@@ -428,6 +432,7 @@ func (a *App) loadTableData(t *tableState) {
 			}
 			t.browse.Set(&res)
 			t.cells = map[string]*tableCell{}
+			t.picked.Clear()
 			t.cellsRev.Update(func(v int) int { return v + 1 })
 			t.pendingRev.Update(func(v int) int { return v + 1 })
 			t.gridRev.Update(func(v int) int { return v + 1 })
@@ -437,6 +442,7 @@ func (a *App) loadTableData(t *tableState) {
 			if t.selected.Peek() >= len(res.Rows) {
 				t.selected.Set(-1)
 			}
+			t.picked.Clear()
 		})
 	}()
 }
@@ -919,12 +925,130 @@ func (a *App) insertTableRow(tab *workspaceTab, drafts []*ui.Signal[string]) {
 	}()
 }
 
-// tableDeleteSelectedRow marks the chosen row for deletion, or undoes it.
+// tableDeleteSelectedRow marks every chosen row for deletion, or undoes them
+// when all of them are already marked.
 func (a *App) tableDeleteSelectedRow(t *tableState) {
 	if t == nil || t.applying.Peek() {
 		return
 	}
-	a.toggleTableRowDelete(t, t.selected.Peek())
+	rows := t.pickedRows()
+	if len(rows) == 0 {
+		a.toggleTableRowDelete(t, t.selected.Peek())
+		return
+	}
+	allDeleted := true
+	for _, row := range rows {
+		if !t.deleted[row] {
+			allDeleted = false
+			break
+		}
+	}
+	for _, row := range rows {
+		if allDeleted {
+			delete(t.deleted, row)
+			continue
+		}
+		if t.deleted[row] {
+			continue
+		}
+		t.deleted[row] = true
+		for _, c := range t.cells {
+			if c.row != row {
+				continue
+			}
+			c.null.Set(false)
+			if c.text.Peek() != c.origText {
+				c.text.Set(c.origText)
+			}
+		}
+	}
+	t.pendingRev.Update(func(v int) int { return v + 1 })
+}
+
+// pickedRows returns the chosen rows in display order.
+func (t *tableState) pickedRows() []int {
+	rows := t.picked.PeekKeys()
+	sort.Ints(rows)
+	return rows
+}
+
+// tableRowsTSV renders rows as spreadsheet-friendly TSV: NULL stays a bare
+// NULL, and cells with tabs/newlines/quotes are quoted the CSV way.
+func tableRowsTSV(br *services.BrowseResult, rows []int, header bool) string {
+	if br == nil || len(rows) == 0 {
+		return ""
+	}
+	var lines []string
+	if header {
+		names := make([]string, len(br.Columns))
+		for i, c := range br.Columns {
+			names[i] = tsvCell(c.Name)
+		}
+		lines = append(lines, strings.Join(names, "\t"))
+	}
+	for _, row := range rows {
+		if row < 0 || row >= len(br.Rows) {
+			continue
+		}
+		cells := make([]string, len(br.Rows[row]))
+		for i, v := range br.Rows[row] {
+			cells[i] = tsvCell(v)
+		}
+		lines = append(lines, strings.Join(cells, "\t"))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// tsvCell quotes values that would break a TSV grid; a string that reads
+// "NULL" is quoted so it stays distinct from an actual NULL.
+func tsvCell(v any) string {
+	s := copyCell(v)
+	if strings.ContainsAny(s, "\t\n\r\"") {
+		s = `"` + strings.ReplaceAll(s, `"`, `""`) + `"`
+	} else if v != nil && s == "NULL" {
+		s = `"NULL"`
+	}
+	return s
+}
+
+// copyCell renders a value for the clipboard without the grid's first-line
+// truncation, so multi-line strings stay whole.
+func copyCell(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "NULL"
+	case string:
+		return x
+	case []byte:
+		return fmt.Sprintf("bytes(%d)", len(x))
+	case time.Time:
+		return x.Format("2006-01-02 15:04:05")
+	default:
+		return fmt.Sprint(x)
+	}
+}
+
+// copyTableRows puts the chosen rows (or row) on the clipboard as TSV.
+func (a *App) copyTableRows(t *tableState, row int, withHeader bool) {
+	if t == nil {
+		return
+	}
+	br := t.browse.Peek()
+	if br == nil {
+		return
+	}
+	rows := t.pickedRows()
+	if row >= 0 {
+		rows = []int{row}
+	} else if len(rows) == 0 && t.selected.Peek() >= 0 {
+		rows = []int{t.selected.Peek()}
+	}
+	text := tableRowsTSV(br, rows, withHeader)
+	if text == "" {
+		return
+	}
+	bridge.SetClipboardText(text)
+	a.toast(tr("table.copiedRows", "n", strconv.Itoa(len(rows))))
 }
 
 // toggleTableRowDelete marks a row for deletion, or undoes the mark.
@@ -948,4 +1072,30 @@ func (a *App) toggleTableRowDelete(t *tableState, row int) {
 		}
 	}
 	t.pendingRev.Update(func(v int) int { return v + 1 })
+}
+
+// deleteRowsLabel says what the delete button does for the current selection.
+func (a *App) deleteRowsLabel(t *tableState) string {
+	t.pendingRev.Get()
+	rows := t.pickedRows()
+	if len(rows) == 0 {
+		return bridge.Tr("table.deleteRow")
+	}
+	allDeleted := true
+	for _, row := range rows {
+		if !t.deleted[row] {
+			allDeleted = false
+			break
+		}
+	}
+	if len(rows) == 1 {
+		if allDeleted {
+			return bridge.Tr("table.undoDelete")
+		}
+		return bridge.Tr("table.deleteRow")
+	}
+	if allDeleted {
+		return tr("table.undoDeleteN", "n", strconv.Itoa(len(rows)))
+	}
+	return tr("table.deleteRowsN", "n", strconv.Itoa(len(rows)))
 }

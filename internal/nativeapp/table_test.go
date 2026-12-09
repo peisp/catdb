@@ -1,6 +1,7 @@
 package nativeapp
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -424,5 +425,56 @@ func TestTablesOverview(t *testing.T) {
 	}
 	if opened == nil {
 		t.Fatalf("double click did not open the table: %v", a.tabs.Peek())
+	}
+}
+
+func TestMultiRowDelete(t *testing.T) {
+	a, _, _ := tableApp(t, services.BrowseResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", NativeType: "INT", LogicalType: dbdriver.TypeInt},
+			{Name: "name", NativeType: "VARCHAR", LogicalType: dbdriver.TypeString},
+		},
+		Rows:         [][]any{{int64(1), "Ada"}, {int64(2), "Bob"}, {int64(3), "Cid"}},
+		PrimaryKey:   []string{"id"},
+		HasUniqueKey: true,
+	})
+	a.selectConn("1")
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.newTableTab("1", "db", "", "t", false)
+	waitTable(t, tt, tab.table)
+	tst := tab.table
+	tst.picked.Replace(0, 2)
+
+	a.tableDeleteSelectedRow(tst)
+	if !tst.deleted[0] || !tst.deleted[2] || tst.deleted[1] {
+		t.Fatalf("deleted = %+v", tst.deleted)
+	}
+	if tst.pendingCount() != 2 {
+		t.Fatalf("pending = %d", tst.pendingCount())
+	}
+	if label := a.deleteRowsLabel(tst); !strings.Contains(label, "2") {
+		t.Fatalf("label = %q", label)
+	}
+	a.tableDeleteSelectedRow(tst)
+	if len(tst.deleted) != 0 || tst.pendingCount() != 0 {
+		t.Fatalf("undo left %+v", tst.deleted)
+	}
+}
+
+func TestTableRowsTSV(t *testing.T) {
+	br := &services.BrowseResult{
+		Columns: []dbdriver.ColumnMeta{{Name: "id"}, {Name: "name"}, {Name: "note"}},
+		Rows: [][]any{
+			{int64(1), "a\tb", nil},
+			{"NULL", true, "x\ny"},
+		},
+	}
+	got := tableRowsTSV(br, []int{0, 1}, true)
+	want := "id\tname\tnote\n1\t\"a\tb\"\tNULL\n\"NULL\"\ttrue\t\"x\ny\""
+	if got != want {
+		t.Fatalf("TSV:\n got: %q\nwant: %q", got, want)
+	}
+	if tableRowsTSV(br, nil, false) != "" {
+		t.Fatal("empty rows should produce empty text")
 	}
 }

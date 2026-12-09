@@ -80,14 +80,17 @@ func (a *App) tableViewBar(t *tableState) {
 			}, func() {})
 			ui.Show(t.canEdit, func() {
 				ui.Box().Style(viewBtn).Disabled(func() bool {
-					return t.selected.Get() < 0 || t.applying.Get()
+					return t.picked.Len() == 0 || t.applying.Get()
 				}).OnClick(func() { a.tableDeleteSelectedRow(t) }).Children(func() {
+					ui.Text(func() string { return a.deleteRowsLabel(t) }).Style(s.NoWrap(true))
+				})
+			}, func() {})
+			ui.Show(func() bool { return t.picked.Len() > 0 }, func() {
+				ui.Box().Style(viewBtn).Disabled(func() bool {
+					return t.browse.Get() == nil || t.applying.Get()
+				}).OnClick(func() { a.copyTableRows(t, -1, false) }).Children(func() {
 					ui.Text(func() string {
-						t.pendingRev.Get()
-						if row := t.selected.Get(); row >= 0 && t.deleted[row] {
-							return bridge.Tr("table.undoDelete")
-						}
-						return bridge.Tr("table.deleteRow")
+						return tr("table.copyRowsN", "n", strconv.Itoa(t.picked.Len()))
 					}).Style(s.NoWrap(true))
 				})
 			}, func() {})
@@ -308,7 +311,8 @@ func (a *App) tableGrid(t *tableState) {
 			ui.Text(displayCell(v)).Style(gridCell)
 		})
 	}).RowHeight(24).
-		Select(t.selected).
+		SelectMany(t.picked).
+		DragSelect().
 		CellMenu(func(m *ui.Menu, r browseRow, col int) {
 			if col == 0 || col-1 >= len(r.cells) {
 				return
@@ -318,6 +322,13 @@ func (a *App) tableGrid(t *tableState) {
 			m.Item(bridge.Tr("common.copy")).OnClick(func() {
 				bridge.SetClipboardText(displayCell(cellValueOf(cell, v)))
 			})
+			m.Item(bridge.Tr("table.copyRow")).OnClick(func() { a.copyTableRows(t, r.index, false) })
+			if t.picked.Len() > 1 {
+				m.Item(tr("table.copyRowsN", "n", strconv.Itoa(t.picked.Len()))).
+					OnClick(func() { a.copyTableRows(t, -1, false) })
+				m.Item(bridge.Tr("table.copyRowsColumns")).
+					OnClick(func() { a.copyTableRows(t, -1, true) })
+			}
 			if t.deleted[r.index] || !cell.editable {
 				return
 			}
