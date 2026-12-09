@@ -112,9 +112,6 @@ func (a *App) applyTheme(pref string) {
 	if a.settingsCtx != nil && a.settingsCtx != a.ctx {
 		a.paintThemeOn(a.settingsCtx, pref)
 	}
-	if a.agentCtx != nil && a.agentCtx != a.ctx {
-		a.paintThemeOn(a.agentCtx, pref)
-	}
 }
 
 // paintTheme sets the main window's theme from the persisted preference.

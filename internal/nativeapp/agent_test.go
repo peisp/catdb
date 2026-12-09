@@ -10,7 +10,7 @@ import (
 	"catdb/internal/storage"
 )
 
-func agentTestWindow(t *testing.T) (*App, *fakeAgent, *agentWindow, *ui.Tester) {
+func agentTestWindow(t *testing.T) (*App, *fakeAgent, *agentPanel, *ui.Tester) {
 	t.Helper()
 	a := newTestApp(t, &fakeConnections{
 		conns: []storage.ConnectionProfile{testConn("1", "One", "")},
@@ -25,7 +25,7 @@ func agentTestWindow(t *testing.T) (*App, *fakeAgent, *agentWindow, *ui.Tester) 
 			{ID: "m2", SessionID: "s1", Role: "assistant", Content: `{"text":"hi"}`},
 		},
 	}
-	w := newAgentWindow(a, "1", "One")
+	w := newAgentPanel(a, "1", "One")
 	tt := ui.NewTester(w.view, 920, 740)
 	t.Cleanup(w.unsubscribe)
 	return a, fa, w, tt
@@ -134,5 +134,35 @@ func TestAgentSessionDialogsOpen(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText(bridge.Tr("agent.deleteTitle")) {
 		t.Fatalf("delete dialog missing: %q", tt.Texts())
+	}
+}
+
+func TestAgentPanelTogglesInMainWindow(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", "One", ""), testConn("2", "Two", "")},
+		live:  []string{"1", "2"},
+	})
+	a.selectConn("1")
+	tt := ui.NewTester(a.view, 1200, 760)
+	a.toggleAgent()
+	tt.Frame()
+	if !a.agentOpen.Peek() || a.agent == nil || a.agent.connID != "1" {
+		t.Fatalf("panel not open: open=%v agent=%+v", a.agentOpen.Peek(), a.agent)
+	}
+	if !tt.HasText(bridge.Tr("agent.title")) {
+		t.Fatalf("agent panel missing: %q", tt.Texts())
+	}
+	a.selectConn("2")
+	tt.Frame()
+	if a.agentOpen.Peek() {
+		t.Fatal("panel must close when the connection changes")
+	}
+	a.selectConn("1")
+	a.toggleAgent()
+	tt.Frame()
+	a.toggleAgent()
+	tt.Frame()
+	if a.agentOpen.Peek() {
+		t.Fatal("second toggle must close the panel")
 	}
 }

@@ -277,7 +277,14 @@ func (a *App) mainPane(bar ui.Reader[ui.TitleBar]) {
 	ui.Column().Style(mainColumn).Children(func() {
 		a.toolbar(bar)
 		ui.Show(func() bool { _, ok := a.m.selected(); return ok }, func() {
-			a.workspace()
+			ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Height(s.Fill)).Children(func() {
+					a.workspace()
+				})
+				ui.Show(func() bool { return a.agentOpen.Get() }, func() {
+					a.agentPane()
+				}, func() {})
+			})
 		}, func() {
 			a.welcome()
 		})
@@ -310,7 +317,7 @@ func (a *App) toolbar(bar ui.Reader[ui.TitleBar]) {
 			return !ok
 		})
 		ui.Box().Style(toolbarSpace)
-		a.toolbarIconButton(icons.agent, bridge.Tr("toolbar.agent"), a.openAgent)
+		a.toolbarIconButton(icons.agent, bridge.Tr("toolbar.agent"), a.toggleAgent)
 		a.toolbarIconButton(icons.settings, bridge.Tr("toolbar.settings"), a.openSettings)
 	})
 }

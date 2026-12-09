@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -21,20 +20,20 @@ import (
 )
 
 var (
-	agentHeader = s.Of(s.Height(52), s.NoShrink(true), s.Padding(0, 16), s.Gap(10), s.Align(s.Center),
+	agentHeader = s.Of(s.Height(48), s.NoShrink(true), s.Padding(0, 12), s.Gap(6), s.Align(s.Center),
 		s.Background(colorChrome), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorSeparator))
-	agentBar = s.Of(s.Height(38), s.NoShrink(true), s.Padding(0, 16), s.Gap(8), s.Align(s.Center),
+	agentBar = s.Of(s.Height(36), s.NoShrink(true), s.Padding(0, 12), s.Gap(6), s.Align(s.Center),
 		s.Background(colorContent), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorSeparator))
-	agentBody      = s.Of(s.Grow(1), s.MinHeight(0), s.Padding(16), s.Gap(10), s.Background(colorContent))
+	agentBody      = s.Of(s.Grow(1), s.MinHeight(0), s.Padding(12), s.Gap(10), s.Background(colorContent))
 	agentRole      = s.Of(s.FontSize(10), s.FontWeight(s.Semibold), s.TextColor(colorTextSecondary))
 	agentText      = s.Of(s.FontSize(13), s.TextColor(colorTextPrimary), s.LineHeight(1.45))
 	agentMono      = s.Of(s.FontSize(11), s.Font("monospace"), s.TextColor(colorTextSecondary), s.LineHeight(1.4))
 	agentCardStyle = s.Of(s.Gap(8), s.Padding(12), s.Radius(8), s.BorderWidth(1), s.BorderColor(colorSeparator),
 		s.Background(colorChrome))
 	agentCardTitle = s.Of(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
-	agentComposer  = s.Of(s.NoShrink(true), s.Padding(12, 16), s.Gap(8), s.Align(s.End),
+	agentComposer  = s.Of(s.NoShrink(true), s.Padding(10, 12), s.Gap(8), s.Align(s.End),
 		s.Background(colorChrome), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colorSeparator))
-	agentStatusBar = s.Of(s.Height(24), s.NoShrink(true), s.Padding(0, 16), s.Gap(8), s.Align(s.Center),
+	agentStatusBar = s.Of(s.Height(24), s.NoShrink(true), s.Padding(0, 12), s.Gap(8), s.Align(s.Center),
 		s.Background(colorChrome), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colorSeparator))
 	agentMsgBody = s.Of(s.Gap(4), s.Padding(10, 12), s.Radius(8), s.Width(s.Fill))
 )
@@ -93,11 +92,10 @@ type agentContent struct {
 	Count  int    `json:"count"`
 }
 
-// agentWindow is the native AI assistant: sessions, messages, streaming
+// agentPanel is the native AI assistant: sessions, messages, streaming
 // deltas, approvals, plans and the task transaction bar.
-type agentWindow struct {
+type agentPanel struct {
 	app      *App
-	win      *mygo.Window
 	ctx      *ui.Context
 	connID   string
 	connName string
@@ -141,24 +139,50 @@ type agentWindow struct {
 	unsub []func()
 }
 
-func (a *App) openAgent() {
+// toggleAgent shows or hides the right-side assistant panel. The panel is
+// bound to the selected connection; switching connections closes it.
+func (a *App) toggleAgent() {
+	if a.agentOpen.Peek() {
+		a.closeAgent()
+		return
+	}
 	conn, ok := a.m.selected()
 	if !ok {
 		a.toast(bridge.Tr("agent.needConn"))
 		return
 	}
-	if a.agent != nil {
-		a.agent.win.Show()
-		a.agent.win.Focus()
-		return
+	if a.agent == nil || a.agent.connID != conn.ID {
+		if a.agent != nil {
+			a.agent.unsubscribe()
+		}
+		a.agent = newAgentPanel(a, conn.ID, conn.Name)
 	}
-	w := newAgentWindow(a, conn.ID, conn.Name)
-	a.agent = w
-	w.open()
+	a.agentOpen.Set(true)
+	a.agent.ensureSubscribed()
 }
 
-func newAgentWindow(a *App, connID, connName string) *agentWindow {
-	w := &agentWindow{
+func (a *App) closeAgent() {
+	a.agentOpen.Set(false)
+	if a.agent != nil {
+		a.agent.unsubscribe()
+	}
+}
+
+// agentPane is the embedded right-hand panel: it shares the main window's
+// height and never opens a child window.
+func (a *App) agentPane() {
+	if a.agent == nil {
+		return
+	}
+	ui.Column().Style(s.Width(380), s.MinWidth(320), s.MaxWidth(440), s.Height(s.Fill),
+		s.NoShrink(true), s.Background(colorContent),
+		s.BorderWidth(0, 1, 0, 0), s.BorderColor(colorSeparator)).Children(func() {
+		a.agent.view()
+	})
+}
+
+func newAgentPanel(a *App, connID, connName string) *agentPanel {
+	w := &agentPanel{
 		app: a, connID: connID, connName: connName,
 		sessions: ui.NewSignalFunc[[]storage.AgentSession](nil, func(a, b []storage.AgentSession) bool {
 			return len(a) == len(b)
@@ -205,31 +229,9 @@ func newAgentWindow(a *App, connID, connName string) *agentWindow {
 	return w
 }
 
-func (w *agentWindow) open() {
-	w.win = mygo.NewWindow(mygo.WindowOptions{
-		Title:     bridge.Tr("agent.title"),
-		Width:     920,
-		Height:    740,
-		MinWidth:  720,
-		MinHeight: 520,
-		Parent:    bridge.MainWindow(),
-		StateKey:  "agent-panel",
-		Content:   ui.View(w.view),
-	})
-	w.win.OnClosed(func() {
-		w.unsubscribe()
-		w.app.agent = nil
-		w.app.agentCtx = nil
-	})
-}
-
-func (w *agentWindow) view() {
-	c := ui.Current()
-	w.ctx = c
-	w.app.agentCtx = c
-	w.app.paintThemeOn(c, bridge.CurrentTheme())
-	c.Root().Style(s.Background(colorContent))
-	w.subscribe()
+func (w *agentPanel) view() {
+	w.ctx = ui.Current()
+	w.ensureSubscribed()
 
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical)).Children(func() {
 		w.header()
@@ -253,16 +255,15 @@ func (w *agentWindow) view() {
 		w.composerBar()
 		w.statusBar()
 	})
-	ui.Shortcut(ui.Cmd, ui.KeyEnter, w.send)
 	w.sessionDialogs()
 }
 
 var agentMarkdown markdown.Options
 
-func (w *agentWindow) header() {
+func (w *agentPanel) header() {
 	ui.Row().Style(agentHeader).Children(func() {
-		ui.Column().Style(s.Gap(1)).Children(func() {
-			ui.Text(bridge.Tr("agent.title")).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+		ui.Column().Style(s.Gap(1), s.MinWidth(0), s.MaxWidth(110)).Children(func() {
+			ui.Text(bridge.Tr("agent.title")).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary), s.NoWrap(true))
 			ui.Text(w.connName).Style(s.FontSize(11), s.TextColor(colorTextSecondary), s.NoWrap(true))
 		})
 		ui.Box().Style(s.Grow(1))
@@ -289,99 +290,85 @@ func (w *agentWindow) header() {
 			Tooltip(bridge.Tr("agent.provider")).OnClick(func() { w.setupOpen.Set(!w.setupOpen.Peek()) }).Children(func() {
 			ui.Icon(icons.settings).Style(s.Width(14), s.Height(14))
 		})
-		ui.Button(bridge.Tr("agent.newChat")).Style(s.Height(26), s.FontSize(12)).OnClick(w.newSession)
+		ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().Label(bridge.Tr("common.close")).
+			Tooltip(bridge.Tr("common.close")).OnClick(func() { w.app.closeAgent() }).Children(func() {
+			ui.Icon(icons.close).Style(s.Width(13), s.Height(13))
+		})
 	})
 }
 
-func (w *agentWindow) setupCard() {
+func (w *agentPanel) setupCard() {
 	ui.Show(func() bool { return w.setupOpen.Get() }, func() {
-		ui.Column().Style(s.Padding(12, 16), s.Gap(8), s.Background(colorChrome),
+		ui.Column().Style(s.Padding(10, 12), s.Gap(6), s.Background(colorChrome),
 			s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorSeparator)).Children(func() {
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 				ui.Text(bridge.Tr("agent.provider")).Style(agentCardTitle)
 				ui.Box().Style(s.Grow(1))
 				ui.Show(func() bool { return w.hasSaved }, func() {
 					ui.Text(bridge.Tr("agent.providerSavedKey")).Style(agentKeyHint)
 				}, func() {})
 			})
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text(bridge.Tr("agent.providerType")).Style(agentFormLabel)
+			field := func(label string, build func() *ui.TextInputElement) {
+				ui.Column().Style(s.Gap(2)).Children(func() {
+					ui.Text(label).Style(s.NoWrap(true), s.FontSize(11), s.TextColor(colorTextSecondary))
+					build().Style(s.Width(s.Fill), s.Height(24), s.FontSize(12))
+				})
+			}
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Text(bridge.Tr("agent.providerType")).Style(s.Width(58), s.NoWrap(true), s.FontSize(11), s.TextColor(colorTextSecondary))
 				seg := ui.Segmented(w.provType, "Anthropic", "OpenAI-compatible")
-				seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
+				seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator), s.Grow(1))
 				for i := 0; i < 2; i++ {
 					seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
 						s.BorderWidth(1), s.BorderColor(colorSeparator)))
 				}
-				ui.Text(bridge.Tr("agent.providerName")).Style(agentFormLabel)
-				ui.TextInput(w.provName).Style(s.Width(160))
 			})
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text(bridge.Tr("agent.providerBase")).Style(agentFormLabel)
-				ui.TextInput(w.provBase).Placeholder("https://api.openai.com/v1").Style(s.Grow(1))
+			field(bridge.Tr("agent.providerName"), func() *ui.TextInputElement {
+				return ui.TextInput(w.provName)
 			})
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text(bridge.Tr("agent.providerModel")).Style(agentFormLabel)
-				ui.TextInput(w.provModel).Placeholder("gpt-4o-mini / claude-3-5-sonnet-latest").Style(s.Width(280))
-				ui.Text(bridge.Tr("agent.providerKey")).Style(agentFormLabel)
-				ui.TextInput(w.provKey).Password(true).Placeholder(bridge.Tr("agent.providerKeyHint")).Style(s.Grow(1))
+			field(bridge.Tr("agent.providerBase"), func() *ui.TextInputElement {
+				return ui.TextInput(w.provBase).Placeholder("https://api.openai.com/v1")
 			})
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			field(bridge.Tr("agent.providerModel"), func() *ui.TextInputElement {
+				return ui.TextInput(w.provModel).Placeholder("gpt-4o-mini")
+			})
+			field(bridge.Tr("agent.providerKey"), func() *ui.TextInputElement {
+				return ui.TextInput(w.provKey).Password(true).Placeholder(bridge.Tr("agent.providerKeyHint"))
+			})
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 				ui.Text(bridge.Tr("agent.providerHint")).Style(agentKeyHint)
 				ui.Box().Style(s.Grow(1))
-				ui.Button(bridge.Tr("agent.test")).OnClick(w.testProvider)
-				ui.PrimaryButton(bridge.Tr("agent.save")).OnClick(w.saveProvider)
+				ui.Button(bridge.Tr("agent.test")).Style(s.Height(24), s.FontSize(11)).OnClick(w.testProvider)
+				ui.PrimaryButton(bridge.Tr("agent.save")).Style(s.Height(24), s.FontSize(11)).OnClick(w.saveProvider)
 			})
 		})
 	}, func() {})
 }
 
-func agentFormRow(label string, input ui.Element) {
-	_ = label
-	_ = input
-}
-
-func (w *agentWindow) sessionBar() {
+func (w *agentPanel) sessionBar() {
 	ui.Row().Style(agentBar).Children(func() {
 		ui.Show(func() bool { return len(w.sessions.Get()) == 0 }, func() {
 			ui.Text(bridge.Tr("agent.noSessions")).Style(welcomeHint)
 			ui.Box().Style(s.Grow(1))
-			ui.Button(bridge.Tr("agent.newChat")).OnClick(w.newSession)
+			ui.Button(bridge.Tr("agent.newChat")).Style(s.Height(24), s.FontSize(11)).OnClick(w.newSession)
 		}, func() {
-			ui.Select(w.sessionName, w.names).Style(s.Width(240)).OnChange(w.selectSession)
-			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().Label(bridge.Tr("agent.rename")).
-				Tooltip(bridge.Tr("agent.rename")).Disabled(func() bool { return w.currentID.Get() == "" }).
-				OnClick(func() {
-					if sess := w.currentSession(); sess != nil {
-						w.rename.Set(sess)
-					}
-				}).Children(func() { ui.Icon(icons.pencil).Style(s.Width(13), s.Height(13)) })
-			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().Label(bridge.Tr("agent.deleteSession")).
-				Tooltip(bridge.Tr("agent.deleteSession")).Disabled(func() bool { return w.currentID.Get() == "" }).
-				OnClick(func() {
-					if sess := w.currentSession(); sess != nil {
-						w.remove.Set(sess)
-					}
-				}).Children(func() { ui.Icon(icons.trash).Style(s.Width(13), s.Height(13)) })
-			ui.Box().Style(s.Grow(1))
-			ui.Box().Style(viewBtn).Disabled(func() bool { return w.currentID.Get() == "" }).
-				OnClick(func() {
-					if sess := w.currentSession(); sess != nil {
-						w.modelEdit.Set(sess)
-					}
-				}).Children(func() {
-				ui.Text(func() string {
-					if name := w.modelName.Get(); name != "" {
-						return name
-					}
-					return bridge.Tr("agent.model")
-				}).Style(s.NoWrap(true), s.MaxWidth(200))
-			})
-			ui.Button(bridge.Tr("agent.newChat")).OnClick(w.newSession)
+			ui.Select(w.sessionName, w.names).Style(s.Grow(1), s.MinWidth(80)).OnChange(w.selectSession)
+			ui.MenuButton("⋯", func(m *ui.Menu) {
+				sess := w.currentSession()
+				if sess == nil {
+					return
+				}
+				m.Item(bridge.Tr("agent.rename")).OnClick(func() { w.rename.Set(sess) })
+				m.Item(bridge.Tr("agent.model")).Subtitle(sess.Model).OnClick(func() { w.modelEdit.Set(sess) })
+				m.Separator()
+				m.Item(bridge.Tr("agent.deleteSession")).Danger().OnClick(func() { w.remove.Set(sess) })
+			}).Style(s.Width(26), s.Height(24), s.FontSize(14))
+			ui.Button(bridge.Tr("agent.newChat")).Style(s.Height(24), s.FontSize(11)).OnClick(w.newSession)
 		})
 	})
 }
 
-func (w *agentWindow) messageRow(m agentMsgView) {
+func (w *agentPanel) messageRow(m agentMsgView) {
 	bg := colorChrome
 	role := bridge.Tr("agent.role")
 	switch m.role {
@@ -418,7 +405,7 @@ func (w *agentWindow) messageRow(m agentMsgView) {
 	})
 }
 
-func (w *agentWindow) liveRow() {
+func (w *agentPanel) liveRow() {
 	ui.Show(func() bool { return w.running.Get() || w.live.Get() != "" }, func() {
 		ui.Column().Style(agentMsgBody, s.Background(colorChrome)).Children(func() {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
@@ -439,7 +426,7 @@ func (w *agentWindow) liveRow() {
 	}, func() {})
 }
 
-func (w *agentWindow) cardsArea() {
+func (w *agentPanel) cardsArea() {
 	ui.Show(func() bool { return len(w.cards.Get()) > 0 }, func() {
 		ui.ScrollView().Style(s.MaxHeight(240), s.NoShrink(true), s.Padding(8, 16), s.Background(colorContent)).Children(func() {
 			ui.Column().Style(s.Gap(8)).Children(func() {
@@ -449,7 +436,7 @@ func (w *agentWindow) cardsArea() {
 	}, func() {})
 }
 
-func (w *agentWindow) cardRow(c agentCard) {
+func (w *agentPanel) cardRow(c agentCard) {
 	ui.Column().Style(agentCardStyle).Children(func() {
 		if c.kind == "plan" {
 			ui.Text(bridge.Tr("agent.plan")).Style(agentCardTitle)
@@ -485,7 +472,7 @@ func (w *agentWindow) cardRow(c agentCard) {
 	})
 }
 
-func (w *agentWindow) txBar() {
+func (w *agentPanel) txBar() {
 	ui.Show(func() bool { return len(w.txStmts.Get()) > 0 }, func() {
 		ui.Row().Style(s.Padding(8, 16), s.Gap(8), s.Align(s.Center), s.Background(colorAccentSoft)).Children(func() {
 			ui.Text(func() string { return tr("agent.txPending", "n", fmt.Sprint(len(w.txStmts.Get()))) }).Style(agentText)
@@ -496,9 +483,9 @@ func (w *agentWindow) txBar() {
 	}, func() {})
 }
 
-func (w *agentWindow) composerBar() {
+func (w *agentPanel) composerBar() {
 	ui.Row().Style(agentComposer).Children(func() {
-		ui.TextArea(w.composer).Lines(2, 5).Style(s.Grow(1), s.MinHeight(56))
+		ui.TextArea(w.composer).Lines(2, 5).OnSubmit(w.send).Style(s.Grow(1), s.MinHeight(56))
 		ui.Column().Style(s.Gap(6), s.Justify(s.End)).Children(func() {
 			ui.PrimaryButton(bridge.Tr("agent.send")).Disabled(func() bool {
 				return w.running.Get() || strings.TrimSpace(w.composer.Get()) == "" || !w.ready.Get()
@@ -510,7 +497,7 @@ func (w *agentWindow) composerBar() {
 	})
 }
 
-func (w *agentWindow) statusBar() {
+func (w *agentPanel) statusBar() {
 	ui.Row().Style(agentStatusBar).Children(func() {
 		ui.Text(func() string { return w.status.Get() }).Style(s.FontSize(11), s.TextColor(colorTextSecondary), s.NoWrap(true))
 		ui.Box().Style(s.Grow(1))
@@ -519,13 +506,12 @@ func (w *agentWindow) statusBar() {
 }
 
 var (
-	agentFormLabel = s.Of(s.Width(78), s.FontSize(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
-	agentKeyHint   = s.Of(s.FontSize(11), s.TextColor(colorTextTertiary), s.NoWrap(true))
+	agentKeyHint = s.Of(s.FontSize(11), s.TextColor(colorTextTertiary), s.NoWrap(true))
 )
 
 // --- data -------------------------------------------------------------------
 
-func (w *agentWindow) loadProviders() {
+func (w *agentPanel) loadProviders() {
 	if w.app.deps.AgentSettings == nil {
 		w.setupOpen.Set(true)
 		return
@@ -564,7 +550,7 @@ func (w *agentWindow) loadProviders() {
 	w.setupOpen.Set(!w.ready.Peek())
 }
 
-func (w *agentWindow) loadSessions(selectID string) {
+func (w *agentPanel) loadSessions(selectID string) {
 	if w.app.deps.Agent == nil {
 		return
 	}
@@ -599,7 +585,7 @@ func (w *agentWindow) loadSessions(selectID string) {
 	w.updateModelName()
 }
 
-func (w *agentWindow) updateModelName() {
+func (w *agentPanel) updateModelName() {
 	if sess := w.currentSession(); sess != nil {
 		w.modelName.Set(sess.Model)
 		return
@@ -607,7 +593,7 @@ func (w *agentWindow) updateModelName() {
 	w.modelName.Set("")
 }
 
-func (w *agentWindow) buildLabels(sessions []storage.AgentSession) []string {
+func (w *agentPanel) buildLabels(sessions []storage.AgentSession) []string {
 	out := make([]string, 0, len(sessions))
 	seen := map[string]bool{}
 	for _, sess := range sessions {
@@ -635,7 +621,7 @@ func shortID(id string) string {
 	return id
 }
 
-func (w *agentWindow) labelOf(sessID string) string {
+func (w *agentPanel) labelOf(sessID string) string {
 	for i, sess := range w.sessions.Peek() {
 		if sess.ID == sessID {
 			names := w.names.Peek()
@@ -647,7 +633,7 @@ func (w *agentWindow) labelOf(sessID string) string {
 	return ""
 }
 
-func (w *agentWindow) selectSession() {
+func (w *agentPanel) selectSession() {
 	label := w.sessionName.Peek()
 	for i, sess := range w.sessions.Peek() {
 		names := w.names.Peek()
@@ -670,7 +656,7 @@ func (w *agentWindow) selectSession() {
 	}
 }
 
-func (w *agentWindow) loadMessages() {
+func (w *agentPanel) loadMessages() {
 	id := w.currentID.Peek()
 	if id == "" || w.app.deps.Agent == nil {
 		w.messages.Set(nil)
@@ -718,7 +704,7 @@ func truncateText(text string, max int) string {
 
 // --- actions ----------------------------------------------------------------
 
-func (w *agentWindow) send() {
+func (w *agentPanel) send() {
 	if w.running.Peek() || w.app.deps.Agent == nil {
 		return
 	}
@@ -768,7 +754,7 @@ func (w *agentWindow) send() {
 	}()
 }
 
-func (w *agentWindow) cancel() {
+func (w *agentPanel) cancel() {
 	if w.app.deps.Agent == nil || w.currentID.Peek() == "" {
 		return
 	}
@@ -776,7 +762,7 @@ func (w *agentWindow) cancel() {
 	w.status.Set(bridge.Tr("agent.canceled"))
 }
 
-func (w *agentWindow) decide(c agentCard, approve bool, scope string) {
+func (w *agentPanel) decide(c agentCard, approve bool, scope string) {
 	if w.app.deps.Agent == nil {
 		return
 	}
@@ -794,7 +780,7 @@ func (w *agentWindow) decide(c agentCard, approve bool, scope string) {
 	w.status.Set(bridge.Tr("agent.ready"))
 }
 
-func (w *agentWindow) removeCard(id string) {
+func (w *agentPanel) removeCard(id string) {
 	cards := w.cards.Peek()
 	out := make([]agentCard, 0, len(cards))
 	for _, c := range cards {
@@ -805,7 +791,7 @@ func (w *agentWindow) removeCard(id string) {
 	w.cards.Set(out)
 }
 
-func (w *agentWindow) newSession() {
+func (w *agentPanel) newSession() {
 	if w.app.deps.Agent == nil {
 		return
 	}
@@ -829,7 +815,7 @@ func (w *agentWindow) newSession() {
 	w.updateModelName()
 }
 
-func (w *agentWindow) tx(commit bool) {
+func (w *agentPanel) tx(commit bool) {
 	if w.app.deps.Agent == nil || w.currentID.Peek() == "" {
 		return
 	}
@@ -848,7 +834,7 @@ func (w *agentWindow) tx(commit bool) {
 	w.loadMessages()
 }
 
-func (w *agentWindow) saveProvider() {
+func (w *agentPanel) saveProvider() {
 	if w.app.deps.AgentSettings == nil {
 		return
 	}
@@ -895,7 +881,7 @@ func (w *agentWindow) saveProvider() {
 	w.status.Set(bridge.Tr("agent.providerSaved"))
 }
 
-func (w *agentWindow) testProvider() {
+func (w *agentPanel) testProvider() {
 	if w.app.deps.AgentSettings == nil || w.providerID == "" {
 		w.status.Set(bridge.Tr("agent.saveFirst"))
 		return
@@ -917,7 +903,7 @@ func (w *agentWindow) testProvider() {
 
 // --- events -----------------------------------------------------------------
 
-func (w *agentWindow) subscribe() {
+func (w *agentPanel) subscribe() {
 	on := func(name string, fn func(map[string]any)) {
 		w.unsub = append(w.unsub, bridge.Subscribe(name, func(data any) {
 			m, ok := data.(map[string]any)
@@ -998,8 +984,7 @@ func (w *agentWindow) subscribe() {
 	})
 }
 
-// post runs fn in the agent window's own UI context.
-func (w *agentWindow) post(fn func()) {
+func (w *agentPanel) post(fn func()) {
 	if w.ctx != nil {
 		w.ctx.Post(fn)
 		return
@@ -1007,7 +992,13 @@ func (w *agentWindow) post(fn func()) {
 	w.app.post(fn)
 }
 
-func (w *agentWindow) unsubscribe() {
+func (w *agentPanel) ensureSubscribed() {
+	if len(w.unsub) == 0 {
+		w.subscribe()
+	}
+}
+
+func (w *agentPanel) unsubscribe() {
 	for _, off := range w.unsub {
 		off()
 	}
@@ -1055,7 +1046,7 @@ func stringsOf(v any) []string {
 var _ = services.AgentDefaults{}
 
 // currentSession is the selected session, or nil.
-func (w *agentWindow) currentSession() *storage.AgentSession {
+func (w *agentPanel) currentSession() *storage.AgentSession {
 	id := w.currentID.Peek()
 	for _, sess := range w.sessions.Peek() {
 		if sess.ID == id {
@@ -1066,11 +1057,11 @@ func (w *agentWindow) currentSession() *storage.AgentSession {
 	return nil
 }
 
-func (w *agentWindow) scrollBottom() {
+func (w *agentPanel) scrollBottom() {
 	w.bottom.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.End, Animation: &ui.Smooth})
 }
 
-func (w *agentWindow) resultRow(r agentResult) {
+func (w *agentPanel) resultRow(r agentResult) {
 	cols := make([]ui.TableColumn, 0, len(r.columns)+1)
 	cols = append(cols, ui.TableColumn{Title: "#", Width: 44, RowHeader: true, Align: s.End})
 	for i, name := range r.columns {
@@ -1101,7 +1092,7 @@ func (w *agentWindow) resultRow(r agentResult) {
 	})
 }
 
-func (w *agentWindow) sessionDialogs() {
+func (w *agentPanel) sessionDialogs() {
 	ui.DialogFor(w.rename, func(sess *storage.AgentSession, panel ui.Element) {
 		panel.Style(s.Width(420))
 		name := ui.NewSignal(sess.Title)

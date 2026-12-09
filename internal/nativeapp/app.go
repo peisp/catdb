@@ -52,8 +52,8 @@ type App struct {
 	editorCtx   *ui.Context
 	settings    *settingsWindow
 	settingsCtx *ui.Context
-	agent       *agentWindow
-	agentCtx    *ui.Context
+	agent       *agentPanel
+	agentOpen   *ui.Signal[bool]
 	// The object tree's state for the selected connection.
 	tree      *treeState
 	treeSplit *ui.Signal[float32]
@@ -109,6 +109,7 @@ func New(deps Deps) *App {
 		collapsed:    ui.NewSignal(false),
 		sidebarWidth: ui.NewSignal[float32](defaultSidebar),
 		themePref:    ui.NewSignal(bridge.CurrentTheme()),
+		agentOpen:    ui.NewSignal(false),
 		tree:         newTreeState(),
 		treeSplit:    ui.NewSignal[float32](260),
 		groupEdit:    ui.NewSignal[*groupEdit](nil),
@@ -263,6 +264,9 @@ func (a *App) refresh() {
 
 // selectConn makes a connection the active one without connecting it.
 func (a *App) selectConn(id string) {
+	if a.agentOpen.Peek() && a.agent != nil && a.agent.connID != id {
+		a.closeAgent()
+	}
 	a.m.sel.Set(id)
 	a.m.connErr.Set("")
 	a.m.server.Set(nil)
