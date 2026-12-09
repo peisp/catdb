@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"testing"
 
 	"catdb/internal/dbdriver"
@@ -243,6 +244,7 @@ type fakeAgent struct {
 	sessions []storage.AgentSession
 	scopes   []string
 	mentions [][]string
+	grants   []string
 	messages map[string][]storage.AgentMessage
 	sent     []string
 	approved []string
@@ -319,6 +321,16 @@ func (f *fakeAgent) DeleteSession(_ context.Context, id string) error {
 		}
 	}
 	f.sessions = out
+	return nil
+}
+
+func (f *fakeAgent) SetGrants(_ context.Context, id string, grants []string) error {
+	f.grants = append(f.grants, id+":"+strings.Join(grants, ","))
+	for i := range f.sessions {
+		if f.sessions[i].ID == id {
+			f.sessions[i].Grants = append([]string(nil), grants...)
+		}
+	}
 	return nil
 }
 

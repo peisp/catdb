@@ -18,7 +18,7 @@ func agentTestWindow(t *testing.T) (*App, *fakeAgent, *agentPanel, *ui.Tester) {
 	})
 	a.selectConn("1")
 	fa := a.deps.Agent.(*fakeAgent)
-	fa.sessions = []storage.AgentSession{{ID: "s1", ConnID: "1", Mode: "ask", Title: "Chat"}}
+	fa.sessions = []storage.AgentSession{{ID: "s1", ConnID: "1", Mode: "ask", Title: "Chat", Grants: []string{"select"}}}
 	fa.messages = map[string][]storage.AgentMessage{
 		"s1": {
 			{ID: "m1", SessionID: "s1", Role: "user", Content: `{"text":"hello"}`},
@@ -232,5 +232,23 @@ func TestAgentScopeSelection(t *testing.T) {
 	}
 	if w.app.deps.Agent.(*fakeAgent).sessions[0].CurrentDB != "analytics" {
 		t.Fatalf("session scope = %+v", fa.sessions[0])
+	}
+}
+
+func TestAgentGrantToggle(t *testing.T) {
+	_, fa, w, _ := agentTestWindow(t)
+	if w.hasGrant("insert") {
+		t.Fatal("insert granted by default")
+	}
+	w.toggleGrant("insert")
+	if !w.hasGrant("insert") {
+		t.Fatal("insert not granted")
+	}
+	if len(fa.grants) != 1 || fa.grants[0] != "s1:select,insert" {
+		t.Fatalf("grants calls = %v", fa.grants)
+	}
+	w.toggleGrant("insert")
+	if w.hasGrant("insert") || len(fa.grants) != 2 {
+		t.Fatalf("insert not revoked: %v", fa.grants)
 	}
 }

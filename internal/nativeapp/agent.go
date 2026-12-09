@@ -379,6 +379,12 @@ func (w *agentPanel) sessionBar() {
 				}
 				m.Item(bridge.Tr("agent.rename")).OnClick(func() { w.rename.Set(sess) })
 				m.Item(bridge.Tr("agent.model")).Subtitle(sess.Model).OnClick(func() { w.modelEdit.Set(sess) })
+				m.Submenu(bridge.Tr("agent.grants"), func(sm *ui.Menu) {
+					for _, g := range agentGrantKeys {
+						g := g
+						sm.Item(bridge.Tr("agent.grant." + g)).Checked(w.hasGrant(g)).OnClick(func() { w.toggleGrant(g) })
+					}
+				})
 				m.Separator()
 				m.Item(bridge.Tr("agent.deleteSession")).Danger().OnClick(func() { w.remove.Set(sess) })
 			}).Style(s.Width(26), s.Height(24), s.FontSize(14))
@@ -767,6 +773,47 @@ func (w *agentPanel) mentionMenu(m *ui.Menu) {
 		name := name
 		m.Item(name).Checked(w.hasMention(name)).OnClick(func() { w.addMention(name) })
 	}
+}
+
+var agentGrantKeys = []string{"insert", "update", "delete", "ddl"}
+
+func (w *agentPanel) hasGrant(name string) bool {
+	sess := w.currentSession()
+	if sess == nil {
+		return false
+	}
+	for _, g := range sess.Grants {
+		if g == name {
+			return true
+		}
+	}
+	return false
+}
+
+// toggleGrant flips one write verb in the session's grant set (gate 3); each
+// statement still needs approval.
+func (w *agentPanel) toggleGrant(name string) {
+	sess := w.currentSession()
+	if sess == nil || w.app.deps.Agent == nil {
+		return
+	}
+	out := make([]string, 0, len(sess.Grants)+1)
+	found := false
+	for _, g := range sess.Grants {
+		if g == name {
+			found = true
+			continue
+		}
+		out = append(out, g)
+	}
+	if !found {
+		out = append(out, name)
+	}
+	if err := w.app.deps.Agent.SetGrants(context.Background(), sess.ID, out); err != nil {
+		w.status.Set(err.Error())
+		return
+	}
+	w.patchSession(sess.ID, func(s *storage.AgentSession) { s.Grants = out })
 }
 
 func (w *agentPanel) hasMention(name string) bool {

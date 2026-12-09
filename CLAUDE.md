@@ -19,11 +19,11 @@
   表 Tab（数据分页浏览、WHERE/ORDER BY 过滤、双击单元格就地编辑、新增 / 删除行、设为 NULL、批量保存/放弃、无唯一键只读、列 / 索引 / 外键 / 表选项结构编辑 + ALTER 预览、建表、CSV/Excel/JSON/SQL 导出、CSV/Excel/JSON/SQL 导入）；
   数据库表总览 Tab（表列表、过滤、双击打开表）；设置窗口（外观 / 语言 / 更新 / 关于）；
   数据工具对话框（传输 / 结构同步 / 数据同步，源与目标可用当前表 Tab 预填）；
-  Agent 右侧面板（主窗口内，不新开窗口；会话重命名删除 / 流式 Markdown / 工具结果表 / 审批与计划 / 事务栏 / 会话模型 / 数据库范围与 @表引用 / Provider 配置，事件经 `agent:*`）。
+  Agent 右侧面板（主窗口内，不新开窗口；会话重命名删除 / 流式 Markdown / 工具结果表 / 审批与计划 / 事务栏 / 会话模型 / 数据库范围 / @表引用 / 写入权限 / Provider 配置，事件经 `agent:*`）。
 - `bridge/`：框架防腐层，取代已删除的 `wailsbridge/`：事件总线、对话框、剪贴板、主题、多语言、Windows 子窗口占位。
 - **系统能力（M7）**：MyGo `plugins/updater` 自动更新（About 下方菜单项）、单实例（`RequestSingleInstanceLock` + `OnSecondInstance`）、`-con` / DBeaver 命令行（`internal/cli` + `internal/launch`）。
 - **AI Agent（M10）**：`main.go` 装配 `agent.Engine`（`llmconfig.Resolve`）+ `AgentService` / `AgentSettingsService`；右侧面板消费 `agent:*` 事件并回写审批 / 计划 / 事务决策。
-- **未迁移**：DBeaver 的 `-newInstance` 等 flag；Agent 的 grants 编辑 / Trace / 逐条审批等打磨项。
+- **未迁移**：DBeaver 的 `-newInstance` 等 flag；Agent 的 Trace 窗口与持久化工具结果表等打磨项。
 - 旧 `frontend/`（Vue）、`build/`（Wails 打包）、`wailsbridge/` 已删除；仓库只保留 Go 原生实现。**新增代码不要再写 Wails。**
 
 ## 技术栈（不要擅自替换）

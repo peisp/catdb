@@ -71,6 +71,7 @@ type agentService interface {
 	DeleteSession(ctx context.Context, sessID string) error
 	SetSessionModel(ctx context.Context, sessID, providerID, model string) error
 	SetNamespace(ctx context.Context, sessID, db, schema string) error
+	SetGrants(ctx context.Context, sessID string, grants []string) error
 }
 
 // agentSettingsService configures the LLM provider from the agent panel.
