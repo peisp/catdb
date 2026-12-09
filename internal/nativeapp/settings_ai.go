@@ -426,13 +426,13 @@ func (ai *settingsAI) section() {
 		ui.Text(bridge.Tr("settings.ai.providers")).Style(settingsTitle)
 		ui.Text(bridge.Tr("settings.ai.providersHint")).Style(settingsHint)
 
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Select(ai.pick, func() []string { return ai.labels.Get() }).
 				Style(s.Grow(1)).
 				OnChange(ai.selectProvider)
-			ui.Button(bridge.Tr("settings.ai.new")).Style(s.Height(24), s.FontSize(11)).
+			ui.Button(bridge.Tr("settings.ai.new")).Style(s.Height(24), fs(11)).
 				OnClick(ai.newProvider)
-			ui.Button(bridge.Tr("settings.ai.delete")).Style(s.Height(24), s.FontSize(11)).
+			ui.Button(bridge.Tr("settings.ai.delete")).Style(s.Height(24), fs(11)).
 				Disabled(func() bool { return ai.currentID == "" }).
 				OnClick(func() { ai.deleting = ai.name.Peek(); ai.deleteAt.Set(true) })
 		})
@@ -446,20 +446,20 @@ func (ai *settingsAI) section() {
 			}
 		})
 		aiRow(bridge.Tr("agent.providerName"), func() {
-			ui.TextInput(ai.name).Style(s.Grow(1), s.Height(24), s.FontSize(12))
+			ui.TextInput(ai.name).Style(s.Grow(1), s.Height(24), fs(12))
 		})
 		aiRow(bridge.Tr("agent.providerBase"), func() {
 			ui.TextInput(ai.base).Placeholder("https://api.openai.com/v1").
-				Style(s.Grow(1), s.Height(24), s.FontSize(12))
+				Style(s.Grow(1), s.Height(24), fs(12))
 		})
 		aiRow(bridge.Tr("agent.providerModel"), func() {
-			ui.TextInput(ai.model).Style(s.Grow(1), s.Height(24), s.FontSize(12))
+			ui.TextInput(ai.model).Style(s.Grow(1), s.Height(24), fs(12))
 		})
 		aiRow(bridge.Tr("agent.providerKey"), func() {
 			ui.TextInput(ai.key).Password(true).Placeholder(bridge.Tr("agent.providerKeyHint")).
-				Style(s.Grow(1), s.Height(24), s.FontSize(12))
+				Style(s.Grow(1), s.Height(24), fs(12))
 		})
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string {
 				if ai.hasKey.Get() {
 					return bridge.Tr("agent.providerSavedKey")
@@ -467,15 +467,15 @@ func (ai *settingsAI) section() {
 				return ""
 			}).Style(agentKeyHint)
 			ui.Box().Style(s.Grow(1))
-			ui.Button(bridge.Tr("agent.test")).Style(s.Height(24), s.FontSize(11)).OnClick(ai.testProvider)
-			ui.PrimaryButton(bridge.Tr("agent.save")).Style(s.Height(24), s.FontSize(11)).OnClick(ai.saveProvider)
+			ui.Button(bridge.Tr("agent.test")).Style(s.Height(24), fs(11)).OnClick(ai.testProvider)
+			ui.PrimaryButton(bridge.Tr("agent.save")).Style(s.Height(24), fs(11)).OnClick(ai.saveProvider)
 		})
 	})
 
 	ui.Column().Style(settingsCard).Children(func() {
 		ui.Text(bridge.Tr("settings.ai.defaults")).Style(settingsTitle)
 		ui.Text(bridge.Tr("settings.ai.defaultsHint")).Style(settingsHint)
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Select(ai.defaultPick, func() []string { return ai.labels.Get() }).
 				Style(s.Grow(1)).
 				OnChange(func() {
@@ -486,40 +486,40 @@ func (ai *settingsAI) section() {
 					}
 				})
 			ui.TextInput(ai.defaultModel).Placeholder(bridge.Tr("agent.providerModel")).
-				Style(s.Width(180), s.Height(24), s.FontSize(12))
-			ui.Button(bridge.Tr("common.save")).Style(s.Height(24), s.FontSize(11)).OnClick(ai.saveDefaults)
+				Style(s.Width(180), s.Height(24), fs(12))
+			ui.Button(bridge.Tr("common.save")).Style(s.Height(24), fs(11)).OnClick(ai.saveDefaults)
 		})
 	})
 
 	ui.Column().Style(settingsCard).Children(func() {
 		ui.Text(bridge.Tr("settings.ai.limits")).Style(settingsTitle)
 		ui.Text(bridge.Tr("settings.ai.limitsHint")).Style(settingsHint)
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Switch(ai.privacy, bridge.Tr("settings.ai.privacy")).Style(s.Grow(1))
 		})
 		aiRow(bridge.Tr("settings.ai.maxIterations"), func() {
-			ui.TextInput(ai.maxIter).Style(s.Width(90), s.Height(24), s.FontSize(12))
+			ui.TextInput(ai.maxIter).Style(s.Width(90), s.Height(24), fs(12))
 		})
 		aiRow(bridge.Tr("settings.ai.stmtTimeout"), func() {
-			ui.TextInput(ai.stmtTimeout).Style(s.Width(90), s.Height(24), s.FontSize(12))
+			ui.TextInput(ai.stmtTimeout).Style(s.Width(90), s.Height(24), fs(12))
 		})
 		aiRow(bridge.Tr("settings.ai.txTimeout"), func() {
-			ui.TextInput(ai.txTimeout).Style(s.Width(90), s.Height(24), s.FontSize(12))
+			ui.TextInput(ai.txTimeout).Style(s.Width(90), s.Height(24), fs(12))
 		})
 		aiRow(bridge.Tr("settings.ai.resultRows"), func() {
-			ui.TextInput(ai.resultRows).Style(s.Width(90), s.Height(24), s.FontSize(12))
+			ui.TextInput(ai.resultRows).Style(s.Width(90), s.Height(24), fs(12))
 		})
 		aiRow(bridge.Tr("settings.ai.tokenBudget"), func() {
-			ui.TextInput(ai.tokenBudget).Style(s.Width(90), s.Height(24), s.FontSize(12))
+			ui.TextInput(ai.tokenBudget).Style(s.Width(90), s.Height(24), fs(12))
 		})
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Switch(ai.compactAuto, bridge.Tr("settings.ai.compactAuto")).Style(s.Grow(1))
 			ui.TextInput(ai.compactThreshold).Placeholder("0.70").
-				Style(s.Width(70), s.Height(24), s.FontSize(12))
+				Style(s.Width(70), s.Height(24), fs(12))
 		})
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string { return ai.status.Get() }).Style(settingsHint, s.Grow(1))
-			ui.Button(bridge.Tr("common.save")).Style(s.Height(24), s.FontSize(11)).OnClick(ai.saveLimits)
+			ui.Button(bridge.Tr("common.save")).Style(s.Height(24), fs(11)).OnClick(ai.saveLimits)
 		})
 	})
 
@@ -527,11 +527,11 @@ func (ai *settingsAI) section() {
 	ai.auditSection()
 
 	ui.DialogFor(ai.deleteAt, func(bool, ui.Element) {
-		ui.Column().Style(s.Width(380), s.Gap(10)).Children(func() {
-			ui.Text(bridge.Tr("settings.ai.deleteTitle")).Style(s.FontSize(15), s.FontWeight(s.Semibold),
+		ui.Column().Style(s.Width(380), gap(10)).Children(func() {
+			ui.Text(bridge.Tr("settings.ai.deleteTitle")).Style(fs(15), s.FontWeight(s.Semibold),
 				s.TextColor(colorTextPrimary))
 			ui.Text(tr("settings.ai.deleteConfirm", "name", ai.deleting)).Style(welcomeHint)
-			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(bridge.Tr("common.cancel")).OnClick(func() { ai.deleteAt.Set(false) })
 				ui.Button(bridge.Tr("common.delete")).Style(s.TextColor(colorDanger)).OnClick(ai.deleteProvider)
 			})
@@ -541,8 +541,8 @@ func (ai *settingsAI) section() {
 
 // aiRow lays out a label and its control.
 func aiRow(label string, build func()) {
-	ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-		ui.Text(label).Style(s.Width(110), s.FontSize(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
+	ui.Row().Style(gap(10), s.Align(s.Center)).Children(func() {
+		ui.Text(label).Style(s.Width(110), fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
 		ui.Row().Style(s.Grow(1)).Children(build)
 	})
 }

@@ -477,11 +477,11 @@ func (a *App) treeMenu(n *treeNode) func(*ui.Menu) {
 // --- view --------------------------------------------------------------------
 
 var (
-	treeHeaderStyle = s.Of(s.Height(28), s.NoShrink(true), s.Padding(0, 8, 0, 10), s.Gap(2), s.Align(s.Center),
+	treeHeaderStyle = s.Of(s.Height(28), s.NoShrink(true), pad(0, 8, 0, 10), gap(2), s.Align(s.Center),
 		s.BorderWidth(1, 1, 0, 0), s.BorderColor(colorSeparator))
-	treeRowStyle = s.Of(s.Height(24), s.Padding(0, 6), s.Gap(6), s.Align(s.Center))
-	treeName     = s.Of(s.FontSize(13), s.TextColor(colorTextPrimary), s.NoWrap(true), s.Grow(1))
-	treeCount    = s.Of(s.FontSize(11), s.TextColor(colorTextTertiary), s.NoWrap(true))
+	treeRowStyle = s.Of(s.Height(24), pad(0, 6), gap(6), s.Align(s.Center))
+	treeName     = s.Of(fs(13), s.TextColor(colorTextPrimary), s.NoWrap(true), s.Grow(1))
+	treeCount    = s.Of(fs(11), s.TextColor(colorTextTertiary), s.NoWrap(true))
 )
 
 func treeIcon(kind treeKind) *ui.SVG {
@@ -544,32 +544,32 @@ func (a *App) objectTree() {
 		})
 
 		ui.Show(func() bool { return t.filterOpen.Get() }, func() {
-			ui.Row().Style(s.Padding(0, 10, 6, 10)).Children(func() {
+			ui.Row().Style(pad(0, 10, 6, 10)).Children(func() {
 				ui.TextInput(t.filter).
 					Placeholder(bridge.Tr("objectTree.filterPlaceholder")).
 					Label(bridge.Tr("objectTree.filterPlaceholder")).
-					Style(s.Grow(1), s.Height(22), s.FontSize(11))
+					Style(s.Grow(1), s.Height(22), fs(11))
 			})
 		}, func() {})
 
 		ui.Show(func() bool { return t.loading.Get() }, func() {
-			ui.Row().Style(s.Padding(8, 10), s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(pad(8, 10), gap(6), s.Align(s.Center)).Children(func() {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
 				ui.Text(bridge.Tr("objectTree.loading")).Style(groupEmpty)
 			})
 		}, func() {
 			ui.Show(func() bool { return t.err.Get() != "" }, func() {
-				ui.Column().Style(s.Padding(8, 10), s.Gap(6)).Children(func() {
+				ui.Column().Style(pad(8, 10), gap(6)).Children(func() {
 					ui.Text(func() string {
 						return tr("objectTree.loadFailed", "error", t.err.Get())
-					}).Style(s.FontSize(11), s.TextColor(colorDanger), s.LineHeight(1.35))
-					ui.Button(bridge.Tr("sidebar.retry")).Style(s.Height(22), s.FontSize(11)).OnClick(a.refreshTree)
+					}).Style(fs(11), s.TextColor(colorDanger), s.LineHeight(1.35))
+					ui.Button(bridge.Tr("sidebar.retry")).Style(s.Height(22), fs(11)).OnClick(a.refreshTree)
 				})
 			}, func() {
 				ui.Show(func() bool {
 					return t.loadedRoots.Get() && len(t.roots.Get()) == 0
 				}, func() {
-					ui.Text(bridge.Tr("objectTree.empty")).Style(s.Padding(8, 10), s.FontSize(11), s.TextColor(colorTextTertiary))
+					ui.Text(bridge.Tr("objectTree.empty")).Style(pad(8, 10), fs(11), s.TextColor(colorTextTertiary))
 				}, func() {
 					ui.Effect(func() {
 						t.open.Keys()
@@ -579,7 +579,7 @@ func (a *App) objectTree() {
 					ui.Show(func() bool {
 						return t.filter.Get() != "" && len(t.visibleRoots()) == 0
 					}, func() {
-						ui.Text(bridge.Tr("objectTree.noMatches")).Style(s.Padding(8, 10), s.FontSize(11),
+						ui.Text(bridge.Tr("objectTree.noMatches")).Style(pad(8, 10), fs(11),
 							s.TextColor(colorTextTertiary))
 					}, func() {})
 					ui.Tree(func() []*treeNode { return t.visibleRoots() },
@@ -601,7 +601,7 @@ func (a *App) treeNodeRow(n *treeNode) {
 	row := ui.Row().Style(treeRowStyle).ContextMenu(a.treeMenu(n))
 	if n.kind == treeEmpty {
 		row.Children(func() {
-			ui.Text(n.label).Style(s.FontSize(11), s.TextColor(colorTextTertiary), s.NoWrap(true))
+			ui.Text(n.label).Style(fs(11), s.TextColor(colorTextTertiary), s.NoWrap(true))
 		})
 		return
 	}

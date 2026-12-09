@@ -13,25 +13,25 @@ import (
 )
 
 var (
-	tabText  = s.Of(s.FontSize(12), s.TextColor(colorTextSecondary), s.NoWrap(true), s.MaxLines(1), s.MaxWidth(150))
+	tabText  = s.Of(fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true), s.MaxLines(1), s.MaxWidth(150))
 	tabClose = s.Of(s.Width(16), s.Height(16), s.Radius(3), s.Align(s.Center), s.Justify(s.Center),
 		s.TextColor(colorTextTertiary), s.Hover(s.Background(colorHoverFill)))
 	dirtyDot = s.Of(s.Width(6), s.Height(6), s.Radius(3), s.Background(colorAccent))
-	queryBar = s.Of(s.Height(36), s.NoShrink(true), s.Padding(0, 8), s.Gap(2), s.Align(s.Center),
+	queryBar = s.Of(s.Height(36), s.NoShrink(true), pad(0, 8), gap(2), s.Align(s.Center),
 		s.Background(colorChrome), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorSeparator))
-	viewBtn = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(24), s.Padding(0, 8), s.Radius(4), s.Gap(5),
+	viewBtn = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(24), pad(0, 8), s.Radius(4), gap(5),
 		s.Background(s.Transparent), s.Hover(s.Background(colorHoverFill)), s.Pressed(s.Background(colorPressedFill)),
-		s.Disabled(s.Opacity(0.4)), s.FontSize(12), s.TextColor(colorTextPrimary))
-	viewStatus   = s.Of(s.FontSize(11), s.TextColor(colorTextSecondary), s.NoWrap(true))
-	resultFooter = s.Of(s.Height(28), s.NoShrink(true), s.Padding(0, 10), s.Gap(8), s.Align(s.Center),
+		s.Disabled(s.Opacity(0.4)), fs(12), s.TextColor(colorTextPrimary))
+	viewStatus   = s.Of(fs(11), s.TextColor(colorTextSecondary), s.NoWrap(true))
+	resultFooter = s.Of(s.Height(28), s.NoShrink(true), pad(0, 10), gap(8), s.Align(s.Center),
 		s.Background(colorChrome), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colorSeparator))
-	resultHintBox = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(8), s.Padding(20))
-	resultHint    = s.Of(s.FontSize(12), s.TextColor(colorTextSecondary), s.LineHeight(1.45), s.MaxWidth(420), s.TextAlign(s.Center))
+	resultHintBox = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), gap(8), pad(20))
+	resultHint    = s.Of(fs(12), s.TextColor(colorTextSecondary), s.LineHeight(1.45), s.MaxWidth(420), s.TextAlign(s.Center))
 	resultError   = s.Of(resultHint, s.TextColor(colorDanger))
-	gridCell      = s.Of(s.FontSize(12), s.Font("monospace"), s.TextColor(colorTextPrimary), s.NoWrap(true))
+	gridCell      = s.Of(fs(12), s.Font("monospace"), s.TextColor(colorTextPrimary), s.NoWrap(true))
 	gridNull      = s.Of(gridCell, s.Italic(true), s.TextColor(colorTextTertiary))
-	gridRowNum    = s.Of(s.FontSize(11), s.Font("monospace"), s.TextColor(colorTextTertiary), s.NoWrap(true))
-	emptyWork     = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(10), s.Padding(24))
+	gridRowNum    = s.Of(fs(11), s.Font("monospace"), s.TextColor(colorTextTertiary), s.NoWrap(true))
+	emptyWork     = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), gap(10), pad(24))
 )
 
 // workspace is the tab strip and the active query tab.
@@ -147,7 +147,7 @@ func (a *App) queryToolbar(t *workspaceTab) {
 		a.viewButton(bridge.Tr("menu.explain"), func() { a.explainQuery(t) })
 		a.viewButton(bridge.Tr("workspace.format"), func() { a.formatQuery(t) })
 		ui.Select(t.nsPick, func() []string { return a.namespaceOptions(t) }).
-			Style(s.Width(150), s.Height(22), s.FontSize(11)).
+			Style(s.Width(150), s.Height(22), fs(11)).
 			Label(bridge.Tr("workspace.namespace")).
 			Disabled(func() bool { return t.txOn.Get() }).
 			OnChange(func() { a.pickNamespace(t) })
@@ -321,7 +321,7 @@ func (a *App) resultFooter(t *workspaceTab) {
 		ui.Text(func() string { return queryStatusText(t) }).Style(viewStatus)
 		ui.Box().Style(s.Grow(1))
 		ui.Show(func() bool { return t.more.Get() }, func() {
-			ui.Button(bridge.Tr("workspace.loadMore")).Style(s.Height(22), s.FontSize(11)).
+			ui.Button(bridge.Tr("workspace.loadMore")).Style(s.Height(22), fs(11)).
 				Disabled(func() bool { return t.fetching.Get() }).
 				OnClick(func() { a.fetchMore(t) })
 		}, func() {})
@@ -362,10 +362,10 @@ func (a *App) tabDialogs() {
 	ui.DialogFor(a.closeTab, func(t *workspaceTab, panel ui.Element) {
 		panel.Style(s.Width(400))
 		close := func() { a.closeTab.Set(nil) }
-		ui.Column().Style(s.Gap(12)).Children(func() {
-			ui.Text(bridge.Tr("workspace.closeTitle")).Style(s.FontSize(15), s.FontWeight(s.Semibold))
+		ui.Column().Style(gap(12)).Children(func() {
+			ui.Text(bridge.Tr("workspace.closeTitle")).Style(fs(15), s.FontWeight(s.Semibold))
 			ui.Text(tr("workspace.closeMessage", "name", t.title.Peek())).Style(welcomeHint)
-			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
 				ui.Button(bridge.Tr("workspace.discard")).Style(s.TextColor(colorDanger)).OnClick(func() {
 					close()
@@ -384,11 +384,11 @@ func (a *App) tabDialogs() {
 		name := ui.NewSignal(initial)
 		close := func() { a.saveSQL.Set(nil) }
 		save := func() { a.saveQueryAs(t, name.Peek()) }
-		ui.Column().Style(s.Gap(12)).Children(func() {
-			ui.Text(bridge.Tr("workspace.saveTitle")).Style(s.FontSize(15), s.FontWeight(s.Semibold))
+		ui.Column().Style(gap(12)).Children(func() {
+			ui.Text(bridge.Tr("workspace.saveTitle")).Style(fs(15), s.FontWeight(s.Semibold))
 			input := ui.TextInput(name).Placeholder(bridge.Tr("workspace.saveName")).OnSubmit(save).Label(bridge.Tr("workspace.saveName"))
 			input.Focus()
-			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
 				ui.PrimaryButton(bridge.Tr("common.save")).Disabled(func() bool {
 					return strings.TrimSpace(name.Get()) == ""

@@ -324,11 +324,11 @@ func (a *App) dbDialogs() {
 		if req.mode == "edit" {
 			okLabel = bridge.Tr("common.save")
 		}
-		ui.Column().Style(s.Gap(10)).Children(func() {
-			ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+		ui.Column().Style(gap(10)).Children(func() {
+			ui.Text(title).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 
-			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-				ui.Text(bridge.Tr("database.name")).Style(s.Width(90), s.FontSize(12),
+			ui.Row().Style(gap(10), s.Align(s.Center)).Children(func() {
+				ui.Text(bridge.Tr("database.name")).Style(s.Width(90), fs(12),
 					s.TextColor(colorTextSecondary), s.NoWrap(true))
 				ui.TextInput(req.name).
 					Placeholder(bridge.Tr("database.namePlaceholder")).
@@ -339,8 +339,8 @@ func (a *App) dbDialogs() {
 
 			for _, f := range req.fields {
 				f := f
-				ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-					ui.Text(f.def.Label).Style(s.Width(90), s.FontSize(12),
+				ui.Row().Style(gap(10), s.Align(s.Center)).Children(func() {
+					ui.Text(f.def.Label).Style(s.Width(90), fs(12),
 						s.TextColor(colorTextSecondary), s.NoWrap(true))
 					ui.Select(f.pick, func() []string { return req.choices(f) }).
 						Disabled(req.mode == "edit" && f.def.FixedOnAlter).
@@ -349,16 +349,16 @@ func (a *App) dbDialogs() {
 				})
 			}
 
-			ui.Text(bridge.Tr("database.preview")).Style(s.FontSize(11), s.TextColor(colorTextSecondary))
+			ui.Text(bridge.Tr("database.preview")).Style(fs(11), s.TextColor(colorTextSecondary))
 			ui.TextArea(req.ddl).ReadOnly(true).Lines(6, 12).
 				Style(ddlText, s.Width(s.Fill), s.MinHeight(120), s.MaxHeight(260))
 
 			ui.Show(func() bool { return req.err.Get() != "" }, func() {
-				ui.Text(func() string { return req.err.Get() }).Style(s.FontSize(11),
+				ui.Text(func() string { return req.err.Get() }).Style(fs(11),
 					s.TextColor(colorDanger), s.LineHeight(1.35))
 			}, func() {})
 
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 				ui.Show(func() bool { return req.busy.Get() }, func() {
 					ui.Spinner().Style(s.Width(12), s.Height(12))
 				}, func() {})

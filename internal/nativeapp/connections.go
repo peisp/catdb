@@ -130,11 +130,11 @@ func (a *App) dialogs() {
 			close()
 			a.refresh()
 		}
-		ui.Column().Style(s.Gap(12)).Children(func() {
-			ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Semibold))
+		ui.Column().Style(gap(12)).Children(func() {
+			ui.Text(title).Style(fs(15), s.FontWeight(s.Semibold))
 			input := ui.TextInput(name).Placeholder(bridge.Tr("group.namePlaceholder")).OnSubmit(save).Label(bridge.Tr("group.nameLabel"))
 			input.Focus()
-			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
 				ui.PrimaryButton(bridge.Tr("common.save")).Disabled(func() bool {
 					return strings.TrimSpace(name.Get()) == ""
@@ -154,10 +154,10 @@ func (a *App) dialogs() {
 			close()
 			a.refresh()
 		}
-		ui.Column().Style(s.Gap(12)).Children(func() {
-			ui.Text(bridge.Tr("group.deleteTitle")).Style(s.FontSize(15), s.FontWeight(s.Semibold))
+		ui.Column().Style(gap(12)).Children(func() {
+			ui.Text(bridge.Tr("group.deleteTitle")).Style(fs(15), s.FontWeight(s.Semibold))
 			ui.Text(tr("group.deleteConfirm", "name", g.Name)).Style(welcomeHint)
-			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
 				ui.Button(bridge.Tr("common.delete")).Style(s.TextColor(colorDanger)).OnClick(remove)
 			})
@@ -181,10 +181,10 @@ func (a *App) dialogs() {
 			close()
 			a.refresh()
 		}
-		ui.Column().Style(s.Gap(12)).Children(func() {
-			ui.Text(bridge.Tr("connection.menu.delete.title")).Style(s.FontSize(15), s.FontWeight(s.Semibold))
+		ui.Column().Style(gap(12)).Children(func() {
+			ui.Text(bridge.Tr("connection.menu.delete.title")).Style(fs(15), s.FontWeight(s.Semibold))
 			ui.Text(tr("connection.menu.delete.confirm", "name", c.Name)).Style(welcomeHint)
-			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
 				ui.Button(bridge.Tr("common.delete")).Style(s.TextColor(colorDanger)).OnClick(remove)
 			})

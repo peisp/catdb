@@ -32,7 +32,7 @@
 - **后端/UI**：Go 1.27+，MyGo **锁定 `v1.0.0-beta.7`**（`go.mod` 与 `go tool mygo` 都钉死，禁止 `@latest`）。原生界面用 `ui` / `style` 包，经 `bridge/` 与 `internal/nativeapp/` 使用。
 - **无前端构建链**：旧 Vue / Vite / Node 工程已删除；native UI 直接由 Go 绘制，没有 TypeScript 绑定。
 - **多语言**：native UI 用 `internal/i18n` 消息目录（Go 侧唯一来源，en-US 基线 + zh-CN）；规约见下方「多语言（i18n）」。
-- **UI 规范**：外观与交互一律以 `DESIGN.md` 为准（MyGo 主题里映射成 catdb 的 token）。控件统一走 MyGo `ui` / `style`。
+- **UI 规范**：不维护自建设计 token，外观一律用 MyGo 的推荐值——默认主题跟随桌面外观/强调色/对比度/字号（`mygo.Theme.SetSource`），颜色只用 `style.Palette`，控件只用 MyGo `ui` / `style`，SQL 编辑器用 `editor.DefaultTheme`。`DESIGN.md` 已退役。
 - **SQL 编辑器**：native 用 `ui/editor`（SQL 高亮，主题在 `internal/nativeapp/query.go`）
 - **自动更新**：MyGo 的 `plugins/updater`（签名更新 / 后台检查），发布配置在 `mygo.json` 的 `updates`；旧 `UpdateService` 不再作为 native 主路径
 - **表格渲染**：native 表格统一用 `ui.Table`（查询结果、表数据、结构列表）
@@ -84,7 +84,7 @@ plugins/
 8. **密码绝不明文落盘**：连接配置（host/port/user/options）存 SQLite，密码只进 keyring。代码评审看到明文密码持久化直接拒绝。
 9. **多窗口并发隔离**：事务/独占操作走会话管理器分离的独立连接并绑定窗口 ID，事务期间该物理连接不被其他窗口借调。不要把未提交事务放在共享连接池上裸跑。
 10. **平台优先级**：只保证 Windows + macOS。Linux 跑 MyGo 的 GTK4 后端但非交付目标，不为它写平台特例。
-11. **UI 规范以 `DESIGN.md` 为唯一来源**：写任何 native UI 前必读 `DESIGN.md`，外观与交互（字体、字号、颜色、布局密度、控件风格、菜单/对话框形态等）一律以它为准，并映射到 `internal/nativeapp/theme.go` 的 MyGo 主题 token；本文件不重复展开。
+11. **UI 外观用 MyGo 的推荐值**：不自建主题色板/字阶/控件样式。外观由 `mygo.Theme.SetSource` 指定（light/dark/system，窗口不调 `SetTheme`），颜色只用 `style.Palette` 的 token（`internal/nativeapp/theme.go` 里的 `color*` 是它们的语义别名），控件与对话框用 MyGo `ui`，SQL 配色用 `editor.DefaultTheme`；尺寸用主题的 `Radius/FontSize/Spacing` 与 `Theme.Space/Rem`（`internal/nativeapp/theme.go` 的 `fs/gap/pad/tracking` 已按主题取值，新样式沿用它，别写裸字号/间距）。`DESIGN.md` 已退役，不新增/不引用自建 token；需要新外观先看 MyGo 的 `docs/ui/`。
 12. **数据库差异只落在两处**：针对特定数据库类型的行为/SQL 方言/quirk，只能写在 ① `dbdriver` 接口层的通用原语（由 `Capabilities`/`Dialect`/可选扩展接口如 `DatabaseRouter` 驱动，例：`NamespacedQuerier`）或 ② 对应驱动插件内部。`core`/`services`/`agent` 等通用层**禁止**出现 `if driver == "mysql"` 式分支或手写方言 SQL——发现通用层缺能力时，先在接口层补通用原语，再让驱动实现契约。目标：新数据库接入只需实现驱动契约，通用层零改动。
 
 ## 多语言（i18n）
@@ -123,5 +123,5 @@ plugins/
 
 - 有不确定的问题就问用户，不要自己猜
 - 接口语义、数据流、设计取舍 → 读 `ARCHITECTURE.md`
-- 任何前端外观/交互怎么做才"像原生" → 读 `DESIGN.md`
+- 任何前端外观/交互怎么做才"像原生" → 用 MyGo 的默认主题与控件，细节读模块源码 `docs/ui/`（`DESIGN.md` 已退役）
 - MyGo API 细节 → 读模块源码 `go list -m -f '{{.Dir}}' github.com/egoist/mygo` 下的 `docs/` 与 `examples/`，**不要凭记忆**（beta 版 API 仍在变）

@@ -65,16 +65,3 @@ func ApplyTheme(pref string) {
 	}
 	Post(func() { fn(CurrentTheme()) })
 }
-
-// WindowBackgroundColor is the pre-paint window background. It mirrors
-// surface-content in DESIGN.md so a dark-mode launch does not flash white.
-func WindowBackgroundColor() string {
-	switch CurrentTheme() {
-	case ThemeDark:
-		return "#1d1d20"
-	case ThemeLight:
-		return "#ffffff"
-	default:
-		return "light-dark(#ffffff, #1d1d20)"
-	}
-}

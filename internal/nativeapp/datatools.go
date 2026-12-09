@@ -136,8 +136,8 @@ func newDataToolState(a *App, req *dataToolRequest) *dataToolState {
 }
 
 func (st *dataToolState) view(panel ui.Element) {
-	ui.Column().Style(s.Gap(12)).Children(func() {
-		ui.Text(bridge.Tr("tools.title")).Style(s.FontSize(16), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+	ui.Column().Style(gap(12)).Children(func() {
+		ui.Text(bridge.Tr("tools.title")).Style(fs(16), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 		if len(st.conns) == 0 {
 			ui.Text(bridge.Tr("tools.noConn")).Style(welcomeHint)
 			ui.Row().Style(s.Justify(s.End)).Children(func() {
@@ -158,19 +158,19 @@ func (st *dataToolState) view(panel ui.Element) {
 			st.resetResults()
 		})
 
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(bridge.Tr("tools.source")).Style(toolLabel)
 			ui.Select(st.srcName, st.names).Style(s.Width(230))
 			ui.Text(bridge.Tr("tools.database")).Style(toolLabel)
 			ui.TextInput(st.srcDB).Placeholder(bridge.Tr("tools.database")).Style(s.Grow(1))
 		})
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(bridge.Tr("tools.target")).Style(toolLabel)
 			ui.Select(st.tgtName, st.names).Style(s.Width(230))
 			ui.Text(bridge.Tr("tools.database")).Style(toolLabel)
 			ui.TextInput(st.tgtDB).Placeholder(bridge.Tr("tools.database")).Style(s.Grow(1))
 		})
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(bridge.Tr("tools.tables")).Style(toolLabel)
 			ui.TextInput(st.tables).Placeholder(func() string {
 				if mode.Get() == toolTransfer {
@@ -181,7 +181,7 @@ func (st *dataToolState) view(panel ui.Element) {
 		})
 
 		ui.Show(func() bool { return mode.Get() == toolTransfer }, func() {
-			ui.Row().Style(s.Gap(14), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(gap(14), s.Align(s.Center)).Children(func() {
 				ui.Checkbox(st.createTable, bridge.Tr("tools.createTable"))
 				ui.Checkbox(st.overwrite, bridge.Tr("tools.overwrite"))
 			})
@@ -193,7 +193,7 @@ func (st *dataToolState) view(panel ui.Element) {
 			ui.Checkbox(st.allowDelete, bridge.Tr("tools.allowDelete"))
 		}, func() {})
 
-		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Justify(s.End)).Children(func() {
+		ui.Row().Style(gap(8), s.Align(s.Center), s.Justify(s.End)).Children(func() {
 			ui.Show(func() bool { return st.busy.Get() }, func() {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
 			}, func() {})
@@ -214,7 +214,7 @@ func (st *dataToolState) view(panel ui.Element) {
 		ui.Text(func() string { return st.status.Get() }).Style(welcomeHint)
 
 		ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
-			ui.Column().Style(s.Gap(8)).Children(func() {
+			ui.Column().Style(gap(8)).Children(func() {
 				ui.Show(func() bool {
 					return mode.Get() == toolTransfer && len(st.transferRows.Get()) > 0
 				}, func() {
@@ -296,7 +296,7 @@ func (st *dataToolState) view(panel ui.Element) {
 	})
 }
 
-var toolLabel = s.Of(s.Width(64), s.FontSize(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
+var toolLabel = s.Of(s.Width(64), fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
 
 func (st *dataToolState) resetResults() {
 	st.transferRows.Set(nil)

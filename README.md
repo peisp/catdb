@@ -81,7 +81,7 @@ plugins/                # MySQL / PostgreSQL / SQLite / DM drivers
 
 ## Docs
 
-- [`DESIGN.md`](DESIGN.md) — native UI design tokens and interaction rules.
+- [`DESIGN.md`](DESIGN.md) — retired: the native UI follows MyGo's themes and palette.
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) — layering and driver contracts (pre-migration parts are
   marked at the top).
 - [`CLAUDE.md`](CLAUDE.md) — repository rules and migration status.

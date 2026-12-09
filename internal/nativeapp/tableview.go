@@ -14,17 +14,17 @@ import (
 )
 
 var (
-	filterBar = s.Of(s.Height(34), s.NoShrink(true), s.Padding(0, 8), s.Gap(6), s.Align(s.Center),
+	filterBar = s.Of(s.Height(34), s.NoShrink(true), pad(0, 8), gap(6), s.Align(s.Center),
 		s.Background(colorContent), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorSeparator))
-	readOnlyBar = s.Of(s.Height(28), s.NoShrink(true), s.Padding(0, 10), s.Gap(6), s.Align(s.Center),
+	readOnlyBar = s.Of(s.Height(28), s.NoShrink(true), pad(0, 10), gap(6), s.Align(s.Center),
 		s.Background(colorAccentSoft))
-	readOnlyText  = s.Of(s.FontSize(11), s.TextColor(colorTextPrimary), s.NoWrap(true))
-	gridEditInput = s.Of(s.FontSize(12), s.Font("monospace"), s.Width(s.Fill), s.Height(22),
-		s.Padding(0, 2), s.MinHeight(22))
-	sectionTitle = s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
-	sectionBox   = s.Of(s.Padding(10), s.Radius(6), s.BorderWidth(1), s.BorderColor(colorSeparator), s.Background(colorChrome))
-	ddlText      = s.Of(s.FontSize(12), s.Font("monospace"), s.TextColor(colorTextPrimary))
-	structEmpty  = s.Of(s.FontSize(12), s.TextColor(colorTextTertiary))
+	readOnlyText  = s.Of(fs(11), s.TextColor(colorTextPrimary), s.NoWrap(true))
+	gridEditInput = s.Of(fs(12), s.Font("monospace"), s.Width(s.Fill), s.Height(22),
+		pad(0, 2), s.MinHeight(22))
+	sectionTitle = s.Of(fs(13), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+	sectionBox   = s.Of(pad(10), s.Radius(6), s.BorderWidth(1), s.BorderColor(colorSeparator), s.Background(colorChrome))
+	ddlText      = s.Of(fs(12), s.Font("monospace"), s.TextColor(colorTextPrimary))
+	structEmpty  = s.Of(fs(12), s.TextColor(colorTextTertiary))
 )
 
 // tablePane is one table tab: its view bar, then the data or structure pane.
@@ -112,7 +112,7 @@ func (a *App) tableViewBar(t *tableState) {
 					return tr("table.saveChangesN", "n", strconv.Itoa(n))
 				}
 				return bridge.Tr("table.saveChanges")
-			}).Style(s.Height(24), s.FontSize(12), s.Padding(0, 10)).Disabled(func() bool {
+			}).Style(s.Height(24), fs(12), pad(0, 10)).Disabled(func() bool {
 				return t.applying.Get() || t.pendingCount() == 0
 			}).OnClick(func() { a.saveTableChanges(t) })
 			ui.Show(func() bool { return t.pendingCount() > 0 }, func() {
@@ -157,7 +157,7 @@ func (a *App) tableViewBar(t *tableState) {
 				m.Item(bridge.Tr("table.truncateTable")).OnClick(func() { a.askTruncateTable(t) })
 				m.Separator()
 				m.Item(bridge.Tr("table.dropTable")).Danger().OnClick(func() { a.askDropTable(t) })
-			}).Style(s.Width(26), s.Height(24), s.FontSize(12))
+			}).Style(s.Width(26), s.Height(24), fs(12))
 		})
 	})
 }
@@ -167,7 +167,7 @@ func (a *App) createTableBar(t *tableState) {
 		ui.Text(bridge.Tr("structure.newTable")).Style(sectionTitle)
 		ui.TextInput(t.name).Placeholder(bridge.Tr("structure.tableName")).
 			Label(bridge.Tr("structure.tableName")).
-			Style(s.Width(240), s.Height(24), s.FontSize(12))
+			Style(s.Width(240), s.Height(24), fs(12))
 		ui.Box().Style(s.Grow(1))
 		ui.Show(func() bool { return t.planning.Get() || t.altering.Get() }, func() {
 			ui.Spinner().Style(s.Width(12), s.Height(12))
@@ -182,10 +182,10 @@ func (a *App) tableDataPane(t *tableState) {
 		ui.Row().Style(filterBar).Children(func() {
 			ui.TextInput(t.where).Placeholder(bridge.Tr("table.filterWhere")).
 				OnSubmit(func() { a.tableApplyFilter(t) }).
-				Style(s.Grow(1), s.Height(24), s.FontSize(12))
+				Style(s.Grow(1), s.Height(24), fs(12))
 			ui.TextInput(t.orderBy).Placeholder(bridge.Tr("table.filterOrder")).
 				OnSubmit(func() { a.tableApplyFilter(t) }).
-				Style(s.Grow(1), s.Height(24), s.FontSize(12))
+				Style(s.Grow(1), s.Height(24), fs(12))
 			ui.Box().Style(viewBtn).Disabled(func() bool { return t.pendingCount() > 0 }).
 				OnClick(func() { a.tableApplyFilter(t) }).Children(func() {
 				ui.Text(bridge.Tr("table.filterApply")).Style(s.NoWrap(true))
@@ -372,7 +372,7 @@ func cellValueOf(cell *tableCell, v any) any {
 func (a *App) tableFooter(t *tableState) {
 	sizes := []string{"200", "500", "1000"}
 	ui.Row().Style(resultFooter).Children(func() {
-		ui.Select(t.sizeName, sizes).Style(s.Width(84), s.Height(22), s.FontSize(11)).
+		ui.Select(t.sizeName, sizes).Style(s.Width(84), s.Height(22), fs(11)).
 			Disabled(func() bool { return t.pendingCount() > 0 }).
 			OnChange(func() { a.tableSizeChanged(t) })
 		ui.Box().Style(iconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
@@ -429,7 +429,7 @@ func (a *App) tableStructurePane(t *tableState) {
 				a.structureEditor(t)
 			}, func() {
 				ui.ScrollView().Style(s.Grow(1)).Children(func() {
-					ui.Column().Style(s.Padding(16), s.Gap(16)).Children(func() {
+					ui.Column().Style(pad(16), gap(16)).Children(func() {
 						a.ddlSection(t)
 						summary := t.structure.Peek()
 						if summary != nil {
@@ -446,8 +446,8 @@ func (a *App) tableStructurePane(t *tableState) {
 }
 
 func (a *App) ddlSection(t *tableState) {
-	ui.Column().Style(s.Gap(6)).Children(func() {
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+	ui.Column().Style(gap(6)).Children(func() {
+		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(bridge.Tr("structure.ddl")).Style(sectionTitle)
 			ui.Box().Style(s.Grow(1))
 			a.viewButton(bridge.Tr("structure.copyDdl"), func() {
@@ -468,14 +468,14 @@ func (a *App) optionsSection(summary services.TableSummary) {
 	if len(summary.Options) == 0 && summary.Comment == "" {
 		return
 	}
-	ui.Column().Style(s.Gap(6)).Children(func() {
+	ui.Column().Style(gap(6)).Children(func() {
 		ui.Text(bridge.Tr("structure.options")).Style(sectionTitle)
 		col := func(label, value string) {
 			if value == "" {
 				return
 			}
-			ui.Row().Style(s.Gap(10)).Children(func() {
-				ui.Text(label).Style(s.Width(90), s.FontSize(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
+			ui.Row().Style(gap(10)).Children(func() {
+				ui.Text(label).Style(s.Width(90), fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
 				ui.Text(value).Style(gridCell).Selectable()
 			})
 		}
@@ -487,7 +487,7 @@ func (a *App) optionsSection(summary services.TableSummary) {
 }
 
 func (a *App) columnsSection(summary services.TableSummary) {
-	ui.Column().Style(s.Gap(6)).Children(func() {
+	ui.Column().Style(gap(6)).Children(func() {
 		ui.Text(bridge.Tr("structure.columns")).Style(sectionTitle)
 		cols := []ui.TableColumn{
 			{Title: bridge.Tr("structure.name"), ID: "name", Width: 180, MinWidth: 80},
@@ -524,7 +524,7 @@ func (a *App) columnsSection(summary services.TableSummary) {
 }
 
 func (a *App) indexesSection(summary services.TableSummary) {
-	ui.Column().Style(s.Gap(6)).Children(func() {
+	ui.Column().Style(gap(6)).Children(func() {
 		ui.Text(bridge.Tr("structure.indexes")).Style(sectionTitle)
 		if len(summary.Indexes) == 0 {
 			ui.Text(bridge.Tr("structure.empty")).Style(structEmpty)
@@ -556,7 +556,7 @@ func (a *App) indexesSection(summary services.TableSummary) {
 }
 
 func (a *App) foreignKeysSection(summary services.TableSummary) {
-	ui.Column().Style(s.Gap(6)).Children(func() {
+	ui.Column().Style(gap(6)).Children(func() {
 		ui.Text(bridge.Tr("structure.foreignKeys")).Style(sectionTitle)
 		if len(summary.ForeignKeys) == 0 {
 			ui.Text(bridge.Tr("structure.empty")).Style(structEmpty)

@@ -201,16 +201,16 @@ func (ai *settingsAI) auditSection() {
 		ui.Text(bridge.Tr("agent.settings.audit.title")).Style(settingsTitle)
 		ui.Text(bridge.Tr("agent.settings.audit.hint")).Style(settingsHint)
 
-		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(gap(6), s.Align(s.Center)).Children(func() {
 			ui.Select(ai.auditPick, func() []string { return ai.auditConnLabels() }).
-				Style(s.Width(180), s.Height(24), s.FontSize(11)).
+				Style(s.Width(180), s.Height(24), fs(11)).
 				Label(bridge.Tr("agent.settings.audit.filterAllConns")).
 				OnChange(ai.pickAuditConn)
-			ui.Button(bridge.Tr("agent.settings.audit.refresh")).Style(s.Height(24), s.FontSize(11)).
+			ui.Button(bridge.Tr("agent.settings.audit.refresh")).Style(s.Height(24), fs(11)).
 				OnClick(func() { ai.loadAudit(ai.auditPage) })
-			ui.Button(bridge.Tr("agent.settings.audit.exportJson")).Style(s.Height(24), s.FontSize(11)).
+			ui.Button(bridge.Tr("agent.settings.audit.exportJson")).Style(s.Height(24), fs(11)).
 				OnClick(func() { ai.exportAudit("json") })
-			ui.Button(bridge.Tr("agent.settings.audit.exportCsv")).Style(s.Height(24), s.FontSize(11)).
+			ui.Button(bridge.Tr("agent.settings.audit.exportCsv")).Style(s.Height(24), fs(11)).
 				OnClick(func() { ai.exportAudit("csv") })
 		})
 
@@ -237,37 +237,37 @@ func (ai *settingsAI) auditSection() {
 					if col == 1 {
 						text = ai.connName(e.ConnID)
 					}
-					ui.Text(text).Style(s.FontSize(11), s.Font("monospace"), s.NoWrap(true)).
+					ui.Text(text).Style(fs(11), s.Font("monospace"), s.NoWrap(true)).
 						Tooltip(e.SQL)
 				}).RowHeight(24).
 				Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
 		})
 
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button(bridge.Tr("agent.settings.audit.prev")).Style(s.Height(22), s.FontSize(11)).
+		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+			ui.Button(bridge.Tr("agent.settings.audit.prev")).Style(s.Height(22), fs(11)).
 				Disabled(func() bool { return ai.auditPage == 0 }).
 				OnClick(func() { ai.loadAudit(ai.auditPage - 1) })
 			ui.Text(func() string {
 				return tr("agent.settings.audit.page", "n", strconv.Itoa(ai.auditPage+1))
 			}).Style(settingsHint)
-			ui.Button(bridge.Tr("agent.settings.audit.next")).Style(s.Height(22), s.FontSize(11)).
+			ui.Button(bridge.Tr("agent.settings.audit.next")).Style(s.Height(22), fs(11)).
 				Disabled(func() bool { return !ai.auditHasMore.Get() }).
 				OnClick(func() { ai.loadAudit(ai.auditPage + 1) })
 			ui.Box().Style(s.Grow(1))
 			ui.Text(bridge.Tr("agent.settings.audit.keepDays")).Style(settingsHint)
-			ui.TextInput(ai.retention).Style(s.Width(46), s.Height(22), s.FontSize(11))
-			ui.Button(bridge.Tr("agent.settings.audit.clear")).Style(s.Height(22), s.FontSize(11)).
+			ui.TextInput(ai.retention).Style(s.Width(46), s.Height(22), fs(11))
+			ui.Button(bridge.Tr("agent.settings.audit.clear")).Style(s.Height(22), fs(11)).
 				OnClick(func() { ai.clearAt.Set(true) })
 		})
 		ui.Text(func() string { return ai.auditStatus.Get() }).Style(settingsHint)
 	})
 
 	ui.DialogFor(ai.clearAt, func(bool, ui.Element) {
-		ui.Column().Style(s.Width(420), s.Gap(10)).Children(func() {
-			ui.Text(bridge.Tr("agent.settings.audit.clearConfirmTitle")).Style(s.FontSize(15),
+		ui.Column().Style(s.Width(420), gap(10)).Children(func() {
+			ui.Text(bridge.Tr("agent.settings.audit.clearConfirmTitle")).Style(fs(15),
 				s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 			ui.Text(tr("agent.settings.audit.clearConfirm", "days", ai.retention.Peek())).Style(welcomeHint)
-			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(bridge.Tr("common.cancel")).OnClick(func() { ai.clearAt.Set(false) })
 				ui.Button(bridge.Tr("agent.settings.audit.clear")).Style(s.TextColor(colorDanger)).
 					OnClick(ai.clearAudit)
@@ -375,7 +375,7 @@ func (ai *settingsAI) pricingSection() {
 	ui.Column().Style(settingsCard).Children(func() {
 		ui.Text(bridge.Tr("agent.settings.pricing.title")).Style(settingsTitle)
 		ui.Text(bridge.Tr("agent.settings.pricing.hint")).Style(settingsHint)
-		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(gap(6), s.Align(s.Center)).Children(func() {
 			ui.Text(bridge.Tr("agent.settings.pricing.model")).Style(priceCol)
 			ui.Text(bridge.Tr("agent.settings.pricing.input")).Style(priceNum)
 			ui.Text(bridge.Tr("agent.settings.pricing.output")).Style(priceNum)
@@ -383,12 +383,12 @@ func (ai *settingsAI) pricingSection() {
 			ui.Text(bridge.Tr("agent.settings.pricing.perMillion")).Style(settingsHint)
 		})
 		ui.For(ai.pricing, func(r *pricingRow) string { return r.key }, func(r *pricingRow) {
-			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(gap(6), s.Align(s.Center)).Children(func() {
 				ui.TextInput(r.model).Placeholder(bridge.Tr("agent.settings.pricing.modelPlaceholder")).
-					Style(priceCol, s.Height(24), s.FontSize(11))
-				ui.TextInput(r.input).Style(priceNum, s.Height(24), s.FontSize(11))
-				ui.TextInput(r.output).Style(priceNum, s.Height(24), s.FontSize(11))
-				ui.TextInput(r.cache).Style(priceNum, s.Height(24), s.FontSize(11))
+					Style(priceCol, s.Height(24), fs(11))
+				ui.TextInput(r.input).Style(priceNum, s.Height(24), fs(11))
+				ui.TextInput(r.output).Style(priceNum, s.Height(24), fs(11))
+				ui.TextInput(r.cache).Style(priceNum, s.Height(24), fs(11))
 				ui.Box().Style(iconButton, s.Width(20), s.Height(20)).Role(ui.RoleButton).Focusable().
 					Label(bridge.Tr("agent.settings.pricing.remove")).
 					OnClick(func() { ai.removePricingRow(r) }).Children(func() {
@@ -396,14 +396,14 @@ func (ai *settingsAI) pricingSection() {
 				})
 			})
 		})
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Show(func() bool { return len(ai.pricing.Get()) == 0 }, func() {
 				ui.Text(bridge.Tr("agent.settings.pricing.empty")).Style(settingsHint)
 			}, func() {})
 			ui.Box().Style(s.Grow(1))
-			ui.Button(bridge.Tr("agent.settings.pricing.addRow")).Style(s.Height(24), s.FontSize(11)).
+			ui.Button(bridge.Tr("agent.settings.pricing.addRow")).Style(s.Height(24), fs(11)).
 				OnClick(ai.addPricingRow)
-			ui.Button(bridge.Tr("common.save")).Style(s.Height(24), s.FontSize(11)).
+			ui.Button(bridge.Tr("common.save")).Style(s.Height(24), fs(11)).
 				OnClick(ai.savePricing)
 		})
 	})

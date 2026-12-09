@@ -13,10 +13,10 @@ import (
 )
 
 var (
-	settingsRoot  = s.Of(s.Width(s.Fill), s.Padding(20), s.Gap(18), s.Background(colorContent))
-	settingsTitle = s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
-	settingsHint  = s.Of(s.FontSize(11), s.TextColor(colorTextSecondary), s.LineHeight(1.35))
-	settingsCard  = s.Of(s.Gap(10), s.Padding(14), s.Radius(8), s.BorderWidth(1), s.BorderColor(colorSeparator),
+	settingsRoot  = s.Of(s.Width(s.Fill), pad(20), gap(18), s.Background(colorContent))
+	settingsTitle = s.Of(fs(13), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+	settingsHint  = s.Of(fs(11), s.TextColor(colorTextSecondary), s.LineHeight(1.35))
+	settingsCard  = s.Of(gap(10), pad(14), s.Radius(8), s.BorderWidth(1), s.BorderColor(colorSeparator),
 		s.Background(colorChrome))
 )
 
@@ -98,26 +98,25 @@ func (sw *settingsWindow) open() {
 		Height:    620,
 		MinWidth:  460,
 		MinHeight: 460,
-		Parent:    bridge.MainWindow(),
-		StateKey:  "settings-window",
-		Content:   ui.View(sw.view),
+		// Independent of the main window: as a MyGo child window it would
+		// be ordered above the main window again whenever that one came in
+		// front, so a click on the main window could not bring it forward.
+		StateKey: "settings-window",
+		Content:  ui.View(sw.view),
 	})
 	sw.win.OnClosed(func() {
 		sw.app.settings = nil
-		sw.app.settingsCtx = nil
 	})
 }
 
 func (sw *settingsWindow) view() {
 	c := ui.Current()
 	sw.ctx = c
-	sw.app.settingsCtx = c
-	sw.app.paintThemeOn(c, bridge.CurrentTheme())
 	c.Root().Style(s.Background(colorContent))
 
 	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(settingsRoot).Children(func() {
-			ui.Text(bridge.Tr("settings.title")).Style(s.FontSize(18), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+			ui.Text(bridge.Tr("settings.title")).Style(fs(18), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 
 			ui.Column().Style(settingsCard).Children(func() {
 				ui.Text(bridge.Tr("settings.appearance")).Style(settingsTitle)
@@ -163,7 +162,7 @@ func (sw *settingsWindow) view() {
 			ui.Column().Style(settingsCard).Children(func() {
 				ui.Text(bridge.Tr("settings.updates")).Style(settingsTitle)
 				ui.Text(bridge.Tr("settings.updatesHint")).Style(settingsHint)
-				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 					ui.Button(bridge.Tr("settings.checkUpdates")).OnClick(func() {
 						updater.CheckForUpdates()
 					})
@@ -180,14 +179,14 @@ func (sw *settingsWindow) view() {
 					version = "dev"
 				}
 				ui.Text("catdb " + version).Style(settingsHint)
-				ui.Box().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4)).
+				ui.Box().Style(s.Direction(s.Horizontal), s.Align(s.Center), gap(4)).
 					Role(ui.RoleButton).Focusable().Label("GitHub").OnClick(func() {
 					if err := bridge.OpenURL(repoURL); err != nil {
 						log.Printf("settings: open repo: %v", err)
 					}
 				}).Children(func() {
 					ui.Icon(icons.github).Style(s.Width(14), s.Height(14))
-					ui.Text("GitHub").Style(s.FontSize(11), s.TextColor(colorAccent))
+					ui.Text("GitHub").Style(fs(11), s.TextColor(colorAccent))
 				})
 			})
 		})

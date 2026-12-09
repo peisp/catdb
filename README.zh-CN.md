@@ -76,7 +76,7 @@ plugins/                # MySQL / PostgreSQL / SQLite / DM 驱动
 
 ## 文档
 
-- [`DESIGN.md`](DESIGN.md) — 原生 UI 设计 token 与交互规范。
+- [`DESIGN.md`](DESIGN.md) — 已退役：原生 UI 改用 MyGo 的主题与 palette。
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) — 分层与驱动契约（顶部标注了迁移前的部分）。
 - [`CLAUDE.md`](CLAUDE.md) — 仓库规约与迁移状态。
 

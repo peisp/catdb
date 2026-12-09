@@ -14,20 +14,20 @@ var (
 	rootBox = s.Of(s.Width(s.Fill), s.Height(s.Fill))
 	rootRow = s.Of(s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
 
-	// Sidebar (DESIGN.md: 24px rows, 11px section labels, 1px separator on its
-	// right). Over the window material it draws no background.
+	// Sidebar: 24px rows, 11px section labels, a 1px separator on its right.
+	// Over the window material it draws no background.
 	sidebarColumn = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical),
 		s.BorderWidth(0, 1, 0, 0), s.BorderColor(colorSeparator))
-	sidebarHeader   = s.Of(s.Height(28), s.NoShrink(true), s.Padding(0, 8, 0, 10), s.Gap(2), s.Align(s.Center))
-	sidebarTitle    = s.Of(s.FontSize(11), s.LetterSpacing(0.5), s.TextColor(colorTextSecondary), s.Opacity(0.75), s.NoWrap(true), s.Grow(1))
-	groupHeader     = s.Of(s.Padding(6, 10, 2, 10), s.Gap(2))
-	groupLabelStyle = s.Of(s.FontSize(11), s.TextColor(colorTextSecondary), s.Opacity(0.75), s.NoWrap(true))
-	groupEmpty      = s.Of(s.FontSize(11), s.TextColor(colorTextTertiary), s.PaddingLeft(12), s.NoWrap(true))
+	sidebarHeader   = s.Of(s.Height(28), s.NoShrink(true), pad(0, 8, 0, 10), gap(2), s.Align(s.Center))
+	sidebarTitle    = s.Of(fs(11), tracking(0.5), s.TextColor(colorTextSecondary), s.Opacity(0.75), s.NoWrap(true), s.Grow(1))
+	groupHeader     = s.Of(pad(6, 10, 2, 10), gap(2))
+	groupLabelStyle = s.Of(fs(11), s.TextColor(colorTextSecondary), s.Opacity(0.75), s.NoWrap(true))
+	groupEmpty      = s.Of(fs(11), s.TextColor(colorTextTertiary), s.PaddingLeft(space(12)), s.NoWrap(true))
 	// No hover layer: a state style would replace the chosen row's accent fill
 	// (Finder's source lists do not highlight rows on hover either).
-	connRow    = s.Of(s.Height(24), s.Padding(0, 10, 0, 10), s.Gap(6), s.Radius(6), s.Align(s.Center))
-	connName   = s.Of(s.FontSize(13), s.TextColor(colorTextPrimary), s.NoWrap(true), s.Grow(1))
-	connDriver = s.Of(s.FontSize(10), s.TextColor(colorTextTertiary), s.NoWrap(true))
+	connRow    = s.Of(s.Height(24), pad(0, 10, 0, 10), gap(6), s.Radius(6), s.Align(s.Center))
+	connName   = s.Of(fs(13), s.TextColor(colorTextPrimary), s.NoWrap(true), s.Grow(1))
+	connDriver = s.Of(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true))
 	liveDot    = s.Of(s.Width(6), s.Height(6), s.Radius(3))
 
 	iconButton = s.Of(s.Width(24), s.Height(24), s.Radius(6), s.Align(s.Center), s.Justify(s.Center),
@@ -36,11 +36,11 @@ var (
 
 	// Main pane.
 	mainColumn = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical), s.Background(colorContent))
-	toolbar    = s.Of(s.Height(toolbarHeight), s.NoShrink(true), s.Align(s.Center), s.Gap(2), s.Background(colorChrome),
+	toolbar    = s.Of(s.Height(toolbarHeight), s.NoShrink(true), s.Align(s.Center), gap(2), s.Background(colorChrome),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorSeparator))
-	toolbarBtn = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(24), s.Padding(0, 10), s.Radius(6), s.Gap(5),
+	toolbarBtn = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(24), pad(0, 10), s.Radius(6), gap(5),
 		s.Background(s.Transparent), s.Hover(s.Background(colorHoverFill)), s.Pressed(s.Background(colorPressedFill)),
-		s.Disabled(s.Opacity(0.4)), s.FontSize(12), s.TextColor(colorTextPrimary))
+		s.Disabled(s.Opacity(0.4)), fs(12), s.TextColor(colorTextPrimary))
 	toolbarIcon  = s.Of(s.Width(14), s.Height(14))
 	toolbarSpace = s.Grow(1)
 
@@ -48,19 +48,20 @@ var (
 	// surface (its bottom border covers the strip's hairline).
 	tabStrip = s.Of(s.Height(tabStripHeight), s.NoShrink(true), s.Align(s.Center), s.Background(colorChrome),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorSeparator))
-	tabBase   = s.Of(s.Height(tabStripHeight), s.MinWidth(90), s.Padding(0, 10), s.Gap(5), s.Align(s.Center))
-	tabActive = s.Of(tabBase, s.Background(colorContent), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorContent))
-	tabLabel  = s.Of(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary), s.NoWrap(true))
+	tabBase = s.Of(s.Height(tabStripHeight), s.MinWidth(90), pad(0, 10), gap(5), s.Align(s.Center))
+	// Only what the chosen tab adds to tabBase: s.When takes constants alone.
+	tabActive = s.Of(s.Background(colorContent), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorContent))
+	tabLabel  = s.Of(fs(12), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary), s.NoWrap(true))
 	tabIcon   = s.Of(s.Width(13), s.Height(13), s.TextColor(colorTextSecondary))
 
-	welcomeBox  = s.Of(s.Grow(1), s.Padding(16, 20), s.Gap(10), s.MaxWidth(520), s.Align(s.Start))
-	welcomeHint = s.Of(s.FontSize(12), s.TextColor(colorTextSecondary), s.LineHeight(1.5))
-	detailTitle = s.Of(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+	welcomeBox  = s.Of(s.Grow(1), pad(16, 20), gap(10), s.MaxWidth(520), s.Align(s.Start))
+	welcomeHint = s.Of(fs(12), s.TextColor(colorTextSecondary), s.LineHeight(1.5))
+	detailTitle = s.Of(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 
-	statusBar = s.Of(s.Height(statusHeight), s.NoShrink(true), s.Padding(0, 18), s.Gap(8), s.Align(s.Center),
+	statusBar = s.Of(s.Height(statusHeight), s.NoShrink(true), pad(0, 18), gap(8), s.Align(s.Center),
 		s.Background(colorChrome), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colorSeparator))
-	statusText = s.Of(s.FontSize(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
-	statusMono = s.Of(s.FontSize(12), s.Font("monospace"), s.TextColor(colorTextSecondary), s.NoWrap(true))
+	statusText = s.Of(fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
+	statusMono = s.Of(fs(12), s.Font("monospace"), s.TextColor(colorTextSecondary), s.NoWrap(true))
 	statusSep  = s.Of(s.Width(1), s.Height(12), s.Background(colorSeparator), s.NoShrink(true))
 )
 
@@ -68,7 +69,6 @@ var (
 func (a *App) view() {
 	c := ui.Current()
 	a.ctx = c
-	a.paintTheme(bridge.CurrentTheme())
 
 	vibrant := c.Vibrancy()
 	bar := c.TitleBar()
@@ -122,12 +122,12 @@ func (a *App) sidebarToggle(bar ui.Reader[ui.TitleBar]) {
 			s.Top(10),
 			s.Width(35), s.Height(35), s.Radius(999),
 			s.Align(s.Center), s.Justify(s.Center),
-			s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.60), s.RGBA(255, 255, 255, 0.10))),
+			// A control face of the theme, over the sidebar's material.
+			s.Background(s.Palette.Surface),
 			s.BorderWidth(1),
 			s.BorderColor(colorSeparator),
-			s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, 0.10)}),
 			s.TextColor(colorTextSecondary),
-			s.Hover(s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.80), s.RGBA(255, 255, 255, 0.16)))),
+			s.Hover(s.Background(s.Palette.SurfaceHover)),
 		)
 	})).Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).OnClick(a.toggleSidebar).Children(func() {
 		ui.Icon(icons.sidebar).Style(s.Dynamic(func() s.Attr {
@@ -147,9 +147,9 @@ func (a *App) sidebar(vibrant ui.Reader[bool], active ui.Reader[bool]) {
 		}
 		return s.Of(sidebarColumn, s.Background(colorSidebar))
 	})).Children(func() {
-		// Room for the traffic lights and the floating toggle (DESIGN.md: the
-		// sidebar content starts below the title bar band, not below the
-		// whole toolbar).
+		// Room for the traffic lights and the floating toggle: the sidebar
+		// content starts below the title bar band, not below the whole
+		// toolbar.
 		ui.Box().Style(s.Height(36), s.NoShrink(true)).DragWindow()
 
 		ui.Row().Style(sidebarHeader).DragWindow().Children(func() {
@@ -175,11 +175,11 @@ func (a *App) sidebar(vibrant ui.Reader[bool], active ui.Reader[bool]) {
 		})
 
 		ui.Show(func() bool { return a.m.loadErr.Get() != "" }, func() {
-			ui.Column().Style(s.Padding(8, 10), s.Gap(6)).Children(func() {
+			ui.Column().Style(pad(8, 10), gap(6)).Children(func() {
 				ui.Text(func() string {
 					return tr("sidebar.loadFailed", "error", a.m.loadErr.Get())
-				}).Style(s.FontSize(11), s.TextColor(colorDanger), s.LineHeight(1.35))
-				ui.Button(bridge.Tr("sidebar.retry")).Style(s.Height(22), s.FontSize(11)).OnClick(a.refresh)
+				}).Style(fs(11), s.TextColor(colorDanger), s.LineHeight(1.35))
+				ui.Button(bridge.Tr("sidebar.retry")).Style(s.Height(22), fs(11)).OnClick(a.refresh)
 			})
 		}, func() {})
 	})
@@ -189,7 +189,7 @@ func (a *App) sidebar(vibrant ui.Reader[bool], active ui.Reader[bool]) {
 // and the split (connection list above the object tree) layouts.
 func (a *App) connectionList(active ui.Reader[bool]) {
 	ui.ScrollView().Style(s.Grow(1)).ContextMenu(a.blankMenu).Children(func() {
-		ui.Column().Style(s.Padding(2, 4, 8, 4)).Children(func() {
+		ui.Column().Style(pad(2, 4, 8, 4)).Children(func() {
 			ui.For(func() []sidebarRow { return a.m.rows() },
 				func(r sidebarRow) string { return r.key },
 				func(r sidebarRow) {
@@ -217,8 +217,8 @@ func (a *App) connRow(r sidebarRow, active ui.Reader[bool]) {
 	row := ui.Row().Style(connRow).Focusable().Role(ui.RoleListItem).Label(r.conn.Name).
 		ContextMenu(a.connMenu(r.conn))
 
-	// macOS source-list rules (DESIGN.md): the chosen row is solid accent
-	// while the list keeps the focus and the window is active, gray otherwise.
+	// macOS source-list rules: the chosen row is solid accent while the list
+	// keeps the focus and the window is active, neutral otherwise.
 	selected := func() bool { return a.m.sel.Get() == id }
 	highlighted := func() bool { return selected() && row.Focused() && active.Get() }
 	row.Style(

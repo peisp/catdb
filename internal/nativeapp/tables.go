@@ -130,7 +130,7 @@ func (a *App) tablesPane(tab *workspaceTab) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(queryBar).Children(func() {
 			ui.TextInput(t.filter).Placeholder(bridge.Tr("tables.filter")).
-				Style(s.Width(260), s.Height(24), s.FontSize(12))
+				Style(s.Width(260), s.Height(24), fs(12))
 			ui.Show(func() bool { return t.chosen.Get() != "" }, func() {
 				a.viewButton(bridge.Tr("table.rename"), func() {
 					a.askRenameTableAt(t.connID, t.db, t.schema, t.chosen.Peek())

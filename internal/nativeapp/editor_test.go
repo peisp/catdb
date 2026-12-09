@@ -7,6 +7,7 @@ import (
 
 	"catdb/bridge"
 	"catdb/internal/dbdriver"
+	"catdb/internal/services"
 	"catdb/internal/storage"
 )
 
@@ -34,6 +35,36 @@ func TestEditorDefaultsBuildDraft(t *testing.T) {
 	}
 	if got := tt.Untracked(); len(got) > 0 {
 		t.Fatalf("signals read once, outside any binding: %v", got)
+	}
+}
+
+func TestEditorNumberFieldsAreTypedNotStepped(t *testing.T) {
+	conns := &fakeConnections{}
+	a := newTestApp(t, conns)
+	ed := newConnectionEditor(a, "mysql", nil)
+	tt := ui.NewTester(ed.view, 720, 600)
+
+	for _, stepper := range []string{"Decrease", "Increase", "−", "+"} {
+		if tt.HasText(stepper) {
+			t.Fatalf("number fields show a stepper (%q): %q", stepper, tt.Texts())
+		}
+	}
+
+	ed.name.Set("Local")
+	ed.field("port").text.Set("abc")
+	tt.Frame()
+	if !tt.HasText(bridge.Tr("connection.form.numberInvalid")) {
+		t.Fatalf("missing the number error: %q", tt.Texts())
+	}
+	ed.save()
+	if len(conns.saved) != 0 {
+		t.Fatalf("saved while the port was not a number: %+v", conns.saved)
+	}
+
+	ed.field("port").text.Set("3306")
+	tt.Frame()
+	if tt.HasText(bridge.Tr("connection.form.numberInvalid")) {
+		t.Fatalf("the number error outlived the fix: %q", tt.Texts())
 	}
 }
 
@@ -80,5 +111,59 @@ func TestEditorClearsStoredPassword(t *testing.T) {
 	}
 	if d := ed.draft(); d.ClearPassword {
 		t.Fatal("clear flag not withdrawn")
+	}
+}
+
+func TestEditorRailFollowsClick(t *testing.T) {
+	twoDrivers := append(fakeDrivers(), services.DriverInfo{
+		Name: "postgres",
+		Schema: []dbdriver.ConnParamField{
+			{Key: "host", Label: "Host", Type: "text", Default: "127.0.0.1", Required: true, Group: "general"},
+			{Key: "port", Label: "Port", Type: "number", Default: "5432", Required: true, Group: "general"},
+		},
+	})
+	a := newTestApp(t, &fakeConnections{drivers: twoDrivers})
+	ed := newConnectionEditor(a, "mysql", nil)
+	tt := ui.NewTester(ed.view, 720, 600)
+
+	if !tt.Checked("mysql") || tt.Checked("postgres") {
+		t.Fatal("the initial driver is not the chosen one")
+	}
+	if err := tt.Click("postgres"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.Checked("postgres") || tt.Checked("mysql") {
+		t.Fatal("the rail did not follow the click")
+	}
+	if got := ed.draft().Driver; got != "postgres" {
+		t.Fatalf("draft driver = %q, want postgres", got)
+	}
+	if got := ed.num("port"); got != 5432 {
+		t.Fatalf("the form did not switch to postgres: port = %v", got)
+	}
+	if got := tt.Untracked(); len(got) > 0 {
+		t.Fatalf("signals read once, outside any binding: %v", got)
+	}
+}
+
+func TestEditorTestMessageIsSelectable(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{})
+	ed := newConnectionEditor(a, "mysql", nil)
+	tt := ui.NewTester(ed.view, 720, 600)
+
+	msg := "dial tcp 127.0.0.1:3306: connect: connection refused"
+	ed.testState.Set(testFailed)
+	ed.testMessage.Set(msg)
+	tt.Frame()
+
+	r, ok := tt.Find(msg)
+	if !ok {
+		t.Fatalf("the test message does not show: %q", tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Key(ui.Cmd, ui.KeyC)
+	if got := tt.Clipboard(); got != msg {
+		t.Fatalf("copied %q, want %q", got, msg)
 	}
 }

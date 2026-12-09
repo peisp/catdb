@@ -50,12 +50,10 @@ type App struct {
 	driverList []services.DriverInfo
 
 	// The connection editor window, when open; the settings window too.
-	editor      *connectionEditor
-	editorCtx   *ui.Context
-	settings    *settingsWindow
-	settingsCtx *ui.Context
-	agent       *agentPanel
-	agentOpen   *ui.Signal[bool]
+	editor    *connectionEditor
+	settings  *settingsWindow
+	agent     *agentPanel
+	agentOpen *ui.Signal[bool]
 	// The object tree's state for the selected connection.
 	tree      *treeState
 	treeSplit *ui.Signal[float32]
@@ -149,6 +147,9 @@ func New(deps Deps) *App {
 // Start loads the saved connections and opens the window. It runs on the
 // framework's main thread.
 func (a *App) Start() {
+	// The appearance before the first window: MyGo paints it, and every
+	// window after follows it.
+	a.applyTheme(bridge.CurrentTheme())
 	a.loadDrivers()
 
 	conns, groups, live, err := a.fetch(context.Background())
@@ -158,8 +159,8 @@ func (a *App) Start() {
 		a.m.set(conns, groups, live)
 	}
 
-	// The translucent sidebar material is macOS-only (DESIGN.md): Windows
-	// draws its own opaque surface-sidebar instead.
+	// The translucent sidebar material is macOS-only: Windows draws the
+	// sidebar's own surface instead.
 	vibrancy := mygo.VibrancyNone
 	if runtime.GOOS == "darwin" {
 		vibrancy = mygo.VibrancySidebar
@@ -174,7 +175,7 @@ func (a *App) Start() {
 		// Puts the window back where the user left it.
 		StateKey: "main",
 		// Draws the view under the system's window controls; the toolbar is
-		// the merged title bar (DESIGN.md toolbar-height).
+		// the merged title bar.
 		TitleBarStyle:  mygo.TitleBarHiddenInset,
 		TitleBarHeight: toolbarHeight,
 		// The sidebar shows the desktop material through it on macOS.
@@ -441,9 +442,6 @@ func (a *App) openConnectionEditor(driver, id string) {
 
 // editorClosed forgets a closed editor window.
 func (a *App) editorClosed(ed *connectionEditor) {
-	if a.editorCtx == ed.ctx {
-		a.editorCtx = nil
-	}
 	if a.editor == ed {
 		a.editor = nil
 	}

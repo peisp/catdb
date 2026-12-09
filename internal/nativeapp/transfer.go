@@ -94,8 +94,8 @@ func (a *App) exportDialogs() {
 			a.runExport(req, f.format, f.ext, path, header.Peek(), ddl.Peek())
 		}
 
-		ui.Column().Style(s.Gap(12)).Children(func() {
-			ui.Text(bridge.Tr("export.title")).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+		ui.Column().Style(gap(12)).Children(func() {
+			ui.Text(bridge.Tr("export.title")).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 			ui.Text(func() string {
 				if req.sql != "" {
 					return bridge.Tr("export.queryHint")
@@ -118,7 +118,7 @@ func (a *App) exportDialogs() {
 				ui.Checkbox(ddl, bridge.Tr("export.includeDDL"))
 			}, func() {})
 
-			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
 				ui.PrimaryButton(bridge.Tr("export.button")).OnClick(run)
 			})
@@ -178,8 +178,8 @@ func (a *App) exportDialogs() {
 			})
 		}
 
-		ui.Column().Style(s.Gap(12)).Children(func() {
-			ui.Text(bridge.Tr("import.title")).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+		ui.Column().Style(gap(12)).Children(func() {
+			ui.Text(bridge.Tr("import.title")).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 			ui.Text(func() string {
 				table := tableTitle(t.db, t.schema, t.table)
 				switch format.Get() {
@@ -194,7 +194,7 @@ func (a *App) exportDialogs() {
 				}
 			}).Style(welcomeHint)
 
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 				seg := ui.Segmented(format, "CSV", "SQL", "Excel", "JSON")
 				seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
 				for i := 0; i < len(importFormats); i++ {
@@ -207,13 +207,13 @@ func (a *App) exportDialogs() {
 				}, func() {})
 			})
 
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(func() string {
 					if p := path.Get(); p != "" {
 						return p
 					}
 					return bridge.Tr("import.noFile")
-				}).Style(s.FontSize(12), s.TextColor(func() s.Color {
+				}).Style(fs(12), s.TextColor(func() s.Color {
 					if path.Get() == "" {
 						return colorTextTertiary
 					}
@@ -222,7 +222,7 @@ func (a *App) exportDialogs() {
 				ui.Button(bridge.Tr("import.choose")).OnClick(pick)
 			})
 
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 				ui.Show(func() bool { return busy.Get() }, func() {
 					ui.Spinner().Style(s.Width(12), s.Height(12))
 				}, func() {})

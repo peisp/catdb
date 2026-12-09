@@ -73,8 +73,7 @@ func (s *SettingsService) SetTheme(ctx context.Context, theme string) error {
 	if err := s.store.SetSetting(ctx, settingsKeyTheme, theme); err != nil {
 		return err
 	}
-	// Flip the native appearance first (titlebar / backdrop / webview colour
-	// scheme), then tell every WebView so the CSS tokens follow.
+	// Flip the app's appearance, which every native window follows.
 	bridge.ApplyTheme(theme)
 	bridge.Emit("app:theme-changed", map[string]any{"theme": theme})
 	return nil

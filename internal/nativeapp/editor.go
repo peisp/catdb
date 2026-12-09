@@ -3,6 +3,7 @@ package nativeapp
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,36 +19,43 @@ import (
 	"catdb/internal/storage"
 )
 
-// The connection editor: a native child window with the driver rail, the
+// The connection editor: a native window with the driver rail, the
 // name/group/environment header, the driver's ConnectionSchema fields grouped
-// in tabs, and the test/save action bar.
+// in tabs, and the test/save action bar. The window draws its own title bar
+// band (a hidden title bar), so the rail and the form run to the top edge
+// under the system's window controls.
 var (
-	editorRoot   = s.Of(s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(s.Fill))
+	editorRoot   = s.Of(s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(s.Fill), s.Background(colorContent))
 	editorMain   = s.Of(s.Direction(s.Vertical), s.Grow(1), s.MinWidth(0))
-	editorHeader = s.Of(s.NoShrink(true), s.Padding(16, 20, 4, 20), s.Gap(10))
+	editorHeader = s.Of(s.NoShrink(true), pad(2, 24, 10, 24), gap(10))
+	editorTabs   = s.Of(s.Height(tabStripHeight), s.NoShrink(true), s.Align(s.Stretch), gap(2), pad(0, 12),
+		s.Background(colorChrome), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorSeparator))
 	editorBody   = s.Of(s.Grow(1), s.MinHeight(0), s.MinWidth(0))
-	editorPane   = s.Of(s.Grow(1), s.Padding(0, 20, 12, 20))
-	editorAction = s.Of(s.NoShrink(true), s.Padding(10, 20), s.Gap(8), s.Background(colorChrome),
+	editorPane   = s.Of(s.Grow(1), pad(10, 24, 16, 24))
+	editorAction = s.Of(s.NoShrink(true), pad(10, 16), gap(8), s.Background(colorChrome),
 		s.BorderWidth(1, 0, 0, 0), s.BorderColor(colorSeparator))
-	editorRail = s.Of(s.Width(132), s.NoShrink(true), s.Padding(16, 6, 16, 10), s.Gap(2),
-		s.BorderWidth(0, 1, 0, 0), s.BorderColor(colorSeparator))
-	railLabel = s.Of(s.FontSize(11), s.LetterSpacing(0.5), s.TextColor(colorTextSecondary), s.Opacity(0.75), s.NoWrap(true), s.Padding(0, 6, 4, 4))
-	railItem  = s.Of(s.Height(26), s.Padding(0, 8), s.Radius(4), s.Gap(8), s.Align(s.Center),
-		s.Hover(s.Background(colorHoverFill)))
-	railName   = s.Of(s.FontSize(12), s.Font("monospace"), s.NoWrap(true), s.Grow(1))
-	editorHint = s.Of(s.FontSize(11), s.TextColor(colorTextSecondary), s.LineHeight(1.35))
-	linkButton = s.Of(s.Height(18), s.Padding(0, 2), s.Background(s.Transparent), s.BorderWidth(0),
-		s.FontSize(11), s.TextColor(colorAccent), s.Hover(s.Opacity(0.8)))
+	editorRail = s.Of(s.Width(152), s.NoShrink(true), pad(0, 8, 16, 8), gap(2),
+		s.Background(colorSidebar), s.BorderWidth(0, 1, 0, 0), s.BorderColor(colorSeparator))
+	railLabel = s.Of(fs(11), tracking(0.5), s.TextColor(colorTextSecondary), s.Opacity(0.75),
+		s.NoWrap(true), pad(0, 6, 6, 6))
+	railItem   = s.Of(s.Height(26), pad(0, 6), s.Radius(6), gap(8), s.Align(s.Center))
+	railName   = s.Of(fs(13), s.NoWrap(true), s.Grow(1))
+	editorHint = s.Of(fs(11), s.TextColor(colorTextSecondary), s.LineHeight(1.35))
+	linkButton = s.Of(s.Height(18), pad(0, 2), s.Background(s.Transparent), s.BorderWidth(0),
+		fs(11), s.TextColor(colorAccent), s.Hover(s.Opacity(0.8)))
 	statusDot     = s.Of(s.Width(6), s.Height(6), s.Radius(3))
-	editorStatus  = s.Of(s.Height(28), s.NoShrink(true), s.Gap(8), s.Align(s.Center), s.Padding(0, 4))
-	actionButtons = s.Of(s.Direction(s.Horizontal), s.Grow(1), s.Gap(8), s.Align(s.Center), s.Justify(s.End))
+	editorStatus  = s.Of(s.NoShrink(true), gap(8), s.Align(s.Center), pad(0, 2, 4, 2))
+	actionButtons = s.Of(s.Direction(s.Horizontal), s.Width(s.Fill), gap(8), s.Align(s.Center))
 )
+
+// editorTitleBarHeight is the band left for the window controls above the
+// content on Windows and Linux (macOS reports its own TitleBar room).
+const editorTitleBarHeight = 40
 
 // fieldValue is one driver-schema field and the signal its control writes.
 type editorField struct {
 	def     dbdriver.ConnParamField
-	text    *ui.Signal[string]
-	number  *ui.Signal[float64]
+	text    *ui.Signal[string] // text, number and select fields
 	flag    *ui.Signal[bool]
 	cleared *ui.Signal[bool] // password fields only
 }
@@ -185,8 +193,6 @@ func (ed *connectionEditor) resetFields(driverName string) {
 		def := info.Schema[i]
 		fv := &editorField{def: def}
 		switch def.Type {
-		case "number":
-			fv.number = ui.NewSignal(ed.initialNumber(def))
 		case "bool":
 			fv.flag = ui.NewSignal(ed.initialBool(def))
 		default:
@@ -234,23 +240,14 @@ func (ed *connectionEditor) initialText(def dbdriver.ConnParamField) string {
 		return ""
 	}
 	if v, ok := ed.profileValue(def.Key); ok {
-		if str, isStr := v.(string); isStr {
-			return str
+		switch x := v.(type) {
+		case string:
+			return x
+		case float64:
+			return strconv.FormatFloat(x, 'f', -1, 64)
 		}
 	}
 	return def.Default
-}
-
-func (ed *connectionEditor) initialNumber(def dbdriver.ConnParamField) float64 {
-	if v, ok := ed.profileValue(def.Key); ok {
-		if n, isNum := v.(float64); isNum {
-			return n
-		}
-	}
-	if f, err := strconv.ParseFloat(def.Default, 64); err == nil {
-		return f
-	}
-	return 0
 }
 
 func (ed *connectionEditor) initialBool(def dbdriver.ConnParamField) bool {
@@ -343,12 +340,34 @@ func (ed *connectionEditor) str(key string) string {
 	return f.text.Peek()
 }
 
+// num reads a numeric field, 0 while it holds no number.
 func (ed *connectionEditor) num(key string) float64 {
 	f := ed.field(key)
-	if f == nil || f.number == nil {
+	if f == nil || f.text == nil {
 		return 0
 	}
-	return f.number.Peek()
+	v, err := strconv.ParseFloat(strings.TrimSpace(f.text.Peek()), 64)
+	if err != nil {
+		return 0
+	}
+	return v
+}
+
+// numberError is what a numeric field shows below it while it is not the
+// whole number the connection takes, "" while it is.
+func (ed *connectionEditor) numberError(f *editorField) string {
+	s := strings.TrimSpace(f.text.Get())
+	if s == "" {
+		if f.def.Required {
+			return bridge.Tr("connection.form.numberRequired")
+		}
+		return ""
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 0 || n > 1<<30 {
+		return bridge.Tr("connection.form.numberInvalid")
+	}
+	return ""
 }
 
 func (ed *connectionEditor) boolean(key string) bool {
@@ -435,14 +454,10 @@ func (ed *connectionEditor) draft() services.ConnectionDraft {
 }
 
 func (ed *connectionEditor) fieldString(f *editorField) string {
-	switch f.def.Type {
-	case "number":
-		return strconv.FormatFloat(f.number.Peek(), 'f', -1, 64)
-	case "bool":
+	if f.flag != nil {
 		return strconv.FormatBool(f.flag.Peek())
-	default:
-		return strings.TrimSpace(f.text.Peek())
 	}
+	return strings.TrimSpace(f.text.Peek())
 }
 
 func (ed *connectionEditor) groupID() string {
@@ -542,6 +557,13 @@ func (ed *connectionEditor) save() {
 		ed.toast(bridge.Tr("connection.form.driverRequired"))
 		return
 	}
+	// Numeric fields say below themselves what is wrong; saving waits for
+	// them to be whole numbers.
+	for _, f := range ed.fields {
+		if f.def.Type == "number" && ed.numberError(f) != "" {
+			return
+		}
+	}
 	ed.saving.Set(true)
 	d := ed.draft()
 	go func() {
@@ -591,13 +613,20 @@ func (ed *connectionEditor) open() {
 	}
 	ed.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:     title,
-		Width:     760,
-		Height:    640,
-		MinWidth:  640,
+		Width:     720,
+		Height:    600,
+		MinWidth:  620,
 		MinHeight: 520,
-		Parent:    bridge.MainWindow(),
 		StateKey:  "connection-editor",
-		Content:   ui.View(ed.view),
+		// No visible title: the window controls float over the rail, as in
+		// Finder's or Xcode's utility windows. The window is independent of
+		// the main one: as a MyGo child window it would be ordered above the
+		// main window every time that one came in front, so a click on the
+		// main window would leave the editor on top.
+		TitleBarStyle:   mygo.TitleBarHiddenInset,
+		TitleBarHeight:  editorTitleBarHeight,
+		AutoHideMenuBar: runtime.GOOS != "darwin",
+		Content:         ui.View(ed.view),
 	})
 	ed.win.OnClosed(func() { ed.app.editorClosed(ed) })
 }
@@ -605,14 +634,18 @@ func (ed *connectionEditor) open() {
 func (ed *connectionEditor) view() {
 	c := ui.Current()
 	ed.ctx = c
-	ed.app.editorCtx = c
-	ed.app.paintThemeOn(c, bridge.CurrentTheme())
 	c.Root().Style(s.Background(colorContent))
 
+	bar := c.TitleBar()
 	ui.Box().Style(editorRoot).Children(func() {
-		ed.driverRail()
+		ed.driverRail(bar)
 		ui.Column().Style(editorMain).Children(func() {
+			// The band the window controls take is the drag handle.
+			ui.Box().Style(s.Dynamic(func() s.Attr {
+				return s.Of(s.Height(bar.Get().Bottom), s.NoShrink(true))
+			})).DragWindow()
 			ui.Column().Style(editorHeader).Children(func() { ed.headerForm() })
+			ui.Divider().Style(s.Background(colorSeparator))
 			ui.Column().Style(editorBody).Children(func() {
 				ui.DynamicOn(func() string { return ed.driver.Get() }, func(string) { ed.fieldsArea() })
 			})
@@ -620,10 +653,17 @@ func (ed *connectionEditor) view() {
 		})
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyS, ed.save)
+	ui.Shortcut(0, ui.KeyEscape, ed.close)
+	// Return runs the dialog's default action, as in a macOS sheet.
+	ui.Shortcut(0, ui.KeyEnter, ed.save)
 }
 
-func (ed *connectionEditor) driverRail() {
+func (ed *connectionEditor) driverRail(bar ui.Reader[ui.TitleBar]) {
 	ui.Column().Style(editorRail).Children(func() {
+		// Room for the window controls, which float over the rail.
+		ui.Box().Style(s.Dynamic(func() s.Attr {
+			return s.Of(s.Height(bar.Get().Bottom+8), s.NoShrink(true))
+		})).DragWindow()
 		ui.Text(bridge.Tr("connection.form.driverType")).Style(railLabel)
 		if len(ed.drivers) == 0 {
 			ui.Text(bridge.Tr("connection.form.noDrivers")).Style(editorHint)
@@ -639,21 +679,40 @@ func (ed *connectionEditor) driverRail() {
 			return len(driverOrder)
 		}
 		sort.SliceStable(sorted, func(i, j int) bool { return rank(sorted[i].Name) < rank(sorted[j].Name) })
-		for _, d := range sorted {
-			name := d.Name
-			locked := ed.profile != nil && name != ed.targetDriver
-			item := ui.Row().Style(railItem, s.When(func() bool {
-				return ed.driverName == name
-			}, s.Background(colorAccentSoft))).Focusable().Role(ui.RoleButton).Label(name).Children(func() {
-				ui.Icon(icons.database).Style(s.Width(14), s.Height(14), s.TextColor(colorTextSecondary))
-				ui.Text(name).Style(railName)
-			})
-			if locked {
-				item.Disabled(true).Style(s.Opacity(0.35))
-			} else {
-				item.OnClick(func() { ed.selectDriver(name) })
+		ui.Column().Style(gap(2)).Role(ui.RoleRadioGroup).
+			Label(bridge.Tr("connection.form.driverType")).Children(func() {
+			for _, d := range sorted {
+				name := d.Name
+				locked := ed.profile != nil && name != ed.targetDriver
+				// The choice is a persistent one (a picker, not a source list):
+				// it keeps the accent-soft chip look while the form has the focus.
+				chosen := func() bool { return ed.driver.Get() == name }
+				item := ui.Row().Style(railItem,
+					s.When(chosen, s.Background(colorAccentSoft)),
+					s.When(func() bool { return !chosen() }, s.Hover(s.Background(colorHoverFill))),
+					s.When(func() bool { return locked }, s.Opacity(0.35)),
+				).Focusable().Role(ui.RoleRadio).Label(name).Children(func() {
+					ui.Icon(icons.database).Style(s.Width(14), s.Height(14), s.TextColor(func() s.Color {
+						if chosen() {
+							return colorAccent
+						}
+						return colorTextSecondary
+					}))
+					ui.Text(name).Style(railName, s.TextColor(func() s.Color {
+						if chosen() {
+							return colorTextPrimary
+						}
+						return colorTextSecondary
+					}))
+				})
+				item.Checked(chosen)
+				if locked {
+					item.Disabled(true)
+				} else {
+					item.OnClick(func() { ed.selectDriver(name) })
+				}
 			}
-		}
+		})
 	})
 }
 
@@ -663,10 +722,9 @@ func (ed *connectionEditor) headerForm() {
 		groupNames = append(groupNames, g.Name)
 	}
 	ui.Form(func() {
-		nameInput := ui.Field(bridge.Tr("connection.form.name")+" *", func() {
+		ui.Field(bridge.Tr("connection.form.name")+" *", func() {
 			ui.TextInput(ed.name).Placeholder("My Database").Focus()
 		}).Error(ed.nameError)
-		_ = nameInput
 		ui.Field(bridge.Tr("connection.form.group"), func() {
 			ui.Select(ed.group, groupNames)
 		})
@@ -678,7 +736,7 @@ func (ed *connectionEditor) headerForm() {
 
 func (ed *connectionEditor) fieldsArea() {
 	if len(ed.groupKeys) == 0 {
-		ui.Column().Style(s.Grow(1), s.Padding(20)).Children(func() {
+		ui.Column().Style(s.Grow(1), pad(20)).Children(func() {
 			ui.Text(bridge.Tr("connection.form.noDrivers")).Style(editorHint)
 		})
 		return
@@ -687,21 +745,14 @@ func (ed *connectionEditor) fieldsArea() {
 	for i, g := range ed.groupKeys {
 		labels[i] = groupLabel(g)
 	}
-	ui.Row().Style(s.NoShrink(true), s.Justify(s.Center), s.Padding(4, 20, 8, 20)).Children(func() {
-		seg := ui.Segmented(ed.groupIdx, labels...)
-		// DESIGN.md's segmented control: a hover-fill track with the chosen
-		// segment on the content surface, outlined by a hairline.
-		seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
-		for i := range labels {
-			seg.Choice(i).Style(s.Checked(
-				s.Background(colorContent),
-				s.TextColor(colorTextPrimary),
-				s.BorderWidth(1),
-				s.BorderColor(colorSeparator),
-			))
-		}
-		seg.Label(bridge.Tr("connection.form.driverType"))
-	})
+	// A tab bar, as macOS's tab views use: the chosen section in the label
+	// color over an accent underline that meets the content below it. A
+	// driver with one section shows no bar, as a single tab says nothing.
+	if len(labels) > 1 {
+		ui.Tabs(ed.groupIdx, labels...).
+			Style(editorTabs).
+			Label(bridge.Tr("connection.form.sections"))
+	}
 	panels := make([]func(), len(ed.groupKeys))
 	for i, key := range ed.groupKeys {
 		i, key := i, key
@@ -736,8 +787,6 @@ func (ed *connectionEditor) fieldRow(f *editorField) {
 		switch f.def.Type {
 		case "select":
 			ui.Select(f.text, f.def.Options)
-		case "number":
-			ui.NumberInput(f.number, 0, 1<<30, 1)
 		case "bool":
 			ui.Checkbox(f.flag, "")
 		case "password":
@@ -746,6 +795,10 @@ func (ed *connectionEditor) fieldRow(f *editorField) {
 			ui.TextInput(f.text)
 		}
 	})
+	if f.def.Type == "number" {
+		// A port or a byte count is typed, as on macOS: no stepper.
+		field.Error(func() string { return ed.numberError(f) })
+	}
 	if help := fieldHelp(f.def); help != "" && f.def.Type != "password" {
 		field.Description(help)
 	}
@@ -754,7 +807,7 @@ func (ed *connectionEditor) fieldRow(f *editorField) {
 // secretField draws a password input with the "saved in the keychain" hint
 // and, when editing, the clear/undo affordance.
 func (ed *connectionEditor) secretField(f *editorField) {
-	ui.Column().Style(s.Gap(4), s.Width(s.Fill)).Children(func() {
+	ui.Column().Style(gap(4), s.Width(s.Fill)).Children(func() {
 		ui.TextInput(f.text).Password(true)
 		if ed.profile == nil {
 			if help := fieldHelp(f.def); help != "" {
@@ -762,7 +815,7 @@ func (ed *connectionEditor) secretField(f *editorField) {
 			}
 			return
 		}
-		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(gap(4), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string {
 				if f.cleared.Get() {
 					return bridge.Tr("connection.form.passwordWillClear")
@@ -790,6 +843,8 @@ func (ed *connectionEditor) actionBar() {
 			ed.testStatusRow()
 		}, func() {})
 		ui.Row().Style(actionButtons).Children(func() {
+			// Testing is secondary: it stays at the leading edge, away from
+			// the dialog's own Cancel and Save.
 			ui.Show(func() bool { return ed.testState.Get() == testRunning }, func() {
 				ui.Button(bridge.Tr("connection.form.cancelTest")).OnClick(ed.cancelRunningTest)
 			}, func() {
@@ -797,7 +852,8 @@ func (ed *connectionEditor) actionBar() {
 					return ed.saving.Get()
 				}).OnClick(ed.test)
 			})
-			ui.Button(bridge.Tr("common.close")).OnClick(ed.close)
+			ui.Box().Style(s.Grow(1))
+			ui.Button(bridge.Tr("common.cancel")).OnClick(ed.close)
 			ui.PrimaryButton(func() string {
 				if ed.saving.Get() {
 					return bridge.Tr("common.save") + "…"
@@ -810,24 +866,31 @@ func (ed *connectionEditor) actionBar() {
 
 func (ed *connectionEditor) testStatusRow() {
 	ui.Row().Style(editorStatus).Children(func() {
-		ui.Box().Style(statusDot, s.Background(func() s.Color {
-			switch ed.testState.Get() {
-			case testRunning:
-				return colorAccent
-			case testOK:
-				return colorSuccess
-			case testFailed:
-				return colorDanger
-			default:
-				return colorTextTertiary
-			}
-		}))
-		ui.Text(func() string { return ed.testMessage.Get() }).Style(s.FontSize(12), s.TextColor(colorTextPrimary), s.NoWrap(true))
+		ui.Show(func() bool { return ed.testState.Get() == testRunning }, func() {
+			ui.Spinner().Label(bridge.Tr("connection.form.testing")).Style(s.Width(12), s.Height(12))
+		}, func() {
+			ui.Box().Style(statusDot, s.Background(func() s.Color {
+				switch ed.testState.Get() {
+				case testOK:
+					return colorSuccess
+				case testFailed:
+					return colorDanger
+				default:
+					return colorTextTertiary
+				}
+			}))
+		})
+		// A failed test's message is copied into a search or a ticket: it
+		// can be selected and copied like any text.
+		ui.Text(func() string { return ed.testMessage.Get() }).
+			Style(fs(12), s.TextColor(colorTextPrimary), s.NoWrap(true)).
+			Tooltip(func() string { return ed.testMessage.Get() }).
+			Selectable()
 		ui.Show(func() bool {
 			return ed.testState.Get() == testOK && ed.testMs.Get() > 0
 		}, func() {
 			ui.Text(func() string { return fmt.Sprintf("%d ms", ed.testMs.Get()) }).
-				Style(s.FontSize(11), s.Font("monospace"), s.TextColor(colorTextSecondary))
+				Style(fs(11), s.Font("monospace"), s.TextColor(colorTextSecondary))
 		}, func() {})
 		ui.Box().Style(s.Grow(1))
 		ui.Show(func() bool { return ed.testState.Get() != testRunning }, func() {

@@ -193,6 +193,7 @@ var messages = map[Locale]map[string]string{
 		"common.saved":      "Saved",
 
 		"connection.form.driverType":                     "Type",
+		"connection.form.sections":                       "Connection settings",
 		"connection.form.noDrivers":                      "No drivers available",
 		"connection.form.name":                           "Name",
 		"connection.form.group":                          "Group",
@@ -204,6 +205,8 @@ var messages = map[Locale]map[string]string{
 		"connection.form.environments.staging":           "Staging",
 		"connection.form.environments.prod":              "Production",
 		"connection.form.nameRequired":                   "Please enter a connection name",
+		"connection.form.numberRequired":                 "Please enter a number",
+		"connection.form.numberInvalid":                  "Please enter a whole number",
 		"connection.form.driverRequired":                 "Please select a connection type",
 		"connection.form.testConn":                       "Test Connection",
 		"connection.form.cancelTest":                     "Cancel Test",
@@ -840,6 +843,7 @@ var messages = map[Locale]map[string]string{
 		"common.saved":      "已保存",
 
 		"connection.form.driverType":                     "类型",
+		"connection.form.sections":                       "连接设置",
 		"connection.form.noDrivers":                      "没有可用驱动",
 		"connection.form.name":                           "名称",
 		"connection.form.group":                          "分组",
@@ -851,6 +855,8 @@ var messages = map[Locale]map[string]string{
 		"connection.form.environments.staging":           "预发布",
 		"connection.form.environments.prod":              "生产",
 		"connection.form.nameRequired":                   "请输入连接名称",
+		"connection.form.numberRequired":                 "请输入数字",
+		"connection.form.numberInvalid":                  "请输入整数",
 		"connection.form.driverRequired":                 "请选择连接类型",
 		"connection.form.testConn":                       "测试连接",
 		"connection.form.cancelTest":                     "取消测试",

@@ -14,7 +14,7 @@ import (
 // structureEditor is the column draft: a table of columns with add/edit/delete,
 // previewed as ALTER statements before anything runs.
 func (a *App) structureEditor(t *tableState) {
-	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(16), s.Gap(10)).Children(func() {
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), pad(16), gap(10)).Children(func() {
 		hint := bridge.Tr("structure.editHint")
 		if t.creating {
 			hint = bridge.Tr("structure.createHint")
@@ -44,8 +44,8 @@ func (a *App) structureEditor(t *tableState) {
 }
 
 func (a *App) structureColumnsTab(t *tableState) {
-	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Gap(8)).Children(func() {
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), gap(8)).Children(func() {
+		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(bridge.Tr("structure.columns")).Style(sectionTitle)
 			ui.Box().Style(s.Grow(1))
 			a.viewButton(bridge.Tr("structure.addColumn"), func() { a.openColumnEditor(t, 0) })
@@ -92,8 +92,8 @@ func (a *App) structureColumnsTab(t *tableState) {
 }
 
 func (a *App) structureIndexesTab(t *tableState) {
-	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Gap(8)).Children(func() {
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), gap(8)).Children(func() {
+		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(bridge.Tr("structure.indexes")).Style(sectionTitle)
 			ui.Box().Style(s.Grow(1))
 			a.viewButton(bridge.Tr("structure.addIndex"), func() { a.openIndexEditor(t, 0) })
@@ -127,10 +127,10 @@ func (a *App) structureIndexesTab(t *tableState) {
 }
 
 func (a *App) structureOptionsTab(t *tableState) {
-	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Gap(8)).Children(func() {
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), gap(8)).Children(func() {
 		ui.Text(bridge.Tr("structure.options")).Style(sectionTitle)
 		ui.Text(bridge.Tr("structure.optionsHint")).Style(welcomeHint)
-		ui.Column().Style(s.Gap(8), s.MaxWidth(560)).Children(func() {
+		ui.Column().Style(gap(8), s.MaxWidth(560)).Children(func() {
 			columnText(bridge.Tr("structure.engine"), t.optEngine, "InnoDB")
 			columnText(bridge.Tr("structure.charset"), t.optCharset, "utf8mb4")
 			columnText(bridge.Tr("structure.collation"), t.optCollate, "utf8mb4_0900_ai_ci")
@@ -140,8 +140,8 @@ func (a *App) structureOptionsTab(t *tableState) {
 }
 
 func (a *App) structureFKsTab(t *tableState) {
-	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Gap(8)).Children(func() {
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), gap(8)).Children(func() {
+		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(bridge.Tr("structure.foreignKeys")).Style(sectionTitle)
 			ui.Box().Style(s.Grow(1))
 			a.viewButton(bridge.Tr("structure.addFK"), func() { a.openFKEditor(t, 0) })
@@ -181,7 +181,7 @@ func (a *App) structureFKsTab(t *tableState) {
 }
 
 func rowActions(edit, del func(), editLabel, delLabel string) {
-	ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
+	ui.Row().Style(gap(2), s.Align(s.Center)).Children(func() {
 		ui.Box().Style(iconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
 			Label(editLabel).Tooltip(editLabel).OnClick(edit).Children(func() {
 			ui.Icon(icons.pencil).Style(s.Width(12), s.Height(12))
@@ -236,18 +236,18 @@ func (a *App) structureDialogs() {
 			a.saveDraftColumn(req, name.Peek(), typ.Peek(), def.Peek(), comment.Peek(),
 				nullable.Peek(), pk.Peek(), auto.Peek())
 		}
-		ui.Column().Style(s.Gap(10)).Children(func() {
-			ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+		ui.Column().Style(gap(10)).Children(func() {
+			ui.Text(title).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 			columnText(bridge.Tr("structure.name"), name, "")
 			columnText(bridge.Tr("structure.type"), typ, "varchar(64)")
 			columnText(bridge.Tr("structure.default"), def, bridge.Tr("structure.defaultNone"))
-			ui.Row().Style(s.Gap(14), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(gap(14), s.Align(s.Center)).Children(func() {
 				ui.Checkbox(nullable, bridge.Tr("structure.nullable"))
 				ui.Checkbox(pk, bridge.Tr("structure.primaryKey"))
 				ui.Checkbox(auto, bridge.Tr("structure.auto"))
 			})
 			columnText(bridge.Tr("structure.comment"), comment, "")
-			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
 				ui.PrimaryButton(bridge.Tr("common.save")).Disabled(func() bool {
 					return strings.TrimSpace(name.Get()) == "" || strings.TrimSpace(typ.Get()) == ""
@@ -290,13 +290,13 @@ func (a *App) structureDialogs() {
 		save := func() {
 			a.saveDraftIndex(req, name.Peek(), typ.Peek(), cols.Peek(), unique.Peek())
 		}
-		ui.Column().Style(s.Gap(10)).Children(func() {
-			ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+		ui.Column().Style(gap(10)).Children(func() {
+			ui.Text(title).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 			columnText(bridge.Tr("structure.name"), name, "")
 			columnText(bridge.Tr("structure.columnsHeader"), cols, "col_a, col_b")
 			columnText(bridge.Tr("structure.type"), typ, "BTREE")
 			ui.Checkbox(unique, bridge.Tr("structure.unique"))
-			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
 				ui.PrimaryButton(bridge.Tr("common.save")).Disabled(func() bool {
 					return strings.TrimSpace(name.Get()) == "" || strings.TrimSpace(cols.Get()) == ""
@@ -338,13 +338,13 @@ func (a *App) structureDialogs() {
 		save := func() {
 			a.saveDraftFK(req, name.Peek(), cols.Peek(), refTable.Peek(), refCols.Peek(), onUpdate.Peek(), onDelete.Peek())
 		}
-		ui.Column().Style(s.Gap(10)).Children(func() {
-			ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+		ui.Column().Style(gap(10)).Children(func() {
+			ui.Text(title).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 			columnText(bridge.Tr("structure.name"), name, "")
 			columnText(bridge.Tr("structure.columnsHeader"), cols, "col_a, col_b")
 			columnText(bridge.Tr("structure.referencedTable"), refTable, "other_table")
 			columnText(bridge.Tr("structure.referencedColumns"), refCols, "id")
-			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(gap(10), s.Align(s.Center)).Children(func() {
 				ui.Box().Style(s.Grow(1)).Children(func() {
 					columnText(bridge.Tr("structure.onUpdate"), onUpdate, "CASCADE")
 				})
@@ -352,7 +352,7 @@ func (a *App) structureDialogs() {
 					columnText(bridge.Tr("structure.onDelete"), onDelete, "SET NULL")
 				})
 			})
-			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
 				ui.PrimaryButton(bridge.Tr("common.save")).Disabled(func() bool {
 					return strings.TrimSpace(name.Get()) == "" || strings.TrimSpace(cols.Get()) == "" ||
@@ -375,16 +375,16 @@ func (a *App) structureDialogs() {
 		sqlText := strings.Join(parts, ";\n\n") + ";"
 		sig := ui.NewSignal(sqlText)
 		close := func() { a.alterPreview.Set(nil) }
-		ui.Column().Style(s.Gap(10)).Children(func() {
+		ui.Column().Style(gap(10)).Children(func() {
 			title := bridge.Tr("structure.planTitle")
 			if st.title != "" {
 				title = st.title
 			}
-			ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+			ui.Text(title).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 			ui.Text(bridge.Tr("structure.planHint")).Style(welcomeHint)
 			ui.TextArea(sig).ReadOnly(true).Lines(8, 20).
 				Style(ddlText, s.Width(s.Fill), s.MinHeight(160), s.MaxHeight(340))
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 				ui.Show(func() bool { return t.altering.Get() }, func() {
 					ui.Spinner().Style(s.Width(12), s.Height(12))
 				}, func() {})
@@ -403,8 +403,8 @@ func (a *App) structureDialogs() {
 }
 
 func columnText(label string, value *ui.Signal[string], placeholder string) {
-	ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-		ui.Text(label).Style(s.Width(118), s.FontSize(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
+	ui.Row().Style(gap(10), s.Align(s.Center)).Children(func() {
+		ui.Text(label).Style(s.Width(118), fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
 		ui.TextInput(value).Placeholder(placeholder).Style(s.Grow(1))
 	})
 }

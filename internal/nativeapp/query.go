@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -92,25 +91,6 @@ type workspaceTab struct {
 
 const queryMaxRows = 50000
 
-// catdbEditorTheme overrides the default code colors with DESIGN.md's: SQL
-// keywords in the accent, muted strings/numbers, and italic comments. Colors
-// left zero fall back to the editor's default theme, which follows the window.
-func catdbEditorTheme() *editor.Theme {
-	t := &editor.Theme{}
-	tok := func(k editor.TokenKind, c s.Color, italic bool) {
-		t.Tokens[k] = editor.TokenStyle{Color: c, Italic: italic}
-	}
-	tok(editor.TokenKeyword, colorAccent, false)
-	tok(editor.TokenOperator, colorAccent, false)
-	tok(editor.TokenString, s.LightDark(s.Hex("#2f7d4f"), s.Hex("#8bc9a4")), false)
-	tok(editor.TokenNumber, s.LightDark(s.Hex("#8a5a00"), s.Hex("#d7b26b")), false)
-	tok(editor.TokenConstant, s.LightDark(s.Hex("#8a5a00"), s.Hex("#d7b26b")), false)
-	tok(editor.TokenComment, colorTextSecondary, true)
-	tok(editor.TokenType, s.LightDark(s.Hex("#5b4b8a"), s.Hex("#b4a7e0")), false)
-	tok(editor.TokenFunction, s.LightDark(s.Hex("#5b4b8a"), s.Hex("#b4a7e0")), false)
-	return t
-}
-
 func (a *App) newQueryTab(connID, sql, title, db, schema, savedID, savedName string) *workspaceTab {
 	a.tabSeq++
 	buf := editor.NewBuffer(sql)
@@ -119,7 +99,6 @@ func (a *App) newQueryTab(connID, sql, title, db, schema, savedID, savedName str
 	st := &editor.State{
 		Buffer:      buf,
 		Placeholder: bridge.Tr("workspace.sqlPlaceholder"),
-		Theme:       catdbEditorTheme(),
 		// The editor's defaults make Cmd+Enter a newline; yield both run
 		// shortcuts to the window.
 		Bindings: []editor.Binding{
