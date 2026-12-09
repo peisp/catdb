@@ -79,7 +79,8 @@ sqlite 的 `database` 即文件路径，与 catdb sqlitedrv 的 `database` key �
 
 - `id=<dbeaver-workspace-id>`：DBeaver 的连接 id 是其 workspace 生成的，catdb 不可能命中。行为：查不到 → 有 `driver` 且 `create=true` 则照常新建；仅有 `id` 无其他信息才报错。此项连两台 DBeaver 之间都不通用，不算兼容缺口。
 - `-newInstance`：Wails 单实例是全局锁，一期识别但警告忽略。
-- `-f`（绑定 SQL 文件）、`-closeTabs`、`-disconnectAll`、`-stop`、`-reuseWorkspace`：一期识别不实现（警告），避免解析报错；`-stop` 可低成本顺带做（转发退出指令）。
+- `-f` 已实现：脚本相对路径按命令行工作目录解析，启动后在查询 Tab 中打开；带 `-con` 时使用该连接。
+- `-closeTabs`、`-disconnectAll`、`-stop`、`-reuseWorkspace`：一期识别不实现（警告），避免解析报错；`-stop` 可低成本顺带做（转发退出指令）。
 
 ### 3.5 变量展开的 catdb 映射（一期）
 
@@ -152,7 +153,7 @@ type ExternalCompat interface {
 
 - **一期（MVP）**：spec 解析全字典 + 翻译层（别名/URL/prop/ssh 映射）+ `${...}` 展开与 `-vars` + 单实例转发 + create/save(ephemeral)/connect + 打补丁语义 + 前端聚焦。忽略类参数警告直通。
 - **二期**：`openConsole` 完整体验、`folder` 建组交互打磨、`-stop`、ephemeral UI 徽标。
-- **三期（可选）**：`catdb://` deep link（复用同一解析器）、`-f` 绑定 SQL 文件、`-disconnectAll`/`-closeTabs`。
+- **三期（可选）**：`catdb://` deep link（复用同一解析器）、`-disconnectAll`/`-closeTabs`。
 
 ## 6. UI 自动化认证兼容（Windows）
 

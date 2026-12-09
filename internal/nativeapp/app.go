@@ -451,7 +451,7 @@ func (a *App) onConnectionSaved(saved storage.ConnectionProfile) {
 // HandleLaunch applies a processed `-con` / second-instance request: refresh
 // the sidebar, choose the last connection, and open the requested consoles.
 func (a *App) HandleLaunch(out services.LaunchOutcome) {
-	if a == nil || len(out.ConnectionIDs)+len(out.ConsoleIDs)+len(out.Errors) == 0 {
+	if a == nil || len(out.ConnectionIDs)+len(out.ConsoleIDs)+len(out.Files)+len(out.Errors) == 0 {
 		return
 	}
 	if a.ctx == nil {
@@ -481,6 +481,9 @@ func (a *App) applyLaunch(out services.LaunchOutcome) {
 			a.selectConn(id)
 			a.newQueryForSelected()
 		}
+	}
+	for _, path := range out.Files {
+		a.openLaunchFile(path)
 	}
 	bridge.FocusMainWindow()
 }

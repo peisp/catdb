@@ -40,6 +40,9 @@ type LaunchOutcome struct {
 	ConnectionIDs []string `json:"connectionIds"`
 	// ConsoleIDs is the subset whose spec carried openConsole=true.
 	ConsoleIDs []string `json:"consoleIds"`
+	// Files are -f scripts to open in query tabs, resolved against the
+	// launcher's working directory.
+	Files []string `json:"files,omitempty"`
 	// Errors are the user-visible failures. Parser/translation warnings are
 	// NOT here — those are technical English and go to the log.
 	Errors []LaunchError `json:"errors"`

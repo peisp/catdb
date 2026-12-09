@@ -19,6 +19,17 @@ type exportRequest struct {
 	sql string
 }
 
+var importFormats = []struct {
+	label  string
+	ext    string
+	format services.ImportFormat
+}{
+	{"CSV", "csv", services.ImportCSV},
+	{"SQL", "sql", services.ImportSQL},
+	{"Excel", "xlsx", services.ImportXLSX},
+	{"JSON", "json", services.ImportJSON},
+}
+
 var exportFormats = []struct {
 	label  string
 	format services.TransferFormat
@@ -120,23 +131,31 @@ func (a *App) exportDialogs() {
 			return
 		}
 		panel.Style(s.Width(500))
-		format := ui.NewSignal(0) // 0 CSV, 1 SQL
+		format := ui.NewSignal(0) // index into importFormats
 		path := ui.NewSignal("")
 		header := ui.NewSignal(true)
 		busy := ui.NewSignal(false)
 		close := func() { a.importReq.Set(nil) }
 
 		pick := func() {
-			filters := []bridge.SimpleFilter{{DisplayName: "CSV", Pattern: "*.csv"}}
-			if format.Peek() == 1 {
-				filters = []bridge.SimpleFilter{{DisplayName: "SQL", Pattern: "*.sql"}}
+			idx := format.Peek()
+			if idx < 0 || idx >= len(importFormats) {
+				idx = 0
 			}
-			p, err := bridge.OpenFileSimple(bridge.Tr("import.choose"), filters)
+			f := importFormats[idx]
+			p, err := bridge.OpenFileSimple(bridge.Tr("import.choose"),
+				[]bridge.SimpleFilter{{DisplayName: f.label, Pattern: "*." + f.ext}})
 			if err == nil && p != "" {
 				path.Set(p)
-				if strings.HasSuffix(strings.ToLower(p), ".sql") {
+				lower := strings.ToLower(p)
+				switch {
+				case strings.HasSuffix(lower, ".sql"):
 					format.Set(1)
-				} else {
+				case strings.HasSuffix(lower, ".xlsx"), strings.HasSuffix(lower, ".xls"):
+					format.Set(2)
+				case strings.HasSuffix(lower, ".json"):
+					format.Set(3)
+				default:
 					format.Set(0)
 				}
 			}
@@ -146,7 +165,11 @@ func (a *App) exportDialogs() {
 				return
 			}
 			busy.Set(true)
-			a.runImport(tab, format.Peek() == 1, path.Peek(), header.Peek(), func(err error) {
+			idx := format.Peek()
+			if idx < 0 || idx >= len(importFormats) {
+				return
+			}
+			a.runImport(tab, importFormats[idx].format, path.Peek(), header.Peek(), func(err error) {
 				busy.Set(false)
 				if err != nil {
 					return // the toast keeps the dialog open
@@ -158,21 +181,28 @@ func (a *App) exportDialogs() {
 		ui.Column().Style(s.Gap(12)).Children(func() {
 			ui.Text(bridge.Tr("import.title")).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 			ui.Text(func() string {
-				if format.Get() == 1 {
+				table := tableTitle(t.db, t.schema, t.table)
+				switch format.Get() {
+				case 1:
 					return tr("import.sqlHint", "db", t.db)
+				case 2:
+					return tr("import.excelHint", "table", table)
+				case 3:
+					return tr("import.jsonHint", "table", table)
+				default:
+					return tr("import.csvHint", "table", table)
 				}
-				return tr("import.csvHint", "table", tableTitle(t.db, t.schema, t.table))
 			}).Style(welcomeHint)
 
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				seg := ui.Segmented(format, "CSV", "SQL")
+				seg := ui.Segmented(format, "CSV", "SQL", "Excel", "JSON")
 				seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
-				for i := 0; i < 2; i++ {
+				for i := 0; i < len(importFormats); i++ {
 					seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
 						s.BorderWidth(1), s.BorderColor(colorSeparator)))
 				}
 				ui.Box().Style(s.Grow(1))
-				ui.Show(func() bool { return format.Get() == 0 }, func() {
+				ui.Show(func() bool { return format.Get() == 0 || format.Get() == 2 }, func() {
 					ui.Checkbox(header, bridge.Tr("import.hasHeader"))
 				}, func() {})
 			})
@@ -245,10 +275,10 @@ func (a *App) runExport(req *exportRequest, format services.TransferFormat, ext,
 	}()
 }
 
-func (a *App) runImport(tab *workspaceTab, sqlFormat bool, path string, hasHeader bool, done func(error)) {
+func (a *App) runImport(tab *workspaceTab, format services.ImportFormat, path string, hasHeader bool, done func(error)) {
 	t := tab.table
 	opts := services.ImportOptions{
-		Format:    services.ImportCSV,
+		Format:    format,
 		Path:      path,
 		DB:        t.db,
 		Schema:    t.schema,
@@ -256,10 +286,10 @@ func (a *App) runImport(tab *workspaceTab, sqlFormat bool, path string, hasHeade
 		HasHeader: hasHeader,
 		BatchSize: 500,
 	}
-	if sqlFormat {
-		opts.Format = services.ImportSQL
+	if format == services.ImportSQL {
 		opts.Table = ""
-	} else if !hasHeader {
+		opts.HasHeader = false
+	} else if !hasHeader && format != services.ImportJSON {
 		if br := t.browse.Peek(); br != nil {
 			for _, c := range br.Columns {
 				opts.Columns = append(opts.Columns, c.Name)

@@ -84,6 +84,9 @@ func (l *Launcher) ConsumePendingLaunch(ctx context.Context) services.LaunchOutc
 func (l *Launcher) ExecuteLaunch(ctx context.Context, req cli.LaunchRequest) services.LaunchOutcome {
 	logWarnings("cli", req.Warnings)
 	var out services.LaunchOutcome
+	for _, f := range req.Files {
+		out.Files = append(out.Files, cli.AbsAgainst(req.WorkDir, f))
+	}
 	for _, spec := range req.Specs {
 		l.runSpec(ctx, spec, req.WorkDir, req.Locale, &out)
 	}

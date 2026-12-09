@@ -60,7 +60,7 @@ func TestImportCSV(t *testing.T) {
 	ft := a.deps.Transfer.(*fakeTransfer)
 	ft.importRes = services.ImportResult{RowsAffected: 3, StatementsRun: 3}
 	doneCalled := false
-	a.runImport(tab, false, "/tmp/in.csv", true, func(err error) {
+	a.runImport(tab, services.ImportCSV, "/tmp/in.csv", true, func(err error) {
 		doneCalled = err == nil
 	})
 	deadline := time.Now().Add(2 * time.Second)
@@ -117,3 +117,34 @@ func TestImportDialogOpens(t *testing.T) {
 }
 
 var _ = ui.NewSignal(0)
+
+func TestImportExcelAndJSONOptions(t *testing.T) {
+	a, _, tt, tab := loadTable(t, editableBrowse())
+	ft := a.deps.Transfer.(*fakeTransfer)
+	ft.importRes = services.ImportResult{RowsAffected: 1}
+	for _, tc := range []struct {
+		format    services.ImportFormat
+		hasHeader bool
+	}{
+		{services.ImportXLSX, true},
+		{services.ImportJSON, false},
+	} {
+		done := false
+		a.runImport(tab, tc.format, "/tmp/in."+string(tc.format), tc.hasHeader, func(err error) {
+			done = err == nil
+		})
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			tt.Advance(2 * time.Millisecond)
+			if done {
+				break
+			}
+		}
+		if !done || ft.importOpts.Format != tc.format || ft.importOpts.Table != "t" {
+			t.Fatalf("%s: done=%v opts=%+v", tc.format, done, ft.importOpts)
+		}
+		if tc.format == services.ImportJSON && ft.importOpts.HasHeader {
+			t.Fatalf("JSON must not send a header flag")
+		}
+	}
+}

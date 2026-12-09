@@ -2,6 +2,8 @@ package nativeapp
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -250,6 +252,22 @@ func (a *App) newQueryForSelected() {
 	}
 	db, schema := a.treeScope()
 	a.newQueryTab(conn.ID, "", "", db, schema, "", "")
+}
+
+// openLaunchFile opens a -f script in a query tab, against the current
+// connection when one is selected.
+func (a *App) openLaunchFile(path string) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		a.toast(tr("launch.fileFailed", "name", filepath.Base(path), "error", err.Error()))
+		return
+	}
+	connID := ""
+	if conn, ok := a.m.selected(); ok {
+		connID = conn.ID
+	}
+	db, schema := a.treeScope()
+	a.newQueryTab(connID, string(data), filepath.Base(path), db, schema, "", "")
 }
 
 // treeScope returns the database/schema of the selected tree node, so a new

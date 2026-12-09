@@ -3,12 +3,14 @@ package services
 import (
 	"context"
 	"encoding/csv"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/xuri/excelize/v2"
 
 	"catdb/internal/core/sqlscript"
 	"catdb/internal/dbdriver"
@@ -20,8 +22,10 @@ import (
 type ImportFormat string
 
 const (
-	ImportCSV ImportFormat = "csv"
-	ImportSQL ImportFormat = "sql"
+	ImportCSV  ImportFormat = "csv"
+	ImportSQL  ImportFormat = "sql"
+	ImportXLSX ImportFormat = "xlsx"
+	ImportJSON ImportFormat = "json"
 )
 
 // ImportOptions describes how to ingest a local file into a connection.
@@ -98,6 +102,10 @@ func (s *TransferService) ImportFile(ctx context.Context, connID string, opts Im
 			return empty, fmt.Errorf("TransferService: resolve driver: %w", err)
 		}
 		return s.importSQL(ctx, q, d.Dialect().ScriptRules(), opts, transferID, start)
+	case ImportXLSX:
+		return s.importXLSX(ctx, conn, q, opts, transferID, start)
+	case ImportJSON:
+		return s.importJSON(ctx, conn, q, opts, transferID, start)
 	default:
 		return empty, fmt.Errorf("TransferService: unsupported import format %q", opts.Format)
 	}
@@ -138,11 +146,38 @@ func (s *TransferService) importCSV(
 		return ImportResult{}, fmt.Errorf("TransferService: column list missing — set HasHeader or Columns")
 	}
 
+	next := func() ([]any, error) {
+		row, err := r.Read()
+		if err != nil {
+			return nil, err
+		}
+		values := make([]any, 0, len(row))
+		for i := range columns {
+			if i >= len(row) {
+				break
+			}
+			values = append(values, row[i])
+		}
+		return values, nil
+	}
+	return s.importValues(ctx, conn, q, opts, transferID, start, columns, next)
+}
+
+// importValues inserts rows produced by next, which returns io.EOF at the end.
+func (s *TransferService) importValues(
+	ctx context.Context,
+	conn dbdriver.Connection,
+	q dbdriver.Querier,
+	opts ImportOptions,
+	transferID string,
+	start time.Time,
+	columns []string,
+	next func() ([]any, error),
+) (ImportResult, error) {
 	ed := conn.Editor()
 	if ed == nil {
 		return ImportResult{}, fmt.Errorf("TransferService: connection has no editor")
 	}
-
 	var rowsAffected int64
 	var rowsRead int64
 	for {
@@ -150,19 +185,19 @@ func (s *TransferService) importCSV(
 			emitProgress(transferID, rowsAffected, true, err.Error())
 			return ImportResult{}, err
 		}
-		row, err := r.Read()
+		values, err := next()
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
 			emitProgress(transferID, rowsAffected, true, err.Error())
-			return ImportResult{}, fmt.Errorf("TransferService: csv read: %w", err)
+			return ImportResult{}, err
 		}
 		rowsRead++
 		valMap := make(map[string]any, len(columns))
 		for i, c := range columns {
-			if i < len(row) {
-				valMap[c] = row[i]
+			if i < len(values) {
+				valMap[c] = values[i]
 			}
 		}
 		sqlText, args, err := ed.BuildInsert(opts.DB, opts.Schema, opts.Table, valMap)
@@ -180,7 +215,135 @@ func (s *TransferService) importCSV(
 			emitProgress(transferID, rowsAffected, false, "")
 		}
 	}
+	emitProgress(transferID, rowsAffected, true, "")
+	return ImportResult{
+		TransferID:   transferID,
+		RowsAffected: rowsAffected,
+		ElapsedMs:    time.Since(start).Milliseconds(),
+	}, nil
+}
 
+// importXLSX streams the first sheet of an .xlsx file.
+func (s *TransferService) importXLSX(
+	ctx context.Context,
+	conn dbdriver.Connection,
+	q dbdriver.Querier,
+	opts ImportOptions,
+	transferID string,
+	start time.Time,
+) (ImportResult, error) {
+	if opts.Table == "" {
+		return ImportResult{}, fmt.Errorf("TransferService: Excel import requires table")
+	}
+	f, err := excelize.OpenFile(opts.Path)
+	if err != nil {
+		return ImportResult{}, fmt.Errorf("TransferService: open %s: %w", opts.Path, err)
+	}
+	defer f.Close()
+	sheets := f.GetSheetList()
+	if len(sheets) == 0 {
+		return ImportResult{}, fmt.Errorf("TransferService: %s has no sheets", opts.Path)
+	}
+	rows, err := f.Rows(sheets[0])
+	if err != nil {
+		return ImportResult{}, fmt.Errorf("TransferService: read sheet: %w", err)
+	}
+	defer rows.Close()
+
+	columns := opts.Columns
+	if opts.HasHeader {
+		if !rows.Next() {
+			return ImportResult{}, fmt.Errorf("TransferService: empty Excel file")
+		}
+		header, err := rows.Columns()
+		if err != nil {
+			return ImportResult{}, fmt.Errorf("TransferService: read header: %w", err)
+		}
+		columns = header
+	}
+	next := func() ([]any, error) {
+		for rows.Next() {
+			row, err := rows.Columns()
+			if err != nil {
+				return nil, err
+			}
+			values := make([]any, len(row))
+			for i, cell := range row {
+				values[i] = cell
+			}
+			return values, nil
+		}
+		if err := rows.Error(); err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	}
+	if len(columns) == 0 {
+		return ImportResult{}, fmt.Errorf("TransferService: column list missing — set HasHeader or Columns")
+	}
+	return s.importValues(ctx, conn, q, opts, transferID, start, columns, next)
+}
+
+// importJSON streams an array of objects, one INSERT per object. Object keys
+// are the column names; values keep their JSON types (null becomes NULL).
+func (s *TransferService) importJSON(
+	ctx context.Context,
+	conn dbdriver.Connection,
+	q dbdriver.Querier,
+	opts ImportOptions,
+	transferID string,
+	start time.Time,
+) (ImportResult, error) {
+	if opts.Table == "" {
+		return ImportResult{}, fmt.Errorf("TransferService: JSON import requires table")
+	}
+	ed := conn.Editor()
+	if ed == nil {
+		return ImportResult{}, fmt.Errorf("TransferService: connection has no editor")
+	}
+	f, err := os.Open(opts.Path)
+	if err != nil {
+		return ImportResult{}, fmt.Errorf("TransferService: open %s: %w", opts.Path, err)
+	}
+	defer f.Close()
+	dec := json.NewDecoder(f)
+	tok, err := dec.Token()
+	if err != nil {
+		return ImportResult{}, fmt.Errorf("TransferService: read %s: %w", opts.Path, err)
+	}
+	if delim, ok := tok.(json.Delim); !ok || delim != '[' {
+		return ImportResult{}, fmt.Errorf("TransferService: JSON import expects an array of objects")
+	}
+	var rowsAffected, rowsRead int64
+	for dec.More() {
+		if err := ctx.Err(); err != nil {
+			emitProgress(transferID, rowsAffected, true, err.Error())
+			return ImportResult{}, err
+		}
+		var row map[string]any
+		if err := dec.Decode(&row); err != nil {
+			emitProgress(transferID, rowsAffected, true, err.Error())
+			return ImportResult{}, fmt.Errorf("TransferService: decode row: %w", err)
+		}
+		sqlText, args, err := ed.BuildInsert(opts.DB, opts.Schema, opts.Table, row)
+		if err != nil {
+			emitProgress(transferID, rowsAffected, true, err.Error())
+			return ImportResult{}, err
+		}
+		res, err := q.Exec(ctx, sqlText, args...)
+		if err != nil {
+			emitProgress(transferID, rowsAffected, true, err.Error())
+			return ImportResult{}, err
+		}
+		rowsAffected += res.RowsAffected
+		rowsRead++
+		if rowsRead%int64(opts.BatchSize) == 0 {
+			emitProgress(transferID, rowsAffected, false, "")
+		}
+	}
+	if _, err := dec.Token(); err != nil {
+		return ImportResult{}, fmt.Errorf("TransferService: close JSON array: %w", err)
+	}
 	emitProgress(transferID, rowsAffected, true, "")
 	return ImportResult{
 		TransferID:   transferID,

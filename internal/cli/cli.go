@@ -32,6 +32,8 @@ import (
 type LaunchRequest struct {
 	// Specs holds one entry per -con occurrence, in command-line order.
 	Specs []ConSpec
+	// Files are -f / -file scripts to open in a query tab, in order.
+	Files []string
 	// VarsFile is the -vars file path, as given (for logging).
 	VarsFile string
 	// WorkDir is the directory relative paths on this command line resolve
@@ -52,7 +54,7 @@ type LaunchRequest struct {
 }
 
 // IsEmpty reports whether the command line carried no connection request.
-func (r LaunchRequest) IsEmpty() bool { return len(r.Specs) == 0 }
+func (r LaunchRequest) IsEmpty() bool { return len(r.Specs) == 0 && len(r.Files) == 0 }
 
 // ConSpec is one parsed `-con` specification.
 type ConSpec struct {
@@ -116,6 +118,7 @@ type flagKind int
 const (
 	flagCon flagKind = iota // takes a value, repeatable
 	flagVars
+	flagFile         // -f / -file: SQL file to open in a query tab
 	flagLocale       // -nl, takes a value: the authentication prompt's language
 	flagIgnoredBare  // recognized, no value, not implemented
 	flagIgnoredValue // recognized, consumes a value, not implemented
@@ -134,6 +137,9 @@ var knownFlags = map[string]flagKind{
 	"vars":          flagVars,
 	"variablesfile": flagVars,
 
+	"f":    flagFile,
+	"file": flagFile,
+
 	"newinstance":    flagIgnoredBare,
 	"bringtofront":   flagIgnoredBare,
 	"stop":           flagIgnoredBare,
@@ -143,10 +149,7 @@ var knownFlags = map[string]flagKind{
 	"reuseworkspace": flagIgnoredBare,
 	"nosplash":       flagIgnoredBare,
 
-	"nl": flagLocale,
-
-	"f":    flagIgnoredValue,
-	"file": flagIgnoredValue,
+	"nl":   flagLocale,
 	"data": flagIgnoredValue,
 }
 
@@ -190,7 +193,7 @@ func ParseArgs(args []string, builtin VarResolver, workDir string) (LaunchReques
 
 		// Value-taking flags accept both `-con value` and `-con=value`;
 		// DBeaver's picocli command line uses the former.
-		takesValue := kind == flagCon || kind == flagVars || kind == flagLocale || kind == flagIgnoredValue
+		takesValue := kind == flagCon || kind == flagVars || kind == flagFile || kind == flagLocale || kind == flagIgnoredValue
 		value := inlineValue
 		if takesValue && !hasInline {
 			if i+1 >= len(args) {
@@ -219,6 +222,12 @@ func ParseArgs(args []string, builtin VarResolver, workDir string) (LaunchReques
 			rawSpecs = append(rawSpecs, value)
 		case flagVars:
 			req.VarsFile = value
+		case flagFile:
+			if strings.TrimSpace(value) == "" {
+				warn("flag %q has an empty file path; ignored", arg)
+				continue
+			}
+			req.Files = append(req.Files, value)
 		case flagLocale:
 			req.Locale = value
 		case flagIgnoredBare, flagIgnoredValue:
