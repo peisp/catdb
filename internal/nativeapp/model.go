@@ -47,6 +47,13 @@ type metadataService interface {
 	BuildCreateTable(ctx context.Context, connID string, req services.CreateTableRequest) (string, error)
 	RenameTable(ctx context.Context, connID, db, schema, table, newName string) (string, error)
 	DropTable(ctx context.Context, connID, db, schema, table string) (string, error)
+	TruncateTable(ctx context.Context, connID, db, schema, table string) (string, error)
+	ListDatabaseOptionFields(ctx context.Context, connID string) ([]dbdriver.DatabaseOptionField, error)
+	GetDatabaseOptions(ctx context.Context, connID, db string) (map[string]string, error)
+	BuildCreateDatabase(ctx context.Context, connID, name string, opts map[string]string) (string, error)
+	BuildAlterDatabase(ctx context.Context, connID, name string, opts map[string]string) (string, error)
+	CreateDatabase(ctx context.Context, connID, name string, opts map[string]string) (string, error)
+	AlterDatabase(ctx context.Context, connID, name string, opts map[string]string) (string, error)
 }
 
 // editService is the slice of *services.EditService that the table browser
@@ -63,6 +70,7 @@ type agentService interface {
 	SendMessage(ctx context.Context, sessID, text string, mentions []string) error
 	EditResend(ctx context.Context, sessID, msgID, text string, mentions []string) error
 	Cancel(ctx context.Context, sessID string) error
+	Compact(ctx context.Context, sessID string) error
 	Approve(ctx context.Context, approvalID, scope string) error
 	Reject(ctx context.Context, approvalID, reason string) error
 	CommitTx(ctx context.Context, sessID string) error
@@ -86,11 +94,14 @@ type traceService interface {
 type agentSettingsService interface {
 	ListProviders(ctx context.Context) ([]llmconfig.ProviderConfig, error)
 	SaveProvider(ctx context.Context, p llmconfig.ProviderConfig) (llmconfig.ProviderConfig, error)
+	DeleteProvider(ctx context.Context, id string) error
 	SetProviderKey(ctx context.Context, id, key string) error
 	HasProviderKey(ctx context.Context, id string) (bool, error)
 	GetDefaults(ctx context.Context) (services.AgentDefaults, error)
 	SetDefaults(ctx context.Context, providerID, model string) error
 	TestProvider(ctx context.Context, id, model string) error
+	GetAgentSettings(ctx context.Context) (llmconfig.AgentSettings, error)
+	SetAgentSettings(ctx context.Context, settings llmconfig.AgentSettings) error
 }
 
 var _ = llm.ModelInfo{}
@@ -122,6 +133,10 @@ type savedQueryService interface {
 // queryService is the slice of *services.QueryService that the query tabs need.
 type queryService interface {
 	RunQuery(ctx context.Context, connID, sqlText string, opts services.QueryOptions) (services.QueryRunResult, error)
+	Explain(ctx context.Context, connID, sqlText string, opts services.QueryOptions) (services.QueryRunResult, error)
+	BeginTransaction(ctx context.Context, connID, db string) (string, error)
+	CommitTransaction(ctx context.Context, txnID string) error
+	RollbackTransaction(ctx context.Context, txnID string) error
 	FetchMore(ctx context.Context, handle string, batch int) (services.QueryBatchResult, error)
 	Close(ctx context.Context, handle string) error
 	PreviewTableSQL(ctx context.Context, connID, db, schema, table string, limit int) (string, error)

@@ -94,6 +94,7 @@ func (a *App) nextGroupOrder() int {
 func (a *App) dialogs() {
 	a.tabDialogs()
 	a.tableDialogs()
+	a.dbDialogs()
 	a.exportDialogs()
 	a.structureDialogs()
 	a.dataToolDialogs()

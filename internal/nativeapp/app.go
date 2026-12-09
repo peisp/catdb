@@ -75,6 +75,8 @@ type App struct {
 	importReq    *ui.Signal[*workspaceTab]
 	tableRename  *ui.Signal[*tableRenameRequest]
 	tableDrop    *ui.Signal[*tableDropRequest]
+	tableTrunc   *ui.Signal[*tableTruncateRequest]
+	dbEditor     *ui.Signal[*dbEditorRequest]
 	colEdit      *ui.Signal[*columnEditRequest]
 	indexEdit    *ui.Signal[*indexEditRequest]
 	fkEdit       *ui.Signal[*fkEditRequest]
@@ -128,6 +130,8 @@ func New(deps Deps) *App {
 		importReq:    ui.NewSignal[*workspaceTab](nil),
 		tableRename:  ui.NewSignal[*tableRenameRequest](nil),
 		tableDrop:    ui.NewSignal[*tableDropRequest](nil),
+		tableTrunc:   ui.NewSignal[*tableTruncateRequest](nil),
+		dbEditor:     ui.NewSignal[*dbEditorRequest](nil),
 		colEdit:      ui.NewSignal[*columnEditRequest](nil),
 		indexEdit:    ui.NewSignal[*indexEditRequest](nil),
 		fkEdit:       ui.NewSignal[*fkEditRequest](nil),

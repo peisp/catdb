@@ -43,6 +43,7 @@ var icons = struct {
 	pencil        *ui.SVG
 	trash         *ui.SVG
 	lock          *ui.SVG
+	search        *ui.SVG
 }{
 	sidebar:       mustIcon("sidebar.left"),
 	plus:          mustIcon("plus"),
@@ -66,4 +67,5 @@ var icons = struct {
 	pencil:        mustIcon("pencil"),
 	trash:         mustIcon("trash"),
 	lock:          mustIcon("lock"),
+	search:        mustIcon("search"),
 }

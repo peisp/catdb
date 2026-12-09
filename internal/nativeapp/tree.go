@@ -3,6 +3,7 @@ package nativeapp
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -55,6 +56,8 @@ type treeState struct {
 	loading     *ui.Signal[bool]
 	loadedRoots *ui.Signal[bool]
 	err         *ui.Signal[string]
+	filter      *ui.Signal[string]
+	filterOpen  *ui.Signal[bool]
 
 	loadingKeys map[string]bool
 }
@@ -72,6 +75,8 @@ func newTreeState() *treeState {
 		loading:     ui.NewSignal(false),
 		loadedRoots: ui.NewSignal(false),
 		err:         ui.NewSignal(""),
+		filter:      ui.NewSignal(""),
+		filterOpen:  ui.NewSignal(false),
 		loadingKeys: map[string]bool{},
 	}
 }
@@ -86,7 +91,46 @@ func (t *treeState) reset(connID, driver string) {
 	t.loading.Set(false)
 	t.loadedRoots.Set(false)
 	t.err.Set("")
+	t.filter.Set("")
+	t.filterOpen.Set(false)
 	t.loadingKeys = map[string]bool{}
+}
+
+// visibleRoots filters the loaded tree by label, keeping ancestors of a match
+// (and the children of a matched row). Unloaded branches stay hidden until
+// they are expanded once.
+func (t *treeState) visibleRoots() []*treeNode {
+	q := strings.ToLower(strings.TrimSpace(t.filter.Get()))
+	roots := t.roots.Get()
+	if q == "" {
+		return roots
+	}
+	return filterTreeNodes(roots, q, t)
+}
+
+func filterTreeNodes(nodes []*treeNode, q string, t *treeState) []*treeNode {
+	out := make([]*treeNode, 0, len(nodes))
+	for _, n := range nodes {
+		if n.kind == treeEmpty {
+			continue
+		}
+		kids := t.children(n)
+		kept := filterTreeNodes(kids, q, t)
+		match := strings.Contains(strings.ToLower(n.label), q)
+		if !match && len(kept) == 0 {
+			continue
+		}
+		cp := *n
+		if match {
+			cp.kids = kids
+			cp.loaded = n.loaded
+		} else {
+			cp.kids = kept
+			cp.loaded = true
+		}
+		out = append(out, &cp)
+	}
+	return out
 }
 
 // children is the tree's child function. A node not loaded yet reports an
@@ -368,6 +412,11 @@ func (a *App) activateTree(n *treeNode) {
 // treeMenu is a tree row's context menu.
 func (a *App) treeMenu(n *treeNode) func(*ui.Menu) {
 	return func(m *ui.Menu) {
+		// The filter renders shallow copies; actions must address the real
+		// node so refresh/load state changes stick.
+		if orig := a.tree.find(n.key); orig != nil {
+			n = orig
+		}
 		switch n.kind {
 		case treeTable:
 			m.Item(bridge.Tr("ctx.tree.openData")).OnClick(func() { a.openTableTab(n) })
@@ -377,6 +426,9 @@ func (a *App) treeMenu(n *treeNode) func(*ui.Menu) {
 				if t := a.tableTabState(a.tree.connID, n.db, n.schema, n.table); t != nil {
 					a.askRenameTable(t)
 				}
+			})
+			m.Item(bridge.Tr("ctx.tree.truncateTable")).OnClick(func() {
+				a.askTruncateTableAt(a.tree.connID, n.db, n.schema, n.table)
 			})
 			m.Item(bridge.Tr("ctx.tree.dropTable")).Danger().OnClick(func() {
 				if t := a.tableTabState(a.tree.connID, n.db, n.schema, n.table); t != nil {
@@ -403,6 +455,11 @@ func (a *App) treeMenu(n *treeNode) func(*ui.Menu) {
 		case treeEmpty:
 			return
 		default:
+			if n.kind == treeDatabase && a.drivers[a.tree.driver].Capabilities.DatabaseEditor && a.tree.connID != "" {
+				m.Item(bridge.Tr("ctx.tree.newDatabase")).OnClick(func() { a.askNewDatabase(a.tree.connID) })
+				m.Item(bridge.Tr("ctx.tree.editDatabase")).OnClick(func() { a.askEditDatabase(a.tree.connID, n.db) })
+				m.Separator()
+			}
 			if n.kind == treeDatabase || n.kind == treeSchema {
 				m.Item(bridge.Tr("ctx.tree.newTable")).OnClick(func() { a.openCreateTableTab(n) })
 				m.Item(bridge.Tr("ctx.tree.tablesOverview")).OnClick(func() { a.openTablesTab(n) })
@@ -456,6 +513,28 @@ func (a *App) objectTree() {
 		ui.Row().Style(treeHeaderStyle).Children(func() {
 			ui.Text(bridge.Tr("objectTree.title")).Style(sidebarTitle)
 			ui.Box().Style(s.Grow(1))
+			ui.Show(func() bool {
+				return t.connID != "" && a.drivers[t.driver].Capabilities.DatabaseEditor
+			}, func() {
+				ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
+					Label(bridge.Tr("objectTree.newDatabase")).Tooltip(bridge.Tr("objectTree.newDatabase")).
+					OnClick(func() { a.askNewDatabase(t.connID) }).Children(func() {
+					ui.Icon(icons.plus).Style(s.Width(13), s.Height(13))
+				})
+			}, func() {})
+			ui.Box().Style(iconButton, s.When(func() bool { return t.filterOpen.Get() },
+				s.Background(colorHoverFill), s.TextColor(colorTextPrimary))).
+				Role(ui.RoleButton).Focusable().
+				Label(bridge.Tr("objectTree.filter")).Tooltip(bridge.Tr("objectTree.filter")).
+				OnClick(func() {
+					open := t.filterOpen.Peek()
+					if open {
+						t.filter.Set("")
+					}
+					t.filterOpen.Set(!open)
+				}).Children(func() {
+				ui.Icon(icons.search).Style(s.Width(13), s.Height(13))
+			})
 			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
 				Label(bridge.Tr("objectTree.refreshTree")).Tooltip(bridge.Tr("objectTree.refreshTree")).
 				Disabled(func() bool { return t.loading.Get() }).
@@ -463,6 +542,15 @@ func (a *App) objectTree() {
 				ui.Icon(icons.refresh).Style(s.Width(14), s.Height(14))
 			})
 		})
+
+		ui.Show(func() bool { return t.filterOpen.Get() }, func() {
+			ui.Row().Style(s.Padding(0, 10, 6, 10)).Children(func() {
+				ui.TextInput(t.filter).
+					Placeholder(bridge.Tr("objectTree.filterPlaceholder")).
+					Label(bridge.Tr("objectTree.filterPlaceholder")).
+					Style(s.Grow(1), s.Height(22), s.FontSize(11))
+			})
+		}, func() {})
 
 		ui.Show(func() bool { return t.loading.Get() }, func() {
 			ui.Row().Style(s.Padding(8, 10), s.Gap(6), s.Align(s.Center)).Children(func() {
@@ -488,7 +576,13 @@ func (a *App) objectTree() {
 						t.version.Get()
 						a.loadExpanded()
 					})
-					ui.Tree(func() []*treeNode { return t.roots.Get() },
+					ui.Show(func() bool {
+						return t.filter.Get() != "" && len(t.visibleRoots()) == 0
+					}, func() {
+						ui.Text(bridge.Tr("objectTree.noMatches")).Style(s.Padding(8, 10), s.FontSize(11),
+							s.TextColor(colorTextTertiary))
+					}, func() {})
+					ui.Tree(func() []*treeNode { return t.visibleRoots() },
 						func(n *treeNode) string { return n.key },
 						func(n *treeNode) []*treeNode { return t.children(n) },
 						func(n *treeNode, _ ui.TreeRow) { a.treeNodeRow(n) },

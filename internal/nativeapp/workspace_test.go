@@ -216,3 +216,147 @@ func TestCmdEnterRunsQuery(t *testing.T) {
 		t.Fatalf("status=%d total=%d", tab.status.Peek(), tab.total.Peek())
 	}
 }
+
+func TestCloseOtherTabs(t *testing.T) {
+	a := liveApp(t)
+	a.newQueryTab("1", "SELECT 1", "", "", "", "", "")
+	mid := a.newQueryTab("1", "SELECT 2", "", "", "", "", "")
+	a.newQueryTab("1", "SELECT 3", "", "", "", "", "")
+
+	a.closeOtherTabs(mid)
+	tabs := a.tabs.Peek()
+	if len(tabs) != 1 || tabs[0] != mid {
+		t.Fatalf("tabs after close others = %+v", tabs)
+	}
+}
+
+func TestCloseTabsRefusesWhenAnotherIsDirty(t *testing.T) {
+	a := liveApp(t)
+	first := a.newQueryTab("1", "SELECT 1", "", "", "", "", "")
+	first.buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "-- edited\n"})
+	last := a.newQueryTab("1", "SELECT 2", "", "", "", "", "")
+	a.closeTabsLeft(last)
+	if got := len(a.tabs.Peek()); got != 2 {
+		t.Fatalf("tabs = %d, a dirty neighbour must block closing", got)
+	}
+}
+
+func TestExplainShowsPlan(t *testing.T) {
+	a := liveApp(t)
+	q := a.deps.Query.(*fakeQuery)
+	q.explainRes = services.QueryRunResult{
+		Columns:     []dbdriver.ColumnMeta{{Name: "plan"}},
+		Rows:        [][]any{{"idx_scan"}},
+		Done:        true,
+		IsResultSet: true,
+	}
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.newQueryTab("1", "SELECT * FROM t", "", "db", "", "", "")
+	a.explainQuery(tab)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(q.explained) > 0 && tab.status.Peek() == int(queryDone) {
+			break
+		}
+	}
+	if len(q.explained) != 1 || q.explained[0] != "SELECT * FROM t" {
+		t.Fatalf("explained = %+v", q.explained)
+	}
+	rows := tab.rows.Peek()
+	if len(rows) != 1 || displayCell(rows[0].cells[0]) != "idx_scan" {
+		t.Fatalf("plan rows = %+v", rows)
+	}
+}
+
+func TestQueryManualTransaction(t *testing.T) {
+	a := liveApp(t)
+	q := a.deps.Query.(*fakeQuery)
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.newQueryTab("1", "SELECT 1", "", "db", "", "", "")
+
+	a.beginTransaction(tab)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if tab.txnID != "" {
+			break
+		}
+	}
+	if tab.txnID == "" || !tab.txOn.Peek() {
+		t.Fatalf("transaction did not start: %+v", tab.txnID)
+	}
+
+	a.runQuery(tab, false)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(q.ranSQL) == 1 {
+			break
+		}
+	}
+	if len(q.ranOpts) != 1 || q.ranOpts[0].TxnID != tab.txnID {
+		t.Fatalf("query opts = %+v", q.ranOpts)
+	}
+
+	a.commitTransaction(tab)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(q.committed) == 1 && tab.txnID == "" {
+			break
+		}
+	}
+	if len(q.committed) != 1 || q.committed[0] != "tx-1" {
+		t.Fatalf("committed = %+v", q.committed)
+	}
+	if tab.txnID != "" || tab.txOn.Peek() {
+		t.Fatal("transaction state was not cleared")
+	}
+}
+
+func TestClosingTabRollsBackTransaction(t *testing.T) {
+	a := liveApp(t)
+	q := a.deps.Query.(*fakeQuery)
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.newQueryTab("1", "SELECT 1", "", "", "", "", "")
+	a.beginTransaction(tab)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if tab.txnID != "" {
+			break
+		}
+	}
+	a.closeTabNow(tab)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(q.rolledBack) == 1 {
+			break
+		}
+	}
+	if len(q.rolledBack) != 1 {
+		t.Fatalf("rolled back = %+v", q.rolledBack)
+	}
+}
+
+func TestQueryNamespacePicker(t *testing.T) {
+	a := liveApp(t)
+	tab := a.newQueryTab("1", "SELECT 1", "", "db", "", "", "")
+	a.tree.reset("1", "mysql")
+	a.tree.roots.Set(a.buildRoots([]string{"db", "other"}))
+	if opts := a.namespaceOptions(tab); len(opts) != 3 {
+		t.Fatalf("namespace options = %+v", opts)
+	}
+	tab.nsPick.Set("other")
+	a.pickNamespace(tab)
+	if tab.db != "other" || tab.schema != "" {
+		t.Fatalf("namespace = %q/%q", tab.db, tab.schema)
+	}
+	tab.nsPick.Set(bridge.Tr("workspace.defaultDb"))
+	a.pickNamespace(tab)
+	if tab.db != "" || tab.schema != "" {
+		t.Fatalf("default namespace = %q/%q", tab.db, tab.schema)
+	}
+}

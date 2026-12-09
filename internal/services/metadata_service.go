@@ -8,6 +8,7 @@ import (
 
 	"catdb/internal/core/schemadiff"
 	"catdb/internal/core/session"
+	"catdb/internal/core/sqlscript"
 	"catdb/internal/dbdriver"
 	"catdb/internal/registry"
 )
@@ -136,6 +137,110 @@ func (s *MetadataService) BuildAlterDatabase(ctx context.Context, connID, name s
 	return ed.AlterDatabaseSQL(name, opts)
 }
 
+// CreateDatabase renders the driver's CREATE DATABASE statement and runs it.
+// The database does not exist yet, so no namespace routing is involved.
+func (s *MetadataService) CreateDatabase(ctx context.Context, connID, name string, opts map[string]string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", fmt.Errorf("create-database: name is required")
+	}
+	ed, err := s.resolveDBEditor(ctx, connID)
+	if err != nil {
+		return "", err
+	}
+	stmt, err := ed.CreateDatabaseSQL(name, opts)
+	if err != nil {
+		return "", err
+	}
+	if err := s.execDetachedDDL(ctx, connID, stmt); err != nil {
+		return "", err
+	}
+	return stmt, nil
+}
+
+// AlterDatabase renders the ALTER DATABASE statements from the changed
+// options and runs them in order. Drivers may render more than one statement
+// (Postgres owner + tablespace), so the script is split by the dialect rules.
+func (s *MetadataService) AlterDatabase(ctx context.Context, connID, name string, opts map[string]string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", fmt.Errorf("alter-database: name is required")
+	}
+	if len(opts) == 0 {
+		return "", fmt.Errorf("alter-database: no options changed")
+	}
+	ed, err := s.resolveDBEditor(ctx, connID)
+	if err != nil {
+		return "", err
+	}
+	d, err := s.resolveDialect(ctx, connID)
+	if err != nil {
+		return "", err
+	}
+	stmt, err := ed.AlterDatabaseSQL(name, opts)
+	if err != nil {
+		return "", err
+	}
+	conn, err := s.openConn(ctx, connID)
+	if err != nil {
+		return "", err
+	}
+	q := conn.Querier()
+	if q == nil {
+		return "", fmt.Errorf("alter-database: connection has no querier")
+	}
+	for _, one := range sqlscript.Split(stmt, d.ScriptRules()) {
+		if _, err := q.Exec(ctx, one); err != nil {
+			return "", err
+		}
+	}
+	return stmt, nil
+}
+
+// TruncateTable removes every row of a table and returns the statement that
+// ran. Unlike the data editor this needs no unique key.
+func (s *MetadataService) TruncateTable(ctx context.Context, connID, db, schema, table string) (string, error) {
+	if strings.TrimSpace(table) == "" {
+		return "", fmt.Errorf("truncate-table: table is required")
+	}
+	d, err := s.resolveDialect(ctx, connID)
+	if err != nil {
+		return "", err
+	}
+	stmt := d.TruncateTableSQL(dbdriver.QualifyTable(d, db, schema, table))
+	if err := s.execDDL(ctx, connID, db, stmt); err != nil {
+		return "", err
+	}
+	return stmt, nil
+}
+
+// openConn returns the live connection, opening it when needed.
+func (s *MetadataService) openConn(ctx context.Context, connID string) (dbdriver.Connection, error) {
+	conn, err := s.mgr.Get(connID)
+	if err != nil {
+		conn, err = s.mgr.Open(ctx, connID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return conn, nil
+}
+
+// execDetachedDDL runs a server-level statement (CREATE DATABASE) with no
+// default-namespace routing: the target namespace does not exist yet.
+func (s *MetadataService) execDetachedDDL(ctx context.Context, connID, stmt string) error {
+	conn, err := s.openConn(ctx, connID)
+	if err != nil {
+		return err
+	}
+	q := conn.Querier()
+	if q == nil {
+		return fmt.Errorf("exec-ddl: connection has no querier")
+	}
+	_, err = q.Exec(ctx, stmt)
+	return err
+}
+
 func (s *MetadataService) ListDatabases(ctx context.Context, connID string) ([]string, error) {
 	m, err := s.resolveMeta(ctx, connID)
 	if err != nil {
@@ -249,12 +354,9 @@ func (s *MetadataService) DropTable(ctx context.Context, connID, db, schema, tab
 // execDDL runs one namespace-addressed DDL statement. The statement qualifies
 // the table itself, so only database routing is needed here.
 func (s *MetadataService) execDDL(ctx context.Context, connID, db, stmt string) error {
-	conn, err := s.mgr.Get(connID)
+	conn, err := s.openConn(ctx, connID)
 	if err != nil {
-		conn, err = s.mgr.Open(ctx, connID)
-		if err != nil {
-			return err
-		}
+		return err
 	}
 	q, err := dbdriver.RouteQuerier(ctx, conn, db)
 	if err != nil {

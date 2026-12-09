@@ -50,6 +50,7 @@ type workspaceTab struct {
 	title  *ui.Signal[string]
 	db     string
 	schema string
+	nsPick *ui.Signal[string]
 
 	buffer *editor.Buffer
 	state  *editor.State
@@ -74,6 +75,9 @@ type workspaceTab struct {
 
 	handle string
 	cancel context.CancelFunc
+	txnID  string
+	txOn   *ui.Signal[bool]
+	txBusy *ui.Signal[bool]
 
 	// Table tabs keep their browsing and structure state here; a database's
 	// overview tab keeps its table list.
@@ -146,6 +150,12 @@ func (a *App) newQueryTab(connID, sql, title, db, schema, savedID, savedName str
 		shape:     ui.NewSignal(0),
 		selected:  ui.NewSignal(-1),
 		dirtyRev:  ui.NewSignal(0),
+		txOn:      ui.NewSignal(false),
+		txBusy:    ui.NewSignal(false),
+	}
+	tab.nsPick = ui.NewSignal(tab.db)
+	if tab.db == "" {
+		tab.nsPick.Set(bridge.Tr("workspace.defaultDb"))
 	}
 	tabs := append(append([]*workspaceTab(nil), a.tabs.Peek()...), tab)
 	a.tabs.Set(tabs)
@@ -335,6 +345,7 @@ func (a *App) runQuery(t *workspaceTab, selectionOnly bool) {
 		MaxRows:         queryMaxRows,
 		DefaultDatabase: t.db,
 		DefaultSchema:   t.schema,
+		TxnID:           t.txnID,
 	}
 	go func() {
 		res, err := a.deps.Query.RunQuery(ctx, connID, sql, opts)
@@ -353,6 +364,135 @@ func (a *App) runQuery(t *workspaceTab, selectionOnly bool) {
 			}
 			a.applyRunResult(t, res)
 			t.status.Set(int(queryDone))
+		})
+	}()
+}
+
+// explainQuery runs the driver's EXPLAIN for the selected text (or the whole
+// buffer) and shows the plan in the result grid.
+func (a *App) explainQuery(t *workspaceTab) {
+	if t == nil || a.deps.Query == nil || t.status.Peek() == int(queryRunning) {
+		return
+	}
+	sql := t.buffer.String()
+	if sel := t.state.SelectedText(); strings.TrimSpace(sel) != "" {
+		sql = sel
+	}
+	if strings.TrimSpace(sql) == "" {
+		t.status.Set(int(queryError))
+		t.message.Set(bridge.Tr("workspace.sqlEmpty"))
+		return
+	}
+	a.stopQuery(t)
+	t.status.Set(int(queryRunning))
+	t.message.Set(bridge.Tr("workspace.explaining"))
+	t.elapsed.Set(0)
+	t.affected.Set(0)
+	t.isResult.Set(true)
+	t.columns.Set(nil)
+	t.rows.Set(nil)
+	t.total.Set(0)
+	t.truncated.Set(false)
+	t.more.Set(false)
+	t.fetching.Set(false)
+	t.selected.Set(-1)
+	t.shape.Update(func(v int) int { return v + 1 })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.cancel = cancel
+	connID := t.connID
+	opts := services.QueryOptions{
+		BatchSize:       500,
+		MaxRows:         queryMaxRows,
+		DefaultDatabase: t.db,
+		DefaultSchema:   t.schema,
+		TxnID:           t.txnID,
+	}
+	go func() {
+		res, err := a.deps.Query.Explain(ctx, connID, sql, opts)
+		canceled := ctx.Err() != nil
+		a.post(func() {
+			t.cancel = nil
+			if canceled {
+				t.status.Set(int(queryCanceled))
+				t.message.Set(bridge.Tr("workspace.canceled"))
+				return
+			}
+			if err != nil {
+				t.status.Set(int(queryError))
+				t.message.Set(err.Error())
+				return
+			}
+			a.applyRunResult(t, res)
+			t.status.Set(int(queryDone))
+		})
+	}()
+}
+
+// beginTransaction switches a query tab to a manual transaction: later
+// statements run on the same physical connection until Commit/Rollback.
+func (a *App) beginTransaction(t *workspaceTab) {
+	if t == nil || a.deps.Query == nil || t.txBusy.Peek() || t.txnID != "" ||
+		t.status.Peek() == int(queryRunning) {
+		return
+	}
+	t.txBusy.Set(true)
+	connID, db := t.connID, t.db
+	go func() {
+		id, err := a.deps.Query.BeginTransaction(context.Background(), connID, db)
+		a.post(func() {
+			t.txBusy.Set(false)
+			if err != nil {
+				a.toast(tr("workspace.txFailed", "error", err.Error()))
+				return
+			}
+			t.txnID = id
+			t.txOn.Set(true)
+			a.toast(bridge.Tr("workspace.txStarted"))
+		})
+	}()
+}
+
+func (a *App) commitTransaction(t *workspaceTab) {
+	if t == nil || a.deps.Query == nil || t.txBusy.Peek() || t.txnID == "" ||
+		t.status.Peek() == int(queryRunning) {
+		return
+	}
+	t.txBusy.Set(true)
+	id := t.txnID
+	go func() {
+		err := a.deps.Query.CommitTransaction(context.Background(), id)
+		a.post(func() {
+			t.txBusy.Set(false)
+			if err != nil {
+				a.toast(tr("workspace.txFailed", "error", err.Error()))
+				return
+			}
+			t.txnID = ""
+			t.txOn.Set(false)
+			a.toast(bridge.Tr("workspace.committed"))
+		})
+	}()
+}
+
+func (a *App) rollbackTransaction(t *workspaceTab) {
+	if t == nil || a.deps.Query == nil || t.txBusy.Peek() || t.txnID == "" ||
+		t.status.Peek() == int(queryRunning) {
+		return
+	}
+	t.txBusy.Set(true)
+	id := t.txnID
+	go func() {
+		err := a.deps.Query.RollbackTransaction(context.Background(), id)
+		a.post(func() {
+			t.txBusy.Set(false)
+			if err != nil {
+				a.toast(tr("workspace.txFailed", "error", err.Error()))
+				return
+			}
+			t.txnID = ""
+			t.txOn.Set(false)
+			a.toast(bridge.Tr("workspace.rolledBack"))
 		})
 	}()
 }
@@ -447,6 +587,56 @@ func (a *App) stopQuery(t *workspaceTab) {
 
 // --- tabs --------------------------------------------------------------------
 
+// closeOtherTabs closes every visible tab except keep, refusing when any of
+// them has unsaved work (closing several tabs cannot show several dialogs).
+func (a *App) closeOtherTabs(keep *workspaceTab) {
+	a.closeTabsMatching(func(t *workspaceTab) bool { return t.id != keep.id })
+}
+
+// closeTabsLeft closes the visible tabs before t.
+func (a *App) closeTabsLeft(t *workspaceTab) {
+	left := true
+	a.closeTabsMatching(func(other *workspaceTab) bool {
+		if other.id == t.id {
+			left = false
+			return false
+		}
+		return left
+	})
+}
+
+// closeTabsRight closes the visible tabs after t.
+func (a *App) closeTabsRight(t *workspaceTab) {
+	right := false
+	a.closeTabsMatching(func(other *workspaceTab) bool {
+		if other.id == t.id {
+			right = true
+			return false
+		}
+		return right
+	})
+}
+
+// closeTabsMatching closes the visible tabs which reports true, all or none:
+// if any of them is dirty the whole action is refused with a toast.
+func (a *App) closeTabsMatching(which func(*workspaceTab) bool) {
+	var victims []*workspaceTab
+	for _, tab := range a.visibleTabs() {
+		if which(tab) {
+			victims = append(victims, tab)
+		}
+	}
+	for _, tab := range victims {
+		if tab.dirty() {
+			a.toast(bridge.Tr("tab.unsavedBlock"))
+			return
+		}
+	}
+	for _, tab := range victims {
+		a.closeTabNow(tab)
+	}
+}
+
 func (a *App) requestCloseTab(t *workspaceTab) {
 	if t == nil {
 		return
@@ -460,6 +650,13 @@ func (a *App) requestCloseTab(t *workspaceTab) {
 
 func (a *App) closeTabNow(t *workspaceTab) {
 	a.stopQuery(t)
+	if t.txnID != "" {
+		if a.deps.Query != nil {
+			go a.deps.Query.RollbackTransaction(context.Background(), t.txnID)
+		}
+		t.txnID = ""
+		t.txOn.Set(false)
+	}
 	tabs := a.tabs.Peek()
 	idx := -1
 	out := make([]*workspaceTab, 0, len(tabs))
@@ -594,4 +791,35 @@ func (a *App) openSavedQuery(n *treeNode) {
 		return
 	}
 	a.newQueryTab(a.tree.connID, n.sql, n.label, n.db, n.schema, n.queryID, n.label)
+}
+
+// namespaceOptions lists the connection's databases for a query tab's
+// namespace picker; the first entry means the connection default.
+func (a *App) namespaceOptions(t *workspaceTab) []string {
+	out := []string{bridge.Tr("workspace.defaultDb")}
+	seen := map[string]bool{"": true}
+	if a.tree != nil && a.tree.connID == t.connID {
+		for _, n := range a.tree.roots.Peek() {
+			if n.kind != treeDatabase || seen[n.db] {
+				continue
+			}
+			seen[n.db] = true
+			out = append(out, n.db)
+		}
+	}
+	if t.db != "" && !seen[t.db] {
+		out = append(out, t.db)
+	}
+	return out
+}
+
+// pickNamespace applies the namespace the user picked; an empty database
+// means the connection default and clears the schema.
+func (a *App) pickNamespace(t *workspaceTab) {
+	label := t.nsPick.Peek()
+	if label == bridge.Tr("workspace.defaultDb") {
+		t.db, t.schema = "", ""
+		return
+	}
+	t.db, t.schema = label, ""
 }

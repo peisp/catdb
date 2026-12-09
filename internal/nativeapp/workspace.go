@@ -77,6 +77,13 @@ func (a *App) tabItem(t *workspaceTab) {
 	active := func() bool { return a.activeTabID.Get() == t.id }
 	row := ui.Row().Style(tabBase, s.When(active, tabActive)).
 		Role(ui.RoleTab).Focusable().Label(func() string { return t.title.Get() }).
+		ContextMenu(func(m *ui.Menu) {
+			m.Item(bridge.Tr("tab.close")).OnClick(func() { a.requestCloseTab(t) })
+			m.Separator()
+			m.Item(bridge.Tr("tab.closeOthers")).OnClick(func() { a.closeOtherTabs(t) })
+			m.Item(bridge.Tr("tab.closeLeft")).OnClick(func() { a.closeTabsLeft(t) })
+			m.Item(bridge.Tr("tab.closeRight")).OnClick(func() { a.closeTabsRight(t) })
+		}).
 		OnClick(func() { a.activateTab(t.id) })
 	row.Children(func() {
 		icon := icons.newQuery
@@ -137,6 +144,12 @@ func (a *App) queryToolbar(t *workspaceTab) {
 				ui.Text(bridge.Tr("workspace.cancel")).Style(s.NoWrap(true))
 			})
 		}, func() {})
+		a.viewButton(bridge.Tr("menu.explain"), func() { a.explainQuery(t) })
+		ui.Select(t.nsPick, func() []string { return a.namespaceOptions(t) }).
+			Style(s.Width(150), s.Height(22), s.FontSize(11)).
+			Label(bridge.Tr("workspace.namespace")).
+			Disabled(func() bool { return t.txOn.Get() }).
+			OnChange(func() { a.pickNamespace(t) })
 		a.viewButton(bridge.Tr("workspace.saveSql"), func() {
 			if t.savedID != "" {
 				a.saveQueryAs(t, t.savedName)
@@ -145,6 +158,13 @@ func (a *App) queryToolbar(t *workspaceTab) {
 			a.saveSQL.Set(t)
 		})
 		a.viewButton(bridge.Tr("export.button"), func() { a.openQueryExport(t) })
+		ui.Show(func() bool { return t.txOn.Get() }, func() {
+			ui.Text(bridge.Tr("workspace.txActive")).Style(viewStatus)
+			a.viewButton(bridge.Tr("workspace.commit"), func() { a.commitTransaction(t) })
+			a.viewButton(bridge.Tr("workspace.rollback"), func() { a.rollbackTransaction(t) })
+		}, func() {
+			a.viewButton(bridge.Tr("workspace.manualTx"), func() { a.beginTransaction(t) })
+		})
 		ui.Box().Style(s.Grow(1))
 		ui.Show(running, func() {
 			ui.Spinner().Style(s.Width(12), s.Height(12))

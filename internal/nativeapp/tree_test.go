@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"catdb/bridge"
 	"catdb/internal/storage"
 )
 
@@ -70,5 +71,52 @@ func TestTreeRendersExpandedDatabases(t *testing.T) {
 	}
 	if got := tt.Untracked(); len(got) > 0 {
 		t.Fatalf("signals read once, outside any binding: %v", got)
+	}
+}
+
+func TestTreeFilterKeepsAncestors(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{})
+	a.tree.reset("1", "mysql")
+	roots := a.buildRoots([]string{"app", "zoo"})
+	tables := roots[0].kids[0]
+	tables.kids = []*treeNode{{key: "tb:app/users", kind: treeTable, label: "users", db: "app"}}
+	tables.loaded = true
+	a.tree.roots.Set(roots)
+	a.tree.filter.Set("user")
+
+	got := a.tree.visibleRoots()
+	if len(got) != 1 || got[0].label != "app" {
+		t.Fatalf("filtered roots = %+v", got)
+	}
+	if len(got[0].kids) != 1 || len(got[0].kids[0].kids) != 1 {
+		t.Fatalf("filtered children = %+v", got[0].kids)
+	}
+	if got[0].kids[0].kids[0].label != "users" {
+		t.Fatalf("table = %q", got[0].kids[0].kids[0].label)
+	}
+
+	a.tree.filter.Set("nothing")
+	if got := a.tree.visibleRoots(); len(got) != 0 {
+		t.Fatalf("no-match roots = %+v", got)
+	}
+}
+
+func TestTreeFilterShowsNoMatches(t *testing.T) {
+	fake := &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")},
+		live:  []string{"1"},
+	}
+	a := newTestApp(t, fake)
+	a.tree.reset("1", "mysql")
+	a.tree.roots.Set(a.buildRoots([]string{"app"}))
+	a.tree.loadedRoots.Set(true)
+	a.m.sel.Set("1")
+
+	tt := ui.NewTester(a.view, 1200, 760)
+	a.tree.filterOpen.Set(true)
+	a.tree.filter.Set("zzz")
+	tt.Frame()
+	if !tt.HasText(bridge.Tr("objectTree.noMatches")) {
+		t.Fatalf("missing no-matches hint: %q", tt.Texts())
 	}
 }

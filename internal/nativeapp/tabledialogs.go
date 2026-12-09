@@ -72,6 +72,19 @@ func (a *App) tableDialogs() {
 		})
 	})
 
+	ui.DialogFor(a.tableTrunc, func(req *tableTruncateRequest, panel ui.Element) {
+		panel.Style(s.Width(460))
+		close := func() { a.tableTrunc.Set(nil) }
+		ui.Column().Style(s.Gap(10)).Children(func() {
+			ui.Text(bridge.Tr("table.truncateTitle")).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+			ui.Text(tr("table.truncateMessage", "name", req.table)).Style(welcomeHint)
+			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
+				ui.PrimaryButton(bridge.Tr("table.truncate")).OnClick(func() { a.truncateTable(req) })
+			})
+		})
+	})
+
 	ui.DialogFor(a.tableDrop, func(req *tableDropRequest, panel ui.Element) {
 		panel.Style(s.Width(460))
 		close := func() { a.tableDrop.Set(nil) }

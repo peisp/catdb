@@ -399,6 +399,7 @@ func (w *agentPanel) sessionBar() {
 				}
 				m.Item(bridge.Tr("agent.rename")).OnClick(func() { w.rename.Set(sess) })
 				m.Item(bridge.Tr("agent.model")).Subtitle(sess.Model).OnClick(func() { w.modelEdit.Set(sess) })
+				m.Item(bridge.Tr("agent.compact")).Disabled(w.running.Peek()).OnClick(func() { w.compactSession(sess) })
 				m.Submenu(bridge.Tr("agent.grants"), func(sm *ui.Menu) {
 					for _, g := range agentGrantKeys {
 						g := g
@@ -414,6 +415,27 @@ func (w *agentPanel) sessionBar() {
 			ui.Button(bridge.Tr("agent.newChat")).Style(s.Height(24), s.FontSize(11)).OnClick(w.newSession)
 		})
 	})
+}
+
+// compactSession replaces the earlier turns with a summary so the context
+// fits the model window (the engine posts agent:compacted when done).
+func (w *agentPanel) compactSession(sess *storage.AgentSession) {
+	if w.app.deps.Agent == nil || w.running.Peek() || sess == nil {
+		return
+	}
+	w.status.Set(bridge.Tr("agent.compacting"))
+	agent := w.app.deps.Agent
+	go func() {
+		err := agent.Compact(context.Background(), sess.ID)
+		w.post(func() {
+			if err != nil {
+				w.status.Set(err.Error())
+				return
+			}
+			w.status.Set(bridge.Tr("agent.compactDone"))
+			w.loadMessages()
+		})
+	}()
 }
 
 func (w *agentPanel) messageRow(m agentMsgView) {

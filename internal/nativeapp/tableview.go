@@ -151,6 +151,7 @@ func (a *App) tableViewBar(t *tableState) {
 			})
 			ui.MenuButton("⋯", func(m *ui.Menu) {
 				m.Item(bridge.Tr("table.renameTable")).OnClick(func() { a.askRenameTable(t) })
+				m.Item(bridge.Tr("table.truncateTable")).OnClick(func() { a.askTruncateTable(t) })
 				m.Separator()
 				m.Item(bridge.Tr("table.dropTable")).Danger().OnClick(func() { a.askDropTable(t) })
 			}).Style(s.Width(26), s.Height(24), s.FontSize(12))

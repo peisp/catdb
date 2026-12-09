@@ -342,6 +342,53 @@ func (a *App) dropTable(req *tableDropRequest) {
 	}()
 }
 
+// tableTruncateRequest names the table to clear and its tab, when open.
+type tableTruncateRequest struct {
+	connID, db, schema, table string
+	tab                       *workspaceTab
+}
+
+// askTruncateTable asks for confirmation before clearing a table.
+func (a *App) askTruncateTable(t *tableState) {
+	if t == nil || t.isView || t.creating {
+		return
+	}
+	a.tableTrunc.Set(&tableTruncateRequest{
+		connID: t.connID, db: t.db, schema: t.schema, table: t.table, tab: t.tab,
+	})
+}
+
+// askTruncateTableAt asks for confirmation for a table without a live tab.
+func (a *App) askTruncateTableAt(connID, db, schema, table string) {
+	if table == "" {
+		return
+	}
+	a.tableTrunc.Set(&tableTruncateRequest{connID: connID, db: db, schema: schema, table: table})
+}
+
+// truncateTable clears every row and reloads the open tab (which also drops
+// any pending edits, since the rows they addressed no longer exist).
+func (a *App) truncateTable(req *tableTruncateRequest) {
+	if req == nil || a.deps.Metadata == nil {
+		return
+	}
+	a.tableTrunc.Set(nil)
+	meta := a.deps.Metadata
+	go func() {
+		_, err := meta.TruncateTable(context.Background(), req.connID, req.db, req.schema, req.table)
+		a.post(func() {
+			if err != nil {
+				a.toast(tr("table.truncateFailed", "error", err.Error()))
+				return
+			}
+			if t := a.tableTabState(req.connID, req.db, req.schema, req.table); t != nil {
+				a.reloadTableData(t)
+			}
+			a.toast(tr("table.truncated", "name", req.table))
+		})
+	}()
+}
+
 // reloadTableScope refreshes the tree node the created table belongs to.
 func (a *App) reloadTableScope(db, schema string) {
 	key := "db:" + db

@@ -30,6 +30,7 @@ type settingsWindow struct {
 	themeIdx  *ui.Signal[int]
 	localeIdx *ui.Signal[int]
 	status    *ui.Signal[string]
+	ai        *settingsAI
 }
 
 func newSettingsWindow(a *App) *settingsWindow {
@@ -39,7 +40,15 @@ func newSettingsWindow(a *App) *settingsWindow {
 		localeIdx: ui.NewSignal(localeIndex(string(bridge.CurrentLocale()))),
 		status:    ui.NewSignal(""),
 	}
+	sw.ai = newSettingsAI(a, sw)
 	return sw
+}
+
+// post runs fn on the settings window's UI thread.
+func (sw *settingsWindow) post(fn func()) {
+	if sw.ctx != nil {
+		sw.ctx.Post(fn)
+	}
 }
 
 func themeIndex(pref string) int {
@@ -149,6 +158,8 @@ func (sw *settingsWindow) view() {
 				ui.Text(func() string { return sw.status.Get() }).Style(settingsHint)
 			})
 
+			sw.ai.section()
+
 			ui.Column().Style(settingsCard).Children(func() {
 				ui.Text(bridge.Tr("settings.updates")).Style(settingsTitle)
 				ui.Text(bridge.Tr("settings.updatesHint")).Style(settingsHint)
@@ -181,4 +192,5 @@ func (sw *settingsWindow) view() {
 			})
 		})
 	})
+	sw.loadAI()
 }

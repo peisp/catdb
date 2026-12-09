@@ -135,6 +135,9 @@ func (a *App) tablesPane(tab *workspaceTab) {
 				a.viewButton(bridge.Tr("table.rename"), func() {
 					a.askRenameTableAt(t.connID, t.db, t.schema, t.chosen.Peek())
 				})
+				a.viewButton(bridge.Tr("table.truncate"), func() {
+					a.askTruncateTableAt(t.connID, t.db, t.schema, t.chosen.Peek())
+				})
 				a.viewButton(bridge.Tr("table.drop"), func() {
 					a.askDropTableAt(t.connID, t.db, t.schema, t.chosen.Peek())
 				})

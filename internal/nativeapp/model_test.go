@@ -178,9 +178,18 @@ type fakeMetadata struct {
 	renamedTable string
 	renamedTo    string
 	droppedTable string
-	whereSeen    string
-	limitSeen    int
-	offsetSeen   int
+	truncatedTbl string
+
+	dbFields    []dbdriver.DatabaseOptionField
+	dbValues    map[string]string
+	dbBuild     string
+	dbBuildReq  string
+	dbCreateReq string
+	dbAlterReq  string
+	dbAlterOpts map[string]string
+	whereSeen   string
+	limitSeen   int
+	offsetSeen  int
 }
 
 func (f *fakeMetadata) BrowseTable(_ context.Context, _, _, _, _, _, _ string, limit, offset int, where, _ string) (services.BrowseResult, error) {
@@ -217,6 +226,41 @@ func (f *fakeMetadata) RenameTable(_ context.Context, _, _, _, table, newName st
 func (f *fakeMetadata) DropTable(_ context.Context, _, _, _, table string) (string, error) {
 	f.droppedTable = table
 	return "DROP TABLE " + table, f.err
+}
+
+func (f *fakeMetadata) TruncateTable(_ context.Context, _, _, _, table string) (string, error) {
+	f.truncatedTbl = table
+	return "TRUNCATE TABLE " + table, f.err
+}
+
+func (f *fakeMetadata) ListDatabaseOptionFields(context.Context, string) ([]dbdriver.DatabaseOptionField, error) {
+	return f.dbFields, f.err
+}
+
+func (f *fakeMetadata) GetDatabaseOptions(context.Context, string, string) (map[string]string, error) {
+	return f.dbValues, f.err
+}
+
+func (f *fakeMetadata) BuildCreateDatabase(_ context.Context, _, name string, opts map[string]string) (string, error) {
+	f.dbBuildReq = "create " + name + " " + opts["charset"]
+	return f.dbBuild, f.err
+}
+
+func (f *fakeMetadata) BuildAlterDatabase(_ context.Context, _, name string, opts map[string]string) (string, error) {
+	f.dbBuildReq = "alter " + name
+	f.dbAlterOpts = opts
+	return f.dbBuild, f.err
+}
+
+func (f *fakeMetadata) CreateDatabase(_ context.Context, _, name string, _ map[string]string) (string, error) {
+	f.dbCreateReq = name
+	return f.dbBuild, f.err
+}
+
+func (f *fakeMetadata) AlterDatabase(_ context.Context, _, name string, opts map[string]string) (string, error) {
+	f.dbAlterReq = name
+	f.dbAlterOpts = opts
+	return f.dbBuild, f.err
 }
 
 type fakeTransfer struct {
@@ -256,17 +300,18 @@ func (f *fakeTransfer) StartTransfer(_ context.Context, req services.DataTransfe
 }
 
 type fakeAgent struct {
-	sessions []storage.AgentSession
-	scopes   []string
-	mentions [][]string
-	grants   []string
-	edits    []string
-	messages map[string][]storage.AgentMessage
-	sent     []string
-	approved []string
-	rejected []string
-	modes    []string
-	tx       []string
+	sessions  []storage.AgentSession
+	scopes    []string
+	mentions  [][]string
+	grants    []string
+	edits     []string
+	messages  map[string][]storage.AgentMessage
+	sent      []string
+	approved  []string
+	rejected  []string
+	modes     []string
+	tx        []string
+	compacted []string
 }
 
 func (f *fakeAgent) CreateSession(_ context.Context, connID, mode string) (storage.AgentSession, error) {
@@ -300,6 +345,11 @@ func (f *fakeAgent) EditResend(_ context.Context, sessID, msgID, text string, me
 }
 
 func (f *fakeAgent) Cancel(context.Context, string) error { return nil }
+
+func (f *fakeAgent) Compact(_ context.Context, sessID string) error {
+	f.compacted = append(f.compacted, sessID)
+	return nil
+}
 
 func (f *fakeAgent) Approve(_ context.Context, id, scope string) error {
 	f.approved = append(f.approved, id+":"+scope)
@@ -378,13 +428,17 @@ func (f *fakeAgent) SetSessionModel(_ context.Context, id, providerID, model str
 }
 
 type fakeAgentSettings struct {
-	providers []llmconfig.ProviderConfig
-	defaults  services.AgentDefaults
-	hasKey    bool
-	saved     []llmconfig.ProviderConfig
-	keys      []string
-	tested    int
-	testErr   error
+	providers    []llmconfig.ProviderConfig
+	defaults     services.AgentDefaults
+	hasKey       bool
+	saved        []llmconfig.ProviderConfig
+	keys         []string
+	tested       int
+	testErr      error
+	deleted      []string
+	runtime      llmconfig.AgentSettings
+	runtimeSaved bool
+	err          error
 }
 
 func (f *fakeAgentSettings) ListProviders(context.Context) ([]llmconfig.ProviderConfig, error) {
@@ -417,6 +471,28 @@ func (f *fakeAgentSettings) GetDefaults(context.Context) (services.AgentDefaults
 func (f *fakeAgentSettings) SetDefaults(_ context.Context, providerID, model string) error {
 	f.defaults = services.AgentDefaults{ProviderID: providerID, Model: model}
 	return nil
+}
+
+func (f *fakeAgentSettings) DeleteProvider(_ context.Context, id string) error {
+	out := f.providers[:0]
+	for _, p := range f.providers {
+		if p.ID != id {
+			out = append(out, p)
+		}
+	}
+	f.providers = out
+	f.deleted = append(f.deleted, id)
+	return f.err
+}
+
+func (f *fakeAgentSettings) GetAgentSettings(context.Context) (llmconfig.AgentSettings, error) {
+	return f.runtime, f.err
+}
+
+func (f *fakeAgentSettings) SetAgentSettings(_ context.Context, settings llmconfig.AgentSettings) error {
+	f.runtime = settings
+	f.runtimeSaved = true
+	return f.err
 }
 
 func (f *fakeAgentSettings) TestProvider(context.Context, string, string) error {
@@ -516,21 +592,59 @@ func (f *fakeSavedQueries) Save(_ context.Context, q storage.SavedQuery) (storag
 }
 
 type fakeQuery struct {
-	result   services.QueryRunResult
-	runErr   error
-	batch    services.QueryBatchResult
-	fetchErr error
-	preview  string
-	closed   []string
-	ranSQL   []string
+	result     services.QueryRunResult
+	runErr     error
+	batch      services.QueryBatchResult
+	fetchErr   error
+	preview    string
+	closed     []string
+	ranSQL     []string
+	ranOpts    []services.QueryOptions
+	explained  []string
+	explainRes services.QueryRunResult
+	explainErr error
+	began      []string
+	committed  []string
+	rolledBack []string
+	txErr      error
 }
 
-func (f *fakeQuery) RunQuery(_ context.Context, _, sql string, _ services.QueryOptions) (services.QueryRunResult, error) {
+func (f *fakeQuery) RunQuery(_ context.Context, _, sql string, opts services.QueryOptions) (services.QueryRunResult, error) {
 	f.ranSQL = append(f.ranSQL, sql)
+	f.ranOpts = append(f.ranOpts, opts)
 	if f.runErr != nil {
 		return services.QueryRunResult{}, f.runErr
 	}
 	return f.result, nil
+}
+
+func (f *fakeQuery) Explain(_ context.Context, _, sqlText string, _ services.QueryOptions) (services.QueryRunResult, error) {
+	f.explained = append(f.explained, sqlText)
+	return f.explainRes, f.explainErr
+}
+
+func (f *fakeQuery) BeginTransaction(_ context.Context, connID, db string) (string, error) {
+	if f.txErr != nil {
+		return "", f.txErr
+	}
+	f.began = append(f.began, connID+"/"+db)
+	return "tx-" + strconv.Itoa(len(f.began)), nil
+}
+
+func (f *fakeQuery) CommitTransaction(_ context.Context, id string) error {
+	if f.txErr != nil {
+		return f.txErr
+	}
+	f.committed = append(f.committed, id)
+	return nil
+}
+
+func (f *fakeQuery) RollbackTransaction(_ context.Context, id string) error {
+	if f.txErr != nil {
+		return f.txErr
+	}
+	f.rolledBack = append(f.rolledBack, id)
+	return nil
 }
 
 func (f *fakeQuery) FetchMore(context.Context, string, int) (services.QueryBatchResult, error) {

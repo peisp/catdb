@@ -10,20 +10,21 @@
 
 ## 迁移现状（MyGo native，进行中）
 
-已完成 **M1：主窗口骨架**、**M2：连接管理与对象树**、**M3：查询工作区**、**M4：表浏览与编辑**、**M5：数据编辑补齐**、**M6：结构编辑与导入导出**、**M7：系统能力**、**M8：数据工具（传输/结构同步/数据同步）**、**M9：结构编辑补齐（索引/外键）**、**M10：Agent 面板**、**M11：表选项与建表**。**M12 进行中**：Excel / JSON 导入、DBeaver `-f`、表重命名 / 删除已完成；Agent 打磨待做。
+已完成 **M1–M12**：主窗口、连接与对象树、查询工作区、表浏览与编辑、数据编辑、结构编辑、系统能力、数据工具、索引/外键、Agent 面板、表选项与建表、Excel/JSON 导入、DBeaver `-f`、表重命名/清空/删除、数据库编辑器、Agent 打磨（范围/@表/grants/编辑重发/Trace/压缩）、AI 设置、EXPLAIN、手动事务、Tab 级数据库选择。剩余见「未迁移」。
 
 - `main.go`：装配 storage / session / 设置 / 连接服务，启动 MyGo App。
 - `internal/nativeapp/`：主窗口（隐藏标题栏 + 毛玻璃 + 记忆位置）、连接侧栏（真实数据、分组、右键菜单、连接/断开、状态）、工具栏、Tab 条、状态栏、原生菜单、明暗主题；
   连接编辑器子窗口（驱动 schema 动态表单、测试连接、密码保留/清除）；对象树（库 → 表/视图/查询，懒加载、计数、刷新）；
-  查询工作区（多 Tab、`ui/editor` SQL 编辑器、运行/取消、虚拟化结果网格 + 分页、保存/打开 SQL、对象树联动）；
+  查询工作区（多 Tab、`ui/editor` SQL 编辑器、运行/选中/取消、EXPLAIN、手动事务、数据库命名空间下拉、虚拟化结果网格 + 分页、保存/打开 SQL、对象树联动）；
   表 Tab（数据分页浏览、WHERE/ORDER BY 过滤、双击单元格就地编辑、新增 / 删除行、设为 NULL、批量保存/放弃、无唯一键只读、列 / 索引 / 外键 / 表选项结构编辑 + ALTER 预览、建表、CSV/Excel/JSON/SQL 导出、CSV/Excel/JSON/SQL 导入）；
-  数据库表总览 Tab（表列表、过滤、双击打开表、重命名 / 删除表）；设置窗口（外观 / 语言 / 更新 / 关于）；
+  数据库表总览 Tab（表列表、过滤、双击打开表、重命名 / 清空 / 删除表）；设置窗口（外观 / 语言 / 更新 / 关于 / AI Provider、默认模型、隐私与限额）；
+  数据库编辑器（对象树新建 / 编辑数据库，驱动选项表单 + DDL 预览）；
   数据工具对话框（传输 / 结构同步 / 数据同步，源与目标可用当前表 Tab 预填）；
-  Agent 右侧面板（主窗口内，不新开窗口；会话重命名删除 / 流式 Markdown / 工具结果表 / 审批与计划 / 事务栏 / 会话模型 / 数据库范围 / @表引用 / 写入权限 / 消息编辑重发 / Trace 查看 / Provider 配置，事件经 `agent:*`）。
+  Agent 右侧面板（主窗口内，不新开窗口；会话重命名删除 / 流式 Markdown / 工具结果表 / 审批与计划 / 事务栏 / 会话模型 / 数据库范围 / @表引用 / 写入权限 / 消息编辑重发 / Trace 查看 / 压缩上下文 / Provider 配置，事件经 `agent:*`）。
 - `bridge/`：框架防腐层，取代已删除的 `wailsbridge/`：事件总线、对话框、剪贴板、主题、多语言、Windows 子窗口占位。
 - **系统能力（M7）**：MyGo `plugins/updater` 自动更新（About 下方菜单项）、单实例（`RequestSingleInstanceLock` + `OnSecondInstance`）、`-con` / DBeaver 命令行（`internal/cli` + `internal/launch`）。
 - **AI Agent（M10）**：`main.go` 装配 `agent.Engine`（`llmconfig.Resolve`）+ `AgentService` / `AgentSettingsService`；右侧面板消费 `agent:*` 事件并回写审批 / 计划 / 事务决策。
-- **未迁移**：DBeaver 的 `-newInstance` 等 flag；Agent 工具结果表的历史持久化（重开会话只保留文本摘要）。
+- **未迁移**：SQL 自动补全 / 格式化；Agent 审计日志与定价页、工具结果表历史持久化；启动鉴权弹窗；DBeaver 的 `-newInstance` 等实例 flag。
 - 旧 `frontend/`（Vue）、`build/`（Wails 打包）、`wailsbridge/` 已删除；仓库只保留 Go 原生实现。**新增代码不要再写 Wails。**
 
 ## 技术栈（不要擅自替换）
