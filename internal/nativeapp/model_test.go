@@ -245,6 +245,7 @@ type fakeAgent struct {
 	scopes   []string
 	mentions [][]string
 	grants   []string
+	edits    []string
 	messages map[string][]storage.AgentMessage
 	sent     []string
 	approved []string
@@ -274,6 +275,12 @@ func (f *fakeAgent) SendMessage(_ context.Context, sessID, text string, mentions
 		storage.AgentMessage{ID: "u" + strconv.Itoa(len(f.messages[sessID])+1), SessionID: sessID, Role: "user", Content: `{"text":"` + text + `"}`},
 		storage.AgentMessage{ID: "a" + strconv.Itoa(len(f.messages[sessID])+2), SessionID: sessID, Role: "assistant", Content: `{"text":"ok"}`},
 	)
+	return nil
+}
+
+func (f *fakeAgent) EditResend(_ context.Context, sessID, msgID, text string, mentions []string) error {
+	f.edits = append(f.edits, msgID+":"+text)
+	f.mentions = append(f.mentions, mentions)
 	return nil
 }
 

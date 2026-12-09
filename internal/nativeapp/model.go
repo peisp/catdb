@@ -61,6 +61,7 @@ type agentService interface {
 	ListSessions(ctx context.Context, connID string) ([]storage.AgentSession, error)
 	GetMessages(ctx context.Context, sessID string) ([]storage.AgentMessage, error)
 	SendMessage(ctx context.Context, sessID, text string, mentions []string) error
+	EditResend(ctx context.Context, sessID, msgID, text string, mentions []string) error
 	Cancel(ctx context.Context, sessID string) error
 	Approve(ctx context.Context, approvalID, scope string) error
 	Reject(ctx context.Context, approvalID, reason string) error

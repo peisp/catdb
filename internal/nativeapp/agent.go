@@ -48,6 +48,14 @@ type agentMsgView struct {
 	result   string
 	notice   string
 	count    int
+	mentions []string
+}
+
+// agentEdit is the user message being rewritten; sending runs EditResend.
+type agentEdit struct {
+	msgID    string
+	text     string
+	mentions []string
 }
 
 type agentCard struct {
@@ -88,8 +96,9 @@ type agentContent struct {
 		Content string `json:"content"`
 		IsError bool   `json:"isError"`
 	} `json:"result"`
-	Notice string `json:"notice"`
-	Count  int    `json:"count"`
+	Notice string          `json:"notice"`
+	Count  int             `json:"count"`
+	Extra  json.RawMessage `json:"extra"`
 }
 
 // agentPanel is the native AI assistant: sessions, messages, streaming
@@ -113,6 +122,7 @@ type agentPanel struct {
 	thinking    *ui.Signal[string]
 	composer    *ui.Signal[string]
 	mentions    *ui.Signal[[]string]
+	editMsg     *ui.Signal[*agentEdit]
 	menuTables  *ui.Signal[[]string]
 	dbNames     *ui.Signal[[]string]
 	scopeLabel  *ui.Signal[string]
@@ -216,6 +226,7 @@ func newAgentPanel(a *App, connID, connName string) *agentPanel {
 		mentions: ui.NewSignalFunc[[]string](nil, func(a, b []string) bool {
 			return reflect.DeepEqual(a, b)
 		}),
+		editMsg: ui.NewSignal[*agentEdit](nil),
 		menuTables: ui.NewSignalFunc[[]string](nil, func(a, b []string) bool {
 			return reflect.DeepEqual(a, b)
 		}),
@@ -407,7 +418,17 @@ func (w *agentPanel) messageRow(m agentMsgView) {
 		role = bridge.Tr("agent.notice")
 	}
 	ui.Column().Style(agentMsgBody, s.Background(bg)).Children(func() {
-		ui.Text(role).Style(agentRole)
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Text(role).Style(agentRole)
+			if m.role == "user" && !strings.HasPrefix(m.id, "local-") && m.id != "" {
+				ui.Box().Style(iconButton, s.Width(16), s.Height(16), s.Radius(3)).Role(ui.RoleButton).Focusable().
+					Label(bridge.Tr("agent.editMessage")).Tooltip(bridge.Tr("agent.editMessage")).
+					Disabled(func() bool { return w.running.Get() }).
+					OnClick(func() { w.beginEdit(m) }).Children(func() {
+					ui.Icon(icons.pencil).Style(s.Width(10), s.Height(10))
+				})
+			}
+		})
 		if m.thinking != "" {
 			ui.Text(m.thinking).Style(s.FontSize(11), s.TextColor(colorTextTertiary), s.LineHeight(1.4))
 		}
@@ -423,6 +444,13 @@ func (w *agentPanel) messageRow(m agentMsgView) {
 		}
 		if m.result != "" {
 			ui.Text(truncateText(m.result, 6000)).Style(agentMono).Selectable()
+		}
+		if len(m.mentions) > 0 {
+			ui.Row().Style(s.Gap(4), s.Wrap(true)).Children(func() {
+				for _, name := range m.mentions {
+					ui.Text("@" + name).Style(agentMentionTag)
+				}
+			})
 		}
 		if m.notice != "" {
 			ui.Text(tr(m.notice, "n", fmt.Sprint(m.count))).Style(s.FontSize(11), s.TextColor(colorTextSecondary))
@@ -510,6 +538,13 @@ func (w *agentPanel) txBar() {
 
 func (w *agentPanel) composerBar() {
 	ui.Column().Style(s.Gap(6)).Children(func() {
+		ui.Show(func() bool { return w.editMsg.Get() != nil }, func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Text(bridge.Tr("agent.editing")).Style(agentKeyHint)
+				ui.Box().Style(s.Grow(1))
+				ui.Button(bridge.Tr("agent.editCancel")).Style(s.Height(22), s.FontSize(11)).OnClick(w.cancelEdit)
+			})
+		}, func() {})
 		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			ui.Box().Style(agentChip).Role(ui.RoleButton).Focusable().
 				Label(bridge.Tr("agent.scope")).Tooltip(bridge.Tr("agent.scope")).
@@ -527,7 +562,12 @@ func (w *agentPanel) composerBar() {
 		ui.Row().Style(agentComposer).Children(func() {
 			ui.TextArea(w.composer).Lines(2, 5).OnSubmit(w.send).Style(s.Grow(1), s.MinHeight(56))
 			ui.Column().Style(s.Gap(6), s.Justify(s.End)).Children(func() {
-				ui.PrimaryButton(bridge.Tr("agent.send")).Disabled(func() bool {
+				ui.PrimaryButton(func() string {
+					if w.editMsg.Get() != nil {
+						return bridge.Tr("agent.resend")
+					}
+					return bridge.Tr("agent.send")
+				}).Disabled(func() bool {
 					return w.running.Get() || strings.TrimSpace(w.composer.Get()) == "" || !w.ready.Get()
 				}).OnClick(w.send)
 				ui.Show(func() bool { return w.running.Get() }, func() {
@@ -562,6 +602,8 @@ var (
 		s.Gap(4), s.Align(s.Center), s.NoShrink(true))
 	agentTag = s.Of(s.Height(20), s.Padding(0, 6), s.Radius(4), s.Gap(4), s.Align(s.Center),
 		s.Background(colorContent), s.BorderWidth(1), s.BorderColor(colorSeparator), s.NoShrink(true))
+	agentMentionTag = s.Of(s.FontSize(11), s.TextColor(colorTextSecondary), s.Padding(0, 5),
+		s.Radius(3), s.Background(colorHoverFill), s.NoWrap(true))
 )
 
 // --- data -------------------------------------------------------------------
@@ -900,6 +942,7 @@ func (w *agentPanel) selectSession() {
 		names := w.names.Peek()
 		if i < len(names) && names[i] == label {
 			w.currentID.Set(sess.ID)
+			w.editMsg.Set(nil)
 			w.live.Set("")
 			w.thinking.Set("")
 			w.cards.Set(nil)
@@ -946,6 +989,20 @@ func parseAgentMessage(m storage.AgentMessage) agentMsgView {
 		return v
 	}
 	v.text, v.thinking, v.notice, v.count = c.Text, c.Thinking, c.Notice, c.Count
+	if len(c.Extra) > 0 {
+		var ex struct {
+			Tables []struct {
+				Name string `json:"name"`
+			} `json:"tables"`
+		}
+		if json.Unmarshal(c.Extra, &ex) == nil {
+			for _, t := range ex.Tables {
+				if t.Name != "" {
+					v.mentions = append(v.mentions, t.Name)
+				}
+			}
+		}
+	}
 	for _, call := range c.ToolCalls {
 		v.tools = append(v.tools, call.Name)
 	}
@@ -966,6 +1023,21 @@ func truncateText(text string, max int) string {
 }
 
 // --- actions ----------------------------------------------------------------
+
+func (w *agentPanel) beginEdit(m agentMsgView) {
+	if w.running.Peek() || strings.HasPrefix(m.id, "local-") {
+		return
+	}
+	w.editMsg.Set(&agentEdit{msgID: m.id, text: m.text, mentions: append([]string(nil), m.mentions...)})
+	w.composer.Set(m.text)
+	w.mentions.Set(append([]string(nil), m.mentions...))
+}
+
+func (w *agentPanel) cancelEdit() {
+	w.editMsg.Set(nil)
+	w.composer.Set("")
+	w.mentions.Set(nil)
+}
 
 func (w *agentPanel) send() {
 	if w.running.Peek() || w.app.deps.Agent == nil {
@@ -988,19 +1060,26 @@ func (w *agentPanel) send() {
 	}
 	sess := w.currentID.Peek()
 	mentions := append([]string(nil), w.mentions.Peek()...)
+	edit := w.editMsg.Peek()
 	w.composer.Set("")
+	w.editMsg.Set(nil)
 	w.mentions.Set(nil)
 	w.running.Set(true)
 	w.live.Set("")
 	w.thinking.Set("")
 	w.status.Set(bridge.Tr("agent.thinking"))
 	w.messages.Set(append(w.messages.Peek(), agentMsgView{
-		id: fmt.Sprintf("local-%d", time.Now().UnixNano()), role: "user", text: text,
+		id: fmt.Sprintf("local-%d", time.Now().UnixNano()), role: "user", text: text, mentions: mentions,
 	}))
 	w.scrollBottom()
 	agent := w.app.deps.Agent
 	go func() {
-		err := agent.SendMessage(context.Background(), sess, text, mentions)
+		var err error
+		if edit != nil {
+			err = agent.EditResend(context.Background(), sess, edit.msgID, text, mentions)
+		} else {
+			err = agent.SendMessage(context.Background(), sess, text, mentions)
+		}
 		w.post(func() {
 			w.running.Set(false)
 			w.live.Set("")
@@ -1071,6 +1150,7 @@ func (w *agentPanel) newSession() {
 	}
 	w.loadSessions(sess.ID)
 	w.sessionName.Set(w.labelOf(sess.ID))
+	w.editMsg.Set(nil)
 	w.messages.Set(nil)
 	w.live.Set("")
 	w.thinking.Set("")

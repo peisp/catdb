@@ -21,7 +21,7 @@ func agentTestWindow(t *testing.T) (*App, *fakeAgent, *agentPanel, *ui.Tester) {
 	fa.sessions = []storage.AgentSession{{ID: "s1", ConnID: "1", Mode: "ask", Title: "Chat", Grants: []string{"select"}}}
 	fa.messages = map[string][]storage.AgentMessage{
 		"s1": {
-			{ID: "m1", SessionID: "s1", Role: "user", Content: `{"text":"hello"}`},
+			{ID: "m1", SessionID: "s1", Role: "user", Content: `{"text":"hello","extra":{"tables":[{"name":"users"}]}}`},
 			{ID: "m2", SessionID: "s1", Role: "assistant", Content: `{"text":"hi"}`},
 		},
 	}
@@ -34,7 +34,7 @@ func agentTestWindow(t *testing.T) (*App, *fakeAgent, *agentPanel, *ui.Tester) {
 func TestAgentPanelRendersSessionAndMessages(t *testing.T) {
 	_, _, w, tt := agentTestWindow(t)
 	for _, want := range []string{"AI Assistant", "Chat", "hello", "hi", "AI provider", "Model", "API key", "New chat",
-		bridge.Tr("agent.scope"), "@ " + bridge.Tr("agent.mention")} {
+		bridge.Tr("agent.scope"), "@ " + bridge.Tr("agent.mention"), "@users"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in agent panel: %q", want, tt.Texts())
 		}
@@ -250,5 +250,43 @@ func TestAgentGrantToggle(t *testing.T) {
 	w.toggleGrant("insert")
 	if w.hasGrant("insert") || len(fa.grants) != 2 {
 		t.Fatalf("insert not revoked: %v", fa.grants)
+	}
+}
+
+func TestAgentEditResend(t *testing.T) {
+	_, fa, w, _ := agentTestWindow(t)
+	w.provModel.Set("test-model")
+	w.provKey.Set("secret")
+	w.provName.Set("Test")
+	w.provBase.Set("https://example.test/v1")
+	w.saveProvider()
+
+	w.beginEdit(agentMsgView{id: "m1", role: "user", text: "hello", mentions: []string{"users"}})
+	if w.composer.Peek() != "hello" || len(w.mentions.Peek()) != 1 {
+		t.Fatalf("edit seed = %q %v", w.composer.Peek(), w.mentions.Peek())
+	}
+	w.composer.Set("hello again")
+	w.send()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if len(fa.edits) > 0 && !w.running.Peek() {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if len(fa.edits) != 1 || fa.edits[0] != "m1:hello again" {
+		t.Fatalf("edits = %v", fa.edits)
+	}
+	if w.editMsg.Peek() != nil {
+		t.Fatal("edit state not cleared")
+	}
+}
+
+func TestAgentCancelEdit(t *testing.T) {
+	_, _, w, _ := agentTestWindow(t)
+	w.beginEdit(agentMsgView{id: "m1", role: "user", text: "hello"})
+	w.cancelEdit()
+	if w.editMsg.Peek() != nil || w.composer.Peek() != "" {
+		t.Fatalf("edit state = %v composer = %q", w.editMsg.Peek(), w.composer.Peek())
 	}
 }
