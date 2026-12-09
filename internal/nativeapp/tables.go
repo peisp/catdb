@@ -78,6 +78,16 @@ func (a *App) loadTables(t *tablesState) {
 	}()
 }
 
+// reloadTableTabs refreshes every open overview of the same namespace, so a
+// rename or drop shows up without reopening the tab.
+func (a *App) reloadTableTabs(connID, db, schema string) {
+	for _, tab := range a.tabsForConn(connID) {
+		if tab.kind == tabTables && tab.tables != nil && tab.tables.db == db && tab.tables.schema == schema {
+			a.loadTables(tab.tables)
+		}
+	}
+}
+
 // filteredTables is the client-side name filter.
 func (t *tablesState) filteredTables() []dbdriver.TableInfo {
 	rows := t.rows.Get()
@@ -121,6 +131,14 @@ func (a *App) tablesPane(tab *workspaceTab) {
 		ui.Row().Style(queryBar).Children(func() {
 			ui.TextInput(t.filter).Placeholder(bridge.Tr("tables.filter")).
 				Style(s.Width(260), s.Height(24), s.FontSize(12))
+			ui.Show(func() bool { return t.chosen.Get() != "" }, func() {
+				a.viewButton(bridge.Tr("table.rename"), func() {
+					a.askRenameTableAt(t.connID, t.db, t.schema, t.chosen.Peek())
+				})
+				a.viewButton(bridge.Tr("table.drop"), func() {
+					a.askDropTableAt(t.connID, t.db, t.schema, t.chosen.Peek())
+				})
+			}, func() {})
 			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
 				Label(bridge.Tr("objectTree.refreshTree")).Tooltip(bridge.Tr("objectTree.refreshTree")).
 				Disabled(func() bool { return t.loading.Get() }).

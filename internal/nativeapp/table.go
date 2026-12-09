@@ -230,10 +230,14 @@ func (a *App) tableTabState(connID, db, schema, table string) *tableState {
 	return nil
 }
 
-// tableRenameRequest carries the table being renamed and its draft name.
+// tableRenameRequest names the table being renamed and, when the dialog was
+// opened from its table tab, that tab. open controls whether the renamed table
+// is opened afterwards (false for the overview, which stays put).
 type tableRenameRequest struct {
-	tab  *tableState
-	name *ui.Signal[string]
+	connID, db, schema, table string
+	tab                       *workspaceTab
+	open                      bool
+	name                      *ui.Signal[string]
 }
 
 // askRenameTable opens the rename dialog seeded with the current name.
@@ -241,37 +245,59 @@ func (a *App) askRenameTable(t *tableState) {
 	if t == nil || t.isView || t.creating {
 		return
 	}
-	a.tableRename.Set(&tableRenameRequest{tab: t, name: ui.NewSignal(t.table)})
+	a.tableRename.Set(&tableRenameRequest{
+		connID: t.connID, db: t.db, schema: t.schema, table: t.table,
+		tab: t.tab, open: true, name: ui.NewSignal(t.table),
+	})
+}
+
+// askRenameTableAt opens the rename dialog for a table that has no live tab
+// of its own (the database overview).
+func (a *App) askRenameTableAt(connID, db, schema, table string) {
+	if table == "" {
+		return
+	}
+	a.tableRename.Set(&tableRenameRequest{
+		connID: connID, db: db, schema: schema, table: table,
+		name: ui.NewSignal(table),
+	})
 }
 
 // renameTable runs the rename and reopens the tab under the new name.
 func (a *App) renameTable(req *tableRenameRequest) {
-	if req == nil || req.tab == nil || a.deps.Metadata == nil {
+	if req == nil || a.deps.Metadata == nil {
 		return
 	}
-	t := req.tab
 	name := strings.TrimSpace(req.name.Peek())
 	a.tableRename.Set(nil)
-	if name == "" || name == t.table || t.altering.Peek() {
+	if name == "" || name == req.table || req.table == "" {
 		return
 	}
-	t.altering.Set(true)
-	connID, db, schema, oldName := t.connID, t.db, t.schema, t.table
 	meta := a.deps.Metadata
 	go func() {
-		_, err := meta.RenameTable(context.Background(), connID, db, schema, oldName, name)
+		_, err := meta.RenameTable(context.Background(), req.connID, req.db, req.schema, req.table, name)
 		a.post(func() {
-			t.altering.Set(false)
 			if err != nil {
 				a.toast(tr("table.renameFailed", "error", err.Error()))
 				return
 			}
-			a.closeTabNow(t.tab)
-			a.reloadTableScope(db, schema)
-			a.openTableTabAt(connID, db, schema, name, false)
+			if req.tab != nil {
+				a.closeTabNow(req.tab)
+			}
+			a.reloadTableScope(req.db, req.schema)
+			a.reloadTableTabs(req.connID, req.db, req.schema)
+			if req.open {
+				a.openTableTabAt(req.connID, req.db, req.schema, name, false)
+			}
 			a.toast(tr("table.renamed", "name", name))
 		})
 	}()
+}
+
+// tableDropRequest names the table to drop and its tab, when open.
+type tableDropRequest struct {
+	connID, db, schema, table string
+	tab                       *workspaceTab
 }
 
 // askDropTable asks for confirmation before dropping a table.
@@ -279,29 +305,39 @@ func (a *App) askDropTable(t *tableState) {
 	if t == nil || t.isView || t.creating {
 		return
 	}
-	a.tableDrop.Set(t)
+	a.tableDrop.Set(&tableDropRequest{
+		connID: t.connID, db: t.db, schema: t.schema, table: t.table, tab: t.tab,
+	})
+}
+
+// askDropTableAt asks for confirmation for a table without a live tab.
+func (a *App) askDropTableAt(connID, db, schema, table string) {
+	if table == "" {
+		return
+	}
+	a.tableDrop.Set(&tableDropRequest{connID: connID, db: db, schema: schema, table: table})
 }
 
 // dropTable drops the table and closes its tab.
-func (a *App) dropTable(t *tableState) {
-	if t == nil || a.deps.Metadata == nil || t.altering.Peek() {
+func (a *App) dropTable(req *tableDropRequest) {
+	if req == nil || a.deps.Metadata == nil {
 		return
 	}
 	a.tableDrop.Set(nil)
-	t.altering.Set(true)
-	connID, db, schema, name := t.connID, t.db, t.schema, t.table
 	meta := a.deps.Metadata
 	go func() {
-		_, err := meta.DropTable(context.Background(), connID, db, schema, name)
+		_, err := meta.DropTable(context.Background(), req.connID, req.db, req.schema, req.table)
 		a.post(func() {
-			t.altering.Set(false)
 			if err != nil {
 				a.toast(tr("table.dropFailed", "error", err.Error()))
 				return
 			}
-			a.closeTabNow(t.tab)
-			a.reloadTableScope(db, schema)
-			a.toast(tr("table.dropped", "name", name))
+			if req.tab != nil {
+				a.closeTabNow(req.tab)
+			}
+			a.reloadTableScope(req.db, req.schema)
+			a.reloadTableTabs(req.connID, req.db, req.schema)
+			a.toast(tr("table.dropped", "name", req.table))
 		})
 	}()
 }
