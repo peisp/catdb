@@ -103,6 +103,8 @@ type agentSettingsService interface {
 	TestProvider(ctx context.Context, id, model string) error
 	GetAgentSettings(ctx context.Context) (llmconfig.AgentSettings, error)
 	SetAgentSettings(ctx context.Context, settings llmconfig.AgentSettings) error
+	ListAudit(ctx context.Context, q services.AuditQuery) (services.AuditPage, error)
+	ExportAudit(ctx context.Context, q services.AuditQuery, format, path string) (services.AuditExportResult, error)
 }
 
 var _ = llm.ModelInfo{}

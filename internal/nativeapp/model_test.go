@@ -440,6 +440,10 @@ type fakeAgentSettings struct {
 	runtime      llmconfig.AgentSettings
 	runtimeSaved bool
 	err          error
+	auditQueries []services.AuditQuery
+	auditPages   []services.AuditPage
+	exports      []string
+	exportRows   int
 }
 
 func (f *fakeAgentSettings) ListProviders(context.Context) ([]llmconfig.ProviderConfig, error) {
@@ -494,6 +498,24 @@ func (f *fakeAgentSettings) SetAgentSettings(_ context.Context, settings llmconf
 	f.runtime = settings
 	f.runtimeSaved = true
 	return f.err
+}
+
+func (f *fakeAgentSettings) ListAudit(_ context.Context, q services.AuditQuery) (services.AuditPage, error) {
+	f.auditQueries = append(f.auditQueries, q)
+	if len(f.auditPages) == 0 {
+		return services.AuditPage{}, f.err
+	}
+	page := f.auditPages[0]
+	if len(f.auditPages) > 1 {
+		f.auditPages = f.auditPages[1:]
+	}
+	return page, f.err
+}
+
+func (f *fakeAgentSettings) ExportAudit(_ context.Context, q services.AuditQuery, format, path string) (services.AuditExportResult, error) {
+	f.auditQueries = append(f.auditQueries, q)
+	f.exports = append(f.exports, format+":"+path)
+	return services.AuditExportResult{Path: path, Rows: f.exportRows}, f.err
 }
 
 func (f *fakeAgentSettings) TestProvider(context.Context, string, string) error {

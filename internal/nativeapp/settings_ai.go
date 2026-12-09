@@ -12,6 +12,7 @@ import (
 	"catdb/bridge"
 	"catdb/internal/llmconfig"
 	"catdb/internal/services"
+	"catdb/internal/storage"
 )
 
 // settingsAI is the settings window's AI section: provider instances, their
@@ -50,6 +51,19 @@ type settingsAI struct {
 	compactAuto      *ui.Signal[bool]
 	compactThreshold *ui.Signal[string]
 	runtime          llmconfig.AgentSettings
+
+	auditEntries *ui.Signal[[]storage.AgentAuditEntry]
+	auditHasMore *ui.Signal[bool]
+	auditLoading *ui.Signal[bool]
+	auditPick    *ui.Signal[string]
+	auditConnID  string
+	auditPage    int
+	auditStatus  *ui.Signal[string]
+	clearAt      *ui.Signal[bool]
+	retention    *ui.Signal[string]
+
+	pricing   *ui.Signal[[]*pricingRow]
+	pricingAt int
 }
 
 func newSettingsAI(a *App, sw *settingsWindow) *settingsAI {
@@ -77,6 +91,14 @@ func newSettingsAI(a *App, sw *settingsWindow) *settingsAI {
 		tokenBudget:      ui.NewSignal(""),
 		compactAuto:      ui.NewSignal(true),
 		compactThreshold: ui.NewSignal(""),
+		retention:        ui.NewSignal(""),
+		auditEntries:     ui.NewSignalFunc[[]storage.AgentAuditEntry](nil, sameAuditEntries),
+		auditHasMore:     ui.NewSignal(false),
+		auditLoading:     ui.NewSignal(false),
+		auditPick:        ui.NewSignal(""),
+		auditStatus:      ui.NewSignal(""),
+		clearAt:          ui.NewSignal(false),
+		pricing:          ui.NewSignalFunc[[]*pricingRow](nil, func(a, b []*pricingRow) bool { return len(a) == len(b) }),
 	}
 }
 
@@ -118,8 +140,12 @@ func (sw *settingsWindow) loadAI() {
 			}
 			ai.runtime = runtime
 			ai.fillLimits(runtime)
+			ai.retention.Set(strconv.Itoa(runtime.AuditRetentionDays))
+			ai.fillPricing(runtime.Pricing)
 			ai.setProviders(providers, def)
 			ai.loaded.Set(true)
+			ai.reloadAuditConns()
+			ai.loadAudit(0)
 		})
 	}()
 }
@@ -496,6 +522,9 @@ func (ai *settingsAI) section() {
 			ui.Button(bridge.Tr("common.save")).Style(s.Height(24), s.FontSize(11)).OnClick(ai.saveLimits)
 		})
 	})
+
+	ai.pricingSection()
+	ai.auditSection()
 
 	ui.DialogFor(ai.deleteAt, func(bool, ui.Element) {
 		ui.Column().Style(s.Width(380), s.Gap(10)).Children(func() {

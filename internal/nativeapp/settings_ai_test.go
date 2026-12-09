@@ -9,11 +9,11 @@ import (
 	"catdb/bridge"
 	"catdb/internal/llmconfig"
 	"catdb/internal/services"
+	"catdb/internal/storage"
 )
 
 func settingsAIApp(t *testing.T) (*App, *fakeAgentSettings, *settingsWindow, *ui.Tester) {
 	t.Helper()
-	a := newTestApp(t, &fakeConnections{})
 	f := &fakeAgentSettings{
 		providers: []llmconfig.ProviderConfig{
 			{ID: "p1", Name: "Claude", Type: llmconfig.TypeAnthropic, DefaultModel: "claude-x"},
@@ -22,6 +22,14 @@ func settingsAIApp(t *testing.T) (*App, *fakeAgentSettings, *settingsWindow, *ui
 		defaults: services.AgentDefaults{ProviderID: "p2", Model: "deepseek-chat"},
 		runtime:  llmconfig.DefaultSettings(),
 	}
+	return settingsAIAppWith(t, f)
+}
+
+func settingsAIAppWith(t *testing.T, f *fakeAgentSettings) (*App, *fakeAgentSettings, *settingsWindow, *ui.Tester) {
+	t.Helper()
+	a := newTestApp(t, &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")},
+	})
 	a.deps.AgentSettings = f
 	sw := newSettingsWindow(a)
 	// Render only the AI section: the full settings view touches the updater
@@ -146,5 +154,152 @@ func TestSettingsAIDeletesProvider(t *testing.T) {
 	}
 	if len(f.deleted) != 1 || f.deleted[0] != "p2" {
 		t.Fatalf("deleted = %+v", f.deleted)
+	}
+}
+
+func TestSettingsAuditListAndPaging(t *testing.T) {
+	rows := int64(3)
+	ms := int64(12)
+	f := &fakeAgentSettings{
+		providers: []llmconfig.ProviderConfig{{ID: "p1", Name: "Claude", Type: llmconfig.TypeAnthropic, DefaultModel: "m"}},
+		defaults:  services.AgentDefaults{ProviderID: "p1", Model: "m"},
+		runtime:   llmconfig.DefaultSettings(),
+		auditPages: []services.AuditPage{{
+			Entries: []storage.AgentAuditEntry{{
+				ID: "a1", ConnID: "1", Class: "UPDATE", SQL: "UPDATE t SET x = 1", Status: "ok",
+				Rows: &rows, DurationMS: &ms,
+			}},
+			HasMore: true,
+		}, {
+			Entries: []storage.AgentAuditEntry{{ID: "a2", ConnID: "1", Class: "SELECT", SQL: "SELECT 1", Status: "ok"}},
+		}},
+	}
+	_, _, sw, tt := settingsAIAppWith(t, f)
+	ai := sw.ai
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(ai.auditEntries.Peek()) > 0 {
+			break
+		}
+	}
+	entries := ai.auditEntries.Peek()
+	if len(entries) != 1 || entries[0].ID != "a1" {
+		t.Fatalf("audit entries = %+v", entries)
+	}
+	if !tt.HasText("Agent Audit") || !tt.HasText(bridge.Tr("agent.settings.audit.colSql")) {
+		t.Fatalf("audit section not rendered: %q", tt.Texts())
+	}
+	if !ai.auditHasMore.Peek() {
+		t.Fatal("has more should be true")
+	}
+
+	ai.loadAudit(1)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if ai.auditPage == 1 && !ai.auditLoading.Peek() {
+			break
+		}
+	}
+	t.Logf("after load: page=%d entries=%d loading=%v queries=%+v", ai.auditPage, len(ai.auditEntries.Peek()), ai.auditLoading.Peek(), f.auditQueries)
+	if ai.auditPage != 1 || len(ai.auditEntries.Peek()) != 1 || ai.auditEntries.Peek()[0].ID != "a2" {
+		t.Fatalf("page 2 = %d %+v queries=%+v", ai.auditPage, ai.auditEntries.Peek(), f.auditQueries)
+	}
+	lastQuery := f.auditQueries[len(f.auditQueries)-1]
+	if lastQuery.Offset != auditPageSize || lastQuery.Limit != auditPageSize {
+		t.Fatalf("query = %+v", lastQuery)
+	}
+}
+
+func TestSettingsAuditFilterAndClear(t *testing.T) {
+	f := &fakeAgentSettings{
+		providers: []llmconfig.ProviderConfig{{ID: "p1", Name: "Claude", Type: llmconfig.TypeAnthropic, DefaultModel: "m"}},
+		defaults:  services.AgentDefaults{ProviderID: "p1", Model: "m"},
+		runtime:   llmconfig.DefaultSettings(),
+	}
+	_, _, sw, tt := settingsAIAppWith(t, f)
+	ai := sw.ai
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if !ai.auditLoading.Peek() {
+			break
+		}
+	}
+	before := len(f.auditQueries)
+	ai.auditPick.Set("Local MySQL")
+	ai.pickAuditConn()
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(f.auditQueries) > before {
+			break
+		}
+	}
+	if ai.auditConnID != "1" {
+		t.Fatalf("audit conn = %q", ai.auditConnID)
+	}
+	last := f.auditQueries[len(f.auditQueries)-1]
+	if last.ConnID != "1" {
+		t.Fatalf("query conn = %q queries=%+v", last.ConnID, f.auditQueries)
+	}
+
+	ai.retention.Set("7")
+	ai.clearAudit()
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if ai.runtime.AuditRetentionDays == 7 {
+			break
+		}
+	}
+	if ai.runtime.AuditRetentionDays != 7 || !f.runtimeSaved {
+		t.Fatalf("retention = %d saved=%v", ai.runtime.AuditRetentionDays, f.runtimeSaved)
+	}
+}
+
+func TestSettingsPricingRowsAndSave(t *testing.T) {
+	runtime := llmconfig.DefaultSettings()
+	runtime.Pricing = map[string]llmconfig.ModelPricing{
+		"claude-x": {InputPer1M: 3, OutputPer1M: 15, CacheReadPer1M: 0.3},
+	}
+	f := &fakeAgentSettings{
+		providers: []llmconfig.ProviderConfig{{ID: "p1", Name: "Claude", Type: llmconfig.TypeAnthropic, DefaultModel: "claude-x"}},
+		defaults:  services.AgentDefaults{ProviderID: "p1", Model: "claude-x"},
+		runtime:   runtime,
+	}
+	_, _, sw, tt := settingsAIAppWith(t, f)
+	ai := sw.ai
+	if len(ai.pricing.Peek()) != 1 {
+		t.Fatalf("pricing rows = %d", len(ai.pricing.Peek()))
+	}
+	if !tt.HasText("Model Pricing") {
+		t.Fatalf("pricing section missing: %q", tt.Texts())
+	}
+	row := ai.pricing.Peek()[0]
+	if row.input.Peek() != "3" || row.output.Peek() != "15" {
+		t.Fatalf("row prices = %s/%s", row.input.Peek(), row.output.Peek())
+	}
+	row.cache.Set("0.5")
+	ai.addPricingRow()
+	next := ai.pricing.Peek()[1]
+	next.model.Set("local")
+	next.input.Set("1.5")
+	ai.savePricing()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if f.runtimeSaved {
+			break
+		}
+	}
+	if !f.runtimeSaved {
+		t.Fatal("pricing was not saved")
+	}
+	got := f.runtime.Pricing
+	if got["claude-x"].CacheReadPer1M != 0.5 || got["local"].InputPer1M != 1.5 {
+		t.Fatalf("pricing = %+v", got)
 	}
 }
