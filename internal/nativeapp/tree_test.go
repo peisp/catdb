@@ -1,0 +1,74 @@
+package nativeapp
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"catdb/internal/storage"
+)
+
+func TestBuildRootsGroupsByCapability(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{})
+	a.tree.reset("1", "mysql")
+	// The fake driver has views and no schema level.
+	roots := a.buildRoots([]string{"app"})
+	if len(roots) != 1 {
+		t.Fatalf("roots = %+v", roots)
+	}
+	root := roots[0]
+	if root.kind != treeDatabase || root.label != "app" {
+		t.Fatalf("root = %+v", root)
+	}
+	if !root.loaded || len(root.kids) != 3 {
+		t.Fatalf("root kids = %+v", root.kids)
+	}
+	wantKinds := []treeKind{treeTables, treeViews, treeQueries}
+	for i, k := range wantKinds {
+		if root.kids[i].kind != k {
+			t.Fatalf("kid %d = %+v, want kind %d", i, root.kids[i], k)
+		}
+		if root.kids[i].loaded {
+			t.Fatalf("category %d should load lazily", i)
+		}
+	}
+}
+
+func TestTreeChildrenShowArrowUntilLoaded(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{})
+	a.tree.reset("1", "mysql")
+	roots := a.buildRoots([]string{"app"})
+	group := roots[0].kids[0]
+
+	if kids := a.tree.children(group); kids == nil || len(kids) != 0 {
+		t.Fatalf("unloaded category children = %v, want non-nil empty", kids)
+	}
+	group.kids = []*treeNode{{key: "tb:app/x", kind: treeTable, label: "x"}}
+	group.loaded = true
+	if kids := a.tree.children(group); len(kids) != 1 {
+		t.Fatalf("loaded category children = %v", kids)
+	}
+}
+
+func TestTreeRendersExpandedDatabases(t *testing.T) {
+	fake := &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")},
+		live:  []string{"1"},
+	}
+	a := newTestApp(t, fake)
+	a.tree.reset("1", "mysql")
+	a.tree.roots.Set(a.buildRoots([]string{"app"}))
+	a.tree.loadedRoots.Set(true)
+	a.tree.open.Add("db:app")
+	a.m.sel.Set("1")
+
+	tt := ui.NewTester(a.view, 1200, 760)
+	for _, want := range []string{"Local MySQL", "Objects", "app", "Tables", "Views", "Queries"} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing %q in tree: %q", want, tt.Texts())
+		}
+	}
+	if got := tt.Untracked(); len(got) > 0 {
+		t.Fatalf("signals read once, outside any binding: %v", got)
+	}
+}

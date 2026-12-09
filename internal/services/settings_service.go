@@ -3,8 +3,8 @@ package services
 import (
 	"context"
 
+	"catdb/bridge"
 	"catdb/internal/storage"
-	"catdb/wailsbridge"
 )
 
 const (
@@ -48,10 +48,10 @@ func (s *SettingsService) SetLocale(ctx context.Context, locale string) error {
 	if err := s.store.SetSetting(ctx, settingsKeyLocale, locale); err != nil {
 		return err
 	}
-	wailsbridge.SetMenuLocale(locale)
+	bridge.SetMenuLocale(locale)
 	// Broadcast so every window's WebView switches locale at runtime, even the
 	// ones that didn't trigger the change (e.g. the settings child window).
-	wailsbridge.Emit("app:locale-changed", map[string]any{"locale": locale})
+	bridge.Emit("app:locale-changed", map[string]any{"locale": locale})
 	return nil
 }
 
@@ -74,7 +74,7 @@ func (s *SettingsService) SetTheme(ctx context.Context, theme string) error {
 	}
 	// Flip the native appearance first (titlebar / backdrop / webview colour
 	// scheme), then tell every WebView so the CSS tokens follow.
-	wailsbridge.ApplyTheme(theme)
-	wailsbridge.Emit("app:theme-changed", map[string]any{"theme": theme})
+	bridge.ApplyTheme(theme)
+	bridge.Emit("app:theme-changed", map[string]any{"theme": theme})
 	return nil
 }

@@ -11,9 +11,9 @@ import (
 	"sort"
 	"time"
 
+	"catdb/bridge"
 	"catdb/internal/core/datasync"
 	"catdb/internal/dbdriver"
-	"catdb/wailsbridge"
 )
 
 // DataCompareRequest names the two databases and (optionally) the tables to
@@ -74,7 +74,7 @@ type DataSyncExecResult struct {
 // "progress" (running counts, ~every merge batch), "table-done" (final counts
 // or skipped/error), "done" (whole run finished).
 func emitDataProgress(syncID, table, phase string, st datasync.Stats, skipped, errMsg string) {
-	wailsbridge.Emit("sync:data-progress", map[string]any{
+	bridge.Emit("sync:data-progress", map[string]any{
 		"syncId":        syncID,
 		"table":         table,
 		"phase":         phase,

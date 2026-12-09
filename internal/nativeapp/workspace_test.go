@@ -1,0 +1,218 @@
+package nativeapp
+
+import (
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+
+	"catdb/bridge"
+	"catdb/internal/dbdriver"
+	"catdb/internal/services"
+	"catdb/internal/storage"
+)
+
+func liveApp(t *testing.T) *App {
+	t.Helper()
+	a := newTestApp(t, &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")},
+		live:  []string{"1"},
+	})
+	a.selectConn("1")
+	return a
+}
+
+func TestQueryTabLifecycle(t *testing.T) {
+	a := liveApp(t)
+	if a.activeTab() != nil {
+		t.Fatal("no tab should be active yet")
+	}
+	tab := a.newQueryTab("1", "", "", "", "", "", "")
+	if a.activeTab() != tab {
+		t.Fatal("a new tab should become active")
+	}
+	if got := a.visibleTabs(); len(got) != 1 || got[0] != tab {
+		t.Fatalf("visible tabs = %v", got)
+	}
+
+	a.requestCloseTab(tab)
+	if a.closeTab.Peek() != nil {
+		t.Fatal("a clean tab closes without asking")
+	}
+	if len(a.tabs.Peek()) != 0 {
+		t.Fatalf("tabs = %v after close", a.tabs.Peek())
+	}
+
+	tab = a.newQueryTab("1", "SELECT 1", "", "", "", "", "")
+	tab.buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "-- edited\n"})
+	if !tab.dirty() {
+		t.Fatal("editing should mark the tab dirty")
+	}
+	a.requestCloseTab(tab)
+	if a.closeTab.Peek() != tab {
+		t.Fatal("a dirty tab should ask before closing")
+	}
+	a.closeTabNow(tab)
+	if len(a.tabs.Peek()) != 0 {
+		t.Fatalf("tabs = %v after discarding", a.tabs.Peek())
+	}
+}
+
+func TestQueryTabDirtyDotAndDialog(t *testing.T) {
+	a := liveApp(t)
+	tab := a.newQueryTab("1", "SELECT 1", "", "", "", "", "")
+	tab.buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "-- edited\n"})
+	a.requestCloseTab(tab)
+
+	tt := ui.NewTester(a.view, 1200, 760)
+	if !tt.HasText(bridge.Tr("workspace.closeTitle")) {
+		t.Fatalf("missing close dialog: %q", tt.Texts())
+	}
+	if err := tt.Click(bridge.Tr("workspace.discard")); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.tabs.Peek()) != 0 {
+		t.Fatalf("tabs = %v after discard", a.tabs.Peek())
+	}
+}
+
+func TestEmptyWorkspaceOpensQuery(t *testing.T) {
+	a := liveApp(t)
+	tt := ui.NewTester(a.view, 1200, 760)
+	if !tt.HasText("Run a query to see its results.") {
+		t.Fatalf("missing empty state: %q", tt.Texts())
+	}
+	if err := tt.Click("New Query"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(a.tabs.Peek()) != 1 {
+		t.Fatalf("tabs = %v", a.tabs.Peek())
+	}
+	if !tt.HasText("Query 1") {
+		t.Fatalf("missing tab title: %q", tt.Texts())
+	}
+}
+
+func TestResultGridRenders(t *testing.T) {
+	a := liveApp(t)
+	tab := a.newQueryTab("1", "SELECT id, name FROM t", "Query 1", "", "", "", "")
+	columns := []dbdriver.ColumnMeta{{Name: "id", NativeType: "INT"}, {Name: "name", NativeType: "VARCHAR"}}
+	a.applyRunResult(tab, services.QueryRunResult{
+		Columns:     columns,
+		Rows:        [][]any{{int64(1), "Ada"}, {int64(2), nil}},
+		RowsTotal:   2,
+		Done:        true,
+		ElapsedMs:   3,
+		IsResultSet: true,
+	})
+	tab.status.Set(int(queryDone))
+
+	tt := ui.NewTester(a.view, 1200, 760)
+	for _, want := range []string{"Query 1", "id", "name", "Ada", "NULL", "2 rows · 3 ms"} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing %q in results: %q", want, tt.Texts())
+		}
+	}
+	if got := tt.Untracked(); len(got) > 0 {
+		t.Fatalf("signals read once, outside any binding: %v", got)
+	}
+}
+
+func TestSaveQueryPersistsSQL(t *testing.T) {
+	a := liveApp(t)
+	saved := &fakeSavedQueries{}
+	a.deps.SavedQueries = saved
+	tab := a.newQueryTab("1", "SELECT 1", "Query 1", "", "", "", "")
+	tab.buffer.Edit(editor.Edit{Start: 0, End: 8, Text: "SELECT 2"})
+	a.saveQueryAs(tab, "My Query")
+
+	if len(saved.saved) != 1 {
+		t.Fatalf("saved = %+v", saved.saved)
+	}
+	got := saved.saved[0]
+	if got.Name != "My Query" || got.SQLText != "SELECT 2" || got.ConnID != "1" {
+		t.Fatalf("saved query = %+v", got)
+	}
+	if tab.savedID == "" || tab.title.Peek() != "My Query" {
+		t.Fatalf("tab not updated: id=%q title=%q", tab.savedID, tab.title.Peek())
+	}
+	if tab.buffer.Modified() {
+		t.Fatal("saving should mark the buffer saved")
+	}
+}
+
+func TestDisplayCell(t *testing.T) {
+	cases := []struct {
+		v    any
+		want string
+	}{
+		{nil, "NULL"},
+		{"plain", "plain"},
+		{"two\nlines", "two…"},
+		{[]byte{1, 2, 3}, "bytes(3)"},
+		{int64(42), "42"},
+		{3.5, "3.5"},
+		{true, "true"},
+		{time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), "2026-01-02 03:04:05"},
+	}
+	for _, c := range cases {
+		if got := displayCell(c.v); got != c.want {
+			t.Errorf("displayCell(%v) = %q, want %q", c.v, got, c.want)
+		}
+	}
+}
+
+func TestApplyExecResult(t *testing.T) {
+	a := liveApp(t)
+	tab := a.newQueryTab("1", "UPDATE t SET x = 1", "Query 1", "", "", "", "")
+	a.applyRunResult(tab, services.QueryRunResult{
+		IsResultSet: false,
+		ExecResult:  &dbdriver.ExecResult{RowsAffected: 3},
+		ElapsedMs:   5,
+	})
+	if tab.isResult.Get() {
+		t.Fatal("an exec result is not a result set")
+	}
+	tab.status.Set(int(queryDone))
+	if tab.affected.Get() != 3 || tab.elapsed.Get() != 5 {
+		t.Fatalf("affected=%d elapsed=%d", tab.affected.Get(), tab.elapsed.Get())
+	}
+	if got := queryStatusText(tab); got != "3 affected · 5 ms" {
+		t.Fatalf("status = %q", got)
+	}
+}
+
+func TestCmdEnterRunsQuery(t *testing.T) {
+	a := liveApp(t)
+	fake := &fakeQuery{result: services.QueryRunResult{
+		Columns:     []dbdriver.ColumnMeta{{Name: "n"}},
+		Rows:        [][]any{{int64(1)}},
+		RowsTotal:   1,
+		Done:        true,
+		ElapsedMs:   1,
+		IsResultSet: true,
+	}}
+	a.deps.Query = fake
+	tab := a.newQueryTab("1", "SELECT 1", "", "", "", "", "")
+	tt := ui.NewTester(a.view, 1200, 760)
+	tt.Key(ui.Cmd, ui.KeyEnter)
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(tab.rows.Peek()) > 0 && tab.status.Peek() == int(queryDone) {
+			break
+		}
+	}
+	if len(fake.ranSQL) != 1 || fake.ranSQL[0] != "SELECT 1" {
+		t.Fatalf("ran %v", fake.ranSQL)
+	}
+	if got := tab.buffer.String(); got != "SELECT 1" {
+		t.Fatalf("Cmd+Enter edited the buffer: %q", got)
+	}
+	if tab.status.Peek() != int(queryDone) || tab.total.Peek() != 1 {
+		t.Fatalf("status=%d total=%d", tab.status.Peek(), tab.total.Peek())
+	}
+}

@@ -28,11 +28,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/xuri/excelize/v2"
 
+	"catdb/bridge"
 	"catdb/internal/core/scanner"
 	"catdb/internal/core/session"
 	"catdb/internal/dbdriver"
 	"catdb/internal/registry"
-	"catdb/wailsbridge"
 )
 
 // TransferFormat enumerates the supported file types. Strings match
@@ -81,7 +81,7 @@ func NewTransferService(mgr *session.Manager) *TransferService {
 func (s *TransferService) ServiceName() string { return "TransferService" }
 
 func emitProgress(transferID string, rows int64, done bool, errMsg string) {
-	wailsbridge.Emit("transfer:progress", map[string]any{
+	bridge.Emit("transfer:progress", map[string]any{
 		"transferId": transferID,
 		"rows":       rows,
 		"done":       done,

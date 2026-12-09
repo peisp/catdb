@@ -9,12 +9,12 @@ import (
 
 	gossh "golang.org/x/crypto/ssh"
 
+	"catdb/bridge"
 	"catdb/internal/core/session"
 	"catdb/internal/dbdriver"
 	"catdb/internal/registry"
 	"catdb/internal/storage"
 	"catdb/internal/tunnel"
-	"catdb/wailsbridge"
 )
 
 // ConnectionService is the Wails Service that owns connection profiles and
@@ -420,7 +420,7 @@ func acceptUnknownHostKey(e *tunnel.ErrUnknownHostKey) bool {
 			"(The key will be saved to known_hosts.)",
 		e.Info.Host, e.Info.KeyType, e.Info.Fingerprint,
 	)
-	return wailsbridge.Question("SSH Host Key Verification", msg)
+	return bridge.Question("SSH Host Key Verification", msg)
 }
 
 // showHostKeyMismatch warns the user that the server's host key does not
@@ -441,5 +441,5 @@ func showHostKeyMismatch(e *tunnel.ErrHostKeyMismatch) {
 			kk.Filename, kk.Line, gossh.FingerprintSHA256(kk.Key)))
 	}
 	b.WriteString("\nTo trust the new key, remove the old entries from known_hosts and reconnect.")
-	wailsbridge.Error("SSH Host Key Mismatch", b.String())
+	bridge.Error("SSH Host Key Mismatch", b.String())
 }

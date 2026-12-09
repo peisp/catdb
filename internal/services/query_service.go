@@ -628,6 +628,30 @@ func scalarToInt64(v any) (int64, error) {
 	}
 }
 
+// PreviewTableSQL builds a paginated SELECT for a table, quoting identifiers
+// and limiting rows with the driver's own dialect, so the front-end never
+// hardcodes a database's syntax.
+func (s *QueryService) PreviewTableSQL(ctx context.Context, connID, db, schema, table string, limit int) (string, error) {
+	if strings.TrimSpace(table) == "" {
+		return "", fmt.Errorf("QueryService: table is required")
+	}
+	d, err := s.driverFor(ctx, connID)
+	if err != nil {
+		return "", err
+	}
+	dialect := d.Dialect()
+	name := dialect.QuoteIdentifier(table)
+	if schema != "" {
+		name = dialect.QuoteIdentifier(schema) + "." + name
+	} else if db != "" {
+		name = dialect.QuoteIdentifier(db) + "." + name
+	}
+	if limit <= 0 {
+		limit = 200
+	}
+	return dialect.Paginate("SELECT * FROM "+name, limit, 0), nil
+}
+
 // CapabilitiesFor returns the registered driver's Capabilities for the given
 // connID, so the front-end can render UI gates without going through the
 // active connection.

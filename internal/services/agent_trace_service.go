@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"time"
 
+	"catdb/bridge"
 	"catdb/internal/agenttrace"
 	"catdb/internal/storage"
-	"catdb/wailsbridge"
 )
 
 // AgentTraceService exposes the dev-only agent interaction traces (see
@@ -78,5 +78,5 @@ func (s *AgentTraceService) OpenTraceWindow(ctx context.Context, sessID string) 
 	if !agenttrace.Enabled {
 		return
 	}
-	wailsbridge.OpenAgentTraceWindow(sessID)
+	bridge.OpenAgentTraceWindow(sessID)
 }

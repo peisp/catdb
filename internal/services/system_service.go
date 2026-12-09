@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"strings"
 
-	"catdb/wailsbridge"
+	"catdb/bridge"
 )
 
 // SystemService exposes a small set of OS-level helpers to the front-end:
@@ -52,34 +52,34 @@ type FileFilterDescriptor struct {
 // PickSaveFile shows the native Save dialog and returns the chosen path, or
 // "" if the user cancelled.
 func (s *SystemService) PickSaveFile(_ context.Context, title, defaultName string, filters []FileFilterDescriptor) (string, error) {
-	return wailsbridge.SaveFileSimple(title, defaultName, toSimpleFilters(filters))
+	return bridge.SaveFileSimple(title, defaultName, toSimpleFilters(filters))
 }
 
 // PickOpenFile shows the native Open dialog and returns the chosen path, or
 // "" if the user cancelled.
 func (s *SystemService) PickOpenFile(_ context.Context, title string, filters []FileFilterDescriptor) (string, error) {
-	return wailsbridge.OpenFileSimple(title, toSimpleFilters(filters))
+	return bridge.OpenFileSimple(title, toSimpleFilters(filters))
 }
 
 // ShowInfo / ShowError trigger native message dialogs.
 func (s *SystemService) ShowInfo(_ context.Context, title, message string) {
-	wailsbridge.Info(title, message)
+	bridge.Info(title, message)
 }
 func (s *SystemService) ShowError(_ context.Context, title, message string) {
-	wailsbridge.Error(title, message)
+	bridge.Error(title, message)
 }
 
 // SetDirtyTabs reports how many unsaved query tabs exist. The Go-side
 // close-guard reads this on WindowClosing to decide whether to block.
 func (s *SystemService) SetDirtyTabs(_ context.Context, count int) {
-	wailsbridge.SetDirtyTabs(count)
+	bridge.SetDirtyTabs(count)
 }
 
 // AllowNextClose lets the next WindowClosing succeed even with dirty tabs.
 // Call after the front-end has shown its confirm dialog and the user
 // accepted "Discard & Close".
 func (s *SystemService) AllowNextClose(_ context.Context) {
-	wailsbridge.AllowNextClose()
+	bridge.AllowNextClose()
 }
 
 // OpenConnectionEditor pops the connection editor as its own native window.
@@ -104,14 +104,14 @@ func (s *SystemService) OpenConnectionEditor(_ context.Context, driver, connID s
 	if enc := q.Encode(); enc != "" {
 		target += "?" + enc
 	}
-	title := wailsbridge.Tr("window.newConnection")
+	title := bridge.Tr("window.newConnection")
 	if connID != "" {
-		title = wailsbridge.Tr("window.editConnection")
+		title = bridge.Tr("window.editConnection")
 	}
 	if strings.TrimSpace(driver) != "" {
 		title += " — " + driver
 	}
-	wailsbridge.OpenChildWindow("connection-editor", title, target, 720, 600)
+	bridge.OpenChildWindow("connection-editor", title, target, 720, 600)
 }
 
 // OpenDatabaseEditor pops the "新建/编辑数据库" form as its own native window,
@@ -133,50 +133,50 @@ func (s *SystemService) OpenDatabaseEditor(_ context.Context, connID, dbName str
 	if enc := q.Encode(); enc != "" {
 		target += "?" + enc
 	}
-	title := wailsbridge.Tr("window.newDatabase")
+	title := bridge.Tr("window.newDatabase")
 	if dbName != "" {
-		title = wailsbridge.Tr("window.editDatabase") + " — " + dbName
+		title = bridge.Tr("window.editDatabase") + " — " + dbName
 	}
-	wailsbridge.OpenChildWindow("database-editor", title, target, 600, 520)
+	bridge.OpenChildWindow("database-editor", title, target, 600, 520)
 }
 
 // BroadcastDatabaseSaved tells every window that a database was created or
 // altered. The main window's ObjectTree listens for this and refreshes the
 // matching connection's tree.
 func (s *SystemService) BroadcastDatabaseSaved(_ context.Context, connID, dbName string) {
-	wailsbridge.Emit("database:saved", map[string]any{"connId": connID, "db": dbName})
+	bridge.Emit("database:saved", map[string]any{"connId": connID, "db": dbName})
 }
 
 // OpenTransferDialog opens the Data Transfer dialog as its own native
 // child window, keyed by name "transfer-editor".
 func (s *SystemService) OpenTransferDialog(_ context.Context) {
-	wailsbridge.OpenChildWindow("transfer-editor", wailsbridge.Tr("window.dataTransfer"), "/#/transfer-editor", 800, 640)
+	bridge.OpenChildWindow("transfer-editor", bridge.Tr("window.dataTransfer"), "/#/transfer-editor", 800, 640)
 }
 
 // OpenStructureSyncDialog opens the Structure Synchronization dialog as its
 // own native child window, keyed by name "structure-sync".
 func (s *SystemService) OpenStructureSyncDialog(_ context.Context) {
-	wailsbridge.OpenChildWindow("structure-sync", wailsbridge.Tr("window.structureSync"), "/#/structure-sync", 860, 680)
+	bridge.OpenChildWindow("structure-sync", bridge.Tr("window.structureSync"), "/#/structure-sync", 860, 680)
 }
 
 // OpenDataSyncDialog opens the Data Synchronization dialog as its own native
 // child window, keyed by name "data-sync".
 func (s *SystemService) OpenDataSyncDialog(_ context.Context) {
-	wailsbridge.OpenChildWindow("data-sync", wailsbridge.Tr("window.dataSync"), "/#/data-sync", 860, 680)
+	bridge.OpenChildWindow("data-sync", bridge.Tr("window.dataSync"), "/#/data-sync", 860, 680)
 }
 
 // OpenSettingsWindow opens the app settings as its own native child window,
 // keyed by name "settings". section optionally pre-selects a settings
 // category (e.g. "ai"); empty string means the default category.
 func (s *SystemService) OpenSettingsWindow(_ context.Context, section string) {
-	wailsbridge.OpenSettingsWindow(section)
+	bridge.OpenSettingsWindow(section)
 }
 
 // CopyToClipboard writes text to the native system clipboard. The WebView's
 // own navigator.clipboard is permission-gated (WKWebView denies it), so the
 // front-end's copy actions call this instead (api/system.copyText).
 func (s *SystemService) CopyToClipboard(_ context.Context, text string) error {
-	if !wailsbridge.SetClipboardText(text) {
+	if !bridge.SetClipboardText(text) {
 		return fmt.Errorf("clipboard write failed")
 	}
 	return nil
@@ -190,20 +190,20 @@ func (s *SystemService) OpenExternalURL(_ context.Context, target string) error 
 	if strings.TrimSpace(target) == "" {
 		return nil
 	}
-	return wailsbridge.OpenURL(target)
+	return bridge.OpenURL(target)
 }
 
 // BroadcastConnectionSaved tells every window that a connection was saved.
 // Used by the connection-editor child window to nudge the main window into
 // refreshing its sidebar list.
 func (s *SystemService) BroadcastConnectionSaved(_ context.Context, connID string) {
-	wailsbridge.Emit("connection:saved", map[string]any{"id": connID})
+	bridge.Emit("connection:saved", map[string]any{"id": connID})
 }
 
-func toSimpleFilters(in []FileFilterDescriptor) []wailsbridge.SimpleFilter {
-	out := make([]wailsbridge.SimpleFilter, len(in))
+func toSimpleFilters(in []FileFilterDescriptor) []bridge.SimpleFilter {
+	out := make([]bridge.SimpleFilter, len(in))
 	for i, f := range in {
-		out[i] = wailsbridge.SimpleFilter{DisplayName: f.DisplayName, Pattern: f.Pattern}
+		out[i] = bridge.SimpleFilter{DisplayName: f.DisplayName, Pattern: f.Pattern}
 	}
 	return out
 }

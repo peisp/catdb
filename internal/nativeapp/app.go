@@ -1,0 +1,486 @@
+package nativeapp
+
+import (
+	"context"
+	"log"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"catdb/bridge"
+	"catdb/internal/dbdriver"
+	"catdb/internal/services"
+	"catdb/internal/storage"
+)
+
+// Deps are the services the main window talks to.
+type Deps struct {
+	Connections   connectionsService
+	Metadata      metadataService
+	Query         queryService
+	Edit          editService
+	Transfer      transferService
+	Sync          syncService
+	Agent         agentService
+	AgentSettings agentSettingsService
+	SavedQueries  savedQueryService
+	Settings      settingsService
+}
+
+// App owns the main window: its state, its view and its native menu.
+type App struct {
+	deps Deps
+	m    *model
+
+	win *mygo.Window
+	ctx *ui.Context
+
+	collapsed    *ui.Signal[bool]
+	sidebarWidth *ui.Signal[float32]
+	themePref    *ui.Signal[string]
+
+	// drivers is the registry snapshot, by name; driverList keeps its order.
+	drivers    map[string]services.DriverInfo
+	driverList []services.DriverInfo
+
+	// The connection editor window, when open; the settings window too.
+	editor      *connectionEditor
+	editorCtx   *ui.Context
+	settings    *settingsWindow
+	settingsCtx *ui.Context
+	agent       *agentWindow
+	agentCtx    *ui.Context
+	// The object tree's state for the selected connection.
+	tree      *treeState
+	treeSplit *ui.Signal[float32]
+
+	// In-window dialogs: group create/rename, group delete, connection delete.
+	groupEdit   *ui.Signal[*groupEdit]
+	groupDelete *ui.Signal[*storage.Group]
+	connDelete  *ui.Signal[*storage.ConnectionProfile]
+
+	// Query tabs, the active one, and the dialogs guarding unsaved SQL.
+	tabs         *ui.Signal[[]*workspaceTab]
+	activeTabID  *ui.Signal[string]
+	editorSplit  *ui.Signal[float32]
+	closeTab     *ui.Signal[*workspaceTab]
+	saveSQL      *ui.Signal[*workspaceTab]
+	addRow       *ui.Signal[*workspaceTab]
+	exportReq    *ui.Signal[*exportRequest]
+	importReq    *ui.Signal[*workspaceTab]
+	colEdit      *ui.Signal[*columnEditRequest]
+	indexEdit    *ui.Signal[*indexEditRequest]
+	fkEdit       *ui.Signal[*fkEditRequest]
+	alterPreview *ui.Signal[*alterPreviewState]
+	dataTool     *ui.Signal[*dataToolRequest]
+	tabSeq       int
+	lastTab      map[string]string
+
+	pendingLaunch *services.LaunchOutcome
+}
+
+// groupEdit is the group named in the group dialog: ID empty for a new one.
+type groupEdit struct {
+	ID   string
+	Name string
+}
+
+const (
+	windowWidth  = 1200
+	windowHeight = 760
+	minWidth     = 600
+	minHeight    = 500
+
+	toolbarHeight  = 55
+	tabStripHeight = 36
+	statusHeight   = 24
+	defaultSidebar = 210
+)
+
+// New makes the app state. Start is called once the framework is ready.
+func New(deps Deps) *App {
+	return &App{
+		deps:         deps,
+		m:            newModel(),
+		collapsed:    ui.NewSignal(false),
+		sidebarWidth: ui.NewSignal[float32](defaultSidebar),
+		themePref:    ui.NewSignal(bridge.CurrentTheme()),
+		tree:         newTreeState(),
+		treeSplit:    ui.NewSignal[float32](260),
+		groupEdit:    ui.NewSignal[*groupEdit](nil),
+		groupDelete:  ui.NewSignal[*storage.Group](nil),
+		connDelete:   ui.NewSignal[*storage.ConnectionProfile](nil),
+		tabs:         ui.NewSignalFunc[[]*workspaceTab](nil, func(a, b []*workspaceTab) bool { return len(a) == len(b) }),
+		activeTabID:  ui.NewSignal(""),
+		editorSplit:  ui.NewSignal[float32](300),
+		closeTab:     ui.NewSignal[*workspaceTab](nil),
+		saveSQL:      ui.NewSignal[*workspaceTab](nil),
+		addRow:       ui.NewSignal[*workspaceTab](nil),
+		exportReq:    ui.NewSignal[*exportRequest](nil),
+		importReq:    ui.NewSignal[*workspaceTab](nil),
+		colEdit:      ui.NewSignal[*columnEditRequest](nil),
+		indexEdit:    ui.NewSignal[*indexEditRequest](nil),
+		fkEdit:       ui.NewSignal[*fkEditRequest](nil),
+		alterPreview: ui.NewSignal[*alterPreviewState](nil),
+		dataTool:     ui.NewSignal[*dataToolRequest](nil),
+		lastTab:      map[string]string{},
+	}
+}
+
+// Start loads the saved connections and opens the window. It runs on the
+// framework's main thread.
+func (a *App) Start() {
+	a.loadDrivers()
+
+	conns, groups, live, err := a.fetch(context.Background())
+	if err != nil {
+		a.m.loadErr.Set(err.Error())
+	} else {
+		a.m.set(conns, groups, live)
+	}
+
+	// The translucent sidebar material is macOS-only (DESIGN.md): Windows
+	// draws its own opaque surface-sidebar instead.
+	vibrancy := mygo.VibrancyNone
+	if runtime.GOOS == "darwin" {
+		vibrancy = mygo.VibrancySidebar
+	}
+
+	a.win = mygo.NewWindow(mygo.WindowOptions{
+		Title:     "catdb",
+		Width:     windowWidth,
+		Height:    windowHeight,
+		MinWidth:  minWidth,
+		MinHeight: minHeight,
+		// Puts the window back where the user left it.
+		StateKey: "main",
+		// Draws the view under the system's window controls; the toolbar is
+		// the merged title bar (DESIGN.md toolbar-height).
+		TitleBarStyle:  mygo.TitleBarHiddenInset,
+		TitleBarHeight: toolbarHeight,
+		// The sidebar shows the desktop material through it on macOS.
+		Vibrancy: vibrancy,
+		// The menu hides behind Alt on Windows/Linux: the shell has its own
+		// toolbar, as on macOS.
+		AutoHideMenuBar: runtime.GOOS != "darwin",
+		Content:         ui.View(a.view),
+	})
+
+	bridge.SetMainWindow(a.win)
+	bridge.SetThemeApplier(a.applyTheme)
+	bridge.SetMenuRebuilder(a.buildMenu)
+	a.buildMenu()
+
+	a.win.OnClose(a.onClose)
+	a.win.OnClosed(func() {
+		bridge.ClearMainWindow()
+		mygo.App.Quit()
+	})
+}
+
+// fetch reads one consistent snapshot off the UI thread.
+func (a *App) fetch(ctx context.Context) ([]storage.ConnectionProfile, []storage.Group, []string, error) {
+	conns, err := a.deps.Connections.ListConnections(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	groups, err := a.deps.Connections.ListGroups(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return conns, groups, a.deps.Connections.ConnectedIDs(ctx), nil
+}
+
+// post runs fn on the UI thread when the window is up.
+func (a *App) post(fn func()) {
+	if c := a.ctx; c != nil {
+		c.Post(fn)
+	}
+}
+
+// tr translates key and fills {name} placeholders, for the few native
+// messages that name a value.
+func tr(key string, pairs ...string) string {
+	msg := bridge.Tr(key)
+	for i := 0; i+1 < len(pairs); i += 2 {
+		msg = strings.ReplaceAll(msg, "{"+pairs[i]+"}", pairs[i+1])
+	}
+	return msg
+}
+
+func (a *App) toast(message string) {
+	if c := a.ctx; c != nil {
+		c.Toast(message)
+	}
+}
+
+// pending says that a not-yet-ported feature was used.
+func (a *App) pending() {
+	a.toast(bridge.Tr("migration.pending"))
+}
+
+// refresh reloads the connection list, e.g. after the connection editor saves.
+func (a *App) refresh() {
+	if a.m.loading.Peek() {
+		return
+	}
+	a.m.loading.Set(true)
+	a.m.loadErr.Set("")
+	go func() {
+		conns, groups, live, err := a.fetch(context.Background())
+		a.post(func() {
+			a.m.loading.Set(false)
+			if err != nil {
+				a.m.loadErr.Set(err.Error())
+				return
+			}
+			a.m.loadErr.Set("")
+			a.m.set(conns, groups, live)
+			if conn, ok := a.m.selected(); ok {
+				if a.m.live.Has(conn.ID) {
+					a.ensureTree(conn.ID)
+				} else {
+					a.clearTree()
+				}
+			} else {
+				a.m.sel.Set("")
+				a.m.server.Set(nil)
+				a.m.connErr.Set("")
+				a.clearTree()
+				a.activeTabID.Set("")
+			}
+			if l := a.pendingLaunch; l != nil {
+				a.pendingLaunch = nil
+				a.applyLaunch(*l)
+			}
+		})
+	}()
+}
+
+// selectConn makes a connection the active one without connecting it.
+func (a *App) selectConn(id string) {
+	a.m.sel.Set(id)
+	a.m.connErr.Set("")
+	a.m.server.Set(nil)
+	if a.m.live.PeekHas(id) {
+		a.loadServerInfo(id)
+		a.ensureTree(id)
+	} else {
+		a.clearTree()
+	}
+	a.restoreActiveTab(id)
+}
+
+// connectSelected opens the selected connection.
+func (a *App) connectSelected() {
+	conn, ok := a.m.selected()
+	if !ok || a.m.connecting.Peek() || a.m.live.PeekHas(conn.ID) {
+		return
+	}
+	a.m.connecting.Set(true)
+	a.m.connErr.Set("")
+	go func() {
+		err := a.deps.Connections.Connect(context.Background(), conn.ID)
+		var info dbdriver.ServerInfo
+		if err == nil {
+			info, _ = a.deps.Connections.GetServerInfo(context.Background(), conn.ID)
+		}
+		a.post(func() {
+			a.m.connecting.Set(false)
+			if err != nil {
+				a.m.connErr.Set(err.Error())
+				return
+			}
+			a.m.live.Add(conn.ID)
+			a.ensureTree(conn.ID)
+			if info.Version != "" || info.User != "" {
+				a.m.server.Set(&info)
+			}
+		})
+	}()
+}
+
+// disconnectSelected closes the selected connection's physical connection.
+func (a *App) disconnectSelected() {
+	conn, ok := a.m.selected()
+	if !ok || a.m.connecting.Peek() || !a.m.live.PeekHas(conn.ID) {
+		return
+	}
+	a.m.connecting.Set(true)
+	a.m.connErr.Set("")
+	go func() {
+		err := a.deps.Connections.Disconnect(context.Background(), conn.ID)
+		a.post(func() {
+			a.m.connecting.Set(false)
+			if err != nil {
+				a.m.connErr.Set(err.Error())
+				return
+			}
+			a.m.live.Delete(conn.ID)
+			a.m.server.Set(nil)
+			a.clearTree()
+		})
+	}()
+}
+
+// loadServerInfo reads the version and user of a live connection.
+func (a *App) loadServerInfo(id string) {
+	go func() {
+		info, err := a.deps.Connections.GetServerInfo(context.Background(), id)
+		if err != nil {
+			return
+		}
+		a.post(func() {
+			if a.m.sel.Peek() != id {
+				return
+			}
+			a.m.server.Set(&info)
+		})
+	}()
+}
+
+// cycleTheme steps light → dark → system and persists the choice.
+func (a *App) cycleTheme() {
+	if a.deps.Settings == nil {
+		return
+	}
+	next := map[string]string{
+		bridge.ThemeLight:  bridge.ThemeDark,
+		bridge.ThemeDark:   bridge.ThemeSystem,
+		bridge.ThemeSystem: bridge.ThemeLight,
+	}[bridge.CurrentTheme()]
+	if err := a.deps.Settings.SetTheme(context.Background(), next); err != nil {
+		log.Printf("nativeapp: set theme: %v", err)
+		a.toast(err.Error())
+	}
+}
+
+// toggleSidebar shows or hides the sidebar.
+func (a *App) toggleSidebar() {
+	a.collapsed.Set(!a.collapsed.Peek())
+}
+
+// onClose asks before discarding unsaved SQL tabs. The tab count is zero
+// until the query workspace lands, so this is a no-op today.
+func (a *App) onClose(e *mygo.CloseEvent) {
+	if bridge.DirtyTabs() == 0 || bridge.ConsumeCloseOverride() {
+		return
+	}
+	e.PreventDefault()
+	go func() {
+		if !bridge.Question(bridge.Tr("appShell.closeGuard.title"), tr("appShell.closeGuard.message", "n", strconv.Itoa(bridge.DirtyTabs()))) {
+			return
+		}
+		bridge.AllowNextClose()
+		if w := a.win; w != nil {
+			w.Close()
+		}
+	}()
+}
+
+// loadDrivers snapshots the registry so the editor's rail and the object tree
+// can read capabilities without calling into services on every frame.
+func (a *App) loadDrivers() {
+	a.driverList = a.deps.Connections.ListDrivers(context.Background())
+	a.drivers = make(map[string]services.DriverInfo, len(a.driverList))
+	for _, d := range a.driverList {
+		a.drivers[d.Name] = d
+	}
+}
+
+// openConnectionEditor opens (or re-focuses) the connection editor window.
+func (a *App) openConnectionEditor(driver, id string) {
+	if a.editor != nil {
+		if a.editor.matches(driver, id) {
+			a.editor.focus()
+			return
+		}
+		a.editor.close()
+		a.editor = nil
+	}
+	var profile *storage.ConnectionProfile
+	if id != "" {
+		p, err := a.deps.Connections.GetConnection(context.Background(), id)
+		if err != nil {
+			a.toast(err.Error())
+			return
+		}
+		profile = &p
+	}
+	ed := newConnectionEditor(a, driver, profile)
+	a.editor = ed
+	ed.open()
+}
+
+// editorClosed forgets a closed editor window.
+func (a *App) editorClosed(ed *connectionEditor) {
+	if a.editorCtx == ed.ctx {
+		a.editorCtx = nil
+	}
+	if a.editor == ed {
+		a.editor = nil
+	}
+}
+
+// onConnectionSaved reflects a saved profile in the shell at once, then
+// refreshes in the background for the canonical order.
+func (a *App) onConnectionSaved(saved storage.ConnectionProfile) {
+	conns := append([]storage.ConnectionProfile(nil), a.m.conns.Peek()...)
+	replaced := false
+	for i := range conns {
+		if conns[i].ID == saved.ID {
+			conns[i] = saved
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		conns = append(conns, saved)
+	}
+	sort.SliceStable(conns, func(i, j int) bool { return conns[i].Name < conns[j].Name })
+	a.m.conns.Set(conns)
+	a.selectConn(saved.ID)
+	a.toast(bridge.Tr("common.saved"))
+	a.refresh()
+}
+
+// HandleLaunch applies a processed `-con` / second-instance request: refresh
+// the sidebar, choose the last connection, and open the requested consoles.
+func (a *App) HandleLaunch(out services.LaunchOutcome) {
+	if a == nil || len(out.ConnectionIDs)+len(out.ConsoleIDs)+len(out.Errors) == 0 {
+		return
+	}
+	if a.ctx == nil {
+		// The window is still being created; Start's first refresh applies it.
+		a.pendingLaunch = &out
+		return
+	}
+	a.post(func() {
+		for _, e := range out.Errors {
+			name := e.Name
+			if name == "" {
+				name = e.Slug
+			}
+			a.toast(tr("launch.failed", "name", name, "error", e.Detail))
+		}
+		a.pendingLaunch = &out
+		a.refresh()
+	})
+}
+
+func (a *App) applyLaunch(out services.LaunchOutcome) {
+	if len(out.ConnectionIDs) > 0 {
+		a.selectConn(out.ConnectionIDs[len(out.ConnectionIDs)-1])
+	}
+	for _, id := range out.ConsoleIDs {
+		if _, ok := a.m.lookup(id); ok {
+			a.selectConn(id)
+			a.newQueryForSelected()
+		}
+	}
+	bridge.FocusMainWindow()
+}

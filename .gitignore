@@ -18,3 +18,6 @@ build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
 
 # wails generated bindings — uncomment if you prefer regenerating fresh each build
 # frontend/bindings/
+
+# MyGo native (go tool mygo dev/build)
+.mygo/

@@ -8,11 +8,11 @@ import (
 	"sync"
 	"time"
 
+	"catdb/bridge"
 	"catdb/internal/core/schemadiff"
 	"catdb/internal/core/session"
 	"catdb/internal/dbdriver"
 	"catdb/internal/registry"
-	"catdb/wailsbridge"
 )
 
 // SyncService drives structure synchronization (and, in S4, data
@@ -102,7 +102,7 @@ func emitSchemaCompareProgress(syncID, phase, name, kind string, obj *SchemaObje
 	if obj != nil {
 		payload["object"] = obj
 	}
-	wailsbridge.Emit("sync:schema-progress", payload)
+	bridge.Emit("sync:schema-progress", payload)
 }
 
 // CompareSchemas diffs every (selected) table and view of source vs target
@@ -560,7 +560,7 @@ type SchemaSyncExecResult struct {
 }
 
 func emitSyncProgress(syncID string, index, total int, errMsg string, done bool) {
-	wailsbridge.Emit("sync:progress", map[string]any{
+	bridge.Emit("sync:progress", map[string]any{
 		"syncId": syncID,
 		"index":  index,
 		"total":  total,

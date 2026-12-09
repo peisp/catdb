@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"sync"
 
+	"catdb/bridge"
 	"catdb/internal/storage"
-	"catdb/wailsbridge"
 )
 
 // This file holds the service-layer half of the command-line launch flow
@@ -77,7 +77,7 @@ func NewLaunchPasswordBroker() *LaunchPasswordBroker {
 }
 
 // Prompt emits "connection:password-request" {requestId, name, user} via
-// wailsbridge.Emit and blocks until SubmitLaunchPassword or ctx done.
+// bridge.Emit and blocks until SubmitLaunchPassword or ctx done.
 //
 // ok=false covers every way of not getting a password: the user cancelled, the
 // caller's deadline expired, or no window was listening at all (Emit drops
@@ -86,7 +86,7 @@ func (b *LaunchPasswordBroker) Prompt(ctx context.Context, name, user string) (s
 	id, ch := b.register()
 	defer b.forget(id)
 
-	wailsbridge.Emit("connection:password-request", map[string]any{
+	bridge.Emit("connection:password-request", map[string]any{
 		"requestId": id,
 		"name":      name,
 		"user":      user,

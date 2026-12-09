@@ -1,0 +1,245 @@
+package nativeapp
+
+import (
+	"context"
+	"reflect"
+
+	"github.com/egoist/mygo/ui"
+
+	"catdb/bridge"
+	"catdb/internal/dbdriver"
+	"catdb/internal/llm"
+	"catdb/internal/llmconfig"
+	"catdb/internal/services"
+	"catdb/internal/storage"
+)
+
+// connectionsService is the slice of *services.ConnectionService the shell
+// needs. Declared here so the view can be tested with a fake.
+type connectionsService interface {
+	ListDrivers(ctx context.Context) []services.DriverInfo
+	ListConnections(ctx context.Context) ([]storage.ConnectionProfile, error)
+	GetConnection(ctx context.Context, id string) (storage.ConnectionProfile, error)
+	SaveConnection(ctx context.Context, d services.ConnectionDraft) (storage.ConnectionProfile, error)
+	DeleteConnection(ctx context.Context, id string) error
+	TestConnection(ctx context.Context, d services.ConnectionDraft) error
+	ListGroups(ctx context.Context) ([]storage.Group, error)
+	SaveGroup(ctx context.Context, g storage.Group) (storage.Group, error)
+	DeleteGroup(ctx context.Context, id string) error
+	ConnectedIDs(ctx context.Context) []string
+	Connect(ctx context.Context, id string) error
+	Disconnect(ctx context.Context, id string) error
+	GetServerInfo(ctx context.Context, id string) (dbdriver.ServerInfo, error)
+}
+
+// metadataService is the slice of *services.MetadataService the object tree
+// needs.
+type metadataService interface {
+	ListDatabases(ctx context.Context, connID string) ([]string, error)
+	ListSchemas(ctx context.Context, connID, db string) ([]string, error)
+	ListTables(ctx context.Context, connID, db, schema string) ([]dbdriver.TableInfo, error)
+	ListViews(ctx context.Context, connID, db, schema string) ([]dbdriver.ViewInfo, error)
+	BrowseTable(ctx context.Context, connID, db, schema, table, orderBy, orderDir string, limit, offset int, whereClause, orderByClause string) (services.BrowseResult, error)
+	CountTableRows(ctx context.Context, connID, db, schema, table, whereClause string) (int64, error)
+	GetTableSummary(ctx context.Context, connID, db, schema, table string) (services.TableSummary, error)
+	GetCreateTable(ctx context.Context, connID, db, schema, table string) (string, error)
+	BuildAlterPlan(ctx context.Context, connID string, req services.AlterPlanRequest) (services.AlterPlanResult, error)
+}
+
+// editService is the slice of *services.EditService that the table browser
+// needs to write cell changes back.
+type editService interface {
+	ApplyChange(ctx context.Context, connID string, ch services.RowChange) (services.RowChangeResult, error)
+}
+
+// agentService is the slice of *services.AgentService the AI panel uses.
+type agentService interface {
+	CreateSession(ctx context.Context, connID, mode string) (storage.AgentSession, error)
+	ListSessions(ctx context.Context, connID string) ([]storage.AgentSession, error)
+	GetMessages(ctx context.Context, sessID string) ([]storage.AgentMessage, error)
+	SendMessage(ctx context.Context, sessID, text string, mentions []string) error
+	Cancel(ctx context.Context, sessID string) error
+	Approve(ctx context.Context, approvalID, scope string) error
+	Reject(ctx context.Context, approvalID, reason string) error
+	CommitTx(ctx context.Context, sessID string) error
+	RollbackTx(ctx context.Context, sessID string) error
+	SetMode(ctx context.Context, sessID, mode string) error
+	RenameSession(ctx context.Context, sessID, title string) error
+	DeleteSession(ctx context.Context, sessID string) error
+	SetSessionModel(ctx context.Context, sessID, providerID, model string) error
+}
+
+// agentSettingsService configures the LLM provider from the agent panel.
+type agentSettingsService interface {
+	ListProviders(ctx context.Context) ([]llmconfig.ProviderConfig, error)
+	SaveProvider(ctx context.Context, p llmconfig.ProviderConfig) (llmconfig.ProviderConfig, error)
+	SetProviderKey(ctx context.Context, id, key string) error
+	HasProviderKey(ctx context.Context, id string) (bool, error)
+	GetDefaults(ctx context.Context) (services.AgentDefaults, error)
+	SetDefaults(ctx context.Context, providerID, model string) error
+	TestProvider(ctx context.Context, id, model string) error
+}
+
+var _ = llm.ModelInfo{}
+
+// transferService is the slice of *services.TransferService the native UI
+// uses to stream exports and imports.
+type transferService interface {
+	ExportTable(ctx context.Context, connID, db, schema, table string, opts services.ExportOptions) (services.ExportResult, error)
+	ExportQuery(ctx context.Context, connID, sqlText string, opts services.ExportOptions) (services.ExportResult, error)
+	ImportFile(ctx context.Context, connID string, opts services.ImportOptions) (services.ImportResult, error)
+	StartTransfer(ctx context.Context, req services.DataTransferRequest) (services.DataTransferResult, error)
+}
+
+// syncService is the slice of *services.SyncService the data tools use.
+type syncService interface {
+	CompareSchemas(ctx context.Context, req services.SchemaCompareRequest) (services.SchemaCompareResult, error)
+	ExecuteSchemaSync(ctx context.Context, req services.SchemaSyncExecRequest) (services.SchemaSyncExecResult, error)
+	CompareData(ctx context.Context, req services.DataCompareRequest) (services.DataCompareResult, error)
+	ExecuteDataSync(ctx context.Context, req services.DataSyncExecRequest) (services.DataSyncExecResult, error)
+}
+
+// savedQueryService is the slice of *services.SavedQueryService that the
+// object tree and the SQL tabs need.
+type savedQueryService interface {
+	List(ctx context.Context, connID, db, schema string) ([]storage.SavedQuery, error)
+	Save(ctx context.Context, draft storage.SavedQuery) (storage.SavedQuery, error)
+}
+
+// queryService is the slice of *services.QueryService that the query tabs need.
+type queryService interface {
+	RunQuery(ctx context.Context, connID, sqlText string, opts services.QueryOptions) (services.QueryRunResult, error)
+	FetchMore(ctx context.Context, handle string, batch int) (services.QueryBatchResult, error)
+	Close(ctx context.Context, handle string) error
+	PreviewTableSQL(ctx context.Context, connID, db, schema, table string, limit int) (string, error)
+}
+
+// settingsService is the slice of *services.SettingsService the shell needs.
+type settingsService interface {
+	GetTheme(ctx context.Context) (string, error)
+	SetTheme(ctx context.Context, theme string) error
+	GetLocale(ctx context.Context) (string, error)
+	SetLocale(ctx context.Context, locale string) error
+}
+
+func equalSlices[T any](a, b []T) bool { return reflect.DeepEqual(a, b) }
+
+// model is everything the window shows, in signals: only what changes runs
+// bindings again.
+type model struct {
+	conns   *ui.Signal[[]storage.ConnectionProfile]
+	groups  *ui.Signal[[]storage.Group]
+	live    *ui.Set[string]
+	sel     *ui.Signal[string]
+	loading *ui.Signal[bool]
+	loadErr *ui.Signal[string]
+
+	// The selected connection's live state.
+	server     *ui.Signal[*dbdriver.ServerInfo]
+	connecting *ui.Signal[bool]
+	connErr    *ui.Signal[string]
+}
+
+func newModel() *model {
+	return &model{
+		conns:      ui.NewSignalFunc[[]storage.ConnectionProfile](nil, equalSlices[storage.ConnectionProfile]),
+		groups:     ui.NewSignalFunc[[]storage.Group](nil, equalSlices[storage.Group]),
+		live:       ui.NewSet[string](),
+		sel:        ui.NewSignal(""),
+		loading:    ui.NewSignal(false),
+		loadErr:    ui.NewSignal(""),
+		server:     ui.NewSignal[*dbdriver.ServerInfo](nil),
+		connecting: ui.NewSignal(false),
+		connErr:    ui.NewSignal(""),
+	}
+}
+
+// set replaces the snapshot. Main thread only.
+func (m *model) set(conns []storage.ConnectionProfile, groups []storage.Group, liveIDs []string) {
+	m.conns.Set(conns)
+	m.groups.Set(groups)
+	m.live.Replace(liveIDs...)
+}
+
+// selected returns the selected connection profile. Bindings may read it.
+func (m *model) selected() (storage.ConnectionProfile, bool) {
+	return m.lookup(m.sel.Get())
+}
+
+// lookup finds a connection by ID without following any signal, for a
+// component body that is rebuilt by its caller.
+func (m *model) lookup(id string) (storage.ConnectionProfile, bool) {
+	if id == "" {
+		return storage.ConnectionProfile{}, false
+	}
+	for _, c := range m.conns.Peek() {
+		if c.ID == id {
+			return c, true
+		}
+	}
+	return storage.ConnectionProfile{}, false
+}
+
+// groupName returns the group's display name, or the ungrouped label.
+func (m *model) groupName(id string) string {
+	if id == "" {
+		return bridge.Tr("sidebar.ungrouped")
+	}
+	for _, g := range m.groups.Peek() {
+		if g.ID == id {
+			return g.Name
+		}
+	}
+	return bridge.Tr("sidebar.ungrouped")
+}
+
+type rowKind uint8
+
+const (
+	rowGroup rowKind = iota
+	rowConn
+)
+
+// sidebarRow is one line of the connection list: a group header or a
+// connection.
+type sidebarRow struct {
+	kind  rowKind
+	key   string
+	label string
+	count int
+	conn  storage.ConnectionProfile
+}
+
+// rows flattens groups and connections for the sidebar. Ungrouped comes first,
+// then the saved groups in their stored order, matching the Vue sidebar.
+func (m *model) rows() []sidebarRow {
+	conns := m.conns.Get()
+	groups := m.groups.Get()
+
+	byGroup := make(map[string][]storage.ConnectionProfile, len(groups))
+	var ungrouped []storage.ConnectionProfile
+	known := make(map[string]bool, len(groups))
+	for _, g := range groups {
+		known[g.ID] = true
+	}
+	for _, c := range conns {
+		if c.GroupID != "" && known[c.GroupID] {
+			byGroup[c.GroupID] = append(byGroup[c.GroupID], c)
+		} else {
+			ungrouped = append(ungrouped, c)
+		}
+	}
+
+	rows := make([]sidebarRow, 0, len(conns)+len(groups)+1)
+	add := func(label, id string, items []storage.ConnectionProfile) {
+		rows = append(rows, sidebarRow{kind: rowGroup, key: "g:" + id, label: label, count: len(items)})
+		for _, c := range items {
+			rows = append(rows, sidebarRow{kind: rowConn, key: "c:" + c.ID, conn: c})
+		}
+	}
+	add(bridge.Tr("sidebar.ungrouped"), "", ungrouped)
+	for _, g := range groups {
+		add(g.Name, g.ID, byGroup[g.ID])
+	}
+	return rows
+}

@@ -1,0 +1,591 @@
+package nativeapp
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"testing"
+
+	"catdb/internal/dbdriver"
+	"catdb/internal/llmconfig"
+	"catdb/internal/services"
+	"catdb/internal/storage"
+)
+
+type fakeConnections struct {
+	drivers    []services.DriverInfo
+	conns      []storage.ConnectionProfile
+	groups     []storage.Group
+	live       []string
+	server     dbdriver.ServerInfo
+	connect    func(id string) error
+	testErr    error
+	saved      []services.ConnectionDraft
+	deleted    []string
+	savedGrp   []storage.Group
+	deletedGrp []string
+}
+
+func fakeDrivers() []services.DriverInfo {
+	return []services.DriverInfo{{
+		Name:         "mysql",
+		Capabilities: dbdriver.Capabilities{Views: true},
+		Schema: []dbdriver.ConnParamField{
+			{Key: "host", Label: "Host", Type: "text", Default: "127.0.0.1", Required: true, Group: "general"},
+			{Key: "port", Label: "Port", Type: "number", Default: "3306", Required: true, Group: "general"},
+			{Key: "user", Label: "User", Type: "text", Default: "root", Required: true, Group: "general"},
+			{Key: "password", Label: "Password", Type: "password", Group: "general"},
+			{Key: "database", Label: "Database", Type: "text", Group: "general"},
+			{Key: "ssl.mode", Label: "SSL mode", Type: "select", Default: "disable", Options: []string{"disable", "require"}, Group: "ssl"},
+			{Key: "ssl.caCert", Label: "CA certificate (PEM)", Type: "text", Group: "ssl"},
+		},
+	}}
+}
+
+func (f *fakeConnections) ListDrivers(context.Context) []services.DriverInfo {
+	if f.drivers == nil {
+		return fakeDrivers()
+	}
+	return f.drivers
+}
+
+func (f *fakeConnections) ListConnections(context.Context) ([]storage.ConnectionProfile, error) {
+	return f.conns, nil
+}
+
+func (f *fakeConnections) GetConnection(_ context.Context, id string) (storage.ConnectionProfile, error) {
+	for _, c := range f.conns {
+		if c.ID == id {
+			return c, nil
+		}
+	}
+	return storage.ConnectionProfile{}, storage.ErrNotFound
+}
+
+func (f *fakeConnections) SaveConnection(_ context.Context, d services.ConnectionDraft) (storage.ConnectionProfile, error) {
+	f.saved = append(f.saved, d)
+	if d.Name == "" {
+		return storage.ConnectionProfile{}, errors.New("name required")
+	}
+	p := storage.ConnectionProfile{
+		ID: d.ID, Name: d.Name, Driver: d.Driver, GroupID: d.GroupID, Environment: d.Environment,
+		Host: d.Host, Port: d.Port, User: d.User, Database: d.Database, Params: d.Params,
+		SSL: d.SSL, SSHTunnel: d.SSHTunnel,
+	}
+	if p.ID == "" {
+		p.ID = "saved"
+	}
+	return p, nil
+}
+
+func (f *fakeConnections) DeleteConnection(_ context.Context, id string) error {
+	f.deleted = append(f.deleted, id)
+	out := f.conns[:0]
+	for _, c := range f.conns {
+		if c.ID != id {
+			out = append(out, c)
+		}
+	}
+	f.conns = out
+	return nil
+}
+
+func (f *fakeConnections) TestConnection(context.Context, services.ConnectionDraft) error {
+	return f.testErr
+}
+
+func (f *fakeConnections) ListGroups(context.Context) ([]storage.Group, error) { return f.groups, nil }
+
+func (f *fakeConnections) SaveGroup(_ context.Context, g storage.Group) (storage.Group, error) {
+	if g.ID == "" {
+		g.ID = "g" + strconv.Itoa(len(f.groups)+1)
+	}
+	f.savedGrp = append(f.savedGrp, g)
+	found := false
+	for i := range f.groups {
+		if f.groups[i].ID == g.ID {
+			f.groups[i] = g
+			found = true
+		}
+	}
+	if !found {
+		f.groups = append(f.groups, g)
+	}
+	return g, nil
+}
+
+func (f *fakeConnections) DeleteGroup(_ context.Context, id string) error {
+	f.deletedGrp = append(f.deletedGrp, id)
+	out := f.groups[:0]
+	for _, g := range f.groups {
+		if g.ID != id {
+			out = append(out, g)
+		}
+	}
+	f.groups = out
+	return nil
+}
+
+func (f *fakeConnections) ConnectedIDs(context.Context) []string { return f.live }
+
+func (f *fakeConnections) Connect(_ context.Context, id string) error {
+	if f.connect != nil {
+		return f.connect(id)
+	}
+	return nil
+}
+
+func (f *fakeConnections) Disconnect(context.Context, string) error { return nil }
+
+func (f *fakeConnections) GetServerInfo(context.Context, string) (dbdriver.ServerInfo, error) {
+	return f.server, nil
+}
+
+type fakeMetadata struct {
+	dbs     []string
+	schemas map[string][]string
+	tables  map[string][]dbdriver.TableInfo
+	views   map[string][]dbdriver.ViewInfo
+	err     error
+
+	browse     services.BrowseResult
+	browseErr  error
+	count      int64
+	summary    services.TableSummary
+	ddl        string
+	ddlErr     error
+	alterReq   *services.AlterPlanRequest
+	alterPlan  services.AlterPlanResult
+	alterErr   error
+	whereSeen  string
+	limitSeen  int
+	offsetSeen int
+}
+
+func (f *fakeMetadata) BrowseTable(_ context.Context, _, _, _, _, _, _ string, limit, offset int, where, _ string) (services.BrowseResult, error) {
+	f.limitSeen, f.offsetSeen, f.whereSeen = limit, offset, where
+	return f.browse, f.browseErr
+}
+
+func (f *fakeMetadata) CountTableRows(context.Context, string, string, string, string, string) (int64, error) {
+	return f.count, f.err
+}
+
+func (f *fakeMetadata) GetTableSummary(context.Context, string, string, string, string) (services.TableSummary, error) {
+	return f.summary, f.err
+}
+
+func (f *fakeMetadata) GetCreateTable(context.Context, string, string, string, string) (string, error) {
+	return f.ddl, f.ddlErr
+}
+
+func (f *fakeMetadata) BuildAlterPlan(_ context.Context, _ string, req services.AlterPlanRequest) (services.AlterPlanResult, error) {
+	f.alterReq = &req
+	return f.alterPlan, f.alterErr
+}
+
+type fakeTransfer struct {
+	exportOpts  services.ExportOptions
+	importOpts  services.ImportOptions
+	exportTable int
+	exportQuery int
+	imports     int
+	exportRes   services.ExportResult
+	importRes   services.ImportResult
+	transferReq services.DataTransferRequest
+	transferRes services.DataTransferResult
+	err         error
+}
+
+func (f *fakeTransfer) ExportTable(_ context.Context, _, _, _, _ string, opts services.ExportOptions) (services.ExportResult, error) {
+	f.exportTable++
+	f.exportOpts = opts
+	return f.exportRes, f.err
+}
+
+func (f *fakeTransfer) ExportQuery(_ context.Context, _, _ string, opts services.ExportOptions) (services.ExportResult, error) {
+	f.exportQuery++
+	f.exportOpts = opts
+	return f.exportRes, f.err
+}
+
+func (f *fakeTransfer) ImportFile(_ context.Context, _ string, opts services.ImportOptions) (services.ImportResult, error) {
+	f.imports++
+	f.importOpts = opts
+	return f.importRes, f.err
+}
+
+func (f *fakeTransfer) StartTransfer(_ context.Context, req services.DataTransferRequest) (services.DataTransferResult, error) {
+	f.transferReq = req
+	return f.transferRes, f.err
+}
+
+type fakeAgent struct {
+	sessions []storage.AgentSession
+	messages map[string][]storage.AgentMessage
+	sent     []string
+	approved []string
+	rejected []string
+	modes    []string
+	tx       []string
+}
+
+func (f *fakeAgent) CreateSession(_ context.Context, connID, mode string) (storage.AgentSession, error) {
+	sess := storage.AgentSession{ID: "s" + strconv.Itoa(len(f.sessions)+1), ConnID: connID, Mode: mode, Title: "Chat"}
+	f.sessions = append(f.sessions, sess)
+	return sess, nil
+}
+
+func (f *fakeAgent) ListSessions(context.Context, string) ([]storage.AgentSession, error) {
+	return f.sessions, nil
+}
+
+func (f *fakeAgent) GetMessages(_ context.Context, sessID string) ([]storage.AgentMessage, error) {
+	return f.messages[sessID], nil
+}
+
+func (f *fakeAgent) SendMessage(_ context.Context, sessID, text string, _ []string) error {
+	f.sent = append(f.sent, text)
+	f.messages[sessID] = append(f.messages[sessID],
+		storage.AgentMessage{ID: "u" + strconv.Itoa(len(f.messages[sessID])+1), SessionID: sessID, Role: "user", Content: `{"text":"` + text + `"}`},
+		storage.AgentMessage{ID: "a" + strconv.Itoa(len(f.messages[sessID])+2), SessionID: sessID, Role: "assistant", Content: `{"text":"ok"}`},
+	)
+	return nil
+}
+
+func (f *fakeAgent) Cancel(context.Context, string) error { return nil }
+
+func (f *fakeAgent) Approve(_ context.Context, id, scope string) error {
+	f.approved = append(f.approved, id+":"+scope)
+	return nil
+}
+
+func (f *fakeAgent) Reject(_ context.Context, id, _ string) error {
+	f.rejected = append(f.rejected, id)
+	return nil
+}
+
+func (f *fakeAgent) CommitTx(_ context.Context, id string) error {
+	f.tx = append(f.tx, "commit:"+id)
+	return nil
+}
+
+func (f *fakeAgent) RollbackTx(_ context.Context, id string) error {
+	f.tx = append(f.tx, "rollback:"+id)
+	return nil
+}
+
+func (f *fakeAgent) SetMode(_ context.Context, _, mode string) error {
+	f.modes = append(f.modes, mode)
+	return nil
+}
+
+func (f *fakeAgent) RenameSession(_ context.Context, id, title string) error {
+	for i := range f.sessions {
+		if f.sessions[i].ID == id {
+			f.sessions[i].Title = title
+		}
+	}
+	return nil
+}
+
+func (f *fakeAgent) DeleteSession(_ context.Context, id string) error {
+	out := f.sessions[:0]
+	for _, s := range f.sessions {
+		if s.ID != id {
+			out = append(out, s)
+		}
+	}
+	f.sessions = out
+	return nil
+}
+
+func (f *fakeAgent) SetSessionModel(_ context.Context, id, providerID, model string) error {
+	for i := range f.sessions {
+		if f.sessions[i].ID == id {
+			f.sessions[i].ProviderID = providerID
+			f.sessions[i].Model = model
+		}
+	}
+	return nil
+}
+
+type fakeAgentSettings struct {
+	providers []llmconfig.ProviderConfig
+	defaults  services.AgentDefaults
+	hasKey    bool
+	saved     []llmconfig.ProviderConfig
+	keys      []string
+	tested    int
+	testErr   error
+}
+
+func (f *fakeAgentSettings) ListProviders(context.Context) ([]llmconfig.ProviderConfig, error) {
+	return f.providers, nil
+}
+
+func (f *fakeAgentSettings) SaveProvider(_ context.Context, p llmconfig.ProviderConfig) (llmconfig.ProviderConfig, error) {
+	if p.ID == "" {
+		p.ID = "p1"
+	}
+	f.saved = append(f.saved, p)
+	f.hasKey = true
+	return p, nil
+}
+
+func (f *fakeAgentSettings) SetProviderKey(_ context.Context, id, key string) error {
+	f.keys = append(f.keys, id+":"+key)
+	f.hasKey = true
+	return nil
+}
+
+func (f *fakeAgentSettings) HasProviderKey(context.Context, string) (bool, error) {
+	return f.hasKey, nil
+}
+
+func (f *fakeAgentSettings) GetDefaults(context.Context) (services.AgentDefaults, error) {
+	return f.defaults, nil
+}
+
+func (f *fakeAgentSettings) SetDefaults(_ context.Context, providerID, model string) error {
+	f.defaults = services.AgentDefaults{ProviderID: providerID, Model: model}
+	return nil
+}
+
+func (f *fakeAgentSettings) TestProvider(context.Context, string, string) error {
+	f.tested++
+	return f.testErr
+}
+
+type fakeSync struct {
+	schemaReq     services.SchemaCompareRequest
+	schemaRes     services.SchemaCompareResult
+	execSchemaReq services.SchemaSyncExecRequest
+	execSchemaRes services.SchemaSyncExecResult
+	dataReq       services.DataCompareRequest
+	dataRes       services.DataCompareResult
+	execDataReq   services.DataSyncExecRequest
+	execDataRes   services.DataSyncExecResult
+	err           error
+}
+
+func (f *fakeSync) CompareSchemas(_ context.Context, req services.SchemaCompareRequest) (services.SchemaCompareResult, error) {
+	f.schemaReq = req
+	return f.schemaRes, f.err
+}
+
+func (f *fakeSync) ExecuteSchemaSync(_ context.Context, req services.SchemaSyncExecRequest) (services.SchemaSyncExecResult, error) {
+	f.execSchemaReq = req
+	return f.execSchemaRes, f.err
+}
+
+func (f *fakeSync) CompareData(_ context.Context, req services.DataCompareRequest) (services.DataCompareResult, error) {
+	f.dataReq = req
+	return f.dataRes, f.err
+}
+
+func (f *fakeSync) ExecuteDataSync(_ context.Context, req services.DataSyncExecRequest) (services.DataSyncExecResult, error) {
+	f.execDataReq = req
+	return f.execDataRes, f.err
+}
+
+type fakeEdit struct {
+	changes []services.RowChange
+	result  services.RowChangeResult
+	err     error
+}
+
+func (f *fakeEdit) ApplyChange(_ context.Context, _ string, ch services.RowChange) (services.RowChangeResult, error) {
+	f.changes = append(f.changes, ch)
+	if f.err != nil {
+		return services.RowChangeResult{}, f.err
+	}
+	return f.result, nil
+}
+
+func (f *fakeMetadata) ListDatabases(context.Context, string) ([]string, error) {
+	return f.dbs, f.err
+}
+
+func (f *fakeMetadata) ListSchemas(_ context.Context, _, db string) ([]string, error) {
+	return f.schemas[db], f.err
+}
+
+func (f *fakeMetadata) ListTables(_ context.Context, _, db, schema string) ([]dbdriver.TableInfo, error) {
+	return f.tables[scopeKey(db, schema)], f.err
+}
+
+func (f *fakeMetadata) ListViews(_ context.Context, _, db, schema string) ([]dbdriver.ViewInfo, error) {
+	return f.views[scopeKey(db, schema)], f.err
+}
+
+func scopeKey(db, schema string) string {
+	if schema == "" {
+		return db
+	}
+	return db + "/" + schema
+}
+
+type fakeSavedQueries struct {
+	items []storage.SavedQuery
+	err   error
+	saved []storage.SavedQuery
+}
+
+func (f *fakeSavedQueries) List(context.Context, string, string, string) ([]storage.SavedQuery, error) {
+	return f.items, f.err
+}
+
+func (f *fakeSavedQueries) Save(_ context.Context, q storage.SavedQuery) (storage.SavedQuery, error) {
+	if f.err != nil {
+		return storage.SavedQuery{}, f.err
+	}
+	if q.ID == "" {
+		q.ID = "sq" + strconv.Itoa(len(f.items)+1)
+	}
+	f.saved = append(f.saved, q)
+	f.items = append(f.items, q)
+	return q, nil
+}
+
+type fakeQuery struct {
+	result   services.QueryRunResult
+	runErr   error
+	batch    services.QueryBatchResult
+	fetchErr error
+	preview  string
+	closed   []string
+	ranSQL   []string
+}
+
+func (f *fakeQuery) RunQuery(_ context.Context, _, sql string, _ services.QueryOptions) (services.QueryRunResult, error) {
+	f.ranSQL = append(f.ranSQL, sql)
+	if f.runErr != nil {
+		return services.QueryRunResult{}, f.runErr
+	}
+	return f.result, nil
+}
+
+func (f *fakeQuery) FetchMore(context.Context, string, int) (services.QueryBatchResult, error) {
+	return f.batch, f.fetchErr
+}
+
+func (f *fakeQuery) Close(_ context.Context, handle string) error {
+	f.closed = append(f.closed, handle)
+	return nil
+}
+
+func (f *fakeQuery) PreviewTableSQL(context.Context, string, string, string, string, int) (string, error) {
+	return f.preview, nil
+}
+
+type fakeSettings struct {
+	theme  string
+	locale string
+}
+
+func (f *fakeSettings) GetTheme(context.Context) (string, error)  { return f.theme, nil }
+func (f *fakeSettings) GetLocale(context.Context) (string, error) { return f.locale, nil }
+
+func (f *fakeSettings) SetTheme(_ context.Context, theme string) error {
+	f.theme = theme
+	return nil
+}
+
+func (f *fakeSettings) SetLocale(_ context.Context, locale string) error {
+	f.locale = locale
+	return nil
+}
+
+func testConn(id, name, group string) storage.ConnectionProfile {
+	return storage.ConnectionProfile{
+		ID:      id,
+		Name:    name,
+		Driver:  "mysql",
+		GroupID: group,
+		Host:    "127.0.0.1",
+		Port:    3306,
+		User:    "root",
+	}
+}
+
+func newTestApp(t *testing.T, conns *fakeConnections) *App {
+	t.Helper()
+	a := New(Deps{
+		Connections:   conns,
+		Metadata:      &fakeMetadata{},
+		Query:         &fakeQuery{},
+		Edit:          &fakeEdit{},
+		Transfer:      &fakeTransfer{},
+		Sync:          &fakeSync{},
+		Agent:         &fakeAgent{},
+		AgentSettings: &fakeAgentSettings{},
+		SavedQueries:  &fakeSavedQueries{},
+		Settings:      &fakeSettings{},
+	})
+	a.loadDrivers()
+	a.m.set(conns.conns, conns.groups, conns.live)
+	return a
+}
+
+func TestSidebarRowsGroupOrder(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{
+		conns: []storage.ConnectionProfile{
+			testConn("1", "Alpha", ""),
+			testConn("2", "Beta", "g1"),
+			testConn("3", "Gamma", "missing"),
+		},
+		groups: []storage.Group{{ID: "g1", Name: "Work"}},
+	})
+
+	rows := a.m.rows()
+	var got []string
+	for _, r := range rows {
+		if r.kind == rowGroup {
+			got = append(got, "group:"+r.label)
+			continue
+		}
+		got = append(got, "conn:"+r.conn.Name)
+	}
+
+	// Ungrouped first (Alpha and Gamma, whose group no longer exists), then
+	// the saved group.
+	want := []string{
+		"group:Ungrouped", "conn:Alpha", "conn:Gamma",
+		"group:Work", "conn:Beta",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("rows = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("rows[%d] = %q, want %q (%v)", i, got[i], want[i], got)
+		}
+	}
+}
+
+func TestSelectedConnectionTracksLiveState(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", "Local", "")},
+		live:  []string{"1"},
+	})
+
+	if _, ok := a.m.selected(); ok {
+		t.Fatal("nothing selected yet")
+	}
+	a.selectConn("1")
+	conn, ok := a.m.selected()
+	if !ok || conn.Name != "Local" {
+		t.Fatalf("selected = %+v, %v", conn, ok)
+	}
+	if !a.m.live.Has("1") {
+		t.Fatal("connection should be live")
+	}
+	if got := a.m.groupName(""); got != "Ungrouped" {
+		t.Fatalf("ungrouped label = %q", got)
+	}
+}
+
+func dbServerInfo(version, user string) dbdriver.ServerInfo {
+	return dbdriver.ServerInfo{Version: version, User: user}
+}

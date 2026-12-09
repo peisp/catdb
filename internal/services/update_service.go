@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
+	"catdb/bridge"
 	"catdb/internal/storage"
 	"catdb/internal/updater"
-	"catdb/wailsbridge"
 )
 
 // settingsKeySkippedVersion is the key under which a user-skipped release
@@ -189,7 +189,7 @@ func (s *UpdateService) emitProgress(phase, code string, extra map[string]any) {
 	for k, v := range extra {
 		payload[k] = v
 	}
-	wailsbridge.Emit(eventUpdateProgress, payload)
+	bridge.Emit(eventUpdateProgress, payload)
 }
 
 // DownloadUpdate downloads the matched asset for currentVersion→latest and
@@ -261,7 +261,7 @@ func (s *UpdateService) RestartAndInstall(ctx context.Context) error {
 	// the process out from under it. The installer is already detached.
 	go func() {
 		time.Sleep(800 * time.Millisecond)
-		wailsbridge.Quit()
+		bridge.Quit()
 	}()
 	return nil
 }

@@ -1,0 +1,506 @@
+package nativeapp
+
+import (
+	"context"
+	"fmt"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"catdb/bridge"
+	"catdb/internal/dbdriver"
+	"catdb/internal/storage"
+)
+
+type treeKind uint8
+
+const (
+	treeDatabase treeKind = iota
+	treeSchema
+	treeTables
+	treeViews
+	treeQueries
+	treeTable
+	treeView
+	treeQuery
+	treeEmpty
+)
+
+// treeNode is one row of the object tree. Children are filled lazily as the
+// user expands the node.
+type treeNode struct {
+	key     string
+	kind    treeKind
+	label   string
+	db      string
+	schema  string
+	table   string
+	queryID string
+	sql     string
+	count   *ui.Signal[int] // category rows show the loaded child count
+	kids    []*treeNode
+	loaded  bool
+}
+
+// treeState is the object tree under the connection list for the selected
+// live connection.
+type treeState struct {
+	connID string
+	driver string
+
+	open        *ui.Set[string]
+	sel         *ui.Signal[string]
+	roots       *ui.Signal[[]*treeNode]
+	version     *ui.Signal[int]
+	loading     *ui.Signal[bool]
+	loadedRoots *ui.Signal[bool]
+	err         *ui.Signal[string]
+
+	loadingKeys map[string]bool
+}
+
+// emptyKids is a non-nil empty slice: the tree shows a disclosure arrow for a
+// node whose children are not loaded yet, and calls the loader when it opens.
+var emptyKids = []*treeNode{}
+
+func newTreeState() *treeState {
+	return &treeState{
+		open:        ui.NewSet[string](),
+		sel:         ui.NewSignal(""),
+		roots:       ui.NewSignalFunc[[]*treeNode](nil, equalSlices[*treeNode]),
+		version:     ui.NewSignal(0),
+		loading:     ui.NewSignal(false),
+		loadedRoots: ui.NewSignal(false),
+		err:         ui.NewSignal(""),
+		loadingKeys: map[string]bool{},
+	}
+}
+
+func (t *treeState) reset(connID, driver string) {
+	t.connID = connID
+	t.driver = driver
+	t.open.Clear()
+	t.sel.Set("")
+	t.roots.Set(nil)
+	t.version.Update(func(v int) int { return v + 1 })
+	t.loading.Set(false)
+	t.loadedRoots.Set(false)
+	t.err.Set("")
+	t.loadingKeys = map[string]bool{}
+}
+
+// children is the tree's child function. A node not loaded yet reports an
+// empty non-nil slice so the row keeps its arrow and can trigger the load.
+func (t *treeState) children(n *treeNode) []*treeNode {
+	t.version.Get()
+	if !n.loaded && n.loadable() {
+		return emptyKids
+	}
+	return n.kids
+}
+
+func (n *treeNode) loadable() bool {
+	switch n.kind {
+	case treeDatabase, treeTables, treeViews, treeQueries:
+		return true
+	}
+	return false
+}
+
+// groupNodeKind says whether a node is a category header.
+func (n *treeNode) groupKind() bool {
+	switch n.kind {
+	case treeTables, treeViews, treeQueries:
+		return true
+	}
+	return false
+}
+
+// find returns the node with key, walking the loaded roots.
+func (t *treeState) find(key string) *treeNode {
+	var walk func(nodes []*treeNode) *treeNode
+	walk = func(nodes []*treeNode) *treeNode {
+		for _, n := range nodes {
+			if n.key == key {
+				return n
+			}
+			if found := walk(n.kids); found != nil {
+				return found
+			}
+		}
+		return nil
+	}
+	return walk(t.roots.Peek())
+}
+
+// --- loading -----------------------------------------------------------------
+
+// ensureTree prepares the tree for connID when it becomes the live selection.
+func (a *App) ensureTree(connID string) {
+	conn, ok := a.m.lookup(connID)
+	if !ok || a.deps.Metadata == nil {
+		return
+	}
+	if a.tree.connID == connID {
+		return
+	}
+	a.tree.reset(connID, conn.Driver)
+	a.loadTreeRoots()
+}
+
+// clearTree empties the tree when no live connection is selected.
+func (a *App) clearTree() {
+	if a.tree.connID != "" {
+		a.tree.reset("", "")
+	}
+}
+
+// refreshTree reloads the roots, keeping the connection.
+func (a *App) refreshTree() {
+	if a.tree.connID == "" {
+		return
+	}
+	connID, driver := a.tree.connID, a.tree.driver
+	a.tree.reset(connID, driver)
+	a.loadTreeRoots()
+}
+
+// loadTreeRoots fetches the databases of the connection.
+func (a *App) loadTreeRoots() {
+	t := a.tree
+	if t.connID == "" || t.loading.Peek() {
+		return
+	}
+	t.loading.Set(true)
+	t.loadedRoots.Set(false)
+	t.err.Set("")
+	id := t.connID
+	meta := a.deps.Metadata
+	go func() {
+		dbs, err := meta.ListDatabases(context.Background(), id)
+		a.post(func() {
+			if a.tree != t || t.connID != id {
+				return
+			}
+			t.loading.Set(false)
+			t.loadedRoots.Set(true)
+			if err != nil {
+				t.err.Set(err.Error())
+				return
+			}
+			t.roots.Set(a.buildRoots(dbs))
+			t.version.Update(func(v int) int { return v + 1 })
+		})
+	}()
+}
+
+// buildRoots makes the database nodes. Drivers without a schema level get
+// their category groups up front; schema-level drivers load them on expand.
+func (a *App) buildRoots(dbs []string) []*treeNode {
+	t := a.tree
+	caps := a.drivers[t.driver].Capabilities
+	nodes := make([]*treeNode, 0, len(dbs))
+	for _, db := range dbs {
+		n := &treeNode{key: "db:" + db, kind: treeDatabase, label: db, db: db}
+		if !caps.Schemas {
+			n.kids = groupNodes(db, "", caps.Views)
+			n.loaded = true
+		}
+		nodes = append(nodes, n)
+	}
+	return nodes
+}
+
+// groupNodes makes the Tables/Views/Queries category rows of a scope.
+func groupNodes(db, schema string, views bool) []*treeNode {
+	scope := db
+	if schema != "" {
+		scope = db + "/" + schema
+	}
+	newGroup := func(key string, kind treeKind, label string) *treeNode {
+		return &treeNode{key: key, kind: kind, label: label, db: db, schema: schema, count: ui.NewSignal(0)}
+	}
+	out := []*treeNode{
+		newGroup("grp:tb:"+scope, treeTables, bridge.Tr("objectTree.tables")),
+	}
+	if views {
+		out = append(out, newGroup("grp:vw:"+scope, treeViews, bridge.Tr("objectTree.views")))
+	}
+	out = append(out, newGroup("grp:q:"+scope, treeQueries, bridge.Tr("objectTree.queries")))
+	return out
+}
+
+// loadExpanded starts the loads that the currently open nodes need. It runs
+// from a view Effect, so it only reads.
+func (a *App) loadExpanded() {
+	t := a.tree
+	if t == nil || t.connID == "" {
+		return
+	}
+	for _, key := range t.open.PeekKeys() {
+		if t.loadingKeys[key] {
+			continue
+		}
+		n := t.find(key)
+		if n == nil || n.loaded || !n.loadable() {
+			continue
+		}
+		a.loadNode(n)
+	}
+}
+
+// loadNode fetches one node's children off the main thread.
+func (a *App) loadNode(n *treeNode) {
+	t := a.tree
+	t.loadingKeys[n.key] = true
+	id, driver := t.connID, t.driver
+	db, schema := n.db, n.schema
+	kind := n.kind
+	meta, saved := a.deps.Metadata, a.deps.SavedQueries
+	views := a.drivers[driver].Capabilities.Views
+
+	go func() {
+		var kids []*treeNode
+		var err error
+		switch kind {
+		case treeDatabase:
+			var schemas []string
+			schemas, err = meta.ListSchemas(context.Background(), id, db)
+			if err == nil {
+				for _, sc := range schemas {
+					kids = append(kids, &treeNode{
+						key: "sc:" + db + "/" + sc, kind: treeSchema, label: sc, db: db, schema: sc,
+						kids: groupNodes(db, sc, views), loaded: true,
+					})
+				}
+			}
+		case treeTables:
+			var tables []dbdriver.TableInfo
+			tables, err = meta.ListTables(context.Background(), id, db, schema)
+			if err == nil {
+				for _, tb := range tables {
+					kids = append(kids, &treeNode{
+						key: "tb:" + nodeScope(db, schema) + "/" + tb.Name, kind: treeTable,
+						label: tb.Name, db: db, schema: schema, table: tb.Name,
+					})
+				}
+			}
+		case treeViews:
+			var viewsList []dbdriver.ViewInfo
+			viewsList, err = meta.ListViews(context.Background(), id, db, schema)
+			if err == nil {
+				for _, v := range viewsList {
+					kids = append(kids, &treeNode{
+						key: "vw:" + nodeScope(db, schema) + "/" + v.Name, kind: treeView,
+						label: v.Name, db: db, schema: schema, table: v.Name,
+					})
+				}
+			}
+		case treeQueries:
+			if saved == nil {
+				break
+			}
+			var queries []storage.SavedQuery
+			queries, err = saved.List(context.Background(), id, db, schema)
+			if err == nil {
+				for _, q := range queries {
+					kids = append(kids, &treeNode{
+						key: "q:" + q.ID, kind: treeQuery, label: q.Name, db: db, schema: schema,
+						table: q.ID, queryID: q.ID, sql: q.SQLText,
+					})
+				}
+			}
+		}
+		a.post(func() {
+			if a.tree != t || t.connID != id {
+				return
+			}
+			delete(t.loadingKeys, n.key)
+			if err != nil {
+				// A failed branch must not blank the whole tree.
+				a.toast(tr("objectTree.loadFailed", "error", err.Error()))
+				return
+			}
+			if n.count != nil {
+				n.count.Set(len(kids))
+			}
+			if len(kids) == 0 {
+				kids = []*treeNode{{key: "empty:" + n.key, kind: treeEmpty, label: bridge.Tr("objectTree.empty")}}
+			}
+			n.kids = kids
+			n.loaded = true
+			t.version.Update(func(v int) int { return v + 1 })
+		})
+	}()
+}
+
+func nodeScope(db, schema string) string {
+	if schema == "" {
+		return db
+	}
+	return db + "/" + schema
+}
+
+// reloadNode drops a node's children so the open Effect loads them again.
+func (a *App) reloadNode(n *treeNode) {
+	delete(a.tree.loadingKeys, n.key)
+	n.loaded = false
+	n.kids = nil
+	if n.count != nil {
+		n.count.Set(0)
+	}
+	a.tree.version.Update(func(v int) int { return v + 1 })
+	a.loadExpanded()
+}
+
+// activateTree opens categories and databases, and leaves objects selected.
+func (a *App) activateTree(n *treeNode) {
+	switch n.kind {
+	case treeDatabase, treeSchema, treeTables, treeViews, treeQueries:
+		a.tree.open.Toggle(n.key)
+	case treeTable, treeView:
+		a.openTableTab(n)
+	case treeQuery:
+		a.openSavedQuery(n)
+	}
+}
+
+// treeMenu is a tree row's context menu.
+func (a *App) treeMenu(n *treeNode) func(*ui.Menu) {
+	return func(m *ui.Menu) {
+		switch n.kind {
+		case treeTable, treeView:
+			m.Item(bridge.Tr("ctx.tree.openData")).OnClick(func() { a.openTableTab(n) })
+			m.Item(bridge.Tr("ctx.tree.previewQuery")).OnClick(func() { a.openPreviewQuery(n) })
+			m.Separator()
+			m.Item(bridge.Tr("ctx.tree.copyName")).OnClick(func() {
+				bridge.SetClipboardText(n.label)
+			})
+		case treeQuery:
+			m.Item(bridge.Tr("ctx.open")).OnClick(func() { a.openSavedQuery(n) })
+			m.Separator()
+			m.Item(bridge.Tr("ctx.tree.copyName")).OnClick(func() {
+				bridge.SetClipboardText(n.label)
+			})
+		case treeEmpty:
+			return
+		default:
+			if n.kind == treeDatabase || n.kind == treeSchema {
+				m.Item(bridge.Tr("ctx.tree.tablesOverview")).OnClick(func() { a.openTablesTab(n) })
+				m.Separator()
+			}
+			m.Item(bridge.Tr("ctx.tree.refresh")).OnClick(func() { a.reloadNode(n) })
+			if n.kind == treeTables || n.kind == treeViews || n.kind == treeQueries {
+				m.Separator()
+				m.Item(bridge.Tr("ctx.tree.refreshTree")).OnClick(a.refreshTree)
+			}
+		}
+	}
+}
+
+// --- view --------------------------------------------------------------------
+
+var (
+	treeHeaderStyle = s.Of(s.Height(28), s.NoShrink(true), s.Padding(0, 8, 0, 10), s.Gap(2), s.Align(s.Center),
+		s.BorderWidth(1, 1, 0, 0), s.BorderColor(colorSeparator))
+	treeRowStyle = s.Of(s.Height(24), s.Padding(0, 6), s.Gap(6), s.Align(s.Center))
+	treeName     = s.Of(s.FontSize(13), s.TextColor(colorTextPrimary), s.NoWrap(true), s.Grow(1))
+	treeCount    = s.Of(s.FontSize(11), s.TextColor(colorTextTertiary), s.NoWrap(true))
+)
+
+func treeIcon(kind treeKind) *ui.SVG {
+	switch kind {
+	case treeDatabase:
+		return icons.database
+	case treeSchema:
+		return icons.schema
+	case treeTables:
+		return icons.structureSync
+	case treeViews:
+		return icons.scanEye
+	case treeQueries:
+		return icons.newQuery
+	case treeTable:
+		return icons.structureSync
+	case treeView:
+		return icons.scanEye
+	case treeQuery:
+		return icons.newQuery
+	}
+	return nil
+}
+
+// objectTree shows the tree of the selected live connection.
+func (a *App) objectTree() {
+	t := a.tree
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical)).Children(func() {
+		ui.Row().Style(treeHeaderStyle).Children(func() {
+			ui.Text(bridge.Tr("objectTree.title")).Style(sidebarTitle)
+			ui.Box().Style(s.Grow(1))
+			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
+				Label(bridge.Tr("objectTree.refreshTree")).Tooltip(bridge.Tr("objectTree.refreshTree")).
+				Disabled(func() bool { return t.loading.Get() }).
+				OnClick(a.refreshTree).Children(func() {
+				ui.Icon(icons.refresh).Style(s.Width(14), s.Height(14))
+			})
+		})
+
+		ui.Show(func() bool { return t.loading.Get() }, func() {
+			ui.Row().Style(s.Padding(8, 10), s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Spinner().Style(s.Width(12), s.Height(12))
+				ui.Text(bridge.Tr("objectTree.loading")).Style(groupEmpty)
+			})
+		}, func() {
+			ui.Show(func() bool { return t.err.Get() != "" }, func() {
+				ui.Column().Style(s.Padding(8, 10), s.Gap(6)).Children(func() {
+					ui.Text(func() string {
+						return tr("objectTree.loadFailed", "error", t.err.Get())
+					}).Style(s.FontSize(11), s.TextColor(colorDanger), s.LineHeight(1.35))
+					ui.Button(bridge.Tr("sidebar.retry")).Style(s.Height(22), s.FontSize(11)).OnClick(a.refreshTree)
+				})
+			}, func() {
+				ui.Show(func() bool {
+					return t.loadedRoots.Get() && len(t.roots.Get()) == 0
+				}, func() {
+					ui.Text(bridge.Tr("objectTree.empty")).Style(s.Padding(8, 10), s.FontSize(11), s.TextColor(colorTextTertiary))
+				}, func() {
+					ui.Effect(func() {
+						t.open.Keys()
+						t.version.Get()
+						a.loadExpanded()
+					})
+					ui.Tree(func() []*treeNode { return t.roots.Get() },
+						func(n *treeNode) string { return n.key },
+						func(n *treeNode) []*treeNode { return t.children(n) },
+						func(n *treeNode, _ ui.TreeRow) { a.treeNodeRow(n) },
+					).Select(t.sel).Expanded(t.open).RowHeight(24).
+						OnActivate(a.activateTree).
+						RowLabel(func(n *treeNode) string { return n.label }).
+						Label(bridge.Tr("objectTree.title")).
+						Style(s.Grow(1))
+				})
+			})
+		})
+	})
+}
+
+func (a *App) treeNodeRow(n *treeNode) {
+	row := ui.Row().Style(treeRowStyle).ContextMenu(a.treeMenu(n))
+	if n.kind == treeEmpty {
+		row.Children(func() {
+			ui.Text(n.label).Style(s.FontSize(11), s.TextColor(colorTextTertiary), s.NoWrap(true))
+		})
+		return
+	}
+	row.Children(func() {
+		if icon := treeIcon(n.kind); icon != nil {
+			ui.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(colorTextSecondary))
+		}
+		ui.Text(n.label).Style(treeName)
+		if n.groupKind() && n.count != nil {
+			ui.Show(func() bool { return n.count.Get() > 0 }, func() {
+				ui.Text(func() string { return fmt.Sprint(n.count.Get()) }).Style(treeCount)
+			}, func() {})
+		}
+	})
+}

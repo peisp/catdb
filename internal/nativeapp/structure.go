@@ -1,0 +1,386 @@
+package nativeapp
+
+import (
+	"context"
+	"strconv"
+	"strings"
+
+	"catdb/bridge"
+	"catdb/internal/core/schemadiff"
+	"catdb/internal/dbdriver"
+	"catdb/internal/services"
+)
+
+// draftColumn is one editable column of the structure draft; id keeps its
+// identity while the user renames it.
+type draftColumn struct {
+	id  int
+	col schemadiff.Column
+}
+
+// columnEditRequest opens the column editor: id 0 adds a column.
+type columnEditRequest struct {
+	tab *workspaceTab
+	id  int
+}
+
+type draftIndex struct {
+	id  int
+	idx schemadiff.Index
+}
+
+type draftFK struct {
+	id int
+	fk schemadiff.ForeignKey
+}
+
+type indexEditRequest struct {
+	tab *workspaceTab
+	id  int
+}
+
+type fkEditRequest struct {
+	tab *workspaceTab
+	id  int
+}
+
+// alterPreviewState carries the generated ALTER statements to their dialog.
+type alterPreviewState struct {
+	tab        *workspaceTab
+	statements []string
+}
+
+func (a *App) startStructureEdit(t *tableState) {
+	if t == nil || t.editingCols.Peek() {
+		return
+	}
+	sum := t.structure.Peek()
+	if sum == nil {
+		return
+	}
+	draft := make([]draftColumn, 0, len(sum.Columns))
+	for _, c := range sum.Columns {
+		t.colSeq++
+		draft = append(draft, draftColumn{id: t.colSeq, col: schemadiff.Column{
+			OrigName:        c.Name,
+			Name:            c.Name,
+			NativeType:      c.NativeType,
+			Nullable:        c.Nullable,
+			Default:         c.Default,
+			IsPrimaryKey:    c.IsPrimaryKey,
+			IsAutoIncrement: c.IsAutoIncrement,
+			Comment:         c.Comment,
+		}})
+	}
+	var indexes []draftIndex
+	for _, ix := range sum.Indexes {
+		if ix.Primary {
+			continue
+		}
+		t.idxSeq++
+		indexes = append(indexes, draftIndex{id: t.idxSeq, idx: schemadiff.Index{
+			OrigName: ix.Name, Name: ix.Name, Columns: ix.Columns,
+			Unique: ix.Unique, Type: ix.Type, Comment: ix.Comment,
+		}})
+	}
+	var fks []draftFK
+	for _, fk := range sum.ForeignKeys {
+		t.fkSeq++
+		fks = append(fks, draftFK{id: t.fkSeq, fk: schemadiff.ForeignKey{
+			OrigName: fk.Name, Name: fk.Name, Columns: fk.Columns,
+			ReferencedSchema: fk.ReferencedSchema, ReferencedTable: fk.ReferencedTable,
+			ReferencedColumns: fk.ReferencedColumns, OnUpdate: fk.OnUpdate, OnDelete: fk.OnDelete,
+		}})
+	}
+	t.draftCols.Set(draft)
+	t.draftIdx.Set(indexes)
+	t.draftFKs.Set(fks)
+	t.editTab.Set(0)
+	t.editingCols.Set(true)
+}
+
+func (a *App) cancelStructureEdit(t *tableState) {
+	if t == nil {
+		return
+	}
+	t.editingCols.Set(false)
+	t.draftCols.Set(nil)
+	t.draftIdx.Set(nil)
+	t.draftFKs.Set(nil)
+}
+
+func (a *App) openColumnEditor(t *tableState, id int) {
+	if t == nil || !t.editingCols.Peek() {
+		return
+	}
+	a.colEdit.Set(&columnEditRequest{tab: t.tab, id: id})
+}
+
+func (a *App) saveDraftColumn(req *columnEditRequest, name, typ, def, comment string, nullable, pk, auto bool) {
+	t := req.tab.table
+	if t == nil {
+		return
+	}
+	name, typ = strings.TrimSpace(name), strings.TrimSpace(typ)
+	if name == "" || typ == "" {
+		return
+	}
+	col := schemadiff.Column{
+		Name:            name,
+		NativeType:      typ,
+		Nullable:        nullable,
+		IsPrimaryKey:    pk,
+		IsAutoIncrement: auto,
+		Comment:         comment,
+	}
+	if def != "" {
+		d := def
+		col.Default = &d
+	}
+	draft := append([]draftColumn(nil), t.draftCols.Peek()...)
+	if req.id == 0 {
+		t.colSeq++
+		draft = append(draft, draftColumn{id: t.colSeq, col: col})
+	} else {
+		for i := range draft {
+			if draft[i].id == req.id {
+				col.OrigName = draft[i].col.OrigName
+				draft[i].col = col
+				break
+			}
+		}
+	}
+	t.draftCols.Set(draft)
+	a.colEdit.Set(nil)
+}
+
+func (a *App) deleteDraftColumn(t *tableState, id int) {
+	if t == nil {
+		return
+	}
+	draft := t.draftCols.Peek()
+	out := make([]draftColumn, 0, len(draft))
+	for _, d := range draft {
+		if d.id != id {
+			out = append(out, d)
+		}
+	}
+	t.draftCols.Set(out)
+}
+
+// draftTable turns the column draft into the full table draft BuildAlterPlan
+// expects, keeping the loaded indexes and foreign keys untouched so the diff
+// cannot drop them.
+func draftTable(draft []draftColumn, indexes []draftIndex, fks []draftFK) schemadiff.Table {
+	out := schemadiff.Table{}
+	for _, d := range draft {
+		out.Columns = append(out.Columns, d.col)
+	}
+	for _, d := range indexes {
+		out.Indexes = append(out.Indexes, d.idx)
+	}
+	for _, d := range fks {
+		out.ForeignKeys = append(out.ForeignKeys, d.fk)
+	}
+	return out
+}
+
+func (a *App) previewStructureEdit(t *tableState) {
+	if t == nil || t.planning.Peek() || a.deps.Metadata == nil {
+		return
+	}
+	sum := t.structure.Peek()
+	if sum == nil {
+		return
+	}
+	req := services.AlterPlanRequest{
+		DB: t.db, Schema: t.schema, Table: t.table,
+		Orig: *sum, OrigComment: "",
+		Draft: draftTable(t.draftCols.Peek(), t.draftIdx.Peek(), t.draftFKs.Peek()),
+	}
+	t.planning.Set(true)
+	connID := t.connID
+	meta := a.deps.Metadata
+	go func() {
+		plan, err := meta.BuildAlterPlan(context.Background(), connID, req)
+		a.post(func() {
+			t.planning.Set(false)
+			if err != nil {
+				a.toast(tr("structure.planFailed", "error", err.Error()))
+				return
+			}
+			if len(plan.All) == 0 {
+				a.toast(bridge.Tr("structure.planEmpty"))
+				return
+			}
+			a.alterPreview.Set(&alterPreviewState{tab: t.tab, statements: plan.All})
+		})
+	}()
+}
+
+func (a *App) applyAlterPreview(st *alterPreviewState) {
+	if st == nil || a.deps.Query == nil {
+		return
+	}
+	t := st.tab.table
+	if t == nil || t.altering.Peek() {
+		return
+	}
+	a.alterPreview.Set(nil)
+	t.altering.Set(true)
+	connID := t.connID
+	stmts := st.statements
+	query := a.deps.Query
+	go func() {
+		executed := 0
+		var firstErr error
+		for _, raw := range stmts {
+			stmt := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(raw), ";"))
+			if stmt == "" {
+				continue
+			}
+			res, err := query.RunQuery(context.Background(), connID, stmt, services.QueryOptions{})
+			if res.Handle != "" {
+				_ = query.Close(context.Background(), res.Handle)
+			}
+			if err != nil {
+				firstErr = err
+				break
+			}
+			executed++
+		}
+		a.post(func() {
+			t.altering.Set(false)
+			if firstErr != nil {
+				a.toast(tr("structure.applyFailed", "n", strconv.Itoa(executed),
+					"total", strconv.Itoa(len(stmts)), "error", firstErr.Error()))
+			} else {
+				a.toast(tr("structure.applied", "n", strconv.Itoa(executed)))
+			}
+			t.editingCols.Set(false)
+			t.draftCols.Set(nil)
+			a.reloadStructure(t)
+			a.loadTableData(t)
+		})
+	}()
+}
+
+// openIndexEditor opens the index editor: id 0 adds one.
+func (a *App) openIndexEditor(t *tableState, id int) {
+	if t == nil || !t.editingCols.Peek() {
+		return
+	}
+	a.indexEdit.Set(&indexEditRequest{tab: t.tab, id: id})
+}
+
+func (a *App) saveDraftIndex(req *indexEditRequest, name, typ, columns string, unique bool) {
+	t := req.tab.table
+	if t == nil {
+		return
+	}
+	name = strings.TrimSpace(name)
+	cols := splitNames(columns)
+	if name == "" || len(cols) == 0 {
+		return
+	}
+	idx := schemadiff.Index{Name: name, Unique: unique, Type: strings.TrimSpace(typ)}
+	for _, c := range cols {
+		idx.Columns = append(idx.Columns, dbdriver.IndexColumn{Name: c})
+	}
+	list := append([]draftIndex(nil), t.draftIdx.Peek()...)
+	if req.id == 0 {
+		t.idxSeq++
+		list = append(list, draftIndex{id: t.idxSeq, idx: idx})
+	} else {
+		for i := range list {
+			if list[i].id == req.id {
+				idx.OrigName = list[i].idx.OrigName
+				list[i].idx = idx
+				break
+			}
+		}
+	}
+	t.draftIdx.Set(list)
+	a.indexEdit.Set(nil)
+}
+
+func (a *App) deleteDraftIndex(t *tableState, id int) {
+	if t == nil {
+		return
+	}
+	list := t.draftIdx.Peek()
+	out := make([]draftIndex, 0, len(list))
+	for _, d := range list {
+		if d.id != id {
+			out = append(out, d)
+		}
+	}
+	t.draftIdx.Set(out)
+}
+
+func (a *App) openFKEditor(t *tableState, id int) {
+	if t == nil || !t.editingCols.Peek() {
+		return
+	}
+	a.fkEdit.Set(&fkEditRequest{tab: t.tab, id: id})
+}
+
+func (a *App) saveDraftFK(req *fkEditRequest, name, columns, refTable, refColumns, onUpdate, onDelete string) {
+	t := req.tab.table
+	if t == nil {
+		return
+	}
+	name = strings.TrimSpace(name)
+	refTable = strings.TrimSpace(refTable)
+	cols, refCols := splitNames(columns), splitNames(refColumns)
+	if name == "" || refTable == "" || len(cols) == 0 || len(refCols) == 0 {
+		return
+	}
+	fk := schemadiff.ForeignKey{
+		Name: name, Columns: cols, ReferencedTable: refTable, ReferencedColumns: refCols,
+		OnUpdate: strings.TrimSpace(onUpdate), OnDelete: strings.TrimSpace(onDelete),
+	}
+	list := append([]draftFK(nil), t.draftFKs.Peek()...)
+	if req.id == 0 {
+		t.fkSeq++
+		list = append(list, draftFK{id: t.fkSeq, fk: fk})
+	} else {
+		for i := range list {
+			if list[i].id == req.id {
+				fk.OrigName = list[i].fk.OrigName
+				list[i].fk = fk
+				break
+			}
+		}
+	}
+	t.draftFKs.Set(list)
+	a.fkEdit.Set(nil)
+}
+
+func (a *App) deleteDraftFK(t *tableState, id int) {
+	if t == nil {
+		return
+	}
+	list := t.draftFKs.Peek()
+	out := make([]draftFK, 0, len(list))
+	for _, d := range list {
+		if d.id != id {
+			out = append(out, d)
+		}
+	}
+	t.draftFKs.Set(out)
+}
+
+// splitNames parses comma/space separated names.
+func splitNames(raw string) []string {
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == ' ' || r == '\n' || r == '\t'
+	})
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
