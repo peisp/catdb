@@ -112,6 +112,11 @@ type agentPanel struct {
 	live        *ui.Signal[string]
 	thinking    *ui.Signal[string]
 	composer    *ui.Signal[string]
+	mentions    *ui.Signal[[]string]
+	menuTables  *ui.Signal[[]string]
+	dbNames     *ui.Signal[[]string]
+	scopeLabel  *ui.Signal[string]
+	choicesOnce bool
 	running     *ui.Signal[bool]
 	status      *ui.Signal[string]
 	tokens      *ui.Signal[string]
@@ -205,23 +210,33 @@ func newAgentPanel(a *App, connID, connName string) *agentPanel {
 		results: ui.NewSignalFunc[[]agentResult](nil, func(a, b []agentResult) bool {
 			return len(a) == len(b)
 		}),
-		live:      ui.NewSignal(""),
-		thinking:  ui.NewSignal(""),
-		composer:  ui.NewSignal(""),
-		running:   ui.NewSignal(false),
-		status:    ui.NewSignal(""),
-		tokens:    ui.NewSignal(""),
-		setupOpen: ui.NewSignal(false),
-		ready:     ui.NewSignal(false),
-		provType:  ui.NewSignal(0),
-		provName:  ui.NewSignal(""),
-		provBase:  ui.NewSignal(""),
-		provModel: ui.NewSignal(""),
-		provKey:   ui.NewSignal(""),
-		rename:    ui.NewSignal[*storage.AgentSession](nil),
-		remove:    ui.NewSignal[*storage.AgentSession](nil),
-		modelEdit: ui.NewSignal[*storage.AgentSession](nil),
-		modelName: ui.NewSignal(""),
+		live:     ui.NewSignal(""),
+		thinking: ui.NewSignal(""),
+		composer: ui.NewSignal(""),
+		mentions: ui.NewSignalFunc[[]string](nil, func(a, b []string) bool {
+			return reflect.DeepEqual(a, b)
+		}),
+		menuTables: ui.NewSignalFunc[[]string](nil, func(a, b []string) bool {
+			return reflect.DeepEqual(a, b)
+		}),
+		dbNames: ui.NewSignalFunc[[]string](nil, func(a, b []string) bool {
+			return reflect.DeepEqual(a, b)
+		}),
+		scopeLabel: ui.NewSignal(bridge.Tr("agent.scopeDefault")),
+		running:    ui.NewSignal(false),
+		status:     ui.NewSignal(""),
+		tokens:     ui.NewSignal(""),
+		setupOpen:  ui.NewSignal(false),
+		ready:      ui.NewSignal(false),
+		provType:   ui.NewSignal(0),
+		provName:   ui.NewSignal(""),
+		provBase:   ui.NewSignal(""),
+		provModel:  ui.NewSignal(""),
+		provKey:    ui.NewSignal(""),
+		rename:     ui.NewSignal[*storage.AgentSession](nil),
+		remove:     ui.NewSignal[*storage.AgentSession](nil),
+		modelEdit:  ui.NewSignal[*storage.AgentSession](nil),
+		modelName:  ui.NewSignal(""),
 	}
 	w.loadProviders()
 	w.loadSessions("")
@@ -232,6 +247,10 @@ func newAgentPanel(a *App, connID, connName string) *agentPanel {
 func (w *agentPanel) view() {
 	w.ctx = ui.Current()
 	w.ensureSubscribed()
+	if !w.choicesOnce {
+		w.choicesOnce = true
+		w.loadAgentChoices()
+	}
 
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical)).Children(func() {
 		w.header()
@@ -484,15 +503,41 @@ func (w *agentPanel) txBar() {
 }
 
 func (w *agentPanel) composerBar() {
-	ui.Row().Style(agentComposer).Children(func() {
-		ui.TextArea(w.composer).Lines(2, 5).OnSubmit(w.send).Style(s.Grow(1), s.MinHeight(56))
-		ui.Column().Style(s.Gap(6), s.Justify(s.End)).Children(func() {
-			ui.PrimaryButton(bridge.Tr("agent.send")).Disabled(func() bool {
-				return w.running.Get() || strings.TrimSpace(w.composer.Get()) == "" || !w.ready.Get()
-			}).OnClick(w.send)
-			ui.Show(func() bool { return w.running.Get() }, func() {
-				ui.Button(bridge.Tr("agent.cancel")).OnClick(w.cancel)
-			}, func() {})
+	ui.Column().Style(s.Gap(6)).Children(func() {
+		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			ui.Box().Style(agentChip).Role(ui.RoleButton).Focusable().
+				Label(bridge.Tr("agent.scope")).Tooltip(bridge.Tr("agent.scope")).
+				Menu(w.scopeMenu).Children(func() {
+				ui.Text(w.scopeLabel).Style(s.FontSize(11), s.TextColor(colorTextSecondary),
+					s.NoWrap(true), s.MaxLines(1), s.MaxWidth(150))
+			})
+			ui.Box().Style(agentChip).Role(ui.RoleButton).Focusable().
+				Label(bridge.Tr("agent.mention")).Tooltip(bridge.Tr("agent.mentionHint")).
+				Menu(w.mentionMenu).Children(func() {
+				ui.Text("@ "+bridge.Tr("agent.mention")).Style(s.FontSize(11), s.TextColor(colorTextSecondary), s.NoWrap(true))
+			})
+			ui.For(w.mentions, func(name string) string { return name }, w.mentionTag)
+		})
+		ui.Row().Style(agentComposer).Children(func() {
+			ui.TextArea(w.composer).Lines(2, 5).OnSubmit(w.send).Style(s.Grow(1), s.MinHeight(56))
+			ui.Column().Style(s.Gap(6), s.Justify(s.End)).Children(func() {
+				ui.PrimaryButton(bridge.Tr("agent.send")).Disabled(func() bool {
+					return w.running.Get() || strings.TrimSpace(w.composer.Get()) == "" || !w.ready.Get()
+				}).OnClick(w.send)
+				ui.Show(func() bool { return w.running.Get() }, func() {
+					ui.Button(bridge.Tr("agent.cancel")).OnClick(w.cancel)
+				}, func() {})
+			})
+		})
+	})
+}
+
+func (w *agentPanel) mentionTag(name string) {
+	ui.Row().Style(agentTag).Children(func() {
+		ui.Text("@"+name).Style(s.FontSize(11), s.TextColor(colorTextPrimary), s.NoWrap(true), s.MaxLines(1))
+		ui.Box().Style(iconButton, s.Width(14), s.Height(14), s.Radius(3)).Role(ui.RoleButton).Focusable().
+			Label(tr("agent.mentionRemove", "name", name)).OnClick(func() { w.removeMention(name) }).Children(func() {
+			ui.Icon(icons.close).Style(s.Width(8), s.Height(8))
 		})
 	})
 }
@@ -507,6 +552,10 @@ func (w *agentPanel) statusBar() {
 
 var (
 	agentKeyHint = s.Of(s.FontSize(11), s.TextColor(colorTextTertiary), s.NoWrap(true))
+	agentChip    = s.Of(s.Height(20), s.Padding(0, 7), s.Radius(4), s.Background(colorHoverFill),
+		s.Gap(4), s.Align(s.Center), s.NoShrink(true))
+	agentTag = s.Of(s.Height(20), s.Padding(0, 6), s.Radius(4), s.Gap(4), s.Align(s.Center),
+		s.Background(colorContent), s.BorderWidth(1), s.BorderColor(colorSeparator), s.NoShrink(true))
 )
 
 // --- data -------------------------------------------------------------------
@@ -583,6 +632,171 @@ func (w *agentPanel) loadSessions(selectID string) {
 		w.sessionName.Set("")
 	}
 	w.updateModelName()
+	w.initScope()
+	w.updateScopeLabel()
+}
+
+// scope returns the session's current database/schema.
+func (w *agentPanel) scope() (string, string) {
+	if sess := w.currentSession(); sess != nil {
+		return sess.CurrentDB, sess.CurrentSchema
+	}
+	return "", ""
+}
+
+// initScope binds a fresh session to the tree's selected namespace, so tools
+// and @table mentions resolve against the database the user is looking at.
+func (w *agentPanel) initScope() {
+	sess := w.currentSession()
+	if sess == nil || w.app.deps.Agent == nil {
+		return
+	}
+	if sess.CurrentDB != "" || sess.CurrentSchema != "" {
+		return
+	}
+	db, schema := w.app.treeScope()
+	if db == "" && schema == "" {
+		return
+	}
+	if err := w.app.deps.Agent.SetNamespace(context.Background(), sess.ID, db, schema); err != nil {
+		return
+	}
+	w.patchSession(sess.ID, func(s *storage.AgentSession) { s.CurrentDB, s.CurrentSchema = db, schema })
+	w.loadMentionTables()
+}
+
+func (w *agentPanel) patchSession(id string, fn func(*storage.AgentSession)) {
+	sessions := append([]storage.AgentSession(nil), w.sessions.Peek()...)
+	for i := range sessions {
+		if sessions[i].ID == id {
+			fn(&sessions[i])
+		}
+	}
+	w.sessions.Set(sessions)
+}
+
+func (w *agentPanel) updateScopeLabel() {
+	sess := w.currentSession()
+	label := bridge.Tr("agent.scopeDefault")
+	if sess != nil {
+		switch {
+		case sess.CurrentDB != "" && sess.CurrentSchema != "":
+			label = sess.CurrentDB + "." + sess.CurrentSchema
+		case sess.CurrentDB != "":
+			label = sess.CurrentDB
+		case sess.CurrentSchema != "":
+			label = sess.CurrentSchema
+		}
+	}
+	w.scopeLabel.Set(label)
+}
+
+func (w *agentPanel) setScope(db, schema string) {
+	sess := w.currentSession()
+	if sess == nil || w.app.deps.Agent == nil {
+		return
+	}
+	if sess.CurrentDB == db && sess.CurrentSchema == schema {
+		return
+	}
+	if err := w.app.deps.Agent.SetNamespace(context.Background(), sess.ID, db, schema); err != nil {
+		w.status.Set(err.Error())
+		return
+	}
+	w.patchSession(sess.ID, func(s *storage.AgentSession) { s.CurrentDB, s.CurrentSchema = db, schema })
+	w.mentions.Set(nil)
+	w.updateScopeLabel()
+	w.loadMentionTables()
+}
+
+// loadAgentChoices loads the database list once per panel; the scope menu is
+// built synchronously from this cache because menus cannot fetch.
+func (w *agentPanel) loadAgentChoices() {
+	if w.app.deps.Metadata == nil {
+		return
+	}
+	connID := w.connID
+	go func() {
+		dbs, err := w.app.deps.Metadata.ListDatabases(context.Background(), connID)
+		if err != nil {
+			return
+		}
+		w.post(func() {
+			w.dbNames.Set(dbs)
+			w.loadMentionTables()
+		})
+	}()
+}
+
+func (w *agentPanel) loadMentionTables() {
+	if w.app.deps.Metadata == nil {
+		return
+	}
+	db, schema := w.scope()
+	connID := w.connID
+	go func() {
+		tables, err := w.app.deps.Metadata.ListTables(context.Background(), connID, db, schema)
+		if err != nil {
+			return
+		}
+		names := make([]string, 0, len(tables))
+		for _, t := range tables {
+			names = append(names, t.Name)
+		}
+		w.post(func() { w.menuTables.Set(names) })
+	}()
+}
+
+func (w *agentPanel) scopeMenu(m *ui.Menu) {
+	db, _ := w.scope()
+	m.Item(bridge.Tr("agent.scopeDefault")).Radio(db == "").OnClick(func() { w.setScope("", "") })
+	m.Separator()
+	for _, name := range w.dbNames.Peek() {
+		name := name
+		m.Item(name).Radio(db == name).OnClick(func() { w.setScope(name, "") })
+	}
+}
+
+func (w *agentPanel) mentionMenu(m *ui.Menu) {
+	tables := w.menuTables.Peek()
+	if len(tables) == 0 {
+		m.Item(bridge.Tr("agent.mentionEmpty")).Disabled(true)
+		return
+	}
+	for _, name := range tables {
+		name := name
+		m.Item(name).Checked(w.hasMention(name)).OnClick(func() { w.addMention(name) })
+	}
+}
+
+func (w *agentPanel) hasMention(name string) bool {
+	for _, m := range w.mentions.Peek() {
+		if m == name {
+			return true
+		}
+	}
+	return false
+}
+
+func (w *agentPanel) addMention(name string) {
+	if w.hasMention(name) {
+		return
+	}
+	if len(w.mentions.Peek()) >= 8 {
+		w.status.Set(bridge.Tr("agent.mentionLimit"))
+		return
+	}
+	w.mentions.Set(append(append([]string(nil), w.mentions.Peek()...), name))
+}
+
+func (w *agentPanel) removeMention(name string) {
+	out := make([]string, 0, len(w.mentions.Peek()))
+	for _, m := range w.mentions.Peek() {
+		if m != name {
+			out = append(out, m)
+		}
+	}
+	w.mentions.Set(out)
 }
 
 func (w *agentPanel) updateModelName() {
@@ -651,6 +865,8 @@ func (w *agentPanel) selectSession() {
 			} else {
 				w.mode.Set(0)
 			}
+			w.updateScopeLabel()
+			w.loadMentionTables()
 			return
 		}
 	}
@@ -724,7 +940,9 @@ func (w *agentPanel) send() {
 		}
 	}
 	sess := w.currentID.Peek()
+	mentions := append([]string(nil), w.mentions.Peek()...)
 	w.composer.Set("")
+	w.mentions.Set(nil)
 	w.running.Set(true)
 	w.live.Set("")
 	w.thinking.Set("")
@@ -735,7 +953,7 @@ func (w *agentPanel) send() {
 	w.scrollBottom()
 	agent := w.app.deps.Agent
 	go func() {
-		err := agent.SendMessage(context.Background(), sess, text, nil)
+		err := agent.SendMessage(context.Background(), sess, text, mentions)
 		w.post(func() {
 			w.running.Set(false)
 			w.live.Set("")
@@ -813,6 +1031,9 @@ func (w *agentPanel) newSession() {
 	w.txStmts.Set(nil)
 	w.results.Set(nil)
 	w.updateModelName()
+	w.initScope()
+	w.updateScopeLabel()
+	w.loadMentionTables()
 }
 
 func (w *agentPanel) tx(commit bool) {

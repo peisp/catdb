@@ -33,7 +33,8 @@ func agentTestWindow(t *testing.T) (*App, *fakeAgent, *agentPanel, *ui.Tester) {
 
 func TestAgentPanelRendersSessionAndMessages(t *testing.T) {
 	_, _, w, tt := agentTestWindow(t)
-	for _, want := range []string{"AI Assistant", "Chat", "hello", "hi", "AI provider", "Model", "API key", "New chat"} {
+	for _, want := range []string{"AI Assistant", "Chat", "hello", "hi", "AI provider", "Model", "API key", "New chat",
+		bridge.Tr("agent.scope"), "@ " + bridge.Tr("agent.mention")} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in agent panel: %q", want, tt.Texts())
 		}
@@ -164,5 +165,72 @@ func TestAgentPanelTogglesInMainWindow(t *testing.T) {
 	tt.Frame()
 	if a.agentOpen.Peek() {
 		t.Fatal("second toggle must close the panel")
+	}
+}
+
+func TestAgentMentionsAttachToMessage(t *testing.T) {
+	_, fa, w, tt := agentTestWindow(t)
+	w.provModel.Set("test-model")
+	w.provKey.Set("secret")
+	w.provName.Set("Test")
+	w.provBase.Set("https://example.test/v1")
+	w.saveProvider()
+
+	w.addMention("users")
+	w.addMention("orders")
+	w.addMention("users")
+	if got := w.mentions.Peek(); len(got) != 2 || got[0] != "users" || got[1] != "orders" {
+		t.Fatalf("mentions = %v", got)
+	}
+	tt.Frame()
+	if !tt.HasText("@users") || !tt.HasText("@orders") {
+		t.Fatalf("mention chips missing: %q", tt.Texts())
+	}
+
+	w.composer.Set("join them")
+	w.send()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(fa.sent) > 0 && !w.running.Peek() {
+			break
+		}
+	}
+	if len(fa.mentions) != 1 || len(fa.mentions[0]) != 2 {
+		t.Fatalf("sent mentions = %v", fa.mentions)
+	}
+	if len(w.mentions.Peek()) != 0 {
+		t.Fatalf("mentions not cleared: %v", w.mentions.Peek())
+	}
+}
+
+func TestAgentMentionLimit(t *testing.T) {
+	_, _, w, _ := agentTestWindow(t)
+	for _, name := range []string{"t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9"} {
+		w.addMention(name)
+	}
+	if got := len(w.mentions.Peek()); got != 8 {
+		t.Fatalf("mentions = %d, want 8", got)
+	}
+	if w.status.Peek() != bridge.Tr("agent.mentionLimit") {
+		t.Fatalf("status = %q", w.status.Peek())
+	}
+}
+
+func TestAgentScopeSelection(t *testing.T) {
+	_, fa, w, _ := agentTestWindow(t)
+	w.setScope("analytics", "")
+	if len(fa.scopes) != 1 || fa.scopes[0] != "s1:analytics/" {
+		t.Fatalf("scopes = %v", fa.scopes)
+	}
+	if w.scopeLabel.Peek() != "analytics" {
+		t.Fatalf("scope label = %q", w.scopeLabel.Peek())
+	}
+	w.setScope("analytics", "")
+	if len(fa.scopes) != 1 {
+		t.Fatalf("unchanged scope persisted twice: %v", fa.scopes)
+	}
+	if w.app.deps.Agent.(*fakeAgent).sessions[0].CurrentDB != "analytics" {
+		t.Fatalf("session scope = %+v", fa.sessions[0])
 	}
 }

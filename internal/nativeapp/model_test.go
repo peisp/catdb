@@ -241,6 +241,8 @@ func (f *fakeTransfer) StartTransfer(_ context.Context, req services.DataTransfe
 
 type fakeAgent struct {
 	sessions []storage.AgentSession
+	scopes   []string
+	mentions [][]string
 	messages map[string][]storage.AgentMessage
 	sent     []string
 	approved []string
@@ -263,8 +265,9 @@ func (f *fakeAgent) GetMessages(_ context.Context, sessID string) ([]storage.Age
 	return f.messages[sessID], nil
 }
 
-func (f *fakeAgent) SendMessage(_ context.Context, sessID, text string, _ []string) error {
+func (f *fakeAgent) SendMessage(_ context.Context, sessID, text string, mentions []string) error {
 	f.sent = append(f.sent, text)
+	f.mentions = append(f.mentions, mentions)
 	f.messages[sessID] = append(f.messages[sessID],
 		storage.AgentMessage{ID: "u" + strconv.Itoa(len(f.messages[sessID])+1), SessionID: sessID, Role: "user", Content: `{"text":"` + text + `"}`},
 		storage.AgentMessage{ID: "a" + strconv.Itoa(len(f.messages[sessID])+2), SessionID: sessID, Role: "assistant", Content: `{"text":"ok"}`},
@@ -316,6 +319,17 @@ func (f *fakeAgent) DeleteSession(_ context.Context, id string) error {
 		}
 	}
 	f.sessions = out
+	return nil
+}
+
+func (f *fakeAgent) SetNamespace(_ context.Context, id, db, schema string) error {
+	f.scopes = append(f.scopes, id+":"+db+"/"+schema)
+	for i := range f.sessions {
+		if f.sessions[i].ID == id {
+			f.sessions[i].CurrentDB = db
+			f.sessions[i].CurrentSchema = schema
+		}
+	}
 	return nil
 }
 
