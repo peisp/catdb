@@ -10,31 +10,31 @@
 
 ## 迁移现状（MyGo native，进行中）
 
-已完成 **M1：主窗口骨架**、**M2：连接管理与对象树**、**M3：查询工作区**、**M4：表浏览与编辑**、**M5：数据编辑补齐**、**M6：结构编辑与导入导出**、**M7：系统能力**、**M8：数据工具（传输/结构同步/数据同步）**、**M9：结构编辑补齐（索引/外键）**、**M10：Agent 面板**。
+已完成 **M1：主窗口骨架**、**M2：连接管理与对象树**、**M3：查询工作区**、**M4：表浏览与编辑**、**M5：数据编辑补齐**、**M6：结构编辑与导入导出**、**M7：系统能力**、**M8：数据工具（传输/结构同步/数据同步）**、**M9：结构编辑补齐（索引/外键）**、**M10：Agent 面板**、**M11：表选项与建表**。**M12 进行中**：Excel / JSON 导入、DBeaver `-f` 已完成；Agent 打磨与表重命名 / 删除待做。
 
 - `main.go`：装配 storage / session / 设置 / 连接服务，启动 MyGo App。
 - `internal/nativeapp/`：主窗口（隐藏标题栏 + 毛玻璃 + 记忆位置）、连接侧栏（真实数据、分组、右键菜单、连接/断开、状态）、工具栏、Tab 条、状态栏、原生菜单、明暗主题；
   连接编辑器子窗口（驱动 schema 动态表单、测试连接、密码保留/清除）；对象树（库 → 表/视图/查询，懒加载、计数、刷新）；
   查询工作区（多 Tab、`ui/editor` SQL 编辑器、运行/取消、虚拟化结果网格 + 分页、保存/打开 SQL、对象树联动）；
-  表 Tab（数据分页浏览、WHERE/ORDER BY 过滤、双击单元格就地编辑、新增 / 删除行、设为 NULL、批量保存/放弃、无唯一键只读、列 / 索引 / 外键结构编辑 + ALTER 预览、CSV/Excel/JSON/SQL 导出、CSV/SQL 导入）；
+  表 Tab（数据分页浏览、WHERE/ORDER BY 过滤、双击单元格就地编辑、新增 / 删除行、设为 NULL、批量保存/放弃、无唯一键只读、列 / 索引 / 外键 / 表选项结构编辑 + ALTER 预览、建表、CSV/Excel/JSON/SQL 导出、CSV/Excel/JSON/SQL 导入）；
   数据库表总览 Tab（表列表、过滤、双击打开表）；设置窗口（外观 / 语言 / 更新 / 关于）；
   数据工具对话框（传输 / 结构同步 / 数据同步，源与目标可用当前表 Tab 预填）；
-  Agent 窗口（会话重命名删除 / 流式 Markdown / 工具结果表 / 审批与计划 / 事务栏 / 会话模型 / Provider 配置，事件经 `agent:*`）。
+  Agent 右侧面板（主窗口内，不新开窗口；会话重命名删除 / 流式 Markdown / 工具结果表 / 审批与计划 / 事务栏 / 会话模型 / Provider 配置，事件经 `agent:*`）。
 - `bridge/`：框架防腐层，取代已删除的 `wailsbridge/`：事件总线、对话框、剪贴板、主题、多语言、Windows 子窗口占位。
 - **系统能力（M7）**：MyGo `plugins/updater` 自动更新（About 下方菜单项）、单实例（`RequestSingleInstanceLock` + `OnSecondInstance`）、`-con` / DBeaver 命令行（`internal/cli` + `internal/launch`）。
-- **AI Agent（M10）**：`main.go` 装配 `agent.Engine`（`llmconfig.Resolve`）+ `AgentService` / `AgentSettingsService`；原生窗口消费 `agent:*` 事件并回写审批 / 计划 / 事务决策。
-- **未迁移**：表选项 / 建表；Excel / JSON 导入；DBeaver 的 `-f` / `-newInstance` 等 flag；Agent 的 @表 mention / grants 编辑 / Trace / 逐条审批等打磨项。
-- 旧 `frontend/`（Vue）、`build/`（Wails 打包）、`wailsbridge/` 的历史代码保留作参考；对应功能迁完后删除。**新增代码不要再写 Wails。**
+- **AI Agent（M10）**：`main.go` 装配 `agent.Engine`（`llmconfig.Resolve`）+ `AgentService` / `AgentSettingsService`；右侧面板消费 `agent:*` 事件并回写审批 / 计划 / 事务决策。
+- **未迁移**：DBeaver 的 `-newInstance` 等 flag；Agent 的 @表 mention / grants 编辑 / Trace / 逐条审批等打磨项；表重命名 / 删除。
+- 旧 `frontend/`（Vue）、`build/`（Wails 打包）、`wailsbridge/` 已删除；仓库只保留 Go 原生实现。**新增代码不要再写 Wails。**
 
 ## 技术栈（不要擅自替换）
 
 - **后端/UI**：Go 1.27+，MyGo **锁定 `v1.0.0-beta.7`**（`go.mod` 与 `go tool mygo` 都钉死，禁止 `@latest`）。原生界面用 `ui` / `style` 包，经 `bridge/` 与 `internal/nativeapp/` 使用。
-- **旧前端（待迁移）**：Vue 3（Composition API + `<script setup>`）+ TypeScript + Vite + Pinia，位于 `frontend/`，仅作迁移参考与行为对照。
-- **多语言**：native UI 用 `internal/i18n` 消息目录（Go 侧唯一来源，en-US 基线 + zh-CN）；旧前端的 `vue-i18n` 目录保留作参考 —— 规约见下方「多语言（i18n）」。
-- **UI 规范**：外观与交互一律以 `DESIGN.md` 为准（MyGo 主题里映射成 catdb 的 token）。旧前端自研控件库 `frontend/src/components/ui/` 不再新增代码。
-- **SQL 编辑器**：native 用 `ui/editor`（SQL 高亮，主题在 `internal/nativeapp/query.go`）；旧前端的 CodeMirror 6 仅作参考—— **不用 Monaco**
+- **无前端构建链**：旧 Vue / Vite / Node 工程已删除；native UI 直接由 Go 绘制，没有 TypeScript 绑定。
+- **多语言**：native UI 用 `internal/i18n` 消息目录（Go 侧唯一来源，en-US 基线 + zh-CN）；规约见下方「多语言（i18n）」。
+- **UI 规范**：外观与交互一律以 `DESIGN.md` 为准（MyGo 主题里映射成 catdb 的 token）。控件统一走 MyGo `ui` / `style`。
+- **SQL 编辑器**：native 用 `ui/editor`（SQL 高亮，主题在 `internal/nativeapp/query.go`）
 - **自动更新**：MyGo 的 `plugins/updater`（签名更新 / 后台检查），发布配置在 `mygo.json` 的 `updates`；旧 `UpdateService` 不再作为 native 主路径
-- **表格渲染**：native 表格统一用 `ui.Table`（查询结果、表数据、结构列表）；旧前端的 canvas 网格 `frontend/src/components/data-grid/DataGrid.vue` 仅作迁移参考，不引入 AG Grid / TanStack 等第三方表格
+- **表格渲染**：native 表格统一用 `ui.Table`（查询结果、表数据、结构列表）
 - **MySQL 驱动**：`github.com/go-sql-driver/mysql`
 - **本地配置存储**：`modernc.org/sqlite`（纯 Go，**禁止引入 CGO SQLite 驱动**）
 - **凭据存储**：`github.com/zalando/go-keyring`
@@ -52,7 +52,7 @@ go tool mygo vet .         # 原生 UI 静态检查（信号、视图生命周�
 go vet ./...
 ```
 
-> native UI 没有 TypeScript 绑定：视图直接调用 Service。旧前端的 `wails3 generate bindings` 已不再使用。
+> native UI 没有 TypeScript 绑定：视图直接调用 Service。
 
 ## 目录结构（新增代码放对位置）
 
@@ -68,15 +68,12 @@ internal/
   services/         # Service：Connection/Query/Metadata/Edit/Transfer/Sync/Settings/Agent
 plugins/
   plugins_all.go    # build-tag 控制的匿名导入聚合
-  mysqldrv/         # 目前唯一插件
-frontend/src/
-  api/              # 前端防腐层：封装生成的绑定 + 事件，组件只调 api/ 不直接 import bindings/
-  components/       # 编辑器/表格/对象树/连接表单
+  mysqldrv/ postgresdrv/ sqlitedrv/ dmdrv/  # 编译期驱动插件
 ```
 
 ## 铁律（违反会埋雷，务必遵守）
 
-1. **隔离框架 API**：Go 侧所有 MyGo 调用只允许出现在 `bridge/`（对话框/菜单/剪贴板/主题/语言/事件）和 `internal/nativeapp/`（窗口与视图）。Service/core/plugins 不得直接 import `github.com/egoist/mygo`。旧前端（Vue）组件只能调 `frontend/src/api/`，禁止直接 import 生成的 `bindings/`。
+1. **隔离框架 API**：Go 侧所有 MyGo 调用只允许出现在 `bridge/`（对话框/菜单/剪贴板/主题/语言/事件）和 `internal/nativeapp/`（窗口与视图）。Service/core/plugins 不得直接 import `github.com/egoist/mygo`。
 2. **原生 UI 主线程规则**：视图只在窗口打开时跑一次；信号（`ui.Signal`）是唯一状态，只在事件处理器里写；goroutine 里先取 `ui.Current()`，再用 `c.Post(...)` 回主线程写信号（或经 `bridge.Post`）。结构变化用 `ui.Show/For/Dynamic`，不要用会只跑一次的 `if`/`for`。
 3. **长任务必须吃 ctx**：Service 方法首参 `context.Context`，查询一律 `QueryContext/ExecContext(ctx, ...)`。用户取消 → ctx 取消 → 查询中断。禁止写不可取消的阻塞查询。
 4. **SQL 一律参数化**：永远用占位符 + args，**禁止字符串拼接用户值**。表数据的 UPDATE/DELETE **必须基于主键/唯一键**；探测不到唯一键的表 → 标记只读，不生成写语句。
@@ -90,23 +87,12 @@ frontend/src/
 12. **数据库差异只落在两处**：针对特定数据库类型的行为/SQL 方言/quirk，只能写在 ① `dbdriver` 接口层的通用原语（由 `Capabilities`/`Dialect`/可选扩展接口如 `DatabaseRouter` 驱动，例：`NamespacedQuerier`）或 ② 对应驱动插件内部。`core`/`services`/`agent` 等通用层**禁止**出现 `if driver == "mysql"` 式分支或手写方言 SQL——发现通用层缺能力时，先在接口层补通用原语，再让驱动实现契约。目标：新数据库接入只需实现驱动契约，通用层零改动。
 
 ## 多语言（i18n）
-> 基线语言 **en-US**，首批双语 **en-US / zh-CN**，回退 en-US。用户偏好持久化在 `app_settings["ui.locale"]`，支持运行时切换、无需重启。加一门语言 = 新增一个前端 locale 文件 + Go 目录条目，别的不用动。
+> 基线语言 **en-US**，首批双语 **en-US / zh-CN**，回退 en-US。用户偏好持久化在 `app_settings["ui.locale"]`，支持运行时切换、无需重启。加一门语言 = 在 `internal/i18n` 增加一个 locale 目录，别的不用动。
 
 **第一原则：任何用户可见文案都必须走 i18n，禁止硬编码——中文和英文都不行。** 英文硬编码"看着没问题"，但切到中文不会变，等同漏译。
 
-### 旧前端（vue-i18n，仅作参考）
-- locale 文件：`frontend/src/i18n/locales/{en-US,zh-CN}.ts`。**两个文件的 namespace 结构必须完全一致**，新增 key 两边都加（CI 心智：en/zh key 数相等、无单边键）。
-- 调用：组件模板用 `$t('ns.key')`（已开 `globalInjection`，无需引入）；`<script setup>` 与纯 `.ts`/store 用 `import { t } from '../i18n'`（相对路径按层级）。
-- 命名空间：通用原子（确定/取消/保存/各类失败提示…）进 `common.*`；模块特有措辞进各自 namespace（`queryTab.*`/`tableBrowser.*`/`structure.*`…）。后端错误码映射进 `error.*`。
-- 插值用**命名参数**：`t('ns.key', { name })`，文案写 `{name}` / `{error}` / `{n}`。
-- **不译**（保持原样）：SQL 关键字与技术 token（EXPLAIN、CSV/Excel/JSON/SQL、ON UPDATE/ON DELETE、RESTRICT/CASCADE、BTREE/HASH/ASC/DESC）、品牌名（catdb）、键盘修饰符（Cmd/Ctrl）、Language 菜单里的本族名（English / 中文（简体））。
-
-四个**必踩的坑**：
-1. **对话框按钮判定**（旧前端遗留）：Wails 的 `Dialogs.*` 返回被点按钮的 label 文本；旧前端统一走 `api/dialogs.ts` 的 `confirm()` helper。**native UI 不需要**：`mygo.Dialog.Message` 返回稳定的按钮下标（`bridge.Question` 已封装）。
-2. **模块级 `const` 数组/对象含文案**（列定义、options、tooltip 表…）：必须改 `computed(() => …)` 才能随语言切换刷新；script 内引用 computed 用 `.value`，模板自动解包。纯函数（每次渲染被调用，如 `typeFormatFor`）里内联 `t()` 即响应式。
-3. **文案内嵌 HTML 标记**（`<b>{{n}}</b>`）：用 `<i18n-t keypath="ns.key" tag="span">` + 具名 slot（`<template #foo>` 对应文案里的 `{foo}`），`<i18n-t>` 由插件全局注册。
-4. **文件里已有局部变量名 `t`**（如 `const t = tab.value`、`for (const t of …)`）：i18n 导入要么别名 `import { t as tr }`，要么让 computed **返回 key**、模板 `$t(key)` 解析——别让两个 `t` 撞上。
-- 已持久化/已渲染的字符串（tab 标题、已展开的树节点）按创建时的 locale 定型，不强求实时回译——可接受。
+### 旧 Vue 目录
+- 已删除；旧前端的 vue-i18n 目录不再保留，Go 侧 `internal/i18n` 是唯一文案来源。
 
 ### Go 原生层
 - 目录在 `internal/i18n`（纯 Go、locale 无关、en 基线 + zh，`T(loc,key)` 带回退）。新增条目两个 locale 都加，key 与 nativeapp/bridge 的菜单、侧栏、状态栏构建处对应。
@@ -118,7 +104,6 @@ frontend/src/
 ## 代码风格
 
 - Go：标准 `gofmt`/`go vet`；错误用 `fmt.Errorf("...: %w", err)` 包装并传递；公共接口写文档注释。
-- TS：严格模式；前端不放业务逻辑到组件里，数据访问统一走 `api/`。
 - 提交前：`task test` 必须绿；改了驱动接口要让契约测试套件全过。
 - 代码尽量简洁易读，不写多余的抽象和注释。
 - **无关代码不要动**：只改问题涉及的代码，不顺手重构或格式化无关部分。

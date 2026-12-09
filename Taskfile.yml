@@ -1,8 +1,7 @@
 version: '3'
 
-# catdb is being migrated from Wails v3 to MyGo native UI (milestone 1: the
-# main window). The Wails packaging tasks under build/ are kept for reference
-# until the migration removes them; these are the commands that work today.
+# catdb runs on MyGo's native UI (Go-drawn windows), not Wails/Vue. These are
+# the commands that work today; packaging is done by `go tool mygo build`.
 
 tasks:
   dev:

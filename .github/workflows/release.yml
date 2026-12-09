@@ -1,4 +1,4 @@
-name: Release
+name: Release artifacts
 
 on:
   push:
@@ -6,351 +6,40 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  # ── macOS ──────────────────────────────────────────────────────────────
-  build-macos:
-    name: Build macOS (${{ matrix.arch }})
-    strategy:
-      matrix:
-        arch: [amd64, arm64]
+  macos:
+    name: Build macOS (universal)
     runs-on: macos-latest
-
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          # 不开 npm 缓存：恢复回来的 ~/.npm 会触发 npm 可选依赖 bug
-          # (npm/cli#4828)，把当前平台的 rolldown/lightningcss 原生 binding 标记为
-          # skipped，导致回退到半装好的 wasm-runtime 子树而构建崩溃。
-
-      - name: Install build tools
-        run: |
-          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.4
-          go install github.com/go-task/task/v3/cmd/task@latest
-          # Add GOBIN to PATH for subsequent steps
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-
-      - name: Inject version from git tag
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          # Info.plist (CFBundleShortVersionString) wants numeric X.Y.Z — strip
-          # any prerelease suffix. The full semver lives in asset filenames and
-          # VITE_APP_VERSION (what the in-app updater compares against).
-          NUMERIC_VERSION="${VERSION%%-*}"
-          echo "Version: $VERSION (numeric: $NUMERIC_VERSION)"
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "VITE_APP_VERSION=$VERSION" >> "$GITHUB_ENV"
-
-          # Update config.yml with the tag version (macOS sed needs -i '')
-          sed -i '' "s/version: \".*\"/version: \"$NUMERIC_VERSION\"/" build/config.yml
-
-          # Regenerate Info.plist / info.json from updated config
-          (cd build && wails3 update build-assets \
-            -name catdb -binaryname catdb -config config.yml -dir .)
-
-      - name: Install frontend dependencies
-        working-directory: frontend
-        run: |
-          npm ci
-          # npm/cli#4828 守卫：npm 偶发漏装当前平台的 rolldown 原生 binding，留下
-          # 半装好的 node_modules（悬空的 @emnapi/* wasm-runtime 文件），让 Task 的
-          # 文件指纹或 vite 报 `open ...: no such file or directory` 直接挂掉。
-          # 只要没有任何非 wasm 的原生 binding，就从干净状态（清掉 lockfile + npm 缓存）
-          # 重装，强制按本机平台重新解析。
-          if ! ls node_modules/@rolldown/binding-* 2>/dev/null | grep -qv wasm; then
-            echo "::warning::native rolldown binding missing, clean reinstall (npm/cli#4828)"
-            rm -rf node_modules package-lock.json ~/.npm/_cacache
-            npm install --no-audit --no-fund
-          fi
-
-      - name: Build and package .app bundle
-        run: task darwin:package ARCH=${{ matrix.arch }}
-
-      - name: Build DMG installer
-        run: |
-          # UDZO = compressed read-only; /Applications symlink so users can
-          # drag the .app over. Uses macOS-builtin hdiutil — no extra deps.
-          STAGE=$(mktemp -d)
-          cp -R bin/catdb.app "$STAGE/"
-          ln -s /Applications "$STAGE/Applications"
-          hdiutil create \
-            -volname "catdb" \
-            -srcfolder "$STAGE" \
-            -ov -format UDZO \
-            "catdb-${VERSION}-darwin-${{ matrix.arch }}.dmg"
-
+      - name: Build .app and .dmg
+        run: go tool mygo build -platform darwin/universal -version "${{ github.ref_name }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: catdb-darwin-${{ matrix.arch }}
-          path: catdb-${{ env.VERSION }}-darwin-${{ matrix.arch }}.dmg
+          name: catdb-darwin-universal
+          path: build/**
           if-no-files-found: error
 
-  # ── Windows ────────────────────────────────────────────────────────────
-  # ARM64 在 x64 runner 上交叉编译（纯 Go，无 CGO），无需 ARM runner。
-  build-windows:
-    name: Build Windows (${{ matrix.arch }})
-    strategy:
-      matrix:
-        arch: [amd64, arm64]
+  windows:
+    name: Build Windows (amd64)
     runs-on: windows-latest
     defaults:
       run:
         shell: bash
-
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.23'
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          # 不开 npm 缓存：恢复回来的 ~/.npm 会触发 npm 可选依赖 bug
-          # (npm/cli#4828)，把当前平台的 rolldown/lightningcss 原生 binding 标记为
-          # skipped，导致回退到半装好的 wasm-runtime 子树而构建崩溃。
-
-      - name: Install Go build tools
-        run: |
-          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.4
-          go install github.com/go-task/task/v3/cmd/task@latest
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-
-      - name: Inject version from git tag
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          # The .syso/NSIS version resources (VIProductVersion) want numeric
-          # X.Y.Z — strip any prerelease suffix. The full semver lives in asset
-          # filenames and VITE_APP_VERSION (what the in-app updater compares).
-          NUMERIC_VERSION="${VERSION%%-*}"
-          echo "Version: $VERSION (numeric: $NUMERIC_VERSION)"
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "VITE_APP_VERSION=$VERSION" >> "$GITHUB_ENV"
-          sed -i "s/version: \".*\"/version: \"$NUMERIC_VERSION\"/" build/config.yml
-          (cd build && wails3 update build-assets \
-            -name catdb -binaryname catdb -config config.yml -dir .)
-
-      - name: Install NSIS
-        run: |
-          choco install nsis -y --no-progress
-          echo "C:/Program Files (x86)/NSIS" >> "$GITHUB_PATH"
-
-      - name: Install frontend dependencies
-        working-directory: frontend
-        run: |
-          npm ci
-          # npm/cli#4828 守卫：npm 偶发漏装当前平台的 rolldown 原生 binding，留下
-          # 半装好的 node_modules（悬空的 @emnapi/* wasm-runtime 文件），让 Task 的
-          # 文件指纹或 vite 报 `open ...: no such file or directory` 直接挂掉。
-          # 只要没有任何非 wasm 的原生 binding，就从干净状态（清掉 lockfile + npm 缓存）
-          # 重装，强制按本机平台重新解析。
-          if ! ls node_modules/@rolldown/binding-* 2>/dev/null | grep -qv wasm; then
-            echo "::warning::native rolldown binding missing, clean reinstall (npm/cli#4828)"
-            rm -rf node_modules package-lock.json ~/.npm/_cacache
-            npm install --no-audit --no-fund
-          fi
-      - name: Build frontend + generate bindings
-        working-directory: frontend
-        run: npm run build
-
-      - name: Generate icons (icon.ico is gitignored)
-        run: task common:generate:icons
-
-      - name: Generate .syso (icon + manifest + version info)
-        working-directory: build
-        run: wails3 generate syso -arch ${{ matrix.arch }} -icon windows/icon.ico -manifest windows/wails.exe.manifest -info windows/info.json -out ../wails_windows_${{ matrix.arch }}.syso
-
-      - name: Build Go binary
-        env:
-          GOOS: windows
-          GOARCH: ${{ matrix.arch }}
-        run: |
-          go build -tags production -trimpath -buildvcs=false \
-            -ldflags="-w -s -H windowsgui" \
-            -o bin/catdb-${{ matrix.arch }}.exe . 2>&1
-
-      - name: Create NSIS installer
-        run: |
-          wails3 generate webview2bootstrapper -dir build/windows/nsis
-          cd build/windows/nsis
-          # cygpath -w converts Unix-style path to Windows backslash path for makensis
-          BIN_PATH="$(cygpath -w "${{ github.workspace }}/bin/catdb-${{ matrix.arch }}.exe")"
-          # project.nsi / wails_tools.nsh pick the target arch from the define:
-          # ARG_WAILS_AMD64_BINARY -> amd64, ARG_WAILS_ARM64_BINARY -> arm64.
-          if [[ "${{ matrix.arch }}" == "arm64" ]]; then
-            makensis -DARG_WAILS_ARM64_BINARY="$BIN_PATH" project.nsi 2>&1
-          else
-            makensis -DARG_WAILS_AMD64_BINARY="$BIN_PATH" project.nsi 2>&1
-          fi
-
-      - name: Rename installer with version
-        run: |
-          # project.nsi outputs bin/catdb-<ARCH>-installer.exe; tag with version.
-          mv "bin/catdb-${{ matrix.arch }}-installer.exe" \
-             "bin/catdb-${VERSION}-windows-${{ matrix.arch }}-installer.exe"
-
-      - name: List build outputs
-        run: |
-          echo "=== bin/ ==="
-          ls -lh bin/
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: catdb-windows-${{ matrix.arch }}
-          path: bin/catdb-${{ env.VERSION }}-windows-${{ matrix.arch }}-installer.exe
-          if-no-files-found: error
-
-  # ── Linux ──────────────────────────────────────────────────────────────
-  build-linux:
-    name: Build Linux (deb)
-    runs-on: ubuntu-24.04
-    # GOARCH feeds nfpm.yaml's `arch: ${GOARCH}` template for the .deb
-    env:
-      GOARCH: amd64
-
-    steps:
-      - uses: actions/checkout@v4
-
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          # 不开 npm 缓存：恢复回来的 ~/.npm 会触发 npm 可选依赖 bug
-          # (npm/cli#4828)，把当前平台的 rolldown/lightningcss 原生 binding 标记为
-          # skipped，导致回退到半装好的 wasm-runtime 子树而构建崩溃。
-
-      - name: Install GTK4 / WebKitGTK dev libraries (CGO build deps)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libgtk-4-dev libwebkitgtk-6.0-dev pkg-config
-
-      - name: Install build tools
-        run: |
-          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.4
-          go install github.com/go-task/task/v3/cmd/task@latest
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-
-      - name: Inject version from git tag
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          # nfpm wants a numeric X.Y.Z deb version — strip any prerelease
-          # suffix. The full semver lives in the asset filename and
-          # VITE_APP_VERSION (what the in-app updater compares against).
-          NUMERIC_VERSION="${VERSION%%-*}"
-          echo "Version: $VERSION (numeric: $NUMERIC_VERSION)"
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "VITE_APP_VERSION=$VERSION" >> "$GITHUB_ENV"
-          sed -i "s/^version: \".*\"/version: \"$NUMERIC_VERSION\"/" build/linux/nfpm/nfpm.yaml
-
-      - name: Install frontend dependencies
-        working-directory: frontend
-        run: |
-          npm ci
-          # npm/cli#4828 守卫：npm 偶发漏装当前平台的 rolldown 原生 binding，留下
-          # 半装好的 node_modules（悬空的 @emnapi/* wasm-runtime 文件），让 Task 的
-          # 文件指纹或 vite 报 `open ...: no such file or directory` 直接挂掉。
-          # 只要没有任何非 wasm 的原生 binding，就从干净状态（清掉 lockfile + npm 缓存）
-          # 重装，强制按本机平台重新解析。
-          if ! ls node_modules/@rolldown/binding-* 2>/dev/null | grep -qv wasm; then
-            echo "::warning::native rolldown binding missing, clean reinstall (npm/cli#4828)"
-            rm -rf node_modules package-lock.json ~/.npm/_cacache
-            npm install --no-audit --no-fund
-          fi
-
-      - name: Build and create .deb package
-        # nfpm.yaml's maintainer field expands ${GIT_COMMITTER_*} env vars;
-        # checkout doesn't set them, so provide stable values here.
-        env:
-          GIT_COMMITTER_NAME: catdb-release
-          GIT_COMMITTER_EMAIL: noreply@github.com
-        run: task linux:create:deb
-
-      - name: Rename deb with version
-        run: |
-          DEB=$(ls bin/*.deb)
-          mv "$DEB" "catdb-${VERSION}-linux-amd64.deb"
-
+      - name: Build installer
+        run: go tool mygo build -platform windows/amd64 -version "${{ github.ref_name }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: catdb-linux-amd64
-          path: catdb-${{ env.VERSION }}-linux-amd64.deb
+          name: catdb-windows-amd64
+          path: build/**
           if-no-files-found: error
-
-  # ── Release ────────────────────────────────────────────────────────────
-  release:
-    name: Create Release
-    needs: [build-macos, build-windows, build-linux]
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0   # need full history for release notes
-
-      - uses: actions/download-artifact@v4
-
-      - name: Generate release notes from commit log
-        run: |
-          cat > release-notes.md << 'HEADER'
-          ## Changelog
-
-          HEADER
-
-          # Changelog baseline: a stable release diffs from the last stable
-          # tag (so it spans every beta in between); a prerelease diffs from
-          # the last tag of any kind.
-          if [[ "$GITHUB_REF_NAME" != *-* ]]; then
-            PREV_TAG=$(git tag --sort=-version:refname | grep -v -- '-' | grep -v "^${GITHUB_REF_NAME}$" | head -1 || true)
-          else
-            PREV_TAG=$(git tag --sort=-version:refname | grep -v "^${GITHUB_REF_NAME}$" | head -1 || true)
-          fi
-
-          if [ -n "$PREV_TAG" ]; then
-            git log --pretty=format:"* %s (%h)" "${PREV_TAG}..HEAD" >> release-notes.md
-          else
-            git log --pretty=format:"* %s (%h)" >> release-notes.md
-          fi
-
-      - name: Collect release assets
-        run: |
-          mkdir -p assets
-          cp catdb-darwin-*/*.dmg assets/ 2>/dev/null || true
-          cp catdb-windows-*/*-installer.exe assets/ 2>/dev/null || true
-          cp catdb-linux-*/*.deb assets/ 2>/dev/null || true
-          echo "=== Collected assets ==="
-          ls -lh assets/
-
-      - name: Create GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          shopt -s nullglob
-          ASSETS=(assets/*)
-          if [ ${#ASSETS[@]} -eq 0 ]; then
-            echo "ERROR: no assets found!" >&2
-            exit 1
-          fi
-          # A suffixed tag (v0.2.0-beta.1) publishes as a GitHub prerelease:
-          # /releases/latest ignores it, so stable-channel users never see it.
-          FLAGS=()
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
-            FLAGS+=(--prerelease)
-          fi
-          gh release create "${{ github.ref_name }}" \
-            --title "${{ github.ref_name }}" \
-            --notes-file release-notes.md \
-            "${FLAGS[@]}" \
-            "${ASSETS[@]}"
