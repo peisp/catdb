@@ -78,6 +78,10 @@ func main() {
 	traceSvc := services.NewAgentTraceService(store)
 	go agentSettingsSvc.AutoCleanAudit(context.Background())
 	launcher := launch.New(conns, store, secrets)
+	launchAuth := services.NewLaunchPasswordBroker()
+	launcher.SetPrompter(launch.PrompterFunc(func(ctx context.Context, req launch.PromptRequest) (string, bool) {
+		return launchAuth.Prompt(ctx, req.ConnectionName, req.User)
+	}))
 	launcher.CleanupEphemeral(context.Background())
 	launcher.SetPending(launchReq)
 
@@ -99,6 +103,7 @@ func main() {
 		Agent:         agentSvc,
 		AgentSettings: agentSettingsSvc,
 		Traces:        traceSvc,
+		LaunchAuth:    launchAuth,
 		SavedQueries:  savedQueries,
 		Settings:      settings,
 	})

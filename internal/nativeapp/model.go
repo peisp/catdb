@@ -145,6 +145,12 @@ type queryService interface {
 	PreviewTableSQL(ctx context.Context, connID, db, schema, table string, limit int) (string, error)
 }
 
+// launchAuthService answers a pending `connection:password-request` from the
+// command-line launcher (the broker parks the launch until this returns).
+type launchAuthService interface {
+	Submit(requestID, password string, ok bool) bool
+}
+
 // settingsService is the slice of *services.SettingsService the shell needs.
 type settingsService interface {
 	GetTheme(ctx context.Context) (string, error)

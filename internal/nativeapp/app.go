@@ -28,6 +28,7 @@ type Deps struct {
 	Agent         agentService
 	AgentSettings agentSettingsService
 	Traces        traceService
+	LaunchAuth    launchAuthService
 	SavedQueries  savedQueryService
 	Settings      settingsService
 }
@@ -77,6 +78,8 @@ type App struct {
 	tableDrop    *ui.Signal[*tableDropRequest]
 	tableTrunc   *ui.Signal[*tableTruncateRequest]
 	dbEditor     *ui.Signal[*dbEditorRequest]
+	launchAuth   *ui.Signal[*launchAuthRequest]
+	launchAuthID string
 	colEdit      *ui.Signal[*columnEditRequest]
 	indexEdit    *ui.Signal[*indexEditRequest]
 	fkEdit       *ui.Signal[*fkEditRequest]
@@ -132,6 +135,7 @@ func New(deps Deps) *App {
 		tableDrop:    ui.NewSignal[*tableDropRequest](nil),
 		tableTrunc:   ui.NewSignal[*tableTruncateRequest](nil),
 		dbEditor:     ui.NewSignal[*dbEditorRequest](nil),
+		launchAuth:   ui.NewSignal[*launchAuthRequest](nil),
 		colEdit:      ui.NewSignal[*columnEditRequest](nil),
 		indexEdit:    ui.NewSignal[*indexEditRequest](nil),
 		fkEdit:       ui.NewSignal[*fkEditRequest](nil),
@@ -186,6 +190,7 @@ func (a *App) Start() {
 	a.buildMenu()
 
 	a.win.OnClose(a.onClose)
+	a.subscribeLaunchAuth()
 	a.win.OnClosed(func() {
 		bridge.ClearMainWindow()
 		mygo.App.Quit()
