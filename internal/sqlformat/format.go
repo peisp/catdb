@@ -1,0 +1,296 @@
+// Package sqlformat is a conservative SQL pretty-printer: it uppercases
+// reserved words, breaks lines before top-level clauses, and normalizes
+// operator/comma spacing while leaving string literals, quoted identifiers
+// and comments byte-for-byte intact. It is deliberately not a parser, so it
+// never rejects a statement.
+package sqlformat
+
+import (
+	"strings"
+	"unicode"
+)
+
+type kind uint8
+
+const (
+	tWord kind = iota
+	tString
+	tLineComment
+	tBlockComment
+	tPunct
+)
+
+type token struct {
+	kind kind
+	text string
+}
+
+// breakBefore are the words that start a new line when they appear outside
+// the current line's start.
+var breakBefore = map[string]bool{
+	"SELECT": true, "FROM": true, "WHERE": true, "GROUP": true, "ORDER": true,
+	"HAVING": true, "LIMIT": true, "OFFSET": true, "UNION": true, "EXCEPT": true,
+	"INTERSECT": true, "JOIN": true, "INNER": true, "LEFT": true, "RIGHT": true,
+	"FULL": true, "CROSS": true, "ON": true, "VALUES": true, "SET": true,
+	"UPDATE": true, "INSERT": true, "DELETE": true, "REPLACE": true,
+	"CREATE": true, "ALTER": true, "DROP": true, "TRUNCATE": true, "WITH": true,
+	"RETURNING": true, "EXPLAIN": true,
+}
+
+// keywords are uppercased outside literals. Types are included because SQL
+// convention writes them uppercase in DDL.
+var keywords = map[string]bool{
+	"SELECT": true, "FROM": true, "WHERE": true, "GROUP": true, "BY": true, "ORDER": true,
+	"HAVING": true, "LIMIT": true, "OFFSET": true, "UNION": true, "ALL": true, "DISTINCT": true,
+	"EXCEPT": true, "INTERSECT": true, "JOIN": true, "INNER": true, "LEFT": true, "RIGHT": true,
+	"FULL": true, "CROSS": true, "OUTER": true, "ON": true, "USING": true, "AS": true,
+	"AND": true, "OR": true, "NOT": true, "NULL": true, "IS": true, "IN": true, "EXISTS": true,
+	"BETWEEN": true, "LIKE": true, "ILIKE": true, "CASE": true, "WHEN": true, "THEN": true,
+	"ELSE": true, "END": true, "ASC": true, "DESC": true, "TRUE": true, "FALSE": true,
+	"DEFAULT": true, "PRIMARY": true, "FOREIGN": true, "KEY": true, "REFERENCES": true,
+	"UNIQUE": true, "INDEX": true, "CONSTRAINT": true, "AUTO_INCREMENT": true,
+	"INSERT": true, "INTO": true, "VALUES": true, "UPDATE": true, "SET": true,
+	"DELETE": true, "REPLACE": true, "CREATE": true, "ALTER": true, "DROP": true,
+	"TRUNCATE": true, "TABLE": true, "VIEW": true, "DATABASE": true, "SCHEMA": true,
+	"WITH": true, "RECURSIVE": true, "RETURNING": true, "EXPLAIN": true, "ANALYZE": true,
+	"BEGIN": true, "COMMIT": true, "ROLLBACK": true, "GRANT": true, "REVOKE": true,
+	"INT": true, "INTEGER": true, "BIGINT": true, "SMALLINT": true, "TINYINT": true,
+	"VARCHAR": true, "CHAR": true, "TEXT": true, "BOOLEAN": true, "BOOL": true,
+	"DATE": true, "DATETIME": true, "TIMESTAMP": true, "TIME": true, "JSON": true,
+	"DECIMAL": true, "NUMERIC": true, "FLOAT": true, "DOUBLE": true, "REAL": true,
+	"BLOB": true, "BYTEA": true, "UUID": true, "SERIAL": true, "BIGSERIAL": true,
+	"UNSIGNED": true, "ZEROFILL": true, "CHARSET": true, "COLLATE": true,
+	"IF": true, "CASCADE": true, "RESTRICT": true, "TEMPORARY": true,
+	"ADD": true, "COLUMN": true, "MODIFY": true, "CHANGE": true, "RENAME": true,
+	"TO": true, "ENGINE": true, "COMMENT": true,
+}
+
+// Format pretty-prints sql. The result always contains the same tokens as the
+// input; an empty or whitespace-only input returns "".
+func Format(sql string) string {
+	toks := lex(sql)
+	if len(toks) == 0 {
+		return ""
+	}
+	var out []byte
+	lineStart := true
+	depth := 0
+
+	write := func(s string) {
+		if lineStart {
+			out = append(out, strings.Repeat("  ", depth)...)
+			lineStart = false
+		}
+		out = append(out, s...)
+	}
+	space := func() {
+		if lineStart || len(out) == 0 {
+			return
+		}
+		switch out[len(out)-1] {
+		case ' ', '\n', '(', '.':
+			return
+		}
+		out = append(out, ' ')
+	}
+	newline := func() {
+		for len(out) > 0 && (out[len(out)-1] == ' ' || out[len(out)-1] == '\t') {
+			out = out[:len(out)-1]
+		}
+		if len(out) == 0 || out[len(out)-1] != '\n' {
+			out = append(out, '\n')
+		}
+		lineStart = true
+	}
+	var prev token
+	havePrev := false
+	for _, tk := range toks {
+		up := strings.ToUpper(tk.text)
+		switch tk.kind {
+		case tLineComment:
+			space()
+			write(tk.text)
+			newline()
+		case tBlockComment:
+			space()
+			write(tk.text)
+		case tString:
+			space()
+			write(tk.text)
+		case tWord:
+			if breakBefore[up] && !lineStart {
+				newline()
+			}
+			if keywords[up] {
+				if !lineStart && !(prev.kind == tPunct && (prev.text == "(" || prev.text == "." || prev.text == "::")) {
+					space()
+				}
+				write(up)
+			} else {
+				if !lineStart && (prev.kind == tWord || prev.kind == tString ||
+					(prev.kind == tPunct && prev.text == ")")) {
+					space()
+				}
+				write(tk.text)
+			}
+		case tPunct:
+			switch tk.text {
+			case "(":
+				if prev.kind == tWord && keywords[strings.ToUpper(prev.text)] {
+					space()
+				}
+				write("(")
+				depth++
+			case ")":
+				for len(out) > 0 && out[len(out)-1] == ' ' {
+					out = out[:len(out)-1]
+				}
+				write(")")
+				if depth > 0 {
+					depth--
+				}
+			case ",":
+				write(",")
+				space()
+			case ".":
+				write(".")
+			case "::":
+				write("::")
+			case ";":
+				write(";")
+				newline()
+			default:
+				if tk.text == "*" && havePrev && prev.kind == tPunct && prev.text == "(" {
+					write("*")
+					break
+				}
+				unary := (tk.text == "-" || tk.text == "+") && isUnaryContext(prev, havePrev)
+				if unary {
+					write(tk.text)
+					break
+				}
+				space()
+				write(tk.text)
+				space()
+			}
+		}
+		prev = tk
+		havePrev = true
+	}
+	// Trim trailing blanks, keep a final newline off.
+	for len(out) > 0 && (out[len(out)-1] == ' ' || out[len(out)-1] == '\n') {
+		out = out[:len(out)-1]
+	}
+	return string(out)
+}
+
+func isUnaryContext(prev token, have bool) bool {
+	if !have {
+		return true
+	}
+	switch prev.kind {
+	case tPunct:
+		switch prev.text {
+		case "(", ",", "=":
+			return true
+		}
+		return prev.text != ")"
+	case tWord:
+		up := strings.ToUpper(prev.text)
+		return breakBefore[up] || up == "AND" || up == "OR" || up == "ON"
+	}
+	return false
+}
+
+// lex splits sql into words, literals, comments and punctuation. Quoted
+// literals include their quotes; a doubled quote is kept inside the literal.
+func lex(sql string) []token {
+	var out []token
+	i := 0
+	for i < len(sql) {
+		c := sql[i]
+		switch {
+		case c == ' ' || c == '\t' || c == '\r' || c == '\n':
+			i++
+		case c == '-' && i+1 < len(sql) && sql[i+1] == '-':
+			j := strings.IndexByte(sql[i:], '\n')
+			if j < 0 {
+				j = len(sql) - i
+			}
+			out = append(out, token{tLineComment, strings.TrimRight(sql[i:i+j], " \t\r")})
+			i += j
+		case c == '/' && i+1 < len(sql) && sql[i+1] == '*':
+			j := strings.Index(sql[i+2:], "*/")
+			if j < 0 {
+				out = append(out, token{tBlockComment, sql[i:]})
+				i = len(sql)
+			} else {
+				j += i + 2
+				out = append(out, token{tBlockComment, sql[i : j+2]})
+				i = j + 2
+			}
+		case c == '\'' || c == '"' || c == '`':
+			q := c
+			j := i + 1
+			for j < len(sql) {
+				if sql[j] == q {
+					if j+1 < len(sql) && sql[j+1] == q {
+						j += 2
+						continue
+					}
+					j++
+					break
+				}
+				j++
+			}
+			if j > len(sql) {
+				j = len(sql)
+			}
+			out = append(out, token{tString, sql[i:j]})
+			i = j
+		case c == '$':
+			// PostgreSQL dollar-quoted string: $tag$ … $tag$.
+			end := i + 1
+			for end < len(sql) && (sql[end] == '_' || unicode.IsLetter(rune(sql[end])) || unicode.IsDigit(rune(sql[end]))) {
+				end++
+			}
+			if end < len(sql) && sql[end] == '$' {
+				tag := sql[i : end+1]
+				close := strings.Index(sql[end+1:], tag)
+				if close >= 0 {
+					j := end + 1 + close + len(tag)
+					out = append(out, token{tString, sql[i:j]})
+					i = j
+					continue
+				}
+			}
+			out = append(out, token{tPunct, "$"})
+			i++
+		case isWordRune(rune(c)):
+			j := i + 1
+			for j < len(sql) && isWordRune(rune(sql[j])) {
+				j++
+			}
+			out = append(out, token{tWord, sql[i:j]})
+			i = j
+		default:
+			// Two-character operators stay one token.
+			if i+1 < len(sql) {
+				two := sql[i : i+2]
+				switch two {
+				case "<=", ">=", "<>", "!=", "||", "::":
+					out = append(out, token{tPunct, two})
+					i += 2
+					continue
+				}
+			}
+			out = append(out, token{tPunct, string(c)})
+			i++
+		}
+	}
+	return out
+}
+
+func isWordRune(r rune) bool {
+	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)
+}

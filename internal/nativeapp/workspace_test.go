@@ -360,3 +360,22 @@ func TestQueryNamespacePicker(t *testing.T) {
 		t.Fatalf("default namespace = %q/%q", tab.db, tab.schema)
 	}
 }
+
+func TestFormatQuery(t *testing.T) {
+	a := liveApp(t)
+	tab := a.newQueryTab("1", "select id,name from users where id=1 order by id desc", "", "db", "", "", "")
+	a.formatQuery(tab)
+	want := "SELECT id, name\nFROM users\nWHERE id = 1\nORDER BY id DESC"
+	if got := tab.buffer.String(); got != want {
+		t.Fatalf("formatted = %q, want %q", got, want)
+	}
+	if !tab.dirty() {
+		t.Fatal("formatting should mark the tab dirty")
+	}
+
+	blank := a.newQueryTab("1", "   ", "", "db", "", "", "")
+	a.formatQuery(blank)
+	if got := blank.buffer.String(); got != "   " {
+		t.Fatalf("blank buffer changed: %q", got)
+	}
+}

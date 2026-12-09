@@ -145,6 +145,7 @@ func (a *App) queryToolbar(t *workspaceTab) {
 			})
 		}, func() {})
 		a.viewButton(bridge.Tr("menu.explain"), func() { a.explainQuery(t) })
+		a.viewButton(bridge.Tr("workspace.format"), func() { a.formatQuery(t) })
 		ui.Select(t.nsPick, func() []string { return a.namespaceOptions(t) }).
 			Style(s.Width(150), s.Height(22), s.FontSize(11)).
 			Label(bridge.Tr("workspace.namespace")).

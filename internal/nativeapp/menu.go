@@ -51,6 +51,7 @@ func (a *App) buildMenu() {
 			})},
 			mygo.Separator(),
 			{Label: bridge.Tr("menu.explain"), Click: click(func() { a.explainQuery(a.activeTab()) })},
+			{Label: bridge.Tr("workspace.format"), Click: click(func() { a.formatQuery(a.activeTab()) })},
 			{Label: bridge.Tr("menu.cancel"), Click: click(a.cancelActiveQuery)},
 		}},
 		{Label: bridge.Tr("menu.view"), Submenu: []*mygo.MenuItem{

@@ -15,7 +15,7 @@
 - `main.go`：装配 storage / session / 设置 / 连接服务，启动 MyGo App。
 - `internal/nativeapp/`：主窗口（隐藏标题栏 + 毛玻璃 + 记忆位置）、连接侧栏（真实数据、分组、右键菜单、连接/断开、状态）、工具栏、Tab 条、状态栏、原生菜单、明暗主题；
   连接编辑器子窗口（驱动 schema 动态表单、测试连接、密码保留/清除）；对象树（库 → 表/视图/查询，懒加载、计数、刷新）；
-  查询工作区（多 Tab、`ui/editor` SQL 编辑器 + 关键字/表/列补全、运行/选中/取消、EXPLAIN、手动事务、数据库命名空间下拉、虚拟化结果网格 + 分页、保存/打开 SQL、对象树联动）；
+  查询工作区（多 Tab、`ui/editor` SQL 编辑器 + 关键字/表/列补全、SQL 格式化、运行/选中/取消、EXPLAIN、手动事务、数据库命名空间下拉、虚拟化结果网格 + 分页、保存/打开 SQL、对象树联动）；
   表 Tab（数据分页浏览、WHERE/ORDER BY 过滤、双击单元格就地编辑、新增 / 删除行、设为 NULL、批量保存/放弃、无唯一键只读、列 / 索引 / 外键 / 表选项结构编辑 + ALTER 预览、建表、CSV/Excel/JSON/SQL 导出、CSV/Excel/JSON/SQL 导入）；
   数据库表总览 Tab（表列表、过滤、双击打开表、重命名 / 清空 / 删除表）；设置窗口（外观 / 语言 / 更新 / 关于 / AI Provider、默认模型、隐私与限额、审计日志、模型定价）；
   数据库编辑器（对象树新建 / 编辑数据库，驱动选项表单 + DDL 预览）；
@@ -24,7 +24,7 @@
 - `bridge/`：框架防腐层，取代已删除的 `wailsbridge/`：事件总线、对话框、剪贴板、主题、多语言、Windows 子窗口占位。
 - **系统能力（M7）**：MyGo `plugins/updater` 自动更新（About 下方菜单项）、单实例（`RequestSingleInstanceLock` + `OnSecondInstance`）、`-con` / DBeaver 命令行（`internal/cli` + `internal/launch`）、启动鉴权弹窗（`LaunchPasswordBroker` → `connection:password-request` → 原生密码对话框）。
 - **AI Agent（M10）**：`main.go` 装配 `agent.Engine`（`llmconfig.Resolve`）+ `AgentService` / `AgentSettingsService`；右侧面板消费 `agent:*` 事件并回写审批 / 计划 / 事务决策。
-- **未迁移**：SQL 格式化；DBeaver 的 `-newInstance` 等实例 flag。
+- **未迁移**：查询 Tab 恢复、多行选择/复制行、Agent 会话搜索/清空全部；DBeaver 的 `-newInstance` 等实例 flag。
 - 旧 `frontend/`（Vue）、`build/`（Wails 打包）、`wailsbridge/` 已删除；仓库只保留 Go 原生实现。**新增代码不要再写 Wails。**
 
 ## 技术栈（不要擅自替换）

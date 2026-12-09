@@ -15,6 +15,7 @@ import (
 	"catdb/bridge"
 	"catdb/internal/dbdriver"
 	"catdb/internal/services"
+	"catdb/internal/sqlformat"
 	"catdb/internal/storage"
 )
 
@@ -432,6 +433,24 @@ func (a *App) explainQuery(t *workspaceTab) {
 			t.status.Set(int(queryDone))
 		})
 	}()
+}
+
+// formatQuery rewrites the tab's SQL with the local pretty-printer. The
+// formatter never rejects a statement; strings and comments are preserved.
+func (a *App) formatQuery(t *workspaceTab) {
+	if t == nil || t.buffer == nil {
+		return
+	}
+	sql := t.buffer.String()
+	if strings.TrimSpace(sql) == "" {
+		a.toast(bridge.Tr("workspace.sqlEmpty"))
+		return
+	}
+	out := sqlformat.Format(sql)
+	if out == "" || out == sql {
+		return
+	}
+	t.buffer.Edit(editor.Edit{Start: 0, End: len(sql), Text: out})
 }
 
 // beginTransaction switches a query tab to a manual transaction: later
