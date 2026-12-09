@@ -386,6 +386,7 @@ func (a *App) treeMenu(n *treeNode) func(*ui.Menu) {
 			return
 		default:
 			if n.kind == treeDatabase || n.kind == treeSchema {
+				m.Item(bridge.Tr("ctx.tree.newTable")).OnClick(func() { a.openCreateTableTab(n) })
 				m.Item(bridge.Tr("ctx.tree.tablesOverview")).OnClick(func() { a.openTablesTab(n) })
 				m.Separator()
 			}

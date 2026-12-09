@@ -33,6 +33,11 @@ func (a *App) tablePane(tab *workspaceTab) {
 		return
 	}
 	t := tab.table
+	if t.creating {
+		a.tableViewBar(t)
+		a.tableStructurePane(t)
+		return
+	}
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		a.tableViewBar(t)
 		ui.Show(func() bool { return t.mode.Get() == 0 }, func() {
@@ -44,6 +49,10 @@ func (a *App) tablePane(tab *workspaceTab) {
 }
 
 func (a *App) tableViewBar(t *tableState) {
+	if t.creating {
+		a.createTableBar(t)
+		return
+	}
 	ui.Row().Style(queryBar).Children(func() {
 		seg := ui.Segmented(t.mode, bridge.Tr("table.data"), bridge.Tr("table.structure"))
 		seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
@@ -141,6 +150,21 @@ func (a *App) tableViewBar(t *tableState) {
 				ui.Icon(icons.refresh).Style(s.Width(14), s.Height(14))
 			})
 		})
+	})
+}
+
+func (a *App) createTableBar(t *tableState) {
+	ui.Row().Style(queryBar).Children(func() {
+		ui.Text(bridge.Tr("structure.newTable")).Style(sectionTitle)
+		ui.TextInput(t.name).Placeholder(bridge.Tr("structure.tableName")).
+			Label(bridge.Tr("structure.tableName")).
+			Style(s.Width(240), s.Height(24), s.FontSize(12))
+		ui.Box().Style(s.Grow(1))
+		ui.Show(func() bool { return t.planning.Get() || t.altering.Get() }, func() {
+			ui.Spinner().Style(s.Width(12), s.Height(12))
+		}, func() {})
+		a.viewButton(bridge.Tr("structure.createTable"), func() { a.previewCreateTable(t) })
+		a.viewButton(bridge.Tr("common.cancel"), func() { a.closeTabNow(t.tab) })
 	})
 }
 
@@ -392,6 +416,7 @@ func (a *App) tableStructurePane(t *tableState) {
 						a.ddlSection(t)
 						summary := t.structure.Peek()
 						if summary != nil {
+							a.optionsSection(*summary)
 							a.columnsSection(*summary)
 							a.indexesSection(*summary)
 							a.foreignKeysSection(*summary)
@@ -419,6 +444,28 @@ func (a *App) ddlSection(t *tableState) {
 		}
 		ui.TextArea(t.ddl).ReadOnly(true).Lines(4, 16).
 			Style(ddlText, s.Width(s.Fill), s.MinHeight(120), s.MaxHeight(260))
+	})
+}
+
+func (a *App) optionsSection(summary services.TableSummary) {
+	if len(summary.Options) == 0 && summary.Comment == "" {
+		return
+	}
+	ui.Column().Style(s.Gap(6)).Children(func() {
+		ui.Text(bridge.Tr("structure.options")).Style(sectionTitle)
+		col := func(label, value string) {
+			if value == "" {
+				return
+			}
+			ui.Row().Style(s.Gap(10)).Children(func() {
+				ui.Text(label).Style(s.Width(90), s.FontSize(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
+				ui.Text(value).Style(gridCell).Selectable()
+			})
+		}
+		col(bridge.Tr("structure.engine"), summary.Options["engine"])
+		col(bridge.Tr("structure.charset"), summary.Options["charset"])
+		col(bridge.Tr("structure.collation"), summary.Options["collation"])
+		col(bridge.Tr("structure.tableComment"), summary.Comment)
 	})
 }
 

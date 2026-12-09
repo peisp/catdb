@@ -217,6 +217,10 @@ type TableSummary struct {
 	Columns     []dbdriver.ColumnMeta     `json:"columns"`
 	Indexes     []dbdriver.IndexInfo      `json:"indexes"`
 	ForeignKeys []dbdriver.ForeignKeyInfo `json:"foreignKeys"`
+	// Options and Comment are best-effort: a driver that cannot report them
+	// leaves them zero, and the structure editor simply shows no options.
+	Options map[string]string `json:"options,omitempty"`
+	Comment string            `json:"comment,omitempty"`
 }
 
 func (s *MetadataService) GetTableSummary(ctx context.Context, connID, db, schema, table string) (TableSummary, error) {
@@ -237,7 +241,19 @@ func (s *MetadataService) GetTableSummary(ctx context.Context, connID, db, schem
 	if err != nil {
 		return empty, err
 	}
-	return TableSummary{Columns: cols, Indexes: ix, ForeignKeys: fk}, nil
+	summary := TableSummary{Columns: cols, Indexes: ix, ForeignKeys: fk}
+	// Table options and the comment come from the table list; a driver that
+	// cannot list tables (or a view) leaves them empty instead of failing.
+	if tables, terr := m.ListTables(ctx, db, schema); terr == nil {
+		for _, ti := range tables {
+			if ti.Name == table {
+				summary.Options = ti.Options
+				summary.Comment = ti.Comment
+				break
+			}
+		}
+	}
+	return summary, nil
 }
 
 // AlterPlanRequest carries the original table snapshot (what the structure
@@ -274,13 +290,18 @@ func (s *MetadataService) BuildAlterPlan(ctx context.Context, connID string, req
 	if err != nil {
 		return empty, err
 	}
+	origComment := req.OrigComment
+	if origComment == "" {
+		origComment = req.Orig.Comment
+	}
 	current := dbdriver.TableSchema{
 		Name:        req.Table,
 		Schema:      req.Schema,
 		Columns:     req.Orig.Columns,
 		Indexes:     req.Orig.Indexes,
 		ForeignKeys: req.Orig.ForeignKeys,
-		Comment:     req.OrigComment,
+		Options:     req.Orig.Options,
+		Comment:     origComment,
 	}
 	cs := schemadiff.Diff(current, req.Draft, schemadiff.Options{NormalizeType: dia.NormalizeType})
 

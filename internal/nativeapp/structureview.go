@@ -15,11 +15,16 @@ import (
 // previewed as ALTER statements before anything runs.
 func (a *App) structureEditor(t *tableState) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(16), s.Gap(10)).Children(func() {
-		ui.Text(bridge.Tr("structure.editHint")).Style(welcomeHint)
+		hint := bridge.Tr("structure.editHint")
+		if t.creating {
+			hint = bridge.Tr("structure.createHint")
+		}
+		ui.Text(hint).Style(welcomeHint)
 		seg := ui.Segmented(t.editTab,
-			bridge.Tr("structure.columns"), bridge.Tr("structure.indexes"), bridge.Tr("structure.foreignKeys"))
+			bridge.Tr("structure.columns"), bridge.Tr("structure.indexes"),
+			bridge.Tr("structure.foreignKeys"), bridge.Tr("structure.options"))
 		seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
-		for i := 0; i < 3; i++ {
+		for i := 0; i < 4; i++ {
 			seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
 				s.BorderWidth(1), s.BorderColor(colorSeparator)))
 		}
@@ -31,6 +36,9 @@ func (a *App) structureEditor(t *tableState) {
 		}, func() {})
 		ui.Show(func() bool { return t.editTab.Get() == 2 }, func() {
 			a.structureFKsTab(t)
+		}, func() {})
+		ui.Show(func() bool { return t.editTab.Get() == 3 }, func() {
+			a.structureOptionsTab(t)
 		}, func() {})
 	})
 }
@@ -114,6 +122,19 @@ func (a *App) structureIndexesTab(t *tableState) {
 						bridge.Tr("structure.editIndex"), bridge.Tr("structure.deleteColumn"))
 				}
 			}).RowHeight(24).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
+		})
+	})
+}
+
+func (a *App) structureOptionsTab(t *tableState) {
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Gap(8)).Children(func() {
+		ui.Text(bridge.Tr("structure.options")).Style(sectionTitle)
+		ui.Text(bridge.Tr("structure.optionsHint")).Style(welcomeHint)
+		ui.Column().Style(s.Gap(8), s.MaxWidth(560)).Children(func() {
+			columnText(bridge.Tr("structure.engine"), t.optEngine, "InnoDB")
+			columnText(bridge.Tr("structure.charset"), t.optCharset, "utf8mb4")
+			columnText(bridge.Tr("structure.collation"), t.optCollate, "utf8mb4_0900_ai_ci")
+			columnText(bridge.Tr("structure.tableComment"), t.optComment, "")
 		})
 	})
 }
@@ -355,7 +376,11 @@ func (a *App) structureDialogs() {
 		sig := ui.NewSignal(sqlText)
 		close := func() { a.alterPreview.Set(nil) }
 		ui.Column().Style(s.Gap(10)).Children(func() {
-			ui.Text(bridge.Tr("structure.planTitle")).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+			title := bridge.Tr("structure.planTitle")
+			if st.title != "" {
+				title = st.title
+			}
+			ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 			ui.Text(bridge.Tr("structure.planHint")).Style(welcomeHint)
 			ui.TextArea(sig).ReadOnly(true).Lines(8, 20).
 				Style(ddlText, s.Width(s.Fill), s.MinHeight(160), s.MaxHeight(340))
@@ -365,7 +390,11 @@ func (a *App) structureDialogs() {
 				}, func() {})
 				ui.Box().Style(s.Grow(1))
 				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
-				ui.PrimaryButton(bridge.Tr("structure.apply")).Disabled(func() bool {
+				applyLabel := bridge.Tr("structure.apply")
+				if st.create {
+					applyLabel = bridge.Tr("structure.create")
+				}
+				ui.PrimaryButton(applyLabel).Disabled(func() bool {
 					return t.altering.Get()
 				}).OnClick(func() { a.applyAlterPreview(st) })
 			})

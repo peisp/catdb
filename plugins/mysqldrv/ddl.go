@@ -234,10 +234,22 @@ func (d dialect) GenerateCreateTable(t dbdriver.TableSchema) (string, error) {
 
 	tail := ""
 	if engine := t.Options["engine"]; engine != "" {
+		if err := checkTableOption("engine", engine); err != nil {
+			return "", err
+		}
 		tail += " ENGINE=" + engine
 	}
 	if charset := t.Options["charset"]; charset != "" {
+		if err := checkTableOption("charset", charset); err != nil {
+			return "", err
+		}
 		tail += " DEFAULT CHARSET=" + charset
+	}
+	if collation := t.Options["collation"]; collation != "" {
+		if err := checkTableOption("collation", collation); err != nil {
+			return "", err
+		}
+		tail += " COLLATE=" + collation
 	}
 	if t.Comment != "" {
 		tail += " COMMENT=" + quoteString(t.Comment)
@@ -323,9 +335,36 @@ func (d dialect) GenerateAlterTable(db, schema, table string, cs dbdriver.Change
 		switch opt.Name {
 		case "comment":
 			stmts = append(stmts, fmt.Sprintf("ALTER TABLE %s COMMENT = %s;", fq, quoteString(opt.Value)))
+		case "engine":
+			if err := checkTableOption(opt.Name, opt.Value); err != nil {
+				return nil, err
+			}
+			stmts = append(stmts, fmt.Sprintf("ALTER TABLE %s ENGINE = %s;", fq, opt.Value))
+		case "charset":
+			if err := checkTableOption(opt.Name, opt.Value); err != nil {
+				return nil, err
+			}
+			stmts = append(stmts, fmt.Sprintf("ALTER TABLE %s DEFAULT CHARSET = %s;", fq, opt.Value))
+		case "collation":
+			if err := checkTableOption(opt.Name, opt.Value); err != nil {
+				return nil, err
+			}
+			stmts = append(stmts, fmt.Sprintf("ALTER TABLE %s COLLATE = %s;", fq, opt.Value))
 		default:
 			return nil, fmt.Errorf("mysqldrv: unknown table option %q", opt.Name)
 		}
 	}
 	return stmts, nil
+}
+
+// checkTableOption guards engine / charset / collation names, which are
+// rendered unquoted into DDL: letters, digits and underscores only.
+func checkTableOption(name, value string) error {
+	for _, r := range value {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' {
+			continue
+		}
+		return fmt.Errorf("mysqldrv: invalid table option %s %q", name, value)
+	}
+	return nil
 }

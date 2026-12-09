@@ -143,11 +143,13 @@ func (m metadata) ListTables(ctx context.Context, db, schema string) ([]dbdriver
 	if d == "" {
 		return nil, fmt.Errorf("mysqldrv: ListTables requires a database name")
 	}
-	const q = `SELECT TABLE_NAME, IFNULL(ENGINE,''), IFNULL(TABLE_COMMENT,''), IFNULL(TABLE_ROWS,0),
-	                  IFNULL(DATA_LENGTH,0) + IFNULL(INDEX_LENGTH,0), IFNULL(CAST(CREATE_TIME AS CHAR),''), IFNULL(CAST(UPDATE_TIME AS CHAR),''), IFNULL(TABLE_COLLATION,'')
-	             FROM information_schema.TABLES
-	            WHERE TABLE_SCHEMA=? AND TABLE_TYPE='BASE TABLE'
-	            ORDER BY TABLE_NAME`
+	const q = `SELECT t.TABLE_NAME, IFNULL(t.ENGINE,''), IFNULL(t.TABLE_COMMENT,''), IFNULL(t.TABLE_ROWS,0),
+	                  IFNULL(t.DATA_LENGTH,0) + IFNULL(t.INDEX_LENGTH,0), IFNULL(CAST(t.CREATE_TIME AS CHAR),''), IFNULL(CAST(t.UPDATE_TIME AS CHAR),''),
+	                  IFNULL(t.TABLE_COLLATION,''), IFNULL(c.CHARACTER_SET_NAME,'')
+	             FROM information_schema.TABLES t
+	             LEFT JOIN information_schema.COLLATIONS c ON c.COLLATION_NAME = t.TABLE_COLLATION
+	            WHERE t.TABLE_SCHEMA=? AND t.TABLE_TYPE='BASE TABLE'
+	            ORDER BY t.TABLE_NAME`
 	rows, err := m.db.QueryContext(ctx, q, d)
 	if err != nil {
 		return nil, fmt.Errorf("mysqldrv: list tables: %w", err)
@@ -156,14 +158,14 @@ func (m metadata) ListTables(ctx context.Context, db, schema string) ([]dbdriver
 	var out []dbdriver.TableInfo
 	for rows.Next() {
 		var t dbdriver.TableInfo
-		var engine, collation string
+		var engine, collation, charset string
 		t.Schema = d
 		if err := rows.Scan(&t.Name, &engine, &t.Comment, &t.Rows,
-			&t.DataLength, &t.CreateTime, &t.UpdateTime, &collation); err != nil {
+			&t.DataLength, &t.CreateTime, &t.UpdateTime, &collation, &charset); err != nil {
 			return nil, err
 		}
-		if engine != "" || collation != "" {
-			t.Options = map[string]string{"engine": engine, "collation": collation}
+		if engine != "" || collation != "" || charset != "" {
+			t.Options = map[string]string{"engine": engine, "charset": charset, "collation": collation}
 		}
 		out = append(out, t)
 	}

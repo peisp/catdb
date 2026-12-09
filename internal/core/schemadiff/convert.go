@@ -12,7 +12,7 @@ import (
 // any filled column, incomplete foreign keys. The primary key is collected
 // from per-column flags in order.
 func (t Table) ToTableSchema(name, schema string) dbdriver.TableSchema {
-	out := dbdriver.TableSchema{Name: strings.TrimSpace(name), Schema: schema, Comment: t.Comment}
+	out := dbdriver.TableSchema{Name: strings.TrimSpace(name), Schema: schema, Comment: t.Comment, Options: t.Options}
 	for _, c := range t.Columns {
 		trimmed := strings.TrimSpace(c.Name)
 		if trimmed == "" {

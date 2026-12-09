@@ -26,6 +26,8 @@ func structureApp(t *testing.T) (*App, *fakeMetadata, *fakeQuery, *ui.Tester, *w
 		Indexes: []dbdriver.IndexInfo{{Name: "idx_name", Columns: []dbdriver.IndexColumn{{Name: "name"}}}},
 		ForeignKeys: []dbdriver.ForeignKeyInfo{{Name: "fk_other", Columns: []string{"id"},
 			ReferencedTable: "other", ReferencedColumns: []string{"id"}, OnDelete: "CASCADE"}},
+		Options: map[string]string{"engine": "InnoDB", "charset": "utf8mb4", "collation": "utf8mb4_general_ci"},
+		Comment: "people",
 	}
 	tab.table.mode.Set(1)
 	a.ensureStructure(tab.table)
@@ -53,6 +55,11 @@ func TestStructureDraftEdit(t *testing.T) {
 	}
 	if len(tst.draftFKs.Peek()) != 1 || tst.draftFKs.Peek()[0].fk.Name != "fk_other" {
 		t.Fatalf("fks = %+v", tst.draftFKs.Peek())
+	}
+	if tst.optEngine.Peek() != "InnoDB" || tst.optCharset.Peek() != "utf8mb4" ||
+		tst.optCollate.Peek() != "utf8mb4_general_ci" || tst.optComment.Peek() != "people" {
+		t.Fatalf("options = %q/%q/%q/%q", tst.optEngine.Peek(), tst.optCharset.Peek(),
+			tst.optCollate.Peek(), tst.optComment.Peek())
 	}
 
 	a.saveDraftColumn(&columnEditRequest{tab: tab, id: 0}, "age", "int", "0", "", false, false, false)
@@ -101,6 +108,8 @@ func TestStructureAlterPlanAndApply(t *testing.T) {
 		"ALTER TABLE `t` MODIFY COLUMN `name` varchar(128)",
 	}}
 	a.startStructureEdit(tst)
+	tst.optEngine.Set("MyISAM")
+	tst.optComment.Set("new comment")
 	a.previewStructureEdit(tst)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
@@ -118,6 +127,12 @@ func TestStructureAlterPlanAndApply(t *testing.T) {
 	}
 	if len(meta.alterReq.Draft.Indexes) != 1 || len(meta.alterReq.Draft.ForeignKeys) != 1 {
 		t.Fatalf("draft lost indexes/FKs: %+v", meta.alterReq.Draft)
+	}
+	if meta.alterReq.Draft.Options["engine"] != "MyISAM" || meta.alterReq.Draft.Comment != "new comment" {
+		t.Fatalf("draft options = %+v comment=%q", meta.alterReq.Draft.Options, meta.alterReq.Draft.Comment)
+	}
+	if meta.alterReq.Orig.Options["engine"] != "InnoDB" || meta.alterReq.OrigComment != "people" {
+		t.Fatalf("orig options = %+v comment=%q", meta.alterReq.Orig.Options, meta.alterReq.OrigComment)
 	}
 
 	a.applyAlterPreview(preview)
@@ -164,5 +179,15 @@ func TestStructureEditorUI(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText(bridge.Tr("structure.addFK")) {
 		t.Fatalf("missing foreign-key tab: %q", tt.Texts())
+	}
+	if err := tt.Click(bridge.Tr("structure.options")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, want := range []string{bridge.Tr("structure.engine"), bridge.Tr("structure.charset"),
+		bridge.Tr("structure.collation"), bridge.Tr("structure.tableComment")} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing %q in options tab: %q", want, tt.Texts())
+		}
 	}
 }

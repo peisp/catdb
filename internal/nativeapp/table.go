@@ -55,6 +55,10 @@ type tableState struct {
 
 	deleted map[int]bool
 
+	// creating marks a "new table" tab: no data, only the structure draft.
+	creating bool
+	name     *ui.Signal[string]
+
 	structure     *ui.Signal[*services.TableSummary]
 	ddl           *ui.Signal[string]
 	ddlErr        *ui.Signal[string]
@@ -69,6 +73,10 @@ type tableState struct {
 	draftCols   *ui.Signal[[]draftColumn]
 	draftIdx    *ui.Signal[[]draftIndex]
 	draftFKs    *ui.Signal[[]draftFK]
+	optEngine   *ui.Signal[string]
+	optCharset  *ui.Signal[string]
+	optCollate  *ui.Signal[string]
+	optComment  *ui.Signal[string]
 	colSeq      int
 	idxSeq      int
 	fkSeq       int
@@ -93,9 +101,8 @@ type cellChange struct {
 	value    any
 }
 
-func (a *App) newTableTab(connID, db, schema, table string, isView bool) *workspaceTab {
-	a.tabSeq++
-	ts := &tableState{
+func newTableState(connID, db, schema, table string, isView bool) *tableState {
+	return &tableState{
 		connID:        connID,
 		db:            db,
 		schema:        schema,
@@ -140,9 +147,19 @@ func (a *App) newTableTab(connID, db, schema, table string, isView bool) *worksp
 		draftFKs: ui.NewSignalFunc[[]draftFK](nil, func(a, b []draftFK) bool {
 			return reflect.DeepEqual(a, b)
 		}),
-		planning: ui.NewSignal(false),
-		altering: ui.NewSignal(false),
+		optEngine:  ui.NewSignal(""),
+		optCharset: ui.NewSignal(""),
+		optCollate: ui.NewSignal(""),
+		optComment: ui.NewSignal(""),
+		name:       ui.NewSignal(""),
+		planning:   ui.NewSignal(false),
+		altering:   ui.NewSignal(false),
 	}
+}
+
+func (a *App) newTableTab(connID, db, schema, table string, isView bool) *workspaceTab {
+	a.tabSeq++
+	ts := newTableState(connID, db, schema, table, isView)
 	title := tableTitle(db, schema, table)
 	tab := &workspaceTab{
 		kind:   tabTable,
@@ -157,6 +174,59 @@ func (a *App) newTableTab(connID, db, schema, table string, isView bool) *worksp
 	a.activateTab(tab.id)
 	a.loadTableData(ts)
 	return tab
+}
+
+// newCreateTableTab opens a tab that holds only a structure draft for a new
+// table; nothing is loaded or written until the CREATE preview is applied.
+func (a *App) newCreateTableTab(connID, db, schema string) *workspaceTab {
+	a.tabSeq++
+	ts := newTableState(connID, db, schema, "", false)
+	ts.creating = true
+	ts.mode.Set(1)
+	ts.editingCols.Set(true)
+	ts.structLoaded.Set(true)
+	ts.structure.Set(&services.TableSummary{})
+	title := bridge.Tr("structure.newTable")
+	scope := db
+	if scope == "" {
+		scope = schema
+	}
+	if scope != "" {
+		title = scope + " · " + title
+	}
+	tab := &workspaceTab{
+		kind:   tabTable,
+		id:     "tab-" + strconv.Itoa(a.tabSeq),
+		connID: connID,
+		title:  ui.NewSignal(title),
+		table:  ts,
+	}
+	tab.table = ts
+	ts.tab = tab
+	a.tabs.Set(append(append([]*workspaceTab(nil), a.tabs.Peek()...), tab))
+	a.activateTab(tab.id)
+	return tab
+}
+
+// openCreateTableTab opens a new-table draft for a database / schema node.
+func (a *App) openCreateTableTab(n *treeNode) {
+	if n == nil || a.tree == nil {
+		return
+	}
+	a.newCreateTableTab(a.tree.connID, n.db, n.schema)
+}
+
+// reloadTableScope refreshes the tree node the created table belongs to.
+func (a *App) reloadTableScope(db, schema string) {
+	key := "db:" + db
+	if schema != "" {
+		key = "sc:" + db + "/" + schema
+	}
+	if n := a.tree.find(key); n != nil {
+		a.reloadNode(n)
+		return
+	}
+	a.refreshTree()
 }
 
 // --- data browsing -----------------------------------------------------------

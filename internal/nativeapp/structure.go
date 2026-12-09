@@ -48,6 +48,8 @@ type fkEditRequest struct {
 type alterPreviewState struct {
 	tab        *workspaceTab
 	statements []string
+	create     bool
+	title      string
 }
 
 func (a *App) startStructureEdit(t *tableState) {
@@ -95,6 +97,10 @@ func (a *App) startStructureEdit(t *tableState) {
 	t.draftCols.Set(draft)
 	t.draftIdx.Set(indexes)
 	t.draftFKs.Set(fks)
+	t.optEngine.Set(sum.Options["engine"])
+	t.optCharset.Set(sum.Options["charset"])
+	t.optCollate.Set(sum.Options["collation"])
+	t.optComment.Set(sum.Comment)
 	t.editTab.Set(0)
 	t.editingCols.Set(true)
 }
@@ -107,6 +113,10 @@ func (a *App) cancelStructureEdit(t *tableState) {
 	t.draftCols.Set(nil)
 	t.draftIdx.Set(nil)
 	t.draftFKs.Set(nil)
+	t.optEngine.Set("")
+	t.optCharset.Set("")
+	t.optCollate.Set("")
+	t.optComment.Set("")
 }
 
 func (a *App) openColumnEditor(t *tableState, id int) {
@@ -171,8 +181,8 @@ func (a *App) deleteDraftColumn(t *tableState, id int) {
 // draftTable turns the column draft into the full table draft BuildAlterPlan
 // expects, keeping the loaded indexes and foreign keys untouched so the diff
 // cannot drop them.
-func draftTable(draft []draftColumn, indexes []draftIndex, fks []draftFK) schemadiff.Table {
-	out := schemadiff.Table{}
+func draftTable(draft []draftColumn, indexes []draftIndex, fks []draftFK, comment string, options map[string]string) schemadiff.Table {
+	out := schemadiff.Table{Comment: comment, Options: options}
 	for _, d := range draft {
 		out.Columns = append(out.Columns, d.col)
 	}
@@ -185,8 +195,27 @@ func draftTable(draft []draftColumn, indexes []draftIndex, fks []draftFK) schema
 	return out
 }
 
+// optionMap reads the options tab, leaving blank fields for the diff to skip.
+func optionMap(t *tableState) map[string]string {
+	out := map[string]string{}
+	if v := strings.TrimSpace(t.optEngine.Peek()); v != "" {
+		out["engine"] = v
+	}
+	if v := strings.TrimSpace(t.optCharset.Peek()); v != "" {
+		out["charset"] = v
+	}
+	if v := strings.TrimSpace(t.optCollate.Peek()); v != "" {
+		out["collation"] = v
+	}
+	return out
+}
+
 func (a *App) previewStructureEdit(t *tableState) {
 	if t == nil || t.planning.Peek() || a.deps.Metadata == nil {
+		return
+	}
+	if t.creating {
+		a.previewCreateTable(t)
 		return
 	}
 	sum := t.structure.Peek()
@@ -195,8 +224,9 @@ func (a *App) previewStructureEdit(t *tableState) {
 	}
 	req := services.AlterPlanRequest{
 		DB: t.db, Schema: t.schema, Table: t.table,
-		Orig: *sum, OrigComment: "",
-		Draft: draftTable(t.draftCols.Peek(), t.draftIdx.Peek(), t.draftFKs.Peek()),
+		Orig: *sum, OrigComment: sum.Comment,
+		Draft: draftTable(t.draftCols.Peek(), t.draftIdx.Peek(), t.draftFKs.Peek(),
+			strings.TrimSpace(t.optComment.Peek()), optionMap(t)),
 	}
 	t.planning.Set(true)
 	connID := t.connID
@@ -214,6 +244,43 @@ func (a *App) previewStructureEdit(t *tableState) {
 				return
 			}
 			a.alterPreview.Set(&alterPreviewState{tab: t.tab, statements: plan.All})
+		})
+	}()
+}
+
+// previewCreateTable renders the CREATE TABLE from the draft, with the same
+// read-only preview and explicit apply step as ALTER.
+func (a *App) previewCreateTable(t *tableState) {
+	if t == nil || a.deps.Metadata == nil {
+		return
+	}
+	name := strings.TrimSpace(t.name.Peek())
+	if name == "" {
+		a.toast(bridge.Tr("structure.needName"))
+		return
+	}
+	draft := draftTable(t.draftCols.Peek(), t.draftIdx.Peek(), t.draftFKs.Peek(),
+		strings.TrimSpace(t.optComment.Peek()), optionMap(t))
+	req := services.CreateTableRequest{DB: t.db, Schema: t.schema, Table: name, Draft: draft}
+	t.planning.Set(true)
+	connID := t.connID
+	meta := a.deps.Metadata
+	go func() {
+		sqlText, err := meta.BuildCreateTable(context.Background(), connID, req)
+		a.post(func() {
+			t.planning.Set(false)
+			if err != nil {
+				a.toast(tr("structure.createFailed", "error", err.Error()))
+				return
+			}
+			if strings.TrimSpace(sqlText) == "" {
+				a.toast(bridge.Tr("structure.needColumns"))
+				return
+			}
+			a.alterPreview.Set(&alterPreviewState{
+				tab: t.tab, statements: []string{sqlText}, create: true,
+				title: bridge.Tr("structure.createTitle"),
+			})
 		})
 	}()
 }
@@ -251,6 +318,19 @@ func (a *App) applyAlterPreview(st *alterPreviewState) {
 		}
 		a.post(func() {
 			t.altering.Set(false)
+			if st.create {
+				if firstErr != nil {
+					a.toast(tr("structure.createFailed", "error", firstErr.Error()))
+					return
+				}
+				name := strings.TrimSpace(t.name.Peek())
+				connID, db, schema := t.connID, t.db, t.schema
+				a.closeTabNow(t.tab)
+				a.reloadTableScope(db, schema)
+				a.openTableTabAt(connID, db, schema, name, false)
+				a.toast(tr("structure.tableCreated", "name", name))
+				return
+			}
 			if firstErr != nil {
 				a.toast(tr("structure.applyFailed", "n", strconv.Itoa(executed),
 					"total", strconv.Itoa(len(stmts)), "error", firstErr.Error()))

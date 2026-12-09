@@ -63,10 +63,11 @@ type ForeignKey struct {
 
 // Table is the desired shape handed to Diff.
 type Table struct {
-	Columns     []Column     `json:"columns"`
-	Indexes     []Index      `json:"indexes"`
-	ForeignKeys []ForeignKey `json:"foreignKeys"`
-	Comment     string       `json:"comment"`
+	Columns     []Column          `json:"columns"`
+	Indexes     []Index           `json:"indexes"`
+	ForeignKeys []ForeignKey      `json:"foreignKeys"`
+	Options     map[string]string `json:"options,omitempty"`
+	Comment     string            `json:"comment"`
 }
 
 // Options tweaks comparison behavior.
@@ -143,6 +144,15 @@ func Diff(current dbdriver.TableSchema, desired Table, opts Options) dbdriver.Ch
 	cs.ForeignKeys = diffForeignKeys(current.ForeignKeys, desired.ForeignKeys)
 	if current.Comment != desired.Comment {
 		cs.Options = append(cs.Options, dbdriver.TableOptionChange{Name: "comment", Value: desired.Comment})
+	}
+	for _, key := range []string{"engine", "charset", "collation"} {
+		want := strings.TrimSpace(desired.Options[key])
+		if want == "" {
+			continue
+		}
+		if !strings.EqualFold(strings.TrimSpace(current.Options[key]), want) {
+			cs.Options = append(cs.Options, dbdriver.TableOptionChange{Name: key, Value: want})
+		}
 	}
 	return cs
 }

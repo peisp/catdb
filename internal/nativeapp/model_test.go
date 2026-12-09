@@ -157,6 +157,8 @@ type fakeMetadata struct {
 	alterReq   *services.AlterPlanRequest
 	alterPlan  services.AlterPlanResult
 	alterErr   error
+	createReq  *services.CreateTableRequest
+	createSQL  string
 	whereSeen  string
 	limitSeen  int
 	offsetSeen int
@@ -182,6 +184,11 @@ func (f *fakeMetadata) GetCreateTable(context.Context, string, string, string, s
 func (f *fakeMetadata) BuildAlterPlan(_ context.Context, _ string, req services.AlterPlanRequest) (services.AlterPlanResult, error) {
 	f.alterReq = &req
 	return f.alterPlan, f.alterErr
+}
+
+func (f *fakeMetadata) BuildCreateTable(_ context.Context, _ string, req services.CreateTableRequest) (string, error) {
+	f.createReq = &req
+	return f.createSQL, f.alterErr
 }
 
 type fakeTransfer struct {
