@@ -24,7 +24,7 @@
 - `bridge/`：框架防腐层，取代已删除的 `wailsbridge/`：事件总线、对话框、剪贴板、主题、多语言、Windows 子窗口占位。
 - **系统能力（M7）**：MyGo `plugins/updater` 自动更新（About 下方菜单项）、单实例（`RequestSingleInstanceLock` + `OnSecondInstance`）、`-con` / DBeaver 命令行（`internal/cli` + `internal/launch`）、启动鉴权弹窗（`LaunchPasswordBroker` → `connection:password-request` → 原生密码对话框）。
 - **AI Agent（M10）**：`main.go` 装配 `agent.Engine`（`llmconfig.Resolve`）+ `AgentService` / `AgentSettingsService`；右侧面板消费 `agent:*` 事件并回写审批 / 计划 / 事务决策。
-- **未迁移**：Agent 会话搜索/清空全部；DBeaver 的 `-newInstance` 等实例 flag。
+- **未迁移**：Agent 会话搜索；DBeaver 的 `-newInstance`（评估结论：单实例 + 共享 SQLite/钥匙串下不实现，识别并警告）。
 - 旧 `frontend/`（Vue）、`build/`（Wails 打包）、`wailsbridge/` 已删除；仓库只保留 Go 原生实现。**新增代码不要再写 Wails。**
 
 ## 技术栈（不要擅自替换）

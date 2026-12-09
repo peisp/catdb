@@ -72,6 +72,7 @@ type agentService interface {
 	EditResend(ctx context.Context, sessID, msgID, text string, mentions []string) error
 	Cancel(ctx context.Context, sessID string) error
 	Compact(ctx context.Context, sessID string) error
+	ClearSessions(ctx context.Context) error
 	Approve(ctx context.Context, approvalID, scope string) error
 	Reject(ctx context.Context, approvalID, reason string) error
 	CommitTx(ctx context.Context, sessID string) error

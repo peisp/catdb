@@ -157,6 +157,7 @@ type agentPanel struct {
 
 	rename    *ui.Signal[*storage.AgentSession]
 	remove    *ui.Signal[*storage.AgentSession]
+	clearAll  *ui.Signal[bool]
 	modelEdit *ui.Signal[*storage.AgentSession]
 	modelName *ui.Signal[string]
 	bottom    ui.Element
@@ -260,6 +261,7 @@ func newAgentPanel(a *App, connID, connName string) *agentPanel {
 		provKey:    ui.NewSignal(""),
 		rename:     ui.NewSignal[*storage.AgentSession](nil),
 		remove:     ui.NewSignal[*storage.AgentSession](nil),
+		clearAll:   ui.NewSignal(false),
 		modelEdit:  ui.NewSignal[*storage.AgentSession](nil),
 		modelName:  ui.NewSignal(""),
 	}
@@ -417,6 +419,7 @@ func (w *agentPanel) sessionBar() {
 				}
 				m.Separator()
 				m.Item(bridge.Tr("agent.deleteSession")).Danger().OnClick(func() { w.remove.Set(sess) })
+				m.Item(bridge.Tr("agent.clearAll")).Danger().OnClick(func() { w.clearAll.Set(true) })
 			}).Style(s.Width(26), s.Height(24), s.FontSize(14))
 			ui.Button(bridge.Tr("agent.newChat")).Style(s.Height(24), s.FontSize(11)).OnClick(w.newSession)
 		})
@@ -1575,7 +1578,42 @@ func (w *agentPanel) resultTable(r agentResult) {
 	})
 }
 
+// clearSessions deletes every session of this connection's agent history.
+func (w *agentPanel) clearSessions() {
+	if w.app.deps.Agent == nil {
+		return
+	}
+	w.clearAll.Set(false)
+	agent := w.app.deps.Agent
+	go func() {
+		err := agent.ClearSessions(context.Background())
+		w.post(func() {
+			if err != nil {
+				w.status.Set(err.Error())
+				return
+			}
+			w.currentID.Set("")
+			w.messages.Set(nil)
+			w.results.Set(nil)
+			w.status.Set(bridge.Tr("agent.clearedAll"))
+			w.loadSessions("")
+		})
+	}()
+}
+
 func (w *agentPanel) sessionDialogs() {
+	ui.DialogFor(w.clearAll, func(bool, ui.Element) {
+		ui.Column().Style(s.Width(420), s.Gap(10)).Children(func() {
+			ui.Text(bridge.Tr("agent.clearAllTitle")).Style(s.FontSize(15), s.FontWeight(s.Semibold),
+				s.TextColor(colorTextPrimary))
+			ui.Text(bridge.Tr("agent.clearAllConfirm")).Style(welcomeHint)
+			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+				ui.Button(bridge.Tr("common.cancel")).OnClick(func() { w.clearAll.Set(false) })
+				ui.Button(bridge.Tr("common.delete")).Style(s.TextColor(colorDanger)).OnClick(w.clearSessions)
+			})
+		})
+	})
+
 	ui.DialogFor(w.rename, func(sess *storage.AgentSession, panel ui.Element) {
 		panel.Style(s.Width(420))
 		name := ui.NewSignal(sess.Title)

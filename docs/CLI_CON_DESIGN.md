@@ -78,7 +78,7 @@ sqlite 的 `database` 即文件路径，与 catdb sqlitedrv 的 `database` key �
 ### 3.4 原理上不可逐字符兼容（边界）
 
 - `id=<dbeaver-workspace-id>`：DBeaver 的连接 id 是其 workspace 生成的，catdb 不可能命中。行为：查不到 → 有 `driver` 且 `create=true` 则照常新建；仅有 `id` 无其他信息才报错。此项连两台 DBeaver 之间都不通用，不算兼容缺口。
-- `-newInstance`：Wails 单实例是全局锁，一期识别但警告忽略。
+- `-newInstance`：**评估结论为不实现**（识别并警告）。catdb 的存储（SQLite）、钥匙串、会话/事务管理器与 MyGo 单实例锁都按「一个进程一个主窗口」设计；真正多开会同时写同一个 SQLite、共享同一份连接会话，并让 `-con` 的「转发给已运行实例」语义失效。要支持它需要先做多窗口 App + 存储并发模型，收益仅是 DBeaver 的调试场景，不在交付目标内。
 - `-f` 已实现：脚本相对路径按命令行工作目录解析，启动后在查询 Tab 中打开；带 `-con` 时使用该连接。
 - `-closeTabs`、`-disconnectAll`、`-stop`、`-reuseWorkspace`：一期识别不实现（警告），避免解析报错；`-stop` 可低成本顺带做（转发退出指令）。
 

@@ -344,3 +344,27 @@ func TestParseAgentMessageRestoresResultTable(t *testing.T) {
 		t.Fatalf("unexpected table: %+v", plain.table)
 	}
 }
+
+func TestAgentClearAllSessions(t *testing.T) {
+	_, fa, w, tt := agentTestWindow(t)
+	w.clearAll.Set(true)
+	tt.Frame()
+	if !tt.HasText(bridge.Tr("agent.clearAllTitle")) {
+		t.Fatalf("confirm dialog missing: %q", tt.Texts())
+	}
+	w.clearSessions()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if fa.clearedAll && w.currentID.Peek() == "" {
+			break
+		}
+	}
+	if !fa.clearedAll {
+		t.Fatal("ClearSessions was not called")
+	}
+	if w.currentID.Peek() != "" || len(w.messages.Peek()) != 0 || len(w.sessions.Peek()) != 0 {
+		t.Fatalf("state after clear: id=%q messages=%d sessions=%d",
+			w.currentID.Peek(), len(w.messages.Peek()), len(w.sessions.Peek()))
+	}
+}

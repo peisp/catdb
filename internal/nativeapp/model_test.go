@@ -301,18 +301,19 @@ func (f *fakeTransfer) StartTransfer(_ context.Context, req services.DataTransfe
 }
 
 type fakeAgent struct {
-	sessions  []storage.AgentSession
-	scopes    []string
-	mentions  [][]string
-	grants    []string
-	edits     []string
-	messages  map[string][]storage.AgentMessage
-	sent      []string
-	approved  []string
-	rejected  []string
-	modes     []string
-	tx        []string
-	compacted []string
+	sessions   []storage.AgentSession
+	scopes     []string
+	mentions   [][]string
+	grants     []string
+	edits      []string
+	messages   map[string][]storage.AgentMessage
+	sent       []string
+	approved   []string
+	rejected   []string
+	modes      []string
+	tx         []string
+	compacted  []string
+	clearedAll bool
 }
 
 func (f *fakeAgent) CreateSession(_ context.Context, connID, mode string) (storage.AgentSession, error) {
@@ -349,6 +350,13 @@ func (f *fakeAgent) Cancel(context.Context, string) error { return nil }
 
 func (f *fakeAgent) Compact(_ context.Context, sessID string) error {
 	f.compacted = append(f.compacted, sessID)
+	return nil
+}
+
+func (f *fakeAgent) ClearSessions(context.Context) error {
+	f.sessions = nil
+	f.messages = nil
+	f.clearedAll = true
 	return nil
 }
 
