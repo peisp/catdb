@@ -291,7 +291,7 @@ func TestQueryManualTransaction(t *testing.T) {
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(q.ranSQL) == 1 {
+		if len(q.ranSQL) == 1 && tab.status.Peek() == int(queryDone) {
 			break
 		}
 	}

@@ -75,9 +75,13 @@ type workspaceTab struct {
 
 	handle string
 	cancel context.CancelFunc
-	txnID  string
-	txOn   *ui.Signal[bool]
-	txBusy *ui.Signal[bool]
+
+	completionTables  []string
+	completionCols    map[string][]string
+	completionLoading map[string]bool
+	txnID             string
+	txOn              *ui.Signal[bool]
+	txBusy            *ui.Signal[bool]
 
 	// Table tabs keep their browsing and structure state here; a database's
 	// overview tab keeps its table list.
@@ -157,6 +161,7 @@ func (a *App) newQueryTab(connID, sql, title, db, schema, savedID, savedName str
 	if tab.db == "" {
 		tab.nsPick.Set(bridge.Tr("workspace.defaultDb"))
 	}
+	a.installCompletion(tab)
 	tabs := append(append([]*workspaceTab(nil), a.tabs.Peek()...), tab)
 	a.tabs.Set(tabs)
 	a.activateTab(tab.id)

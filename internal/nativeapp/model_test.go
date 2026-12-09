@@ -188,6 +188,7 @@ type fakeMetadata struct {
 	dbAlterReq  string
 	dbAlterOpts map[string]string
 	whereSeen   string
+	columns     func(string) []dbdriver.ColumnMeta
 	limitSeen   int
 	offsetSeen  int
 }
@@ -552,6 +553,13 @@ func (f *fakeMetadata) ListDatabases(context.Context, string) ([]string, error) 
 
 func (f *fakeMetadata) ListSchemas(_ context.Context, _, db string) ([]string, error) {
 	return f.schemas[db], f.err
+}
+
+func (f *fakeMetadata) ListColumns(_ context.Context, _, _, _, table string) ([]dbdriver.ColumnMeta, error) {
+	if f.columns == nil {
+		return nil, f.err
+	}
+	return f.columns(table), f.err
 }
 
 func (f *fakeMetadata) ListTables(_ context.Context, _, db, schema string) ([]dbdriver.TableInfo, error) {

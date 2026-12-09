@@ -38,6 +38,7 @@ type metadataService interface {
 	ListDatabases(ctx context.Context, connID string) ([]string, error)
 	ListSchemas(ctx context.Context, connID, db string) ([]string, error)
 	ListTables(ctx context.Context, connID, db, schema string) ([]dbdriver.TableInfo, error)
+	ListColumns(ctx context.Context, connID, db, schema, table string) ([]dbdriver.ColumnMeta, error)
 	ListViews(ctx context.Context, connID, db, schema string) ([]dbdriver.ViewInfo, error)
 	BrowseTable(ctx context.Context, connID, db, schema, table, orderBy, orderDir string, limit, offset int, whereClause, orderByClause string) (services.BrowseResult, error)
 	CountTableRows(ctx context.Context, connID, db, schema, table, whereClause string) (int64, error)
