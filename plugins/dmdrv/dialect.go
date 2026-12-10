@@ -1,6 +1,7 @@
 package dmdrv
 
 import (
+	"encoding/hex"
 	"fmt"
 	"regexp"
 	"strings"
@@ -15,6 +16,13 @@ func (dialect) QuoteIdentifier(name string) string {
 	// DM identifiers use double quotes; escape embedded quotes by doubling.
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }
+
+// QuoteString renders a DM string literal: single quotes doubled, backslash
+// is literal (ANSI semantics).
+func (dialect) QuoteString(s string) string { return quoteString(s) }
+
+// QuoteBytes renders a DM binary literal as a raw hex value.
+func (dialect) QuoteBytes(b []byte) string { return "HEXTORAW('" + hex.EncodeToString(b) + "')" }
 
 // DefaultNamespaceSQL pins the session's default schema. DM collapses the
 // schema level into the database position (Capabilities.Schemas=false, like

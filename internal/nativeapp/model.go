@@ -42,6 +42,8 @@ type metadataService interface {
 	ListViews(ctx context.Context, connID, db, schema string) ([]dbdriver.ViewInfo, error)
 	BrowseTable(ctx context.Context, connID, db, schema, table string, opts services.BrowseOptions) (services.BrowseResult, error)
 	CountTableRows(ctx context.Context, connID, db, schema, table, whereClause string) (int64, error)
+	Dialect(ctx context.Context, connID string) (dbdriver.Dialect, error)
+	RowKeys(ctx context.Context, connID, db, schema, table string) ([]string, error)
 	GetTableSummary(ctx context.Context, connID, db, schema, table string) (services.TableSummary, error)
 	GetCreateTable(ctx context.Context, connID, db, schema, table string) (string, error)
 	BuildAlterPlan(ctx context.Context, connID string, req services.AlterPlanRequest) (services.AlterPlanResult, error)

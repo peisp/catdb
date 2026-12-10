@@ -3,7 +3,7 @@ package nativeapp
 import (
 	"fmt"
 	"maps"
-	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -327,6 +327,7 @@ func (a *App) resultGrid(t *workspaceTab) {
 		Columns(t.layout).
 		SelectMany(t.picked).
 		CellSelect(t.cells).
+		MenuKeepsSelection().
 		CellsStyle(ui.CellsStyle{
 			Cell:     colorSelectionSoft,
 			CellText: s.Transparent,
@@ -334,15 +335,28 @@ func (a *App) resultGrid(t *workspaceTab) {
 			Stripe:   gridStripe,
 		}).
 		CellMenu(func(m *ui.Menu, r queryRow, col int) {
-			if col == 0 || col-1 >= len(r.cells) {
+			a.resultMenuChoose(t, r.index, col)
+			if col == 0 {
+				a.resultRowMenu(t, m)
 				return
 			}
-			m.Item(bridge.Tr("common.copy")).OnClick(func() {
-				if text := t.resultSelectionText(); text != "" {
-					bridge.SetClipboardText(text)
-					return
-				}
-				bridge.SetClipboardText(copyCell(r.cells[col-1]))
+			if col-1 >= len(r.cells) || col-1 >= len(cols) {
+				return
+			}
+			m.Item(bridge.Tr("common.copy")).Shortcut(ui.Cmd, ui.KeyC).OnClick(func() {
+				a.copyWithToast(t.resultSelectionText())
+			})
+			m.Item(bridge.Tr("table.copyRowsColumns")).OnClick(func() {
+				a.copyWithToast(t.resultSelectionWithHeader(true))
+			})
+			m.Item(bridge.Tr("table.copyRow")).OnClick(func() { a.copyResultRows(t, r.index, false) })
+			if t.picked.Len() > 1 {
+				m.Item(tr("table.copyRowsN", "n", strconv.Itoa(t.picked.Len()))).
+					OnClick(func() { a.copyResultRows(t, -1, false) })
+			}
+			m.Separator()
+			m.Item(bridge.Tr("table.viewValue")).OnClick(func() {
+				a.openCellView(cols[col-1].Name, r.index+1, r.cells[col-1])
 			})
 		}).
 		Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
@@ -397,11 +411,8 @@ func (a *App) resultGrid(t *workspaceTab) {
 		}
 		id := "c" + fmt.Sprint(col-1)
 		gridHeader(cell, cols[col-1], id, gridAlign(t.aligns.Peek(), id, cols[col-1]), sortState, true,
-			func(id string) {
-				t.colPick.Set(id)
-				t.picked.Clear()
-				t.cells.Set(ui.ColumnRange{})
-			}, func() bool { return t.colPick.Get() == id })
+			func(id string) { a.pickResultColumn(t, id) },
+			func() bool { return t.colPick.Get() == id })
 		heads = append(heads, gridHeaderCell{el: cell, sortable: true})
 	})
 	ui.WatchFunc(func() ui.TableLayout { return t.layout.Get() }, func(_, _ ui.TableLayout) {
@@ -410,12 +421,33 @@ func (a *App) resultGrid(t *workspaceTab) {
 		}
 	}, ui.TableLayout.Equal)
 	table.HeaderMenu(func(m *ui.Menu, col int) {
-		if col == 0 || col-1 >= len(cols) {
+		if col < 0 || col > len(cols) {
+			return
+		}
+		if col == 0 {
+			// The row numbers: a click chooses every row, so the menu does
+			// too.
+			all := t.rows.Peek()
+			if len(all) == 0 {
+				return
+			}
+			keys := make([]int, len(all))
+			for i, r := range all {
+				keys[i] = r.index
+			}
+			t.picked.Replace(keys...)
+			t.cells.Set(ui.ColumnRange{All: true})
+			t.colPick.Set("")
+			a.resultRowMenu(t, m)
 			return
 		}
 		id := "c" + fmt.Sprint(col-1)
+		a.pickResultColumn(t, id)
 		m.Item(bridge.Tr("table.copyColumnName")).OnClick(func() {
 			bridge.SetClipboardText(cols[col-1].Name)
+		})
+		m.Item(bridge.Tr("table.copyColumnValues")).OnClick(func() {
+			a.copyWithToast(t.resultColumnText(col-1, false))
 		})
 		m.Separator()
 		gridHeaderAlignMenu(m, t.aligns.Peek(), id, cols[col-1], func(name string) {
@@ -538,64 +570,162 @@ func (a *App) tabDialogs() {
 	})
 }
 
+// displayedRows returns the result rows as the grid shows them: sorted as
+// the headers say.
+func (t *workspaceTab) displayedRows() []queryRow {
+	return sortQueryRows(t.rows.Peek(), t.columns.Peek(), t.sort.Peek())
+}
+
+// pickResultColumn highlights a column as a click on its header does, and
+// takes the highlight from the rows and cells chosen.
+func (a *App) pickResultColumn(t *workspaceTab, id string) {
+	if t == nil {
+		return
+	}
+	t.picked.Clear()
+	t.cells.Set(ui.ColumnRange{})
+	t.colPick.Set(id)
+}
+
+// resultMenuChoose chooses the cell or row a right-click opened the menu on,
+// unless it is already in the block chosen.
+func (a *App) resultMenuChoose(t *workspaceTab, row, col int) {
+	if t == nil || t.resultTable == nil {
+		return
+	}
+	if t.resultTable.CellSelected(row, col) {
+		return
+	}
+	t.picked.Replace(row)
+	if col == 0 {
+		t.cells.Set(ui.ColumnRange{All: true})
+		t.colPick.Set("")
+		return
+	}
+	id := "c" + strconv.Itoa(col-1)
+	t.cells.Set(ui.ColumnRange{Cursor: id, Anchor: id})
+	t.colPick.Set("")
+}
+
+// resultRowMenu fills the menu of a right-click on the row numbers or the
+// whole rows chosen.
+func (a *App) resultRowMenu(t *workspaceTab, m *ui.Menu) {
+	n := t.picked.Len()
+	if n == 0 {
+		return
+	}
+	label := bridge.Tr("table.copyRow")
+	if n > 1 {
+		label = tr("table.copyRowsN", "n", strconv.Itoa(n))
+	}
+	m.Item(label).OnClick(func() { a.copyResultRows(t, -1, false) })
+	m.Item(bridge.Tr("table.copyRowsColumns")).OnClick(func() { a.copyResultRows(t, -1, true) })
+}
+
+// copyResultRows puts the chosen rows (or row) of the result on the
+// clipboard, every column, with their names first when header is set.
+func (a *App) copyResultRows(t *workspaceTab, row int, header bool) {
+	if t == nil {
+		return
+	}
+	a.copyWithToast(t.resultRowsText(row, header))
+}
+
+// resultRowsText renders the chosen rows (or row) of the result, every
+// column, in the order the grid shows them.
+func (t *workspaceTab) resultRowsText(row int, header bool) string {
+	cols := t.columns.Peek()
+	names := make([]string, len(cols))
+	for i, c := range cols {
+		names[i] = c.Name
+	}
+	var picked []queryRow
+	if row >= 0 {
+		for _, r := range t.displayedRows() {
+			if r.index == row {
+				picked = append(picked, r)
+				break
+			}
+		}
+	} else {
+		for _, r := range t.displayedRows() {
+			if t.picked.PeekHas(r.index) {
+				picked = append(picked, r)
+			}
+		}
+	}
+	rows := make([][]any, 0, len(picked))
+	for _, r := range picked {
+		rows = append(rows, r.cells)
+	}
+	return gridCopyText(names, rows, header)
+}
+
+// resultColumnText renders every row of one column of the result, in the
+// order the grid shows them.
+func (t *workspaceTab) resultColumnText(ci int, header bool) string {
+	cols := t.columns.Peek()
+	if ci < 0 || ci >= len(cols) {
+		return ""
+	}
+	all := t.displayedRows()
+	rows := make([][]any, len(all))
+	for i, r := range all {
+		var v any
+		if ci < len(r.cells) {
+			v = r.cells[ci]
+		}
+		rows[i] = []any{v}
+	}
+	return gridCopyText([]string{cols[ci].Name}, rows, header)
+}
+
 // resultSelectionText is what Copy puts on the clipboard for the result grid:
-// the cells of the block chosen as TSV, or one cell's value whole.
+// the chosen cells, a column picked by its header, or one cell whole.
 func (t *workspaceTab) resultSelectionText() string {
+	return t.resultSelectionWithHeader(false)
+}
+
+// resultSelectionWithHeader is resultSelectionText with the columns' names
+// first.
+func (t *workspaceTab) resultSelectionWithHeader(header bool) string {
 	if t == nil || t.resultTable == nil {
 		return ""
 	}
 	if id := t.colPick.Peek(); id != "" {
-		ci := gridColumnIndex(id)
-		all := t.rows.Peek()
-		if ci < 0 {
-			return ""
-		}
-		lines := make([]string, 0, len(all))
-		for _, row := range all {
-			if ci < len(row.cells) {
-				lines = append(lines, tsvCell(row.cells[ci]))
-			} else {
-				lines = append(lines, "")
-			}
-		}
-		return strings.Join(lines, "\n")
+		return t.resultColumnText(gridColumnIndex(id), header)
 	}
-	cols := t.resultTable.SelectedColumns()
-	rows := t.picked.PeekKeys()
-	if len(cols) == 0 || len(rows) == 0 {
+	cols := t.columns.Peek()
+	var indexes []int
+	for _, id := range t.resultTable.SelectedColumns() {
+		if ci := gridColumnIndex(id); ci >= 0 && ci < len(cols) {
+			indexes = append(indexes, ci)
+		}
+	}
+	if len(indexes) == 0 {
 		return ""
 	}
-	sort.Ints(rows)
-	all := t.rows.Peek()
-	indexes := make([]int, 0, len(cols))
-	for _, id := range cols {
-		if n := gridColumnIndex(id); n >= 0 {
-			indexes = append(indexes, n)
+	var picked []queryRow
+	for _, r := range t.displayedRows() {
+		if t.picked.PeekHas(r.index) {
+			picked = append(picked, r)
 		}
 	}
-	if len(indexes) == 1 && len(rows) == 1 {
-		r := rows[0]
-		if r < 0 || r >= len(all) || indexes[0] >= len(all[r].cells) {
-			return ""
-		}
-		return copyCell(all[r].cells[indexes[0]])
+	names := make([]string, len(indexes))
+	for i, ci := range indexes {
+		names[i] = cols[ci].Name
 	}
-	var lines []string
-	for _, r := range rows {
-		if r < 0 || r >= len(all) {
-			continue
-		}
-		cells := make([]string, 0, len(indexes))
-		for _, ci := range indexes {
-			if ci < len(all[r].cells) {
-				cells = append(cells, tsvCell(all[r].cells[ci]))
-			} else {
-				cells = append(cells, "")
+	rows := make([][]any, 0, len(picked))
+	for _, r := range picked {
+		cells := make([]any, len(indexes))
+		for i, ci := range indexes {
+			if ci < len(r.cells) {
+				cells[i] = r.cells[ci]
 			}
 		}
-		lines = append(lines, strings.Join(cells, "\t"))
+		rows = append(rows, cells)
 	}
-	return strings.Join(lines, "\n")
+	return gridCopyText(names, rows, header)
 }
 
 // copyGridSelection copies what the active tab's grid has chosen (Cmd+C).

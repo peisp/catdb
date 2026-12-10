@@ -468,21 +468,25 @@ func TestMultiRowDelete(t *testing.T) {
 	}
 }
 
-func TestTableRowsTSV(t *testing.T) {
-	br := &services.BrowseResult{
-		Columns: []dbdriver.ColumnMeta{{Name: "id"}, {Name: "name"}, {Name: "note"}},
-		Rows: [][]any{
-			{int64(1), "a\tb", nil},
-			{"NULL", true, "x\ny"},
-		},
+func TestGridCopyText(t *testing.T) {
+	names := []string{"id", "name", "note"}
+	rows := [][]any{
+		{int64(1), "a\tb", nil},
+		{"NULL", true, "x\ny"},
 	}
-	got := tableRowsTSV(br, []int{0, 1}, true)
+	got := gridCopyText(names, rows, true)
 	want := "id\tname\tnote\n1\t\"a\tb\"\tNULL\n\"NULL\"\ttrue\t\"x\ny\""
 	if got != want {
 		t.Fatalf("TSV:\n got: %q\nwant: %q", got, want)
 	}
-	if tableRowsTSV(br, nil, false) != "" {
+	if gridCopyText(names, nil, false) != "" {
 		t.Fatal("empty rows should produce empty text")
+	}
+	if got := gridCopyText(names[:1], [][]any{{"a\nb"}}, false); got != "a\nb" {
+		t.Fatalf("single cell = %q, want it whole", got)
+	}
+	if got := gridCopyText(names[:2], rows[:1], true); got != "id\tname\n1\t\"a\tb\"" {
+		t.Fatalf("headers of a block = %q", got)
 	}
 }
 

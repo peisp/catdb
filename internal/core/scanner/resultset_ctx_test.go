@@ -3,6 +3,7 @@ package scanner
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"testing"
 
 	"catdb/internal/dbdriver"
@@ -91,6 +92,8 @@ func drain(t *testing.T, rs *SQLResultSet, batch int) int {
 type sqliteDialect struct{}
 
 func (sqliteDialect) QuoteIdentifier(s string) string          { return s }
+func (sqliteDialect) QuoteString(s string) string              { return "'" + s + "'" }
+func (sqliteDialect) QuoteBytes(b []byte) string               { return "X'" + hex.EncodeToString(b) + "'" }
 func (sqliteDialect) DefaultNamespaceSQL(string) string        { return "" }
 func (sqliteDialect) ScriptRules() dbdriver.ScriptRules        { return dbdriver.ScriptRules{} }
 func (sqliteDialect) Placeholder(int) string                   { return "?" }

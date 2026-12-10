@@ -3,6 +3,7 @@ package nativeapp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -196,6 +197,7 @@ type fakeMetadata struct {
 	columns     func(string) []dbdriver.ColumnMeta
 	limitSeen   int
 	offsetSeen  int
+	rowKeys     []string
 }
 
 func (f *fakeMetadata) BrowseTable(_ context.Context, _, _, _, _ string, opts services.BrowseOptions) (services.BrowseResult, error) {
@@ -214,6 +216,30 @@ func (f *fakeMetadata) BrowseTable(_ context.Context, _, _, _, _ string, opts se
 
 func (f *fakeMetadata) CountTableRows(context.Context, string, string, string, string, string) (int64, error) {
 	return f.count, f.err
+}
+
+// fakeDialect quotes as MySQL does, for the statements the grid copies.
+type fakeDialect struct{ dbdriver.Dialect }
+
+func (fakeDialect) QuoteIdentifier(name string) string {
+	return "`" + strings.ReplaceAll(name, "`", "``") + "`"
+}
+
+func (fakeDialect) QuoteString(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+}
+
+func (fakeDialect) QuoteBytes(b []byte) string { return "X'" + fmt.Sprintf("%x", b) + "'" }
+
+func (f *fakeMetadata) Dialect(context.Context, string) (dbdriver.Dialect, error) {
+	return fakeDialect{}, nil
+}
+
+func (f *fakeMetadata) RowKeys(context.Context, string, string, string, string) ([]string, error) {
+	if f.rowKeys != nil {
+		return f.rowKeys, nil
+	}
+	return f.browse.PrimaryKey, nil
 }
 
 func (f *fakeMetadata) GetTableSummary(context.Context, string, string, string, string) (services.TableSummary, error) {

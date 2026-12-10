@@ -1,6 +1,7 @@
 package postgresdrv
 
 import (
+	"encoding/hex"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -16,6 +17,13 @@ func (dialect) QuoteIdentifier(name string) string {
 	// Postgres identifiers use double quotes; escape embedded quotes by doubling.
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }
+
+// QuoteString renders a Postgres string literal: single quotes doubled, the
+// backslash literal with standard_conforming_strings.
+func (dialect) QuoteString(s string) string { return quoteString(s) }
+
+// QuoteBytes renders a Postgres bytea literal.
+func (dialect) QuoteBytes(b []byte) string { return `'\x` + hex.EncodeToString(b) + `'` }
 
 func (d dialect) DefaultNamespaceSQL(name string) string {
 	if strings.TrimSpace(name) == "" {

@@ -350,6 +350,43 @@ func gridColumnTitle(c dbdriver.ColumnMeta) string {
 	return c.Name + " · " + c.NativeType
 }
 
+// gridCopyText renders chosen cells for the clipboard: one cell whole,
+// otherwise TSV, with the column names first when header is set. names says
+// the columns, in the order shown, and each row holds their values in that
+// order.
+func gridCopyText(names []string, rows [][]any, header bool) string {
+	if len(names) == 0 || len(rows) == 0 {
+		return ""
+	}
+	if len(names) == 1 && len(rows) == 1 && !header {
+		return copyCell(rows[0][0])
+	}
+	var b strings.Builder
+	if header {
+		for i, name := range names {
+			if i > 0 {
+				b.WriteByte('\t')
+			}
+			b.WriteString(tsvCell(name))
+		}
+		b.WriteByte('\n')
+	}
+	for _, cells := range rows {
+		for i := range names {
+			if i > 0 {
+				b.WriteByte('\t')
+			}
+			var v any
+			if i < len(cells) {
+				v = cells[i]
+			}
+			b.WriteString(tsvCell(v))
+		}
+		b.WriteByte('\n')
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
 // gridColumnIndex reads the index of a column of the grids from its ID
 // ("c3"), -1 for the row header or another kind of ID.
 func gridColumnIndex(id string) int {

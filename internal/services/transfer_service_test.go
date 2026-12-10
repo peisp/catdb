@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/base64"
+	"encoding/hex"
 	"strconv"
 	"strings"
 	"testing"
@@ -18,6 +19,8 @@ type fakeDialect struct {
 }
 
 func (fakeDialect) QuoteIdentifier(name string) string { return `"` + name + `"` }
+func (fakeDialect) QuoteString(s string) string        { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+func (fakeDialect) QuoteBytes(b []byte) string         { return `'\x` + hex.EncodeToString(b) + `'` }
 func (fakeDialect) DefaultNamespaceSQL(string) string  { return "" }
 func (d fakeDialect) ScriptRules() dbdriver.ScriptRules {
 	return dbdriver.ScriptRules{BackslashEscapes: d.backslash}

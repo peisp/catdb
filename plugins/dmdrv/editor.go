@@ -25,6 +25,16 @@ type editor struct {
 // best unique index (fully NOT NULL, fewest columns, name tiebreak) if no PK
 // exists. ([], nil) → read-only.
 func (e editor) PrimaryKeys(ctx context.Context, db, schema, table string) ([]string, error) {
+	return e.keyColumns(ctx, db, schema, table, false)
+}
+
+// RowKeyColumns is PrimaryKeys for statements the UI shows: a unique key
+// whose columns allow NULL identifies a row where they are not NULL.
+func (e editor) RowKeyColumns(ctx context.Context, db, schema, table string) ([]string, error) {
+	return e.keyColumns(ctx, db, schema, table, true)
+}
+
+func (e editor) keyColumns(ctx context.Context, db, schema, table string, allowNull bool) ([]string, error) {
 	s := resolveSchema(db, schema)
 	if s == "" || table == "" {
 		return nil, fmt.Errorf("dmdrv: PrimaryKeys requires schema and table")
@@ -36,7 +46,7 @@ func (e editor) PrimaryKeys(ctx context.Context, db, schema, table string) ([]st
 	if len(cols) > 0 {
 		return cols, nil
 	}
-	return firstUniqueIndex(ctx, e.db, s, table)
+	return firstUniqueIndex(ctx, e.db, s, table, allowNull)
 }
 
 func primaryKeyColumns(ctx context.Context, db *sql.DB, schema, table string) ([]string, error) {
@@ -62,10 +72,11 @@ func primaryKeyColumns(ctx context.Context, db *sql.DB, schema, table string) ([
 	return out, rows.Err()
 }
 
-// firstUniqueIndex picks one unique index whose key columns are all NOT NULL,
-// keyed on the smallest number of columns; ties broken alphabetically.
+// firstUniqueIndex picks one unique index keyed on the smallest number of
+// columns; ties broken alphabetically. allowNull admits key columns that may
+// be NULL, whose rows identify themselves only where they are not NULL.
 // Returns (nil, nil) when none exists.
-func firstUniqueIndex(ctx context.Context, db *sql.DB, schema, table string) ([]string, error) {
+func firstUniqueIndex(ctx context.Context, db *sql.DB, schema, table string, allowNull bool) ([]string, error) {
 	const q = `SELECT i.INDEX_NAME, ic.COLUMN_NAME, tc.NULLABLE
 	             FROM ALL_INDEXES i
 	             JOIN ALL_IND_COLUMNS ic
@@ -107,20 +118,25 @@ func firstUniqueIndex(ctx context.Context, db *sql.DB, schema, table string) ([]
 	}
 
 	var candidates []struct {
-		name string
-		cols []string
+		name    string
+		cols    []string
+		anyNull bool
 	}
 	for _, n := range order {
 		ix := indexes[n]
-		if ix.anyNull {
+		if ix.anyNull && !allowNull {
 			continue
 		}
 		candidates = append(candidates, struct {
-			name string
-			cols []string
-		}{n, ix.cols})
+			name    string
+			cols    []string
+			anyNull bool
+		}{n, ix.cols, ix.anyNull})
 	}
 	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].anyNull != candidates[j].anyNull {
+			return !candidates[i].anyNull
+		}
 		if len(candidates[i].cols) != len(candidates[j].cols) {
 			return len(candidates[i].cols) < len(candidates[j].cols)
 		}

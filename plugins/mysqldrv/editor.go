@@ -29,6 +29,16 @@ type editor struct {
 // the first unique non-null index if no PK exists. Returns ([], nil) when
 // the table has no usable key — that's the read-only signal.
 func (e editor) PrimaryKeys(ctx context.Context, db, schema, table string) ([]string, error) {
+	return e.keyColumns(ctx, db, schema, table, false)
+}
+
+// RowKeyColumns is PrimaryKeys for statements the UI shows: a unique key
+// whose columns allow NULL identifies a row where they are not NULL.
+func (e editor) RowKeyColumns(ctx context.Context, db, schema, table string) ([]string, error) {
+	return e.keyColumns(ctx, db, schema, table, true)
+}
+
+func (e editor) keyColumns(ctx context.Context, db, schema, table string, allowNull bool) ([]string, error) {
 	d := resolveDB(db, schema)
 	if d == "" || table == "" {
 		return nil, fmt.Errorf("mysqldrv: PrimaryKeys requires db and table")
@@ -40,12 +50,8 @@ func (e editor) PrimaryKeys(ctx context.Context, db, schema, table string) ([]st
 	if len(cols) > 0 {
 		return cols, nil
 	}
-	// Fall back to a unique non-null index. Returns ("", nil) if none exists.
-	cols, err = firstUniqueIndex(ctx, e.db, d, table)
-	if err != nil {
-		return nil, err
-	}
-	return cols, nil
+	// Fall back to a unique index. Returns (nil, nil) if none exists.
+	return firstUniqueIndex(ctx, e.db, d, table, allowNull)
 }
 
 func primaryKeyColumns(ctx context.Context, db *sql.DB, schema, table string) ([]string, error) {
@@ -69,9 +75,10 @@ func primaryKeyColumns(ctx context.Context, db *sql.DB, schema, table string) ([
 	return out, rows.Err()
 }
 
-// firstUniqueIndex picks one unique, non-null index keyed on the smallest
-// number of columns; ties broken alphabetically. Returns nil when none exists.
-func firstUniqueIndex(ctx context.Context, db *sql.DB, schema, table string) ([]string, error) {
+// firstUniqueIndex picks one unique index keyed on the smallest number of
+// columns; ties broken alphabetically. allowNull admits key columns that may
+// be NULL, whose rows identify themselves only where they are not NULL.
+func firstUniqueIndex(ctx context.Context, db *sql.DB, schema, table string, allowNull bool) ([]string, error) {
 	const q = `SELECT s.INDEX_NAME, s.COLUMN_NAME, s.SEQ_IN_INDEX, c.IS_NULLABLE
 	             FROM information_schema.STATISTICS s
 	             JOIN information_schema.COLUMNS c
@@ -119,20 +126,25 @@ func firstUniqueIndex(ctx context.Context, db *sql.DB, schema, table string) ([]
 	// Filter to fully NOT NULL unique indexes, then sort: shortest first,
 	// alphabetical tiebreak.
 	var candidates []struct {
-		name string
-		cols []string
+		name    string
+		cols    []string
+		anyNull bool
 	}
 	for _, n := range order {
 		ix := indexes[n]
-		if ix.anyNull {
+		if ix.anyNull && !allowNull {
 			continue
 		}
 		candidates = append(candidates, struct {
-			name string
-			cols []string
-		}{n, ix.cols})
+			name    string
+			cols    []string
+			anyNull bool
+		}{n, ix.cols, ix.anyNull})
 	}
 	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].anyNull != candidates[j].anyNull {
+			return !candidates[i].anyNull
+		}
 		if len(candidates[i].cols) != len(candidates[j].cols) {
 			return len(candidates[i].cols) < len(candidates[j].cols)
 		}

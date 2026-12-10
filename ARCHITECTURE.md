@@ -146,6 +146,7 @@ type Metadata interface {
 }
 
 // 可选扩展（类型断言探测）：BulkMetadata（整库批量元数据，加速结构同步）、
+// RowKeys（复制为 UPDATE 的行标识：主键优先，无主键时用唯一键，含可空列）、
 // DatabaseEditor（建库/改库 UI：驱动自描述的选项字段目录 DatabaseOptionFields
 // —— MySQL 是字符集/排序规则、PG 是所有者/模板/编码/locale/表空间 ——
 // + map 选项渲染 CREATE/ALTER DATABASE，前端动态渲染表单，无需改前端）、
@@ -155,6 +156,8 @@ type Metadata interface {
 
 type Dialect interface {
 	QuoteIdentifier(name string) string                // MySQL `x` / PG "x"
+	QuoteString(s string) string                        // 字面量：'' 加倍，MySQL 另转义反斜杠
+	QuoteBytes(b []byte) string                        // 二进制字面量：X'…' / '\x…'
 	// 设定会话默认命名空间的语句：MySQL "USE `x`"、PG "SET search_path"；
 	// 空串 = 该库没有此类语句
 	DefaultNamespaceSQL(name string) string

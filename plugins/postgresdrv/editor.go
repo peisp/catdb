@@ -26,6 +26,16 @@ type editor struct {
 // best unique index (fully NOT NULL, no expressions/predicates, fewest
 // columns, name tiebreak) if no PK exists. ([], nil) → read-only.
 func (e editor) PrimaryKeys(ctx context.Context, db, schema, table string) ([]string, error) {
+	return e.keyColumns(ctx, db, schema, table, false)
+}
+
+// RowKeyColumns is PrimaryKeys for statements the UI shows: a unique key
+// whose columns allow NULL identifies a row where they are not NULL.
+func (e editor) RowKeyColumns(ctx context.Context, db, schema, table string) ([]string, error) {
+	return e.keyColumns(ctx, db, schema, table, true)
+}
+
+func (e editor) keyColumns(ctx context.Context, db, schema, table string, allowNull bool) ([]string, error) {
 	ns := resolveSchema(db, schema)
 	if table == "" {
 		return nil, fmt.Errorf("postgresdrv: PrimaryKeys requires a table")
@@ -34,6 +44,17 @@ func (e editor) PrimaryKeys(ctx context.Context, db, schema, table string) ([]st
 	if err != nil {
 		return nil, err
 	}
+	cols, err := primaryKeyColumns(ctx, pool, ns, table)
+	if err != nil {
+		return nil, err
+	}
+	if len(cols) > 0 {
+		return cols, nil
+	}
+	return e.firstUniqueIndex(ctx, pool, ns, table, allowNull)
+}
+
+func primaryKeyColumns(ctx context.Context, pool *pgxpool.Pool, ns, table string) ([]string, error) {
 	const q = `SELECT a.attname
 	             FROM pg_index i
 	             JOIN pg_class c ON c.oid = i.indrelid
@@ -46,20 +67,15 @@ func (e editor) PrimaryKeys(ctx context.Context, db, schema, table string) ([]st
 	if err != nil {
 		return nil, fmt.Errorf("postgresdrv: pk columns: %w", err)
 	}
-	cols, err := scanStrings(rows)
-	if err != nil {
-		return nil, err
-	}
-	if len(cols) > 0 {
-		return cols, nil
-	}
-	return e.firstUniqueIndex(ctx, pool, ns, table)
+	return scanStrings(rows)
 }
 
-// firstUniqueIndex picks one valid unique index whose key columns are all
-// NOT NULL plain columns. Partial (indpred) and expression (indexprs)
-// indexes are excluded — they don't identify a single row unconditionally.
-func (e editor) firstUniqueIndex(ctx context.Context, pool *pgxpool.Pool, ns, table string) ([]string, error) {
+// firstUniqueIndex picks one valid unique index whose key columns are plain
+// columns. Partial (indpred) and expression (indexprs) indexes are excluded —
+// they don't identify a single row unconditionally. allowNull admits key
+// columns that may be NULL, whose rows identify themselves only where they
+// are not NULL.
+func (e editor) firstUniqueIndex(ctx context.Context, pool *pgxpool.Pool, ns, table string, allowNull bool) ([]string, error) {
 	const q = `SELECT i.relname, a.attname, a.attnotnull
 	             FROM pg_index ix
 	             JOIN pg_class i ON i.oid = ix.indexrelid
@@ -98,31 +114,39 @@ func (e editor) firstUniqueIndex(ctx context.Context, pool *pgxpool.Pool, ns, ta
 			indexes[name] = ix
 			order = append(order, name)
 		}
-		if column == nil || notNull == nil || !*notNull {
+		if column == nil {
 			ix.anyNull = true
 			continue
 		}
 		ix.cols = append(ix.cols, *column)
+		if notNull == nil || !*notNull {
+			ix.anyNull = true
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 
 	var candidates []struct {
-		name string
-		cols []string
+		name    string
+		cols    []string
+		anyNull bool
 	}
 	for _, n := range order {
 		ix := indexes[n]
-		if ix.anyNull || len(ix.cols) == 0 {
+		if (ix.anyNull && !allowNull) || len(ix.cols) == 0 {
 			continue
 		}
 		candidates = append(candidates, struct {
-			name string
-			cols []string
-		}{n, ix.cols})
+			name    string
+			cols    []string
+			anyNull bool
+		}{n, ix.cols, ix.anyNull})
 	}
 	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].anyNull != candidates[j].anyNull {
+			return !candidates[i].anyNull
+		}
 		if len(candidates[i].cols) != len(candidates[j].cols) {
 			return len(candidates[i].cols) < len(candidates[j].cols)
 		}

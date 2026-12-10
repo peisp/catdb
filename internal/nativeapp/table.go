@@ -33,6 +33,14 @@ type tableState struct {
 	table  string
 	isView bool
 
+	// dialect quotes the identifiers and literals of the statements the grid
+	// copies (INSERT / UPDATE); nil until the driver's is loaded. rowKeys is
+	// the key those statements match rows by when the table has no primary
+	// key: a unique key, even one whose columns allow NULL.
+	dialect      dbdriver.Dialect
+	rowKeys      []string
+	rowKeysAsked bool
+
 	mode *ui.Signal[int] // 0 data, 1 structure
 
 	page     *ui.Signal[int]
@@ -221,8 +229,42 @@ func (a *App) newTableTab(connID, db, schema, table string, isView bool) *worksp
 	a.activateTab(tab.id)
 	a.loadTableLayout(ts)
 	a.loadTableHistory(ts)
+	a.loadTableDialect(ts)
 	a.loadTableData(ts)
 	return tab
+}
+
+// loadTableDialect reads the connection's dialect once, for the statements
+// the grid copies; until it arrives those menu items stay out of the menus.
+func (a *App) loadTableDialect(t *tableState) {
+	if t == nil || a.deps.Metadata == nil {
+		return
+	}
+	meta, connID := a.deps.Metadata, t.connID
+	go func() {
+		dia, err := meta.Dialect(context.Background(), connID)
+		if err != nil || dia == nil {
+			return
+		}
+		a.post(func() { t.dialect = dia })
+	}()
+}
+
+// loadTableRowKeys reads the key Copy as UPDATE matches rows by when the
+// table has no primary key: the driver's unique key, NULL columns included.
+func (a *App) loadTableRowKeys(t *tableState) {
+	if t == nil || a.deps.Metadata == nil || t.table == "" {
+		return
+	}
+	meta, connID := a.deps.Metadata, t.connID
+	db, schema, table := t.db, t.schema, t.table
+	go func() {
+		keys, err := meta.RowKeys(context.Background(), connID, db, schema, table)
+		if err != nil || len(keys) == 0 {
+			return
+		}
+		a.post(func() { t.rowKeys = keys })
+	}()
 }
 
 // newCreateTableTab opens a tab that holds only a structure draft for a new
@@ -494,6 +536,10 @@ func (a *App) loadTable(t *tableState, onDone func(error)) {
 			}
 			t.filterErr.Set("")
 			t.browse.Set(&res)
+			if len(res.PrimaryKey) == 0 && !t.rowKeysAsked {
+				t.rowKeysAsked = true
+				a.loadTableRowKeys(t)
+			}
 			t.cells = map[string]*tableCell{}
 			t.picked.Clear()
 			t.block.Set(ui.ColumnRange{})
@@ -1076,31 +1122,161 @@ func (t *tableState) pickedRows() []int {
 	return rows
 }
 
-// tableRowsTSV renders rows as spreadsheet-friendly TSV: NULL stays a bare
-// NULL, and cells with tabs/newlines/quotes are quoted the CSV way.
-func tableRowsTSV(br *services.BrowseResult, rows []int, header bool) string {
-	if br == nil || len(rows) == 0 {
-		return ""
+// visibleColumns returns the data indexes of the columns shown, in the order
+// the grid shows them, and their names.
+func (t *tableState) visibleColumns() ([]int, []string) {
+	br := t.browse.Peek()
+	if br == nil {
+		return nil, nil
 	}
-	var lines []string
-	if header {
-		names := make([]string, len(br.Columns))
-		for i, c := range br.Columns {
-			names[i] = tsvCell(c.Name)
+	hidden := t.hidden.Peek()
+	seen := make(map[int]bool, len(br.Columns))
+	cols := make([]int, 0, len(br.Columns))
+	add := func(ci int) {
+		if ci < 0 || ci >= len(br.Columns) || seen[ci] || slices.Contains(hidden, "c"+strconv.Itoa(ci)) {
+			return
 		}
-		lines = append(lines, strings.Join(names, "\t"))
+		seen[ci] = true
+		cols = append(cols, ci)
 	}
-	for _, row := range rows {
-		if row < 0 || row >= len(br.Rows) {
+	for _, id := range t.layout.Peek().Order {
+		add(gridColumnIndex(id))
+	}
+	for ci := range br.Columns {
+		add(ci)
+	}
+	names := make([]string, len(cols))
+	for i, ci := range cols {
+		names[i] = br.Columns[ci].Name
+	}
+	return cols, names
+}
+
+// selectedColumns returns the data indexes of the columns the grid has
+// chosen, in the order shown: the column a header click picked, or the
+// block's columns.
+func (t *tableState) selectedColumns() []int {
+	br := t.browse.Peek()
+	if br == nil {
+		return nil
+	}
+	if id := t.colPick.Peek(); id != "" {
+		if ci := gridColumnIndex(id); ci >= 0 && ci < len(br.Columns) {
+			return []int{ci}
+		}
+		return nil
+	}
+	if t.tableEl == nil {
+		return nil
+	}
+	ids := t.tableEl.SelectedColumns()
+	cols := make([]int, 0, len(ids))
+	for _, id := range ids {
+		if ci := gridColumnIndex(id); ci >= 0 && ci < len(br.Columns) {
+			cols = append(cols, ci)
+		}
+	}
+	return cols
+}
+
+// cellValue reads a cell's value for the clipboard, with what the user typed
+// into it when it was edited, without making a cell state for one never
+// shown.
+func (t *tableState) cellValue(row, col int, v any) any {
+	if c, ok := t.cells[strconv.Itoa(row)+":"+strconv.Itoa(col)]; ok {
+		return cellValueOf(c, v)
+	}
+	return v
+}
+
+// tableColumnCells returns the names of cols and the values of rows under
+// them, reading what the user typed into cells not saved yet.
+func (t *tableState) tableColumnCells(rows, cols []int) ([]string, [][]any) {
+	br := t.browse.Peek()
+	if br == nil || len(cols) == 0 {
+		return nil, nil
+	}
+	names := make([]string, 0, len(cols))
+	for _, ci := range cols {
+		if ci < 0 || ci >= len(br.Columns) {
+			return nil, nil
+		}
+		names = append(names, br.Columns[ci].Name)
+	}
+	out := make([][]any, 0, len(rows))
+	for _, r := range rows {
+		if r < 0 || r >= len(br.Rows) {
 			continue
 		}
-		cells := make([]string, len(br.Rows[row]))
-		for i, v := range br.Rows[row] {
-			cells[i] = tsvCell(v)
+		cells := make([]any, len(cols))
+		for i, ci := range cols {
+			var v any
+			if ci < len(br.Rows[r]) {
+				v = br.Rows[r][ci]
+			}
+			cells[i] = t.cellValue(r, ci+1, v)
 		}
-		lines = append(lines, strings.Join(cells, "\t"))
+		out = append(out, cells)
 	}
-	return strings.Join(lines, "\n")
+	return names, out
+}
+
+// rowSelectionRows returns the rows a row copy takes: the row given, or the
+// rows chosen, or the one last opened.
+func (t *tableState) rowSelectionRows(row int) []int {
+	switch {
+	case row >= 0:
+		return []int{row}
+	case t.picked.Len() > 0:
+		return t.pickedRows()
+	case t.selected.Peek() >= 0:
+		return []int{t.selected.Peek()}
+	}
+	return nil
+}
+
+// rowSelectionText renders the rows a row copy takes, every column shown.
+func (t *tableState) rowSelectionText(row int, header bool) string {
+	cols, _ := t.visibleColumns()
+	names, cells := t.tableColumnCells(t.rowSelectionRows(row), cols)
+	return gridCopyText(names, cells, header)
+}
+
+// columnText renders every row of one column, reading what the user typed
+// into cells not saved yet.
+func (t *tableState) columnText(di int, header bool) string {
+	br := t.browse.Peek()
+	if br == nil || di < 0 || di >= len(br.Columns) {
+		return ""
+	}
+	rows := make([]int, len(br.Rows))
+	for i := range rows {
+		rows[i] = i
+	}
+	names, cells := t.tableColumnCells(rows, []int{di})
+	return gridCopyText(names, cells, header)
+}
+
+// selectionText is what Copy puts on the clipboard for the data grid: the
+// chosen cells, a column picked by its header, or one cell whole.
+func (t *tableState) selectionText() string { return t.selectionTextWithHeader(false) }
+
+// selectionTextWithHeader is selectionText with the columns' names first.
+func (t *tableState) selectionTextWithHeader(header bool) string {
+	br := t.browse.Peek()
+	cols := t.selectedColumns()
+	if br == nil || len(cols) == 0 {
+		return ""
+	}
+	rows := t.pickedRows()
+	if t.colPick.Peek() != "" {
+		rows = make([]int, len(br.Rows))
+		for i := range rows {
+			rows[i] = i
+		}
+	}
+	names, cells := t.tableColumnCells(rows, cols)
+	return gridCopyText(names, cells, header)
 }
 
 // tsvCell quotes values that would break a TSV grid; a string that reads
@@ -1132,27 +1308,18 @@ func copyCell(v any) string {
 	}
 }
 
-// copyTableRows puts the chosen rows (or row) on the clipboard as TSV.
+// copyTableRows puts the chosen rows (or row) on the clipboard as TSV, every
+// column shown.
 func (a *App) copyTableRows(t *tableState, row int, withHeader bool) {
 	if t == nil {
 		return
 	}
-	br := t.browse.Peek()
-	if br == nil {
-		return
-	}
-	rows := t.pickedRows()
-	if row >= 0 {
-		rows = []int{row}
-	} else if len(rows) == 0 && t.selected.Peek() >= 0 {
-		rows = []int{t.selected.Peek()}
-	}
-	text := tableRowsTSV(br, rows, withHeader)
+	text := t.rowSelectionText(row, withHeader)
 	if text == "" {
 		return
 	}
 	bridge.SetClipboardText(text)
-	a.toast(tr("table.copiedRows", "n", strconv.Itoa(len(rows))))
+	a.toast(tr("table.copiedRows", "n", strconv.Itoa(len(t.rowSelectionRows(row)))))
 }
 
 // toggleTableRowDelete marks a row for deletion, or undoes the mark.
@@ -1523,6 +1690,9 @@ func (a *App) toggleTableColumn(t *tableState, id string) {
 		hidden = slices.DeleteFunc(hidden, func(s string) bool { return s == id })
 	} else {
 		hidden = append(hidden, id)
+		if t.colPick.Peek() == id {
+			t.colPick.Set("")
+		}
 	}
 	t.hidden.Set(hidden)
 	t.gridRev.Update(func(v int) int { return v + 1 })

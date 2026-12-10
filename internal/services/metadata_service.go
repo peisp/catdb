@@ -55,12 +55,45 @@ func (s *MetadataService) resolveDriver(ctx context.Context, connID string) (dbd
 	return registry.Get(name)
 }
 
+// resolveDialect returns the dialect of the connection's driver.
 func (s *MetadataService) resolveDialect(ctx context.Context, connID string) (dbdriver.Dialect, error) {
 	d, err := s.resolveDriver(ctx, connID)
 	if err != nil {
 		return nil, err
 	}
 	return d.Dialect(), nil
+}
+
+// Dialect returns the connection's SQL dialect, which the UI uses to render
+// statements it shows, such as Copy as INSERT / UPDATE.
+func (s *MetadataService) Dialect(ctx context.Context, connID string) (dbdriver.Dialect, error) {
+	return s.resolveDialect(ctx, connID)
+}
+
+// RowKeys returns the columns the UI matches a row by in statements it shows,
+// such as Copy as UPDATE: the primary key, else a unique key. Unlike
+// GetPrimaryKey (the row-editing key), a unique key whose columns allow NULL
+// qualifies here — a NULL value identifies no row, and the caller skips that
+// row.
+func (s *MetadataService) RowKeys(ctx context.Context, connID, db, schema, table string) ([]string, error) {
+	if connID == "" || table == "" || (db == "" && schema == "") {
+		return nil, nil
+	}
+	conn, err := s.mgr.Get(connID)
+	if err != nil {
+		conn, err = s.mgr.Open(ctx, connID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	ed := conn.Editor()
+	if ed == nil {
+		return nil, nil
+	}
+	if rk, ok := ed.(dbdriver.RowKeys); ok {
+		return rk.RowKeyColumns(ctx, db, schema, table)
+	}
+	return ed.PrimaryKeys(ctx, db, schema, table)
 }
 
 // GetTableComment returns table's comment via the driver's metadata — the

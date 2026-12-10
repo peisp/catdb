@@ -88,13 +88,11 @@ func (a *App) tableViewBar(t *tableState) {
 					ui.Text(func() string { return a.deleteRowsLabel(t) }).Style(s.NoWrap(true))
 				})
 			}, func() {})
-			ui.Show(func() bool { return t.picked.Len() > 0 }, func() {
+			ui.Show(func() bool { return t.copySelectionLabel() != "" }, func() {
 				ui.Box().Style(viewBtn).Disabled(func() bool {
 					return t.browse.Get() == nil || t.applying.Get()
-				}).OnClick(func() { a.copyTableRows(t, -1, false) }).Children(func() {
-					ui.Text(func() string {
-						return tr("table.copyRowsN", "n", strconv.Itoa(t.picked.Len()))
-					}).Style(s.NoWrap(true))
+				}).OnClick(func() { a.copyTableSelection(t) }).Children(func() {
+					ui.Text(func() string { return t.copySelectionLabel() }).Style(s.NoWrap(true))
 				})
 			}, func() {})
 			ui.Box().Style(viewBtn).Disabled(func() bool {
@@ -491,6 +489,7 @@ func (a *App) tableGrid(t *tableState) {
 		Columns(t.layout).
 		SelectMany(t.picked).
 		CellSelect(t.block).
+		MenuKeepsSelection().
 		CellsStyle(ui.CellsStyle{
 			Cell:     colorSelectionSoft,
 			CellText: s.Transparent,
@@ -498,38 +497,55 @@ func (a *App) tableGrid(t *tableState) {
 			Stripe:   gridStripe,
 		}).
 		CellMenu(func(m *ui.Menu, r browseRow, col int) {
-			di := dataOf[col]
-			if di < 0 || di >= len(r.cells) {
+			di := -1
+			if col >= 0 && col < len(dataOf) {
+				di = dataOf[col]
+			}
+			a.tableMenuChoose(t, r.index, col, di)
+			if di < 0 {
+				a.tableRowMenu(t, m)
+				return
+			}
+			if di >= len(r.cells) || di >= len(br.Columns) {
 				return
 			}
 			v := r.cells[di]
 			cell := t.cellFor(r.index, di+1, v, br.Columns[di])
-			m.Item(bridge.Tr("common.copy")).OnClick(func() {
+			m.Item(bridge.Tr("common.copy")).Shortcut(ui.Cmd, ui.KeyC).OnClick(func() {
 				if text := t.selectionText(); text != "" {
 					bridge.SetClipboardText(text)
 					return
 				}
 				bridge.SetClipboardText(copyCell(cellValueOf(cell, v)))
 			})
-			m.Item(bridge.Tr("table.viewValue")).OnClick(func() {
-				a.openCellView(br.Columns[di].Name, r.index+1, cellValueOf(cell, v))
+			m.Item(bridge.Tr("table.copyRowsColumns")).OnClick(func() {
+				a.copyTableSelectionWithHeader(t)
 			})
+			if t.canCopyInsert(false) {
+				m.Item(bridge.Tr("table.copyInsert")).OnClick(func() { a.copyWithToast(t.insertSQL(false)) })
+				if t.canCopyUpdate(false) {
+					m.Item(bridge.Tr("table.copyUpdate")).OnClick(func() { a.copyWithToast(t.updateSQL(false)) })
+				}
+			}
 			m.Item(bridge.Tr("table.copyRow")).OnClick(func() { a.copyTableRows(t, r.index, false) })
 			if t.picked.Len() > 1 {
 				m.Item(tr("table.copyRowsN", "n", strconv.Itoa(t.picked.Len()))).
 					OnClick(func() { a.copyTableRows(t, -1, false) })
-				m.Item(bridge.Tr("table.copyRowsColumns")).
-					OnClick(func() { a.copyTableRows(t, -1, true) })
 			}
+			m.Separator()
+			m.Item(bridge.Tr("table.viewValue")).OnClick(func() {
+				a.openCellView(br.Columns[di].Name, r.index+1, cellValueOf(cell, v))
+			})
 			if t.deleted[r.index] || !cell.editable {
 				return
 			}
 			if t.canEdit() {
 				m.Separator()
-				m.Item(bridge.Tr("table.deleteRow")).OnClick(func() {
-					t.selected.Set(r.index)
-					a.toggleTableRowDelete(t, r.index)
-				})
+				label := bridge.Tr("table.deleteRow")
+				if t.picked.Len() > 1 {
+					label = tr("table.deleteRowsN", "n", strconv.Itoa(t.picked.Len()))
+				}
+				m.Item(label).OnClick(func() { a.tableDeleteSelectedRow(t) })
 			}
 			if !cell.null.Peek() && cell.orig != nil {
 				m.Item(bridge.Tr("table.setNull")).OnClick(func() {
@@ -577,11 +593,8 @@ func (a *App) tableGrid(t *tableState) {
 		}
 		id := "c" + strconv.Itoa(di)
 		gridHeader(cell, br.Columns[di], id, gridAlign(t.aligns.Peek(), id, br.Columns[di]), sortState, true,
-			func(id string) {
-				t.colPick.Set(id)
-				t.picked.Clear()
-				t.block.Set(ui.ColumnRange{})
-			}, func() bool { return t.colPick.Get() == id })
+			func(id string) { a.pickTableColumn(t, id) },
+			func() bool { return t.colPick.Get() == id })
 		heads = append(heads, gridHeaderCell{el: cell, sortable: true})
 	})
 	// The columns as the user arranges them, kept per table. A move resets
@@ -593,14 +606,37 @@ func (a *App) tableGrid(t *tableState) {
 		}
 	}, ui.TableLayout.Equal)
 	table.HeaderMenu(func(m *ui.Menu, col int) {
+		if col < 0 || col >= len(dataOf) {
+			a.tableHeaderBlankMenu(t, m)
+			return
+		}
 		di := dataOf[col]
-		if di < 0 || di >= len(br.Columns) {
+		if di < 0 {
+			// The row numbers: a click chooses every row, so the menu does
+			// too.
+			br := t.browse.Peek()
+			if br == nil || len(br.Rows) == 0 {
+				return
+			}
+			rows := make([]int, len(br.Rows))
+			for i := range rows {
+				rows[i] = i
+			}
+			t.picked.Replace(rows...)
+			t.block.Set(ui.ColumnRange{All: true})
+			t.colPick.Set("")
+			a.tableRowMenu(t, m)
+			return
+		}
+		if di >= len(br.Columns) {
 			return
 		}
 		id := "c" + strconv.Itoa(di)
+		a.pickTableColumn(t, id)
 		m.Item(bridge.Tr("table.copyColumnName")).OnClick(func() {
 			bridge.SetClipboardText(br.Columns[di].Name)
 		})
+		m.Item(bridge.Tr("table.copyColumnValues")).OnClick(func() { a.copyTableColumn(t, di, false) })
 		m.Separator()
 		gridHeaderAlignMenu(m, t.aligns.Peek(), id, br.Columns[di], func(name string) {
 			a.alignTableColumn(t, id, name)
@@ -616,22 +652,30 @@ func (a *App) tableGrid(t *tableState) {
 		gridSortMenu(m, id, p, desc, sortState)
 		m.Separator()
 		m.Item(bridge.Tr("table.hideColumn")).OnClick(func() { a.toggleTableColumn(t, id) })
+		if hidden := t.hidden.Peek(); len(hidden) > 0 {
+			m.Item(bridge.Tr("table.showAllColumns")).OnClick(func() { a.showAllTableColumns(t) })
+		}
+		lay := t.layout.Peek()
+		if len(t.aligns.Peek()) > 0 || len(lay.Order) > 0 || len(lay.Widths) > 0 {
+			m.Item(bridge.Tr("table.resetColumns")).OnClick(func() { a.resetTableLayout(t) })
+		}
 	})
 }
 
 // cellValueOf shows the pending text when a cell was edited, so copying a
-// dirty cell copies what the user sees.
+// dirty cell copies what the user typed; the values the grid only shows cut
+// short stay whole for the clipboard and the viewer.
 func cellValueOf(cell *tableCell, v any) any {
+	if cell == nil {
+		return v
+	}
 	if cell.null.Peek() {
 		return nil
 	}
 	if cell.editable && cell.text.Peek() != cell.origText {
 		return cell.text.Peek()
 	}
-	if v == nil {
-		return nil
-	}
-	return displayCell(v)
+	return v
 }
 
 func (a *App) tableFooter(t *tableState) {
@@ -881,65 +925,130 @@ func fkReference(fk dbdriver.ForeignKeyInfo) string {
 	return fmt.Sprintf("%s(%s)", table, strings.Join(fk.ReferencedColumns, ", "))
 }
 
-// selectionText is what Copy puts on the clipboard for the data grid: the
-// cells of the block chosen as TSV, or one cell's pending value whole.
-func (t *tableState) selectionText() string {
-	br := t.browse.Peek()
-	if br == nil || t.tableEl == nil {
+// pickTableColumn highlights a column as a click on its header does, and
+// takes the highlight from the rows and cells chosen.
+func (a *App) pickTableColumn(t *tableState, id string) {
+	if t == nil {
+		return
+	}
+	t.picked.Clear()
+	t.block.Set(ui.ColumnRange{})
+	t.colPick.Set(id)
+}
+
+// copySelectionLabel names what the Data grid's Copy button takes, empty
+// when nothing is chosen: the picked column, the rows chosen, or the block
+// of cells.
+func (t *tableState) copySelectionLabel() string {
+	if t == nil {
 		return ""
 	}
-	if id := t.colPick.Peek(); id != "" {
-		ci := gridColumnIndex(id)
-		if ci < 0 || ci >= len(br.Columns) {
-			return ""
-		}
-		lines := make([]string, 0, len(br.Rows))
-		for r := range br.Rows {
-			if ci >= len(br.Rows[r]) {
-				lines = append(lines, "")
-				continue
-			}
-			v := br.Rows[r][ci]
-			lines = append(lines, tsvCell(cellValueOf(t.cellFor(r, ci+1, v, br.Columns[ci]), v)))
-		}
-		return strings.Join(lines, "\n")
+	if t.colPick.Get() != "" {
+		return bridge.Tr("table.copyColumn")
 	}
-	cols := t.tableEl.SelectedColumns()
-	rows := t.pickedRows()
-	if len(cols) == 0 || len(rows) == 0 {
+	n := t.picked.Len()
+	if n == 0 {
 		return ""
 	}
-	indexes := make([]int, 0, len(cols))
-	for _, id := range cols {
-		if n := gridColumnIndex(id); n >= 0 && n < len(br.Columns) {
-			indexes = append(indexes, n)
+	if t.block.Get().All {
+		return tr("table.copyRowsN", "n", strconv.Itoa(n))
+	}
+	return bridge.Tr("table.copySelection")
+}
+
+// copyTableSelection puts what the grid has chosen on the clipboard, as
+// Copy (Cmd+C) does.
+func (a *App) copyTableSelection(t *tableState) {
+	if t == nil {
+		return
+	}
+	a.copyWithToast(t.selectionText())
+}
+
+// copyTableSelectionWithHeader is copyTableSelection with the columns' names
+// first.
+func (a *App) copyTableSelectionWithHeader(t *tableState) {
+	if t == nil {
+		return
+	}
+	a.copyWithToast(t.selectionTextWithHeader(true))
+}
+
+// copyWithToast puts text on the clipboard and says it copied.
+func (a *App) copyWithToast(text string) {
+	if text == "" {
+		return
+	}
+	bridge.SetClipboardText(text)
+	a.toast(bridge.Tr("table.copied"))
+}
+
+// copyTableColumn puts every row of a column on the clipboard, with its name
+// first when header is set.
+func (a *App) copyTableColumn(t *tableState, di int, header bool) {
+	if t == nil {
+		return
+	}
+	a.copyWithToast(t.columnText(di, header))
+}
+
+// tableRowMenu fills the menu of a right-click on the row numbers or the
+// whole rows chosen: the rows as TSV, with or without their names, and their
+// deletion.
+func (a *App) tableRowMenu(t *tableState, m *ui.Menu) {
+	n := t.picked.Len()
+	if n == 0 {
+		return
+	}
+	label := bridge.Tr("table.copyRow")
+	if n > 1 {
+		label = tr("table.copyRowsN", "n", strconv.Itoa(n))
+	}
+	m.Item(label).OnClick(func() { a.copyTableRows(t, -1, false) })
+	m.Item(bridge.Tr("table.copyRowsColumns")).OnClick(func() { a.copyTableRows(t, -1, true) })
+	if t.canCopyInsert(true) {
+		m.Item(bridge.Tr("table.copyInsert")).OnClick(func() { a.copyWithToast(t.insertSQL(true)) })
+		if t.canCopyUpdate(true) {
+			m.Item(bridge.Tr("table.copyUpdate")).OnClick(func() { a.copyWithToast(t.updateSQL(true)) })
 		}
 	}
-	if len(indexes) == 0 {
-		return ""
+	if !t.canEdit() {
+		return
 	}
-	if len(indexes) == 1 && len(rows) == 1 {
-		r := rows[0]
-		if r < 0 || r >= len(br.Rows) || indexes[0] >= len(br.Rows[r]) {
-			return ""
-		}
-		return copyCell(cellValueOf(t.cellFor(r, indexes[0]+1, br.Rows[r][indexes[0]], br.Columns[indexes[0]]), br.Rows[r][indexes[0]]))
+	m.Separator()
+	m.Item(a.deleteRowsLabel(t)).OnClick(func() { a.tableDeleteSelectedRow(t) })
+}
+
+// tableHeaderBlankMenu fills the menu of a right-click past the columns:
+// the column layout commands the view bar's Columns menu holds too.
+func (a *App) tableHeaderBlankMenu(t *tableState, m *ui.Menu) {
+	hidden := t.hidden.Peek()
+	lay := t.layout.Peek()
+	if len(hidden) > 0 {
+		m.Item(bridge.Tr("table.showAllColumns")).OnClick(func() { a.showAllTableColumns(t) })
 	}
-	var lines []string
-	for _, r := range rows {
-		if r < 0 || r >= len(br.Rows) {
-			continue
-		}
-		cells := make([]string, 0, len(indexes))
-		for _, ci := range indexes {
-			if ci >= len(br.Rows[r]) {
-				cells = append(cells, "")
-				continue
-			}
-			v := br.Rows[r][ci]
-			cells = append(cells, tsvCell(cellValueOf(t.cellFor(r, ci+1, v, br.Columns[ci]), v)))
-		}
-		lines = append(lines, strings.Join(cells, "\t"))
+	if len(hidden) > 0 || len(t.aligns.Peek()) > 0 || len(lay.Order) > 0 || len(lay.Widths) > 0 {
+		m.Item(bridge.Tr("table.resetColumns")).OnClick(func() { a.resetTableLayout(t) })
 	}
-	return strings.Join(lines, "\n")
+}
+
+// tableMenuChoose chooses the cell or row a right-click opened the menu on,
+// unless it is already in the block chosen, as Finder leaves a selection.
+func (a *App) tableMenuChoose(t *tableState, row, col, di int) {
+	if t == nil || t.tableEl == nil {
+		return
+	}
+	if t.tableEl.CellSelected(row, col) {
+		return
+	}
+	t.picked.Replace(row)
+	t.selected.Set(row)
+	if di < 0 {
+		t.block.Set(ui.ColumnRange{All: true})
+		t.colPick.Set("")
+		return
+	}
+	id := "c" + strconv.Itoa(di)
+	t.block.Set(ui.ColumnRange{Cursor: id, Anchor: id})
+	t.colPick.Set("")
 }

@@ -215,6 +215,16 @@ type Dialect interface {
 	// database (MySQL `name`, Postgres "name", SQL Server [name], …).
 	QuoteIdentifier(name string) string
 
+	// QuoteString renders s as a string literal in this database's rules: a
+	// single quote doubled, and a backslash escaped where the database reads
+	// one (MySQL). The UI uses it for statements it shows, such as Copy as
+	// INSERT; values bound to a statement never go through it.
+	QuoteString(s string) string
+
+	// QuoteBytes renders b as a binary literal in this database's rules
+	// (X'…' for MySQL and SQLite, '\x…' for Postgres).
+	QuoteBytes(b []byte) string
+
 	// DefaultNamespaceSQL returns the statement that makes name the session's
 	// default namespace, so unqualified identifiers in subsequent statements
 	// resolve against it — the database for MySQL ("USE `x`"), the schema for
@@ -288,6 +298,16 @@ type Editor interface {
 	BuildInsert(db, schema, table string, row map[string]any) (sql string, args []any, err error)
 	BuildUpdate(db, schema, table string, pk, changes map[string]any) (sql string, args []any, err error)
 	BuildDelete(db, schema, table string, pk map[string]any) (sql string, args []any, err error)
+}
+
+// RowKeys is an OPTIONAL Editor extension: the columns that identify a row
+// for statements the UI shows rather than runs, as Copy as UPDATE. It gives
+// the primary key, else a unique key — including one whose columns allow
+// NULL, where a NULL key value identifies no row and the caller skips it. It
+// never gives partial or expression indexes, which do not identify a row
+// unconditionally.
+type RowKeys interface {
+	RowKeyColumns(ctx context.Context, db, schema, table string) ([]string, error)
 }
 
 // Tx is an open transaction. It is also a Querier so the same Exec/Query

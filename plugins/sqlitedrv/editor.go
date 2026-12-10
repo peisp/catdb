@@ -19,6 +19,16 @@ type editor struct {
 }
 
 func (e editor) PrimaryKeys(ctx context.Context, db, schema, table string) ([]string, error) {
+	return e.keyColumns(ctx, db, schema, table, false)
+}
+
+// RowKeyColumns is PrimaryKeys for statements the UI shows: a unique key
+// whose columns allow NULL identifies a row where they are not NULL.
+func (e editor) RowKeyColumns(ctx context.Context, db, schema, table string) ([]string, error) {
+	return e.keyColumns(ctx, db, schema, table, true)
+}
+
+func (e editor) keyColumns(ctx context.Context, db, schema, table string, allowNull bool) ([]string, error) {
 	d := resolveDB(db, schema)
 	if table == "" {
 		return nil, fmt.Errorf("sqlitedrv: PrimaryKeys requires a table")
@@ -31,13 +41,15 @@ func (e editor) PrimaryKeys(ctx context.Context, db, schema, table string) ([]st
 	if len(cols) > 0 {
 		return cols, nil
 	}
-	return e.firstUniqueIndex(ctx, d, table)
+	return e.firstUniqueIndex(ctx, d, table, allowNull)
 }
 
-// firstUniqueIndex picks one full (non-partial) unique index whose columns are
-// all NOT NULL, preferring the fewest columns, name as tiebreak. Returns
-// (nil, nil) when none qualifies — the read-only signal.
-func (e editor) firstUniqueIndex(ctx context.Context, d, table string) ([]string, error) {
+// firstUniqueIndex picks one full (non-partial) unique index, preferring one
+// whose columns are all NOT NULL, then the fewest columns, then the name.
+// allowNull admits key columns that may be NULL, whose rows identify
+// themselves only where they are not NULL. Returns (nil, nil) when none
+// qualifies — the read-only signal.
+func (e editor) firstUniqueIndex(ctx context.Context, d, table string, allowNull bool) ([]string, error) {
 	notNull := map[string]bool{}
 	const colQ = `SELECT name, "notnull" FROM pragma_table_info(?, ?)`
 	rows, err := e.db.QueryContext(ctx, colQ, table, d)
@@ -81,8 +93,9 @@ func (e editor) firstUniqueIndex(ctx context.Context, d, table string) ([]string
 
 	m := metadata{db: e.db}
 	type candidate struct {
-		name string
-		cols []string
+		name    string
+		cols    []string
+		anyNull bool
 	}
 	var candidates []candidate
 	for _, n := range names {
@@ -92,18 +105,25 @@ func (e editor) firstUniqueIndex(ctx context.Context, d, table string) ([]string
 		}
 		usable := len(ixCols) > 0
 		cols := make([]string, 0, len(ixCols))
+		anyNull := false
 		for _, c := range ixCols {
-			if c.Name == "" || !notNull[c.Name] {
+			if c.Name == "" {
 				usable = false
 				break
 			}
+			if !notNull[c.Name] {
+				anyNull = true
+			}
 			cols = append(cols, c.Name)
 		}
-		if usable {
-			candidates = append(candidates, candidate{name: n, cols: cols})
+		if usable && (!anyNull || allowNull) {
+			candidates = append(candidates, candidate{name: n, cols: cols, anyNull: anyNull})
 		}
 	}
 	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].anyNull != candidates[j].anyNull {
+			return !candidates[i].anyNull
+		}
 		if len(candidates[i].cols) != len(candidates[j].cols) {
 			return len(candidates[i].cols) < len(candidates[j].cols)
 		}

@@ -312,3 +312,13 @@ func TestRenameTableSQL(t *testing.T) {
 		t.Errorf("RenameTableSQL = %q, want %q", got, want)
 	}
 }
+
+func TestQuoteLiterals(t *testing.T) {
+	d := dialect{}
+	if got, want := d.QuoteString("a'b\\c"), `'a''b\c'`; got != want {
+		t.Errorf("QuoteString = %q, want %q", got, want)
+	}
+	if got, want := d.QuoteBytes([]byte{0xde, 0xad}), `'\xdead'`; got != want {
+		t.Errorf("QuoteBytes = %q, want %q", got, want)
+	}
+}
