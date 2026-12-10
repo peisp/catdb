@@ -40,7 +40,7 @@ type metadataService interface {
 	ListTables(ctx context.Context, connID, db, schema string) ([]dbdriver.TableInfo, error)
 	ListColumns(ctx context.Context, connID, db, schema, table string) ([]dbdriver.ColumnMeta, error)
 	ListViews(ctx context.Context, connID, db, schema string) ([]dbdriver.ViewInfo, error)
-	BrowseTable(ctx context.Context, connID, db, schema, table, orderBy, orderDir string, limit, offset int, whereClause, orderByClause string) (services.BrowseResult, error)
+	BrowseTable(ctx context.Context, connID, db, schema, table string, opts services.BrowseOptions) (services.BrowseResult, error)
 	CountTableRows(ctx context.Context, connID, db, schema, table, whereClause string) (int64, error)
 	GetTableSummary(ctx context.Context, connID, db, schema, table string) (services.TableSummary, error)
 	GetCreateTable(ctx context.Context, connID, db, schema, table string) (string, error)
@@ -160,6 +160,10 @@ type settingsService interface {
 	SetLocale(ctx context.Context, locale string) error
 	GetWorkspace(ctx context.Context) (string, error)
 	SetWorkspace(ctx context.Context, raw string) error
+	ColumnLayout(ctx context.Context, key string) (string, error)
+	SetColumnLayout(ctx context.Context, key, layout string) error
+	FilterHistory(ctx context.Context, key string) (string, error)
+	SetFilterHistory(ctx context.Context, key, raw string) error
 }
 
 func equalSlices[T any](a, b []T) bool { return reflect.DeepEqual(a, b) }

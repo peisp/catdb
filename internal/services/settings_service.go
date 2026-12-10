@@ -11,6 +11,12 @@ const (
 	settingsKeyLocale    = "ui.locale"
 	settingsKeyTheme     = "ui.theme"
 	settingsKeyWorkspace = "ui.workspace"
+	// settingsKeyColumnLayoutPrefix names the saved column layout of a table,
+	// by its key: ui.layout.<key>.
+	settingsKeyColumnLayoutPrefix = "ui.layout."
+	// settingsKeyFilterHistoryPrefix names the recent WHERE / ORDER BY pairs
+	// of a table, by its key: ui.filters.<key>.
+	settingsKeyFilterHistoryPrefix = "ui.filters."
 )
 
 // themeSystem is the default theme preference: follow the OS appearance.
@@ -87,4 +93,27 @@ func (s *SettingsService) GetWorkspace(ctx context.Context) (string, error) {
 // SetWorkspace persists the open-query-tabs snapshot (JSON).
 func (s *SettingsService) SetWorkspace(ctx context.Context, raw string) error {
 	return s.store.SetSetting(ctx, settingsKeyWorkspace, raw)
+}
+
+// ColumnLayout returns the column layout (JSON) saved for the table key
+// names, "" for a table never arranged.
+func (s *SettingsService) ColumnLayout(ctx context.Context, key string) (string, error) {
+	return s.store.GetSetting(ctx, settingsKeyColumnLayoutPrefix+key)
+}
+
+// SetColumnLayout saves the column layout (JSON) of the table key names.
+func (s *SettingsService) SetColumnLayout(ctx context.Context, key, layout string) error {
+	return s.store.SetSetting(ctx, settingsKeyColumnLayoutPrefix+key, layout)
+}
+
+// FilterHistory returns the recent WHERE / ORDER BY pairs (JSON) of the table
+// key names, "" for a table never filtered.
+func (s *SettingsService) FilterHistory(ctx context.Context, key string) (string, error) {
+	return s.store.GetSetting(ctx, settingsKeyFilterHistoryPrefix+key)
+}
+
+// SetFilterHistory saves the recent WHERE / ORDER BY pairs (JSON) of the
+// table key names; "" forgets them.
+func (s *SettingsService) SetFilterHistory(ctx context.Context, key, raw string) error {
+	return s.store.SetSetting(ctx, settingsKeyFilterHistoryPrefix+key, raw)
 }

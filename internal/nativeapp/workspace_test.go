@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -446,5 +447,196 @@ func TestWorkspaceRestoreSkipsMissingConnection(t *testing.T) {
 	tt.Frame()
 	if got := len(a.tabs.Peek()); got != 0 {
 		t.Fatalf("restored %d tabs for a missing connection", got)
+	}
+}
+
+func TestResultGridSelectionCopy(t *testing.T) {
+	a := liveApp(t)
+	tab := a.newQueryTab("1", "SELECT id, name FROM t", "Query 1", "", "", "", "")
+	a.applyRunResult(tab, services.QueryRunResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", LogicalType: dbdriver.TypeInt},
+			{Name: "name", LogicalType: dbdriver.TypeString},
+		},
+		Rows:      [][]any{{int64(1), "Ada"}, {int64(2), nil}},
+		RowsTotal: 2, Done: true, IsResultSet: true,
+	})
+	tab.status.Set(int(queryDone))
+	tt := ui.NewTester(a.view, 1200, 760)
+	tt.Frame()
+
+	// A click chooses its row and its column, and Copy takes the cell.
+	r, ok := tt.Find("Ada")
+	if !ok {
+		t.Fatal("no Ada cell")
+	}
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	tt.Frame()
+	if got := tab.picked.PeekKeys(); len(got) != 1 || got[0] != 0 {
+		t.Fatalf("picked = %v", got)
+	}
+	if got := tab.resultSelectionText(); got != "Ada" {
+		t.Fatalf("cell copy = %q", got)
+	}
+
+	// A block of cells copies as TSV, every row it spans.
+	tab.resultTable.SelectColumns("c0", "c1")
+	tt.Frame()
+	if got := tab.resultSelectionText(); got != "1\tAda\n2\tNULL" {
+		t.Fatalf("block copy = %q", got)
+	}
+}
+
+func TestResultGridHeaderSelectsTheColumn(t *testing.T) {
+	a := liveApp(t)
+	tab := a.newQueryTab("1", "SELECT id, name FROM t", "Query 1", "", "", "", "")
+	a.applyRunResult(tab, services.QueryRunResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", LogicalType: dbdriver.TypeInt},
+			{Name: "name", LogicalType: dbdriver.TypeString},
+		},
+		Rows:      [][]any{{int64(3), "Zoe"}, {int64(1), "Ada"}, {int64(2), "Bob"}},
+		RowsTotal: 3, Done: true, IsResultSet: true,
+	})
+	tab.status.Set(int(queryDone))
+	tt := ui.NewTester(a.view, 1200, 760)
+	tt.Frame()
+
+	if err := tt.Click("name"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := tab.colPick.Peek(); got != "c1" {
+		t.Fatalf("chosen column = %q, want c1", got)
+	}
+	if got := tab.picked.Len(); got != 0 {
+		t.Fatalf("the click chose %d rows, want none", got)
+	}
+	if so := tab.sort.Peek(); so.Column != "" {
+		t.Fatalf("the header sorted: %+v", so)
+	}
+	if got, want := tab.resultSelectionText(), "Zoe\nAda\nBob"; got != want {
+		t.Fatalf("column copy = %q, want %q", got, want)
+	}
+}
+
+func TestResultGridSortArrows(t *testing.T) {
+	a := liveApp(t)
+	tab := a.newQueryTab("1", "SELECT id, name FROM t", "Query 1", "", "", "", "")
+	a.applyRunResult(tab, services.QueryRunResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", NativeType: "BIGINT", LogicalType: dbdriver.TypeInt},
+			{Name: "name", NativeType: "VARCHAR(80)", LogicalType: dbdriver.TypeString},
+		},
+		Rows:      [][]any{{int64(3), "Zoe"}, {int64(1), "Ada"}, {int64(2), "Bob"}},
+		RowsTotal: 3, Done: true, IsResultSet: true,
+	})
+	tab.status.Set(int(queryDone))
+	tt := ui.NewTester(a.view, 1200, 760)
+	tt.Frame()
+	if !tt.HasText("VARCHAR(80)") {
+		t.Fatalf("the header shows no type: %q", tt.Texts())
+	}
+
+	if err := tt.Click(tr("table.sortAscBy", "column", "name")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if so := tab.sort.Peek(); so.Column != "c1" || so.Descending {
+		t.Fatalf("ascending sort = %+v", so)
+	}
+	ada, _ := tt.Find("Ada")
+	bob, _ := tt.Find("Bob")
+	if !(ada.Y < bob.Y) {
+		t.Fatalf("not ascending: Ada %v, Bob %v", ada.Y, bob.Y)
+	}
+
+	if err := tt.Click(tr("table.sortDescBy", "column", "name")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if so := tab.sort.Peek(); so.Column != "c1" || !so.Descending {
+		t.Fatalf("descending sort = %+v", so)
+	}
+	ada, _ = tt.Find("Ada")
+	bob, _ = tt.Find("Bob")
+	if !(bob.Y < ada.Y) {
+		t.Fatalf("not descending: Bob %v, Ada %v", bob.Y, ada.Y)
+	}
+	if !tt.HasText(bridge.Tr("workspace.sortedLocally")) {
+		t.Fatalf("no local-sort note: %q", tt.Texts())
+	}
+
+	// The arrow of the order chosen again clears the sort.
+	if err := tt.Click(bridge.Tr("table.clearSort")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if so := tab.sort.Peek(); so.Column != "" {
+		t.Fatalf("the sort did not clear: %+v", so)
+	}
+}
+
+func TestResultGridColumnAlignment(t *testing.T) {
+	a := liveApp(t)
+	tab := a.newQueryTab("1", "SELECT id, name FROM t", "Query 1", "", "", "", "")
+	a.applyRunResult(tab, services.QueryRunResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", LogicalType: dbdriver.TypeInt},
+			{Name: "name", LogicalType: dbdriver.TypeString},
+		},
+		Rows:      [][]any{{int64(1), "Ada"}},
+		RowsTotal: 1, Done: true, IsResultSet: true,
+	})
+	tab.status.Set(int(queryDone))
+	tt := ui.NewTester(a.view, 1200, 760)
+	tt.Frame()
+
+	if err := tt.RightClick("name"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem(bridge.Tr("table.align"), bridge.Tr("table.alignEnd")); err != nil {
+		t.Fatal(err)
+	}
+	if got := tab.aligns.Peek()["c1"]; got != s.End {
+		t.Fatalf("alignment = %v, want end", got)
+	}
+	tt.Frame()
+	if !tt.HasText("Ada") {
+		t.Fatalf("the grid went away: %q", tt.Texts())
+	}
+}
+
+func TestResultGridOpensTheFullValue(t *testing.T) {
+	a := liveApp(t)
+	tab := a.newQueryTab("1", "SELECT id, note FROM t", "Query 1", "", "", "", "")
+	long := "first line\nsecond line with much more text than the column shows"
+	a.applyRunResult(tab, services.QueryRunResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", LogicalType: dbdriver.TypeInt},
+			{Name: "note", LogicalType: dbdriver.TypeString},
+		},
+		Rows:      [][]any{{int64(1), long}},
+		RowsTotal: 1, Done: true, IsResultSet: true,
+	})
+	tab.status.Set(int(queryDone))
+	tt := ui.NewTester(a.view, 1200, 760)
+	tt.Frame()
+
+	rect, ok := tt.Find("first line…")
+	if !ok {
+		t.Fatalf("no clipped cell text: %q", tt.Texts())
+	}
+	// A real double click: a click chooses the cell, the second one opens it.
+	tt.ClickCount(rect.Center(), 1)
+	tt.ClickCount(rect.Center(), 2)
+	tt.Frame()
+
+	req := a.cellView.Peek()
+	if req == nil {
+		t.Fatal("no value viewer opened")
+	}
+	if req.Column != "note" || req.Row != 1 || req.Value != long {
+		t.Fatalf("viewer = %+v", req)
 	}
 }

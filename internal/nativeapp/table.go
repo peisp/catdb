@@ -2,13 +2,17 @@ package nativeapp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"catdb/bridge"
@@ -36,6 +40,14 @@ type tableState struct {
 	sizeName *ui.Signal[string]
 	where    *ui.Signal[string]
 	orderBy  *ui.Signal[string]
+	// filterErr is what the last filter apply failed on, shown under the
+	// filter bar while the rows stay; history keeps the table's recent
+	// WHERE / ORDER BY pairs, newest first.
+	filterErr *ui.Signal[string]
+	history   *ui.Signal[[]tableFilterEntry]
+	// The WHERE and ORDER BY inputs' completions.
+	whereSuggest *sqlSuggestState
+	orderSuggest *sqlSuggestState
 
 	browse   *ui.Signal[*services.BrowseResult]
 	loading  *ui.Signal[bool]
@@ -44,6 +56,26 @@ type tableState struct {
 	counting *ui.Signal[bool]
 	selected *ui.Signal[int]
 	picked   *ui.Set[int]
+	// block is the block of the grid chosen (ui.CellSelect); tableEl is the
+	// grid made last, for its chosen columns.
+	block   *ui.Signal[ui.ColumnRange]
+	tableEl *ui.TableElement[browseRow, int]
+	// sort orders the query (SELECT … ORDER BY), which a click on a column's
+	// header asks for, in priority order; appliedSort is the order the query
+	// shows.
+	sort        *ui.Signal[[]ui.SortOrder]
+	appliedSort []ui.SortOrder
+	// layout keeps the columns as the user arranged them: their order and
+	// widths; hidden names the columns the user hid, and aligns those the
+	// user placed themselves. All are saved per table in the settings.
+	// colPick names the column whose header was clicked, highlighted apart
+	// from the cells CellSelect chooses.
+	layout      *ui.Signal[ui.TableLayout]
+	hidden      *ui.Signal[[]string]
+	aligns      *ui.Signal[map[string]s.Alignment]
+	colPick     *ui.Signal[string]
+	layoutKey   string
+	savedLayout gridLayout
 
 	gridRev    *ui.Signal[int]
 	pendingRev *ui.Signal[int]
@@ -117,6 +149,10 @@ func newTableState(connID, db, schema, table string, isView bool) *tableState {
 		sizeName:      ui.NewSignal("200"),
 		where:         ui.NewSignal(""),
 		orderBy:       ui.NewSignal(""),
+		filterErr:     ui.NewSignal(""),
+		history:       ui.NewSignalFunc[[]tableFilterEntry](nil, equalFilterHistory),
+		whereSuggest:  newSQLSuggestState(),
+		orderSuggest:  newSQLSuggestState(),
 		browse:        ui.NewSignal[*services.BrowseResult](nil),
 		loading:       ui.NewSignal(false),
 		err:           ui.NewSignal(""),
@@ -124,6 +160,12 @@ func newTableState(connID, db, schema, table string, isView bool) *tableState {
 		counting:      ui.NewSignal(false),
 		selected:      ui.NewSignal(-1),
 		picked:        ui.NewSet[int](),
+		block:         ui.NewSignal(ui.ColumnRange{}),
+		sort:          ui.NewSignalFunc[[]ui.SortOrder](nil, equalSortOrders),
+		layout:        ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
+		hidden:        ui.NewSignalFunc[[]string](nil, equalSlices[string]),
+		aligns:        ui.NewSignalFunc[map[string]s.Alignment](nil, equalAligns),
+		colPick:       ui.NewSignal(""),
 		gridRev:       ui.NewSignal(0),
 		pendingRev:    ui.NewSignal(0),
 		editKey:       ui.NewSignal(""),
@@ -174,8 +216,11 @@ func (a *App) newTableTab(connID, db, schema, table string, isView bool) *worksp
 	}
 	tab.table = ts
 	ts.tab = tab
+	ts.layoutKey = strings.Join([]string{connID, db, schema, table}, "\x1f")
 	a.tabs.Set(append(append([]*workspaceTab(nil), a.tabs.Peek()...), tab))
 	a.activateTab(tab.id)
+	a.loadTableLayout(ts)
+	a.loadTableHistory(ts)
 	a.loadTableData(ts)
 	return tab
 }
@@ -409,6 +454,13 @@ func (a *App) reloadTableScope(db, schema string) {
 // --- data browsing -----------------------------------------------------------
 
 func (a *App) loadTableData(t *tableState) {
+	a.loadTable(t, nil)
+}
+
+// loadTable reads a page. When onDone is set, the rows shown stay on failure
+// and the error goes to it, as the filter bar does, so a bad WHERE does not
+// replace the table; otherwise the grid shows the error itself.
+func (a *App) loadTable(t *tableState, onDone func(error)) {
 	if t == nil || a.deps.Metadata == nil || t.loading.Peek() {
 		return
 	}
@@ -419,20 +471,33 @@ func (a *App) loadTableData(t *tableState) {
 	if size == tableAllRows {
 		limit, offset = tableAllRows, 0
 	}
-	where, order := t.where.Peek(), t.orderBy.Peek()
+	opts := services.BrowseOptions{
+		Limit:   limit,
+		Offset:  offset,
+		Where:   t.where.Peek(),
+		OrderBy: t.orderBy.Peek(),
+		Sorts:   t.sortColumns(t.appliedSort),
+	}
 	connID, db, schema, table := t.connID, t.db, t.schema, t.table
 	meta := a.deps.Metadata
 	go func() {
-		res, err := meta.BrowseTable(context.Background(), connID, db, schema, table, "", "", limit, offset, where, order)
+		res, err := meta.BrowseTable(context.Background(), connID, db, schema, table, opts)
 		a.post(func() {
 			t.loading.Set(false)
 			if err != nil {
+				if onDone != nil {
+					onDone(err)
+					return
+				}
 				t.err.Set(err.Error())
 				return
 			}
+			t.filterErr.Set("")
 			t.browse.Set(&res)
 			t.cells = map[string]*tableCell{}
 			t.picked.Clear()
+			t.block.Set(ui.ColumnRange{})
+			t.colPick.Set("")
 			t.cellsRev.Update(func(v int) int { return v + 1 })
 			t.pendingRev.Update(func(v int) int { return v + 1 })
 			t.gridRev.Update(func(v int) int { return v + 1 })
@@ -443,6 +508,9 @@ func (a *App) loadTableData(t *tableState) {
 				t.selected.Set(-1)
 			}
 			t.picked.Clear()
+			if onDone != nil {
+				onDone(nil)
+			}
 		})
 	}()
 }
@@ -463,22 +531,58 @@ func (a *App) tableNextPage(t *tableState) {
 	a.loadTableData(t)
 }
 
+// tableApplyFilter runs the WHERE / ORDER BY typed. A failed apply keeps the
+// rows shown, puts the error under the bar and restores the page and sort, so
+// the query can be corrected in place.
 func (a *App) tableApplyFilter(t *tableState) {
-	if t == nil || t.pendingCount() > 0 {
+	if t == nil || t.pendingCount() > 0 || t.loading.Peek() {
 		return
 	}
+	where, order := cleanSQLFragment(t.where.Peek()), cleanSQLFragment(t.orderBy.Peek())
+	t.where.Set(where)
+	t.orderBy.Set(order)
+	prevPage := t.page.Peek()
+	prevSort := slices.Clone(t.sort.Peek())
+	prevApplied := slices.Clone(t.appliedSort)
+	// The ORDER BY typed orders the query now; the headers' sort gives way.
+	if order != "" {
+		t.setTableSorts(nil)
+	}
+	t.filterErr.Set("")
 	t.page.Set(1)
-	a.loadTableData(t)
+	a.loadTable(t, func(err error) {
+		if err != nil {
+			t.filterErr.Set(err.Error())
+			t.page.Set(prevPage)
+			t.sort.Set(prevSort)
+			t.appliedSort = prevApplied
+			return
+		}
+		a.rememberTableFilter(t, where, order)
+	})
 }
 
+// tableClearFilter drops the WHERE / ORDER BY typed and the headers' sort.
 func (a *App) tableClearFilter(t *tableState) {
-	if t == nil || t.pendingCount() > 0 {
+	if t == nil || t.pendingCount() > 0 || t.loading.Peek() {
 		return
 	}
 	t.where.Set("")
 	t.orderBy.Set("")
+	t.filterErr.Set("")
+	t.setTableSorts(nil)
 	t.page.Set(1)
 	a.loadTableData(t)
+}
+
+// cleanSQLFragment trims a WHERE / ORDER BY snippet and the semicolon a
+// statement habit leaves at its end.
+func cleanSQLFragment(s string) string {
+	s = strings.TrimSpace(s)
+	for strings.HasSuffix(s, ";") {
+		s = strings.TrimSpace(strings.TrimSuffix(s, ";"))
+	}
+	return s
 }
 
 // tableSizeChanged applies the page-size select.
@@ -967,7 +1071,7 @@ func (a *App) tableDeleteSelectedRow(t *tableState) {
 
 // pickedRows returns the chosen rows in display order.
 func (t *tableState) pickedRows() []int {
-	rows := t.picked.PeekKeys()
+	rows := t.picked.Keys()
 	sort.Ints(rows)
 	return rows
 }
@@ -1098,4 +1202,339 @@ func (a *App) deleteRowsLabel(t *tableState) string {
 		return tr("table.undoDeleteN", "n", strconv.Itoa(len(rows)))
 	}
 	return tr("table.deleteRowsN", "n", strconv.Itoa(len(rows)))
+}
+
+// sortColumns maps the headers' sorts to the columns of the table, in
+// priority order.
+func (t *tableState) sortColumns(sorts []ui.SortOrder) []services.BrowseSort {
+	br := t.browse.Peek()
+	out := make([]services.BrowseSort, 0, len(sorts))
+	for _, so := range sorts {
+		ci := gridColumnIndex(so.Column)
+		if br == nil || ci < 0 || ci >= len(br.Columns) {
+			continue
+		}
+		out = append(out, services.BrowseSort{Column: br.Columns[ci].Name, Desc: so.Descending})
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// setTableSorts replaces the headers' sort without loading, for the callers
+// that load next.
+func (t *tableState) setTableSorts(sorts []ui.SortOrder) {
+	t.appliedSort = slices.Clone(sorts)
+	t.sort.Set(slices.Clone(sorts))
+}
+
+// tableChooseSort orders the rows by a column, as a click on one of its
+// header's arrows does: a plain click orders by it alone, Shift-click adds
+// it to the sort, and a click on the arrow of the order the rows already
+// have clears the sort.
+func (a *App) tableChooseSort(t *tableState, id string, desc, add bool) {
+	if t == nil {
+		return
+	}
+	sorts := t.sort.Peek()
+	idx := slices.IndexFunc(sorts, func(so ui.SortOrder) bool { return so.Column == id })
+	if add {
+		switch {
+		case idx < 0:
+			a.tableSetAndLoad(t, sorts, append(slices.Clone(sorts), ui.SortOrder{Column: id, Descending: desc}))
+		case sorts[idx].Descending == desc:
+			a.tableSetAndLoad(t, sorts, slices.Delete(slices.Clone(sorts), idx, idx+1))
+		default:
+			next := slices.Clone(sorts)
+			next[idx].Descending = desc
+			a.tableSetAndLoad(t, sorts, next)
+		}
+		return
+	}
+	if idx >= 0 && sorts[idx].Descending == desc {
+		a.tableSetAndLoad(t, sorts, nil)
+		return
+	}
+	a.tableSetAndLoad(t, sorts, []ui.SortOrder{{Column: id, Descending: desc}})
+}
+
+// tableSetAndLoad stores the sort and loads the rows it orders, unless the
+// query already has it.
+func (a *App) tableSetAndLoad(t *tableState, prev, next []ui.SortOrder) {
+	if slices.Equal(prev, next) {
+		return
+	}
+	if t.pendingCount() > 0 {
+		a.toast(bridge.Tr("table.sortPending"))
+		return
+	}
+	t.setTableSorts(next)
+	t.orderBy.Set("")
+	t.page.Set(1)
+	a.loadTableData(t)
+}
+
+// toggleTableSortDirection flips the direction of one chip of the sort.
+func (a *App) toggleTableSortDirection(t *tableState, id string) {
+	sorts := t.sort.Peek()
+	i := slices.IndexFunc(sorts, func(so ui.SortOrder) bool { return so.Column == id })
+	if i < 0 {
+		return
+	}
+	next := slices.Clone(sorts)
+	next[i].Descending = !next[i].Descending
+	a.tableSetAndLoad(t, sorts, next)
+}
+
+// removeTableSort drops one chip of the sort.
+func (a *App) removeTableSort(t *tableState, id string) {
+	sorts := t.sort.Peek()
+	i := slices.IndexFunc(sorts, func(so ui.SortOrder) bool { return so.Column == id })
+	if i < 0 {
+		return
+	}
+	a.tableSetAndLoad(t, sorts, slices.Delete(slices.Clone(sorts), i, i+1))
+}
+
+// clearTableSort drops the whole sort.
+func (a *App) clearTableSort(t *tableState) {
+	a.tableSetAndLoad(t, t.sort.Peek(), nil)
+}
+
+// tableColumnName names a column of the loaded table by its grid ID.
+func (t *tableState) tableColumnName(id string) string {
+	br := t.browse.Peek()
+	ci := gridColumnIndex(id)
+	if br == nil || ci < 0 || ci >= len(br.Columns) {
+		return id
+	}
+	return br.Columns[ci].Name
+}
+
+func equalSortOrders(a, b []ui.SortOrder) bool { return slices.Equal(a, b) }
+
+// --- filter history ---------------------------------------------------------
+
+// tableFilterEntry is one WHERE / ORDER BY pair the table ran, as the
+// history keeps it.
+type tableFilterEntry struct {
+	Where string `json:"where,omitempty"`
+	Order string `json:"order,omitempty"`
+}
+
+func equalFilterHistory(a, b []tableFilterEntry) bool { return slices.Equal(a, b) }
+
+// loadTableHistory reads the WHERE / ORDER BY pairs the table ran before.
+func (a *App) loadTableHistory(t *tableState) {
+	if t == nil || t.layoutKey == "" || a.deps.Settings == nil {
+		return
+	}
+	key := t.layoutKey
+	go func() {
+		raw, err := a.deps.Settings.FilterHistory(context.Background(), key)
+		if err != nil || raw == "" {
+			return
+		}
+		var entries []tableFilterEntry
+		if json.Unmarshal([]byte(raw), &entries) != nil {
+			return
+		}
+		a.post(func() {
+			// An apply may have run while the history came back: keep it
+			// at the head.
+			next := append([]tableFilterEntry(nil), t.history.Peek()...)
+			for _, e := range entries {
+				if len(next) >= 20 {
+					break
+				}
+				if !slices.Contains(next, e) {
+					next = append(next, e)
+				}
+			}
+			t.history.Set(next)
+		})
+	}()
+}
+
+// rememberTableFilter puts a filter that ran at the head of the history,
+// dropping an older copy of it and keeping twenty.
+func (a *App) rememberTableFilter(t *tableState, where, order string) {
+	if t == nil || where == "" && order == "" {
+		return
+	}
+	entry := tableFilterEntry{Where: where, Order: order}
+	next := make([]tableFilterEntry, 0, len(t.history.Peek())+1)
+	next = append(next, entry)
+	for _, e := range t.history.Peek() {
+		if e == entry || len(next) >= 20 {
+			continue
+		}
+		next = append(next, e)
+	}
+	if equalFilterHistory(next, t.history.Peek()) {
+		return
+	}
+	t.history.Set(next)
+	raw, err := json.Marshal(next)
+	if err != nil {
+		return
+	}
+	key, value := t.layoutKey, string(raw)
+	go func() { _ = a.deps.Settings.SetFilterHistory(context.Background(), key, value) }()
+}
+
+// clearTableFilterHistory forgets the filters the table ran.
+func (a *App) clearTableFilterHistory(t *tableState) {
+	if t == nil || len(t.history.Peek()) == 0 {
+		return
+	}
+	t.history.Set(nil)
+	key := t.layoutKey
+	go func() { _ = a.deps.Settings.SetFilterHistory(context.Background(), key, "") }()
+}
+
+// applyTableFilterEntry puts a history entry in the inputs and runs it.
+func (a *App) applyTableFilterEntry(t *tableState, e tableFilterEntry) {
+	if t == nil {
+		return
+	}
+	t.where.Set(e.Where)
+	t.orderBy.Set(e.Order)
+	a.tableApplyFilter(t)
+}
+
+// filterEntryLabel names a history entry in its menu.
+func filterEntryLabel(e tableFilterEntry) string {
+	parts := make([]string, 0, 2)
+	if e.Where != "" {
+		parts = append(parts, bridge.Tr("table.filterWhereKeyword")+" "+e.Where)
+	}
+	if e.Order != "" {
+		parts = append(parts, bridge.Tr("table.filterOrderKeyword")+" "+e.Order)
+	}
+	label := strings.Join(parts, "  ")
+	if rs := []rune(label); len(rs) > 72 {
+		label = string(rs[:71]) + "…"
+	}
+	return label
+}
+
+// gridLayout is the arrangement the settings keep for a table's data grid:
+// the columns' order and widths, the columns the user hid, and the columns
+// they aligned themselves.
+type gridLayout struct {
+	Order  []string           `json:"order,omitempty"`
+	Widths map[string]float32 `json:"widths,omitempty"`
+	Hidden []string           `json:"hidden,omitempty"`
+	Align  map[string]string  `json:"align,omitempty"`
+}
+
+// loadTableLayout reads the arrangement saved for the table, which the grid
+// applies once it arrives.
+func (a *App) loadTableLayout(t *tableState) {
+	if t == nil || t.layoutKey == "" || a.deps.Settings == nil {
+		return
+	}
+	key := t.layoutKey
+	go func() {
+		raw, err := a.deps.Settings.ColumnLayout(context.Background(), key)
+		if err != nil || raw == "" {
+			return
+		}
+		var g gridLayout
+		if err := json.Unmarshal([]byte(raw), &g); err != nil {
+			return
+		}
+		a.post(func() {
+			t.savedLayout = g
+			t.layout.Set(ui.TableLayout{Order: g.Order, Widths: g.Widths})
+			t.hidden.Set(g.Hidden)
+			t.aligns.Set(gridAlignments(g.Align))
+			t.gridRev.Update(func(v int) int { return v + 1 })
+		})
+	}()
+}
+
+// saveTableLayout saves the columns as the user arranged them, the columns
+// they hid or aligned too.
+func (a *App) saveTableLayout(t *tableState, l ui.TableLayout) {
+	if t == nil || t.layoutKey == "" || a.deps.Settings == nil {
+		return
+	}
+	g := gridLayout{
+		Order:  l.Order,
+		Widths: l.Widths,
+		Hidden: t.hidden.Peek(),
+		Align:  gridAlignNames(t.aligns.Peek()),
+	}
+	if reflect.DeepEqual(g, t.savedLayout) {
+		return
+	}
+	t.savedLayout = g
+	raw, err := json.Marshal(g)
+	if err != nil {
+		return
+	}
+	key, value := t.layoutKey, string(raw)
+	go func() { _ = a.deps.Settings.SetColumnLayout(context.Background(), key, value) }()
+}
+
+// alignTableColumn places a column's header and values: left, centered or
+// right, or by its type again for an empty name.
+func (a *App) alignTableColumn(t *tableState, id, name string) {
+	if t == nil {
+		return
+	}
+	aligns := maps.Clone(t.aligns.Peek())
+	if aligns == nil {
+		aligns = map[string]s.Alignment{}
+	}
+	if name == "" {
+		delete(aligns, id)
+	} else {
+		aligns[id] = gridAlignValue(name)
+	}
+	t.aligns.Set(aligns)
+	t.gridRev.Update(func(v int) int { return v + 1 })
+	a.saveTableLayout(t, t.layout.Peek())
+}
+
+// resetTableLayout puts the table's columns back as they start: every column
+// shown, in its place and width, aligned by its type.
+func (a *App) resetTableLayout(t *tableState) {
+	if t == nil {
+		return
+	}
+	t.aligns.Set(nil)
+	t.hidden.Set(nil)
+	t.layout.Set(ui.TableLayout{})
+	t.gridRev.Update(func(v int) int { return v + 1 })
+	a.saveTableLayout(t, ui.TableLayout{})
+}
+
+// toggleTableColumn hides the column, or shows it again.
+func (a *App) toggleTableColumn(t *tableState, id string) {
+	if t == nil {
+		return
+	}
+	hidden := append([]string(nil), t.hidden.Peek()...)
+	if slices.Contains(hidden, id) {
+		hidden = slices.DeleteFunc(hidden, func(s string) bool { return s == id })
+	} else {
+		hidden = append(hidden, id)
+	}
+	t.hidden.Set(hidden)
+	t.gridRev.Update(func(v int) int { return v + 1 })
+	a.saveTableLayout(t, t.layout.Peek())
+}
+
+// showAllTableColumns shows every column the user hid.
+func (a *App) showAllTableColumns(t *tableState) {
+	if t == nil || len(t.hidden.Peek()) == 0 {
+		return
+	}
+	t.hidden.Set(nil)
+	t.gridRev.Update(func(v int) int { return v + 1 })
+	a.saveTableLayout(t, t.layout.Peek())
 }

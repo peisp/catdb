@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"catdb/internal/dbdriver"
@@ -188,13 +189,26 @@ type fakeMetadata struct {
 	dbAlterReq  string
 	dbAlterOpts map[string]string
 	whereSeen   string
+	sortsSeen   []services.BrowseSort
+	sortSeen    string
+	dirSeen     string
+	orderSeen   string
 	columns     func(string) []dbdriver.ColumnMeta
 	limitSeen   int
 	offsetSeen  int
 }
 
-func (f *fakeMetadata) BrowseTable(_ context.Context, _, _, _, _, _, _ string, limit, offset int, where, _ string) (services.BrowseResult, error) {
-	f.limitSeen, f.offsetSeen, f.whereSeen = limit, offset, where
+func (f *fakeMetadata) BrowseTable(_ context.Context, _, _, _, _ string, opts services.BrowseOptions) (services.BrowseResult, error) {
+	f.limitSeen, f.offsetSeen, f.whereSeen = opts.Limit, opts.Offset, opts.Where
+	f.sortsSeen, f.orderSeen = opts.Sorts, opts.OrderBy
+	f.sortSeen, f.dirSeen = "", ""
+	if len(opts.Sorts) > 0 {
+		f.sortSeen = opts.Sorts[0].Column
+		f.dirSeen = "ASC"
+		if opts.Sorts[0].Desc {
+			f.dirSeen = "DESC"
+		}
+	}
 	return f.browse, f.browseErr
 }
 
@@ -702,6 +716,17 @@ type fakeSettings struct {
 	theme     string
 	locale    string
 	workspace string
+	mu        sync.Mutex
+	layouts   map[string]string
+	filters   map[string]string
+}
+
+// layout returns the saved layout of key, under the lock the service saves
+// with.
+func (f *fakeSettings) layout(key string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.layouts[key]
 }
 
 func (f *fakeSettings) GetTheme(context.Context) (string, error)  { return f.theme, nil }
@@ -723,6 +748,36 @@ func (f *fakeSettings) GetWorkspace(context.Context) (string, error) {
 
 func (f *fakeSettings) SetWorkspace(_ context.Context, raw string) error {
 	f.workspace = raw
+	return nil
+}
+
+func (f *fakeSettings) ColumnLayout(_ context.Context, key string) (string, error) {
+	return f.layout(key), nil
+}
+
+func (f *fakeSettings) SetColumnLayout(_ context.Context, key, layout string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.layouts == nil {
+		f.layouts = map[string]string{}
+	}
+	f.layouts[key] = layout
+	return nil
+}
+
+func (f *fakeSettings) FilterHistory(_ context.Context, key string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.filters[key], nil
+}
+
+func (f *fakeSettings) SetFilterHistory(_ context.Context, key, raw string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.filters == nil {
+		f.filters = map[string]string{}
+	}
+	f.filters[key] = raw
 	return nil
 }
 

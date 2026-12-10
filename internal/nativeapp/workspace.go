@@ -2,6 +2,8 @@ package nativeapp
 
 import (
 	"fmt"
+	"maps"
+	"sort"
 	"strings"
 	"time"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"catdb/bridge"
+	"catdb/internal/dbdriver"
 )
 
 var (
@@ -29,9 +32,11 @@ var (
 	resultHint    = s.Of(fs(12), s.TextColor(colorTextSecondary), s.LineHeight(1.45), s.MaxWidth(420), s.TextAlign(s.Center))
 	resultError   = s.Of(resultHint, s.TextColor(colorDanger))
 	gridCell      = s.Of(fs(12), s.Font("monospace"), s.TextColor(colorTextPrimary), s.NoWrap(true))
-	gridNull      = s.Of(gridCell, s.Italic(true), s.TextColor(colorTextTertiary))
-	gridRowNum    = s.Of(fs(11), s.Font("monospace"), s.TextColor(colorTextTertiary), s.NoWrap(true))
-	emptyWork     = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), gap(10), pad(24))
+	// NULLs are italic and faded rather than a color of their own, so a
+	// chosen cell shows them in its text color too.
+	gridNull   = s.Of(gridCell, s.Italic(true), s.Opacity(0.6))
+	gridRowNum = s.Of(fs(11), s.Font("monospace"), s.TextColor(colorTextTertiary), s.NoWrap(true))
+	emptyWork  = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), gap(10), pad(24))
 )
 
 // workspace is the tab strip and the active query tab.
@@ -279,46 +284,181 @@ func (a *App) resultPane(t *workspaceTab) {
 func (a *App) resultGrid(t *workspaceTab) {
 	cols := t.columns.Peek()
 	tableCols := make([]ui.TableColumn, 0, len(cols)+1)
-	tableCols = append(tableCols, ui.TableColumn{Title: "#", Width: 48, Align: s.End, RowHeader: true})
+	tableCols = append(tableCols, gridRowHeader())
 	for i, c := range cols {
-		tableCols = append(tableCols, ui.TableColumn{
-			Title: c.Name,
-			ID:    "c" + fmt.Sprint(i),
-			Width: 140, MinWidth: 70,
-		})
+		tableCols = append(tableCols, gridColumn(c, "c"+fmt.Sprint(i), t.aligns.Peek()))
 	}
-	ui.Table(t.rows, func(r queryRow) int { return r.index }, tableCols, func(r queryRow, col int) {
-		if col == 0 {
-			ui.Text(fmt.Sprint(r.index + 1)).Style(gridRowNum)
-			return
-		}
+	// The sort orders the rows fetched, as the header's arrow says.
+	sorted := ui.NewMemoFunc(func() []queryRow {
+		return sortQueryRows(t.rows.Get(), t.columns.Get(), t.sort.Get())
+	}, nil)
+	table := ui.Table(sorted, func(r queryRow) int { return r.index }, tableCols, func(r queryRow, col int) {
 		idx := col - 1
-		if idx >= len(r.cells) {
-			return
+		align := s.End
+		if idx >= 0 && idx < len(cols) {
+			align = gridAlign(t.aligns.Peek(), "c"+fmt.Sprint(idx), cols[idx])
 		}
-		v := r.cells[idx]
-		if v == nil {
-			ui.Text("NULL").Style(gridNull)
-			return
+		frame := ui.Row().Style(gridCellFrame(align))
+		if idx >= 0 {
+			id := "c" + fmt.Sprint(idx)
+			frame.Style(s.Background(func() s.Color {
+				if t.colPick.Get() == id {
+					return colorSelectionSoft
+				}
+				return s.Transparent
+			}))
 		}
-		ui.Text(displayCell(v)).Style(gridCell)
+		frame.Children(func() {
+			if col == 0 {
+				ui.Text(fmt.Sprint(r.index + 1)).Style(gridRowNum)
+				return
+			}
+			if idx >= len(r.cells) {
+				return
+			}
+			v := r.cells[idx]
+			if v == nil {
+				ui.Text("NULL").Style(gridNull)
+				return
+			}
+			ui.Text(displayCell(v)).Style(gridCell)
+		})
 	}).RowHeight(24).
-		Select(t.selected).
+		Columns(t.layout).
+		SelectMany(t.picked).
+		CellSelect(t.cells).
+		CellsStyle(ui.CellsStyle{
+			Cell:     colorSelectionSoft,
+			CellText: s.Transparent,
+			Row:      colorSelectionRow,
+			Stripe:   gridStripe,
+		}).
 		CellMenu(func(m *ui.Menu, r queryRow, col int) {
 			if col == 0 || col-1 >= len(r.cells) {
 				return
 			}
-			value := displayCell(r.cells[col-1])
 			m.Item(bridge.Tr("common.copy")).OnClick(func() {
-				bridge.SetClipboardText(value)
+				if text := t.resultSelectionText(); text != "" {
+					bridge.SetClipboardText(text)
+					return
+				}
+				bridge.SetClipboardText(copyCell(r.cells[col-1]))
 			})
 		}).
 		Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
+	table.OnActivate(func(r queryRow) {
+		ci := gridColumnIndex(t.cells.Peek().Cursor)
+		if ci < 0 || ci >= len(cols) || ci >= len(r.cells) {
+			return
+		}
+		a.openCellView(cols[ci].Name, r.index+1, r.cells[ci])
+	})
+	t.resultTable = table
+	// The headers order the rows fetched, one column at a time.
+	sortState := gridSort{
+		order: func(id string) (int, bool) {
+			so := t.sort.Get()
+			if so.Column == id {
+				return 1, so.Descending
+			}
+			return 0, false
+		},
+		total: func() int {
+			if t.sort.Get().Column != "" {
+				return 1
+			}
+			return 0
+		},
+		choose: func(id string, desc, add bool) {
+			so := t.sort.Peek()
+			if so.Column == id && so.Descending == desc {
+				t.sort.Set(ui.SortOrder{})
+				return
+			}
+			t.sort.Set(ui.SortOrder{Column: id, Descending: desc})
+		},
+		clear: func() { t.sort.Set(ui.SortOrder{}) },
+	}
+	// A chosen cell or row takes the highlight from a header's column.
+	ui.Watch(func() ui.ColumnRange { return t.cells.Get() }, func(cr, _ ui.ColumnRange) {
+		if cr.All || t.picked.Len() > 0 {
+			t.colPick.Set("")
+		}
+	})
+	var heads []gridHeaderCell
+	table.HeaderCell(func(cell ui.Element, col int) {
+		if col == 0 {
+			gridHeader(cell, dbdriver.ColumnMeta{Name: "#"}, "row", s.End, gridSort{}, false, nil, nil)
+			heads = append(heads, gridHeaderCell{el: cell})
+			return
+		}
+		if col-1 >= len(cols) {
+			return
+		}
+		id := "c" + fmt.Sprint(col-1)
+		gridHeader(cell, cols[col-1], id, gridAlign(t.aligns.Peek(), id, cols[col-1]), sortState, true,
+			func(id string) {
+				t.colPick.Set(id)
+				t.picked.Clear()
+				t.cells.Set(ui.ColumnRange{})
+			}, func() bool { return t.colPick.Get() == id })
+		heads = append(heads, gridHeaderCell{el: cell, sortable: true})
+	})
+	ui.WatchFunc(func() ui.TableLayout { return t.layout.Get() }, func(_, _ ui.TableLayout) {
+		for _, h := range heads {
+			h.el.Style(gridHeaderStyle(h.sortable)...)
+		}
+	}, ui.TableLayout.Equal)
+	table.HeaderMenu(func(m *ui.Menu, col int) {
+		if col == 0 || col-1 >= len(cols) {
+			return
+		}
+		id := "c" + fmt.Sprint(col-1)
+		m.Item(bridge.Tr("table.copyColumnName")).OnClick(func() {
+			bridge.SetClipboardText(cols[col-1].Name)
+		})
+		m.Separator()
+		gridHeaderAlignMenu(m, t.aligns.Peek(), id, cols[col-1], func(name string) {
+			alignResultColumn(t, id, name)
+		})
+		m.Separator()
+		p, desc := 0, false
+		if so := t.sort.Peek(); so.Column == id {
+			p, desc = 1, so.Descending
+		}
+		gridSortMenu(m, id, p, desc, sortState)
+	})
+}
+
+// alignResultColumn places a column of the result, here only: a new run
+// starts its columns by their types again.
+func alignResultColumn(t *workspaceTab, id, name string) {
+	if t == nil {
+		return
+	}
+	aligns := maps.Clone(t.aligns.Peek())
+	if aligns == nil {
+		aligns = map[string]s.Alignment{}
+	}
+	if name == "" {
+		delete(aligns, id)
+	} else {
+		aligns[id] = gridAlignValue(name)
+	}
+	if equalAligns(aligns, t.aligns.Peek()) {
+		return
+	}
+	t.aligns.Set(aligns)
+	t.shape.Update(func(v int) int { return v + 1 })
 }
 
 func (a *App) resultFooter(t *workspaceTab) {
 	ui.Row().Style(resultFooter).Children(func() {
 		ui.Text(func() string { return queryStatusText(t) }).Style(viewStatus)
+		ui.Show(func() bool { return t.sort.Get().Column != "" }, func() {
+			ui.Box().Style(statusSep)
+			ui.Text(bridge.Tr("workspace.sortedLocally")).Style(viewStatus)
+		}, func() {})
 		ui.Box().Style(s.Grow(1))
 		ui.Show(func() bool { return t.more.Get() }, func() {
 			ui.Button(bridge.Tr("workspace.loadMore")).Style(s.Height(22), fs(11)).
@@ -396,4 +536,84 @@ func (a *App) tabDialogs() {
 			})
 		})
 	})
+}
+
+// resultSelectionText is what Copy puts on the clipboard for the result grid:
+// the cells of the block chosen as TSV, or one cell's value whole.
+func (t *workspaceTab) resultSelectionText() string {
+	if t == nil || t.resultTable == nil {
+		return ""
+	}
+	if id := t.colPick.Peek(); id != "" {
+		ci := gridColumnIndex(id)
+		all := t.rows.Peek()
+		if ci < 0 {
+			return ""
+		}
+		lines := make([]string, 0, len(all))
+		for _, row := range all {
+			if ci < len(row.cells) {
+				lines = append(lines, tsvCell(row.cells[ci]))
+			} else {
+				lines = append(lines, "")
+			}
+		}
+		return strings.Join(lines, "\n")
+	}
+	cols := t.resultTable.SelectedColumns()
+	rows := t.picked.PeekKeys()
+	if len(cols) == 0 || len(rows) == 0 {
+		return ""
+	}
+	sort.Ints(rows)
+	all := t.rows.Peek()
+	indexes := make([]int, 0, len(cols))
+	for _, id := range cols {
+		if n := gridColumnIndex(id); n >= 0 {
+			indexes = append(indexes, n)
+		}
+	}
+	if len(indexes) == 1 && len(rows) == 1 {
+		r := rows[0]
+		if r < 0 || r >= len(all) || indexes[0] >= len(all[r].cells) {
+			return ""
+		}
+		return copyCell(all[r].cells[indexes[0]])
+	}
+	var lines []string
+	for _, r := range rows {
+		if r < 0 || r >= len(all) {
+			continue
+		}
+		cells := make([]string, 0, len(indexes))
+		for _, ci := range indexes {
+			if ci < len(all[r].cells) {
+				cells = append(cells, tsvCell(all[r].cells[ci]))
+			} else {
+				cells = append(cells, "")
+			}
+		}
+		lines = append(lines, strings.Join(cells, "\t"))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// copyGridSelection copies what the active tab's grid has chosen (Cmd+C).
+func (a *App) copyGridSelection() {
+	t := a.activeTab()
+	if t == nil {
+		return
+	}
+	var text string
+	switch t.kind {
+	case tabQuery:
+		text = t.resultSelectionText()
+	case tabTable:
+		if t.table != nil {
+			text = t.table.selectionText()
+		}
+	}
+	if text != "" {
+		bridge.SetClipboardText(text)
+	}
 }

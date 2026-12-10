@@ -99,6 +99,7 @@ func (a *App) dialogs() {
 	a.exportDialogs()
 	a.structureDialogs()
 	a.dataToolDialogs()
+	a.cellViewDialogs()
 
 	ui.DialogFor(a.groupEdit, func(g *groupEdit, panel ui.Element) {
 		panel.Style(s.Width(380))

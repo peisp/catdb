@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -70,8 +71,23 @@ type workspaceTab struct {
 	isResult  *ui.Signal[bool]
 	fetching  *ui.Signal[bool]
 	shape     *ui.Signal[int]
-	selected  *ui.Signal[int]
-	dirtyRev  *ui.Signal[int]
+	// picked and cells are what the result grid has chosen: rows, and the
+	// columns of the block (ui.CellSelect).
+	picked *ui.Set[int]
+	cells  *ui.Signal[ui.ColumnRange]
+	// sort orders the rows fetched: ui.SortOrder.Column names a column of
+	// the grid, and the sort stays local to the rows loaded. aligns keeps
+	// the columns the user placed themselves, for this result only.
+	sort   *ui.Signal[ui.SortOrder]
+	aligns *ui.Signal[map[string]s.Alignment]
+	// layout keeps the column order of this result while it shows; the grid
+	// rebuilds it as a column move ends, and its headers with it. colPick
+	// names the column whose header was clicked.
+	layout  *ui.Signal[ui.TableLayout]
+	colPick *ui.Signal[string]
+	// resultTable is the result grid made last, for its chosen columns.
+	resultTable *ui.TableElement[queryRow, int]
+	dirtyRev    *ui.Signal[int]
 
 	handle string
 	cancel context.CancelFunc
@@ -132,7 +148,12 @@ func (a *App) newQueryTab(connID, sql, title, db, schema, savedID, savedName str
 		isResult:  ui.NewSignal(true),
 		fetching:  ui.NewSignal(false),
 		shape:     ui.NewSignal(0),
-		selected:  ui.NewSignal(-1),
+		picked:    ui.NewSet[int](),
+		cells:     ui.NewSignal(ui.ColumnRange{}),
+		sort:      ui.NewSignal(ui.SortOrder{}),
+		aligns:    ui.NewSignalFunc[map[string]s.Alignment](nil, equalAligns),
+		layout:    ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
+		colPick:   ui.NewSignal(""),
 		dirtyRev:  ui.NewSignal(0),
 		txOn:      ui.NewSignal(false),
 		txBusy:    ui.NewSignal(false),
@@ -319,7 +340,12 @@ func (a *App) runQuery(t *workspaceTab, selectionOnly bool) {
 	t.truncated.Set(false)
 	t.more.Set(false)
 	t.fetching.Set(false)
-	t.selected.Set(-1)
+	t.picked.Clear()
+	t.cells.Set(ui.ColumnRange{})
+	t.sort.Set(ui.SortOrder{})
+	t.aligns.Set(nil)
+	t.layout.Set(ui.TableLayout{})
+	t.colPick.Set("")
 	t.shape.Update(func(v int) int { return v + 1 })
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -380,7 +406,12 @@ func (a *App) explainQuery(t *workspaceTab) {
 	t.truncated.Set(false)
 	t.more.Set(false)
 	t.fetching.Set(false)
-	t.selected.Set(-1)
+	t.picked.Clear()
+	t.cells.Set(ui.ColumnRange{})
+	t.sort.Set(ui.SortOrder{})
+	t.aligns.Set(nil)
+	t.layout.Set(ui.TableLayout{})
+	t.colPick.Set("")
 	t.shape.Update(func(v int) int { return v + 1 })
 
 	ctx, cancel := context.WithCancel(context.Background())

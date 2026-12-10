@@ -51,7 +51,6 @@ var (
 	tabBase = s.Of(s.Height(tabStripHeight), s.MinWidth(90), pad(0, 10), gap(5), s.Align(s.Center))
 	// Only what the chosen tab adds to tabBase: s.When takes constants alone.
 	tabActive = s.Of(s.Background(colorContent), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorContent))
-	tabLabel  = s.Of(fs(12), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary), s.NoWrap(true))
 	tabIcon   = s.Of(s.Width(13), s.Height(13), s.TextColor(colorTextSecondary))
 
 	welcomeBox  = s.Of(s.Grow(1), pad(16, 20), gap(10), s.MaxWidth(520), s.Align(s.Start))
@@ -103,6 +102,7 @@ func (a *App) view() {
 	// Unsaved SQL feeds the window's close guard.
 	ui.Effect(func() { bridge.SetDirtyTabs(a.dirtyTabCount()) })
 	ui.Shortcut(ui.Cmd, ui.KeyS, a.saveActiveQuery)
+	ui.Shortcut(ui.Cmd, ui.KeyC, a.copyGridSelection)
 	ui.Shortcut(ui.Cmd, ui.KeyEnter, func() { a.runQuery(a.activeTab(), false) })
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter, func() { a.runQuery(a.activeTab(), true) })
 }

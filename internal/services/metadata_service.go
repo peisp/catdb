@@ -611,21 +611,18 @@ type BrowseResult struct {
 // BrowseTable runs `SELECT * FROM db.table [WHERE …] [ORDER BY …] LIMIT … OFFSET …`
 // and returns the rows + columns + primary-key info needed by the data browser.
 //
-// Pass orderBy to request an ORDER BY clause (the column name is quoted via the
-// active Dialect). orderDir defaults to "ASC" when empty; valid values are
-// "ASC" and "DESC" (case-insensitive).
-// whereClause and orderByClause are raw SQL snippets injected directly after
-// WHERE and ORDER BY respectively — supplied by the FilterBar component.
-// When orderByClause is non-empty it takes precedence over the simple
-// orderBy/orderDir pair.
-// Pass limit < 0 to fetch all rows (no LIMIT/OFFSET clause). limit == 0 is
-// reserved as "use default" and resolves to 200.
-func (s *MetadataService) BrowseTable(ctx context.Context, connID, db, schema, table, orderBy, orderDir string, limit, offset int, whereClause, orderByClause string) (BrowseResult, error) {
+// opts narrows the page: its Where and OrderBy are raw SQL snippets injected
+// directly after WHERE and ORDER BY; its Sorts order the rows by columns the
+// headers chose, quoted through the active Dialect, and take precedence over
+// OrderBy. Pass opts.Limit < 0 to fetch all rows (no LIMIT/OFFSET clause);
+// Limit == 0 is reserved as "use default" and resolves to 200.
+func (s *MetadataService) BrowseTable(ctx context.Context, connID, db, schema, table string, opts BrowseOptions) (BrowseResult, error) {
 	var empty BrowseResult
 	if connID == "" || table == "" || (db == "" && schema == "") {
 		return empty, fmt.Errorf("MetadataService: connID, table and db (or schema) are required")
 	}
-	unlimited := limit < 0
+	unlimited := opts.Limit < 0
+	limit, offset := opts.Limit, opts.Offset
 	if limit == 0 {
 		limit = 200
 	}
@@ -649,18 +646,11 @@ func (s *MetadataService) BrowseTable(ctx context.Context, connID, db, schema, t
 	}
 	base := fmt.Sprintf("SELECT * FROM %s", dbdriver.QualifyTable(dia, db, schema, table))
 
-	if whereClause != "" {
-		base = fmt.Sprintf("%s WHERE %s", base, whereClause)
+	if where := strings.TrimSpace(opts.Where); where != "" {
+		base = fmt.Sprintf("%s WHERE %s", base, where)
 	}
-
-	if orderByClause != "" {
-		base = fmt.Sprintf("%s ORDER BY %s", base, orderByClause)
-	} else if orderBy != "" {
-		dir := strings.ToUpper(orderDir)
-		if dir != "DESC" {
-			dir = "ASC"
-		}
-		base = fmt.Sprintf("%s ORDER BY %s %s", base, dia.QuoteIdentifier(orderBy), dir)
+	if order := browseOrder(dia, opts.Sorts, opts.OrderBy); order != "" {
+		base = fmt.Sprintf("%s ORDER BY %s", base, order)
 	}
 	var paginated string
 	if unlimited {

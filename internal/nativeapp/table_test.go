@@ -1,10 +1,14 @@
 package nativeapp
 
 import (
+	"encoding/json"
+	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"catdb/bridge"
@@ -199,6 +203,9 @@ func TestTableCellDoubleClickEditsInline(t *testing.T) {
 	if !ok {
 		t.Fatalf("cell text not found: %q", tt.Texts())
 	}
+	// A double click as the platform sends it: a click, then the second
+	// one, which chooses the cell for the table's OnActivate.
+	tt.ClickCount(rect.Center(), 1)
 	tt.ClickCount(rect.Center(), 2)
 	tt.Type("Zed")
 	tt.Key(0, ui.KeyEnter)
@@ -476,5 +483,819 @@ func TestTableRowsTSV(t *testing.T) {
 	}
 	if tableRowsTSV(br, nil, false) != "" {
 		t.Fatal("empty rows should produce empty text")
+	}
+}
+
+func TestTableGridSelectionCopy(t *testing.T) {
+	browse := services.BrowseResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", NativeType: "INT", LogicalType: dbdriver.TypeInt},
+			{Name: "name", NativeType: "VARCHAR", LogicalType: dbdriver.TypeString},
+		},
+		Rows:         [][]any{{int64(1), "Ada"}, {int64(2), "Bob"}},
+		PrimaryKey:   []string{"id"},
+		HasUniqueKey: true,
+	}
+	a, _, _ := tableApp(t, browse)
+	a.selectConn("1")
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.newTableTab("1", "db", "", "t", false)
+	waitTable(t, tt, tab.table)
+	tt.Frame()
+
+	// A click chooses its cell, and Copy takes its value.
+	rect, ok := tt.Find("Ada")
+	if !ok {
+		t.Fatal("no Ada cell")
+	}
+	tt.ClickAt(rect.Center())
+	tt.Frame()
+	if got := tab.table.selectionText(); got != "Ada" {
+		t.Fatalf("cell copy = %q", got)
+	}
+
+	// A click on the row number chooses the whole row.
+	tt.ClickAt(ui.Point{X: 240, Y: rect.Y + rect.H/2})
+	tt.Frame()
+	if cols := tab.table.tableEl.SelectedColumns(); len(cols) != 2 {
+		t.Fatalf("row header chose %v columns, want the whole row", cols)
+	}
+	if got := tab.table.picked.PeekKeys(); len(got) != 1 || got[0] != 0 {
+		t.Fatalf("row header picked %v", got)
+	}
+
+	// A block of columns copies as TSV, the pending text of edited cells
+	// included.
+	tab.table.tableEl.SelectColumns("c0", "c1")
+	tt.Frame()
+	if got := tab.table.selectionText(); got != "1\tAda\n2\tBob" {
+		t.Fatalf("block copy = %q", got)
+	}
+	cell := tab.table.cellFor(0, 2, "Ada", browse.Columns[1])
+	cell.text.Set("Ada Lovelace")
+	if got := tab.table.selectionText(); got != "1\tAda Lovelace\n2\tBob" {
+		t.Fatalf("pending copy = %q", got)
+	}
+}
+
+func TestTableHeaderSelectsTheColumn(t *testing.T) {
+	browse := services.BrowseResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", NativeType: "INT", LogicalType: dbdriver.TypeInt},
+			{Name: "name", NativeType: "VARCHAR", LogicalType: dbdriver.TypeString},
+		},
+		Rows:         [][]any{{int64(1), "Ada"}, {int64(2), "Bob"}},
+		PrimaryKey:   []string{"id"},
+		HasUniqueKey: true,
+	}
+	a, meta, _ := tableApp(t, browse)
+	a.selectConn("1")
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.newTableTab("1", "db", "", "t", false)
+	waitTable(t, tt, tab.table)
+
+	// A click on the header highlights its column, and sorts nothing:
+	// that is what the arrows at its end do.
+	if err := tt.Click("name"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := tab.table.colPick.Peek(); got != "c1" {
+		t.Fatalf("chosen column = %q, want c1", got)
+	}
+	if got := tab.table.picked.Len(); got != 0 {
+		t.Fatalf("the click chose %d rows, want none", got)
+	}
+	if sorts := tab.table.sort.Peek(); len(sorts) != 0 {
+		t.Fatalf("the header sorted: %+v", sorts)
+	}
+	if meta.sortSeen != "" {
+		t.Fatalf("the click reloaded with an order: %q", meta.sortSeen)
+	}
+	if got, want := tab.table.selectionText(), "Ada\nBob"; got != want {
+		t.Fatalf("column copy = %q, want %q", got, want)
+	}
+}
+
+func TestTableHeaderShowsTypesAndSortsWithArrows(t *testing.T) {
+	browse := services.BrowseResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", NativeType: "INT", LogicalType: dbdriver.TypeInt},
+			{Name: "name", NativeType: "VARCHAR(80)", LogicalType: dbdriver.TypeString},
+		},
+		Rows:         [][]any{{int64(1), "Ada"}, {int64(2), "Bob"}},
+		PrimaryKey:   []string{"id"},
+		HasUniqueKey: true,
+	}
+	a, meta, _ := tableApp(t, browse)
+	a.selectConn("1")
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.newTableTab("1", "db", "", "t", false)
+	waitTable(t, tt, tab.table)
+	tt.Frame()
+
+	// The type and length show in the header itself.
+	if !tt.HasText("INT") || !tt.HasText("VARCHAR(80)") {
+		t.Fatalf("the headers show no types: %q", tt.Texts())
+	}
+
+	// The arrows at the header's end sort both ways, without the menu.
+	clickArrow := func(label, wantDir string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			tt.Advance(2 * time.Millisecond)
+			if meta.sortSeen == "name" && meta.dirSeen == wantDir && !tab.table.loading.Peek() {
+				return
+			}
+		}
+		t.Fatalf("the arrow did not sort %q (%q)", label, meta.dirSeen)
+	}
+	clickArrow(tr("table.sortAscBy", "column", "name"), "ASC")
+	clickArrow(tr("table.sortDescBy", "column", "name"), "DESC")
+	if sorts := tab.table.sort.Peek(); len(sorts) != 1 || sorts[0].Column != "c1" || !sorts[0].Descending {
+		t.Fatalf("sort signal = %+v", sorts)
+	}
+
+	// The arrow of the order chosen again clears it, and the rows load
+	// unordered again.
+	if err := tt.Click(bridge.Tr("table.clearSort")); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(tab.table.sort.Peek()) == 0 && meta.sortSeen == "" && !tab.table.loading.Peek() {
+			return
+		}
+	}
+	t.Fatalf("the sort did not clear: sort=%+v meta=%q", tab.table.sort.Peek(), meta.sortSeen)
+}
+
+func TestTableSortWaitsForPendingChanges(t *testing.T) {
+	browse := services.BrowseResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", NativeType: "INT", LogicalType: dbdriver.TypeInt},
+			{Name: "name", NativeType: "VARCHAR", LogicalType: dbdriver.TypeString},
+		},
+		Rows:         [][]any{{int64(1), "Ada"}},
+		PrimaryKey:   []string{"id"},
+		HasUniqueKey: true,
+	}
+	a, meta, _ := tableApp(t, browse)
+	a.selectConn("1")
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.newTableTab("1", "db", "", "t", false)
+	waitTable(t, tt, tab.table)
+
+	cell := tab.table.cellFor(0, 2, "Ada", browse.Columns[1])
+	cell.text.Set("Ada Lovelace")
+	tab.table.pendingRev.Update(func(v int) int { return v + 1 })
+	tt.Frame()
+
+	if err := tt.Click(tr("table.sortAscBy", "column", "name")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if meta.sortSeen != "" {
+		t.Fatalf("sorted with edits pending: %q %q", meta.sortSeen, meta.dirSeen)
+	}
+	if sorts := tab.table.sort.Peek(); len(sorts) != 0 {
+		t.Fatalf("the sort arrow stayed on %+v", sorts)
+	}
+}
+
+func TestTableClearSortWaitsForPendingChanges(t *testing.T) {
+	browse := services.BrowseResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", NativeType: "INT", LogicalType: dbdriver.TypeInt},
+			{Name: "name", NativeType: "VARCHAR", LogicalType: dbdriver.TypeString},
+		},
+		Rows:         [][]any{{int64(1), "Ada"}, {int64(2), "Bob"}},
+		PrimaryKey:   []string{"id"},
+		HasUniqueKey: true,
+	}
+	a, meta, _ := tableApp(t, browse)
+	a.selectConn("1")
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.newTableTab("1", "db", "", "t", false)
+	waitTable(t, tt, tab.table)
+
+	if err := tt.Click(tr("table.sortAscBy", "column", "name")); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if meta.dirSeen == "ASC" && !tab.table.loading.Peek() {
+			break
+		}
+	}
+
+	// With an edit pending, the active arrow does not clear the sort and
+	// reload over the edit.
+	cell := tab.table.cellFor(0, 2, "Ada", browse.Columns[1])
+	cell.text.Set("Ada Lovelace")
+	tab.table.pendingRev.Update(func(v int) int { return v + 1 })
+	tt.Frame()
+	if err := tt.Click(bridge.Tr("table.clearSort")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if sorts := tab.table.sort.Peek(); len(sorts) != 1 || sorts[0].Column != "c1" || sorts[0].Descending {
+		t.Fatalf("the sort cleared with edits pending: %+v", sorts)
+	}
+	if meta.dirSeen != "ASC" {
+		t.Fatalf("the table reloaded: %q %q", meta.sortSeen, meta.dirSeen)
+	}
+}
+
+func TestTableColumnLayoutPersists(t *testing.T) {
+	browse := services.BrowseResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", NativeType: "INT", LogicalType: dbdriver.TypeInt},
+			{Name: "name", NativeType: "VARCHAR", LogicalType: dbdriver.TypeString},
+		},
+		Rows:         [][]any{{int64(1), "Ada"}},
+		PrimaryKey:   []string{"id"},
+		HasUniqueKey: true,
+	}
+	settings := &fakeSettings{}
+	a, _, _ := tableApp(t, browse)
+	a.deps.Settings = settings
+	a.selectConn("1")
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.newTableTab("1", "db", "", "t", false)
+	waitTable(t, tt, tab.table)
+
+	lay := ui.TableLayout{Order: []string{"row", "c1", "c0"}, Widths: map[string]float32{"c1": 240}}
+	tab.table.layout.Set(lay)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if settings.layout(tab.table.layoutKey) != "" {
+			break
+		}
+	}
+	raw := settings.layout(tab.table.layoutKey)
+	if raw == "" {
+		t.Fatal("the column layout was not saved")
+	}
+	var saved ui.TableLayout
+	if err := json.Unmarshal([]byte(raw), &saved); err != nil {
+		t.Fatal(err)
+	}
+	if !saved.Equal(lay) {
+		t.Fatalf("saved layout = %+v, want %+v", saved, lay)
+	}
+
+	// A new tab of the same table starts with the saved arrangement.
+	tab2 := a.newTableTab("1", "db", "", "t", false)
+	waitTable(t, tt, tab2.table)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if tab2.table.layout.Peek().Equal(lay) {
+			return
+		}
+	}
+	t.Fatalf("the new tab took %+v", tab2.table.layout.Peek())
+}
+
+func TestTableColumnAlignmentPersists(t *testing.T) {
+	browse := services.BrowseResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", NativeType: "INT", LogicalType: dbdriver.TypeInt},
+			{Name: "name", NativeType: "VARCHAR", LogicalType: dbdriver.TypeString},
+		},
+		Rows:         [][]any{{int64(1), "Ada"}},
+		PrimaryKey:   []string{"id"},
+		HasUniqueKey: true,
+	}
+	settings := &fakeSettings{}
+	a, _, _ := tableApp(t, browse)
+	a.deps.Settings = settings
+	a.selectConn("1")
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.newTableTab("1", "db", "", "t", false)
+	waitTable(t, tt, tab.table)
+
+	// The header menu places the column in the middle, its header too.
+	if err := tt.RightClick("name"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem(bridge.Tr("table.align"), bridge.Tr("table.alignCenter")); err != nil {
+		t.Fatal(err)
+	}
+	if got := tab.table.aligns.Peek()["c1"]; got != s.Center {
+		t.Fatalf("alignment = %v, want center", got)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if settings.layout(tab.table.layoutKey) != "" {
+			break
+		}
+	}
+	var saved gridLayout
+	if err := json.Unmarshal([]byte(settings.layout(tab.table.layoutKey)), &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.Align["c1"] != "center" {
+		t.Fatalf("saved alignment = %v, want center", saved.Align)
+	}
+
+	// Another tab of the table starts with it.
+	tab2 := a.newTableTab("1", "db", "", "t", false)
+	waitTable(t, tt, tab2.table)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if tab2.table.aligns.Peek()["c1"] == s.Center {
+			break
+		}
+	}
+	if got := tab2.table.aligns.Peek()["c1"]; got != s.Center {
+		t.Fatalf("restored alignment = %v, want center", got)
+	}
+
+	// "Follow Column Type" takes it back to the alignment its type gives it.
+	if err := tt.RightClick("name"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem(bridge.Tr("table.align"), bridge.Tr("table.alignDefault")); err != nil {
+		t.Fatal(err)
+	}
+	if aligns := tab2.table.aligns.Peek(); len(aligns) != 0 {
+		t.Fatalf("alignment after following the type = %v, want none", aligns)
+	}
+}
+
+func TestTableColumnsHideAndShow(t *testing.T) {
+	browse := services.BrowseResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", NativeType: "INT", LogicalType: dbdriver.TypeInt},
+			{Name: "name", NativeType: "VARCHAR", LogicalType: dbdriver.TypeString},
+		},
+		Rows:         [][]any{{int64(1), "Ada"}},
+		PrimaryKey:   []string{"id"},
+		HasUniqueKey: true,
+	}
+	a, _, _ := tableApp(t, browse)
+	a.selectConn("1")
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.newTableTab("1", "db", "", "t", false)
+	waitTable(t, tt, tab.table)
+
+	a.toggleTableColumn(tab.table, "c1")
+	tt.Frame()
+	if tt.HasText("Ada") || tt.HasText("name") {
+		t.Fatalf("the hidden column still shows: %q", tt.Texts())
+	}
+
+	a.showAllTableColumns(tab.table)
+	tt.Frame()
+	if !tt.HasText("Ada") || !tt.HasText("name") {
+		t.Fatalf("the column did not come back: %q", tt.Texts())
+	}
+
+	// An edit keeps its cell as columns come and go.
+	cell := tab.table.cellFor(0, 2, "Ada", browse.Columns[1])
+	cell.text.Set("Ada Lovelace")
+	tab.table.pendingRev.Update(func(v int) int { return v + 1 })
+	a.toggleTableColumn(tab.table, "c1")
+	tt.Frame()
+	a.showAllTableColumns(tab.table)
+	tt.Frame()
+	if !tt.HasText("Ada Lovelace") {
+		t.Fatalf("the pending edit did not survive hiding: %q", tt.Texts())
+	}
+}
+
+func TestTableEmptyState(t *testing.T) {
+	browse := services.BrowseResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", NativeType: "INT", LogicalType: dbdriver.TypeInt},
+		},
+		PrimaryKey:   []string{"id"},
+		HasUniqueKey: true,
+	}
+	a, _, _ := tableApp(t, browse)
+	a.selectConn("1")
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.newTableTab("1", "db", "", "t", false)
+	waitTable(t, tt, tab.table)
+	tt.Frame()
+	if !tt.HasText(bridge.Tr("workspace.noRows")) || !tt.HasText(bridge.Tr("table.emptyHint")) {
+		t.Fatalf("no empty state: %q", tt.Texts())
+	}
+}
+
+func TestTableSortAddsColumnsWithShift(t *testing.T) {
+	browse := services.BrowseResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", NativeType: "INT", LogicalType: dbdriver.TypeInt},
+			{Name: "name", NativeType: "VARCHAR", LogicalType: dbdriver.TypeString},
+		},
+		Rows:         [][]any{{int64(1), "Ada"}, {int64(2), "Bob"}},
+		PrimaryKey:   []string{"id"},
+		HasUniqueKey: true,
+	}
+	a, meta, _ := tableApp(t, browse)
+	a.selectConn("1")
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.newTableTab("1", "db", "", "t", false)
+	waitTable(t, tt, tab.table)
+
+	if err := tt.Click(tr("table.sortAscBy", "column", "name")); err != nil {
+		t.Fatal(err)
+	}
+	if !waitSorts(t, tt, meta, []services.BrowseSort{{Column: "name"}}) {
+		t.Fatalf("first sort = %#v", meta.sortsSeen)
+	}
+	tt.HoldModifiers(ui.Shift)
+	if err := tt.Click(tr("table.sortAscBy", "column", "id")); err != nil {
+		t.Fatal(err)
+	}
+	tt.HoldModifiers(0)
+	if !waitSorts(t, tt, meta, []services.BrowseSort{{Column: "name"}, {Column: "id"}}) {
+		t.Fatalf("added sort = %#v", meta.sortsSeen)
+	}
+	if sorts := tab.table.sort.Peek(); len(sorts) != 2 || sorts[1].Column != "c0" {
+		t.Fatalf("sort state = %+v", sorts)
+	}
+	if !tt.HasText(bridge.Tr("table.sortBy")) {
+		t.Fatalf("no sort chips: %q", tt.Texts())
+	}
+
+	// A chip flips its column's direction, and its cross drops the column.
+	if err := tt.Click(tr("table.sortToggle", "column", "name")); err != nil {
+		t.Fatal(err)
+	}
+	if !waitSorts(t, tt, meta, []services.BrowseSort{{Column: "name", Desc: true}, {Column: "id"}}) {
+		t.Fatalf("flipped sort = %#v", meta.sortsSeen)
+	}
+	if err := tt.Click(tr("table.removeSort", "column", "id")); err != nil {
+		t.Fatal(err)
+	}
+	if !waitSorts(t, tt, meta, []services.BrowseSort{{Column: "name", Desc: true}}) {
+		t.Fatalf("removed sort = %#v", meta.sortsSeen)
+	}
+
+	if err := tt.Click(bridge.Tr("table.clearSort")); err != nil {
+		t.Fatal(err)
+	}
+	if !waitSorts(t, tt, meta, nil) {
+		t.Fatalf("cleared sort = %#v", meta.sortsSeen)
+	}
+	if tt.HasText(bridge.Tr("table.sortBy")) {
+		t.Fatalf("the chips stayed: %q", tt.Texts())
+	}
+}
+
+// waitSorts advances the tester until the metadata saw the sorts.
+func waitSorts(t *testing.T, tt *ui.Tester, meta *fakeMetadata, want []services.BrowseSort) bool {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if reflect.DeepEqual(meta.sortsSeen, want) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestTableFilterRunsSQLAndKeepsRowsOnError(t *testing.T) {
+	browse := services.BrowseResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", NativeType: "INT", LogicalType: dbdriver.TypeInt},
+			{Name: "name", NativeType: "VARCHAR", LogicalType: dbdriver.TypeString},
+		},
+		Rows:         [][]any{{int64(1), "Ada"}, {int64(2), "Bob"}},
+		PrimaryKey:   []string{"id"},
+		HasUniqueKey: true,
+	}
+	a, meta, _ := tableApp(t, browse)
+	a.selectConn("1")
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.newTableTab("1", "db", "", "t", false)
+	waitTable(t, tt, tab.table)
+
+	// The typed SQL is trimmed of its semicolon and run.
+	tab.table.where.Set("id > 1;")
+	tt.Frame()
+	if err := tt.Click(bridge.Tr("table.filterApply")); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if meta.whereSeen == "id > 1" && !tab.table.loading.Peek() {
+			break
+		}
+	}
+	if meta.whereSeen != "id > 1" {
+		t.Fatalf("where = %q", meta.whereSeen)
+	}
+	if got := tab.table.where.Peek(); got != "id > 1" {
+		t.Fatalf("input = %q", got)
+	}
+	if h := tab.table.history.Peek(); len(h) != 1 || h[0].Where != "id > 1" {
+		t.Fatalf("history = %#v", h)
+	}
+
+	// A query the database refuses keeps the rows and reports in the bar.
+	meta.browseErr = errors.New(`Unknown column 'nope' in 'where clause'`)
+	tab.table.where.Set("nope = 1")
+	tt.Frame()
+	if err := tt.Click(bridge.Tr("table.filterApply")); err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if tab.table.filterErr.Peek() != "" && !tab.table.loading.Peek() {
+			break
+		}
+	}
+	if !strings.Contains(tab.table.filterErr.Peek(), "Unknown column") {
+		t.Fatalf("filter error = %q", tab.table.filterErr.Peek())
+	}
+	if br := tab.table.browse.Peek(); br == nil || len(br.Rows) != 2 {
+		t.Fatalf("the rows went away: %#v", br)
+	}
+	if !tt.HasText(tr("table.filterFailed", "error", tab.table.filterErr.Peek())) {
+		t.Fatalf("no inline error: %q", tt.Texts())
+	}
+	if tab.table.page.Peek() != 1 {
+		t.Fatalf("page = %d", tab.table.page.Peek())
+	}
+
+	// The history menu puts a past filter back and runs it.
+	meta.browseErr = nil
+	if err := tt.Click(bridge.Tr("table.filterHistory")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	entryLabel := filterEntryLabel(tab.table.history.Peek()[0])
+	if err := tt.ChooseMenuItem(entryLabel); err != nil {
+		t.Fatalf("choose history entry %q: %v (menu %q)", entryLabel, err, tt.Menu())
+	}
+	tt.Frame()
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if meta.whereSeen == "id > 1" && tab.table.filterErr.Peek() == "" {
+			break
+		}
+	}
+	if meta.whereSeen != "id > 1" || tab.table.filterErr.Peek() != "" {
+		t.Fatalf("history apply: where=%q err=%q", meta.whereSeen, tab.table.filterErr.Peek())
+	}
+}
+
+func TestTableTypedOrderByReplacesTheSort(t *testing.T) {
+	browse := services.BrowseResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", NativeType: "INT", LogicalType: dbdriver.TypeInt},
+		},
+		Rows:         [][]any{{int64(1)}},
+		PrimaryKey:   []string{"id"},
+		HasUniqueKey: true,
+	}
+	a, meta, _ := tableApp(t, browse)
+	a.selectConn("1")
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.newTableTab("1", "db", "", "t", false)
+	waitTable(t, tt, tab.table)
+
+	if err := tt.Click(tr("table.sortAscBy", "column", "id")); err != nil {
+		t.Fatal(err)
+	}
+	if !waitSorts(t, tt, meta, []services.BrowseSort{{Column: "id"}}) {
+		t.Fatalf("sort = %#v", meta.sortsSeen)
+	}
+
+	tab.table.orderBy.Set("id DESC")
+	tt.Frame()
+	if err := tt.Click(bridge.Tr("table.filterApply")); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if meta.orderSeen == "id DESC" && len(meta.sortsSeen) == 0 && !tab.table.loading.Peek() {
+			break
+		}
+	}
+	if meta.orderSeen != "id DESC" || len(meta.sortsSeen) != 0 {
+		t.Fatalf("order applied: order=%q sorts=%#v", meta.orderSeen, meta.sortsSeen)
+	}
+	if sorts := tab.table.sort.Peek(); len(sorts) != 0 {
+		t.Fatalf("the chips stayed: %+v", sorts)
+	}
+}
+
+func TestTableFilterCompletesColumnsAndKeywords(t *testing.T) {
+	browse := services.BrowseResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", NativeType: "INT", LogicalType: dbdriver.TypeInt},
+			{Name: "name", NativeType: "VARCHAR", LogicalType: dbdriver.TypeString},
+			{Name: "email", NativeType: "VARCHAR", LogicalType: dbdriver.TypeString},
+			{Name: "created_at", NativeType: "DATETIME", LogicalType: dbdriver.TypeTimestamp},
+		},
+		Rows:         [][]any{{int64(1), "Ada", "ada@example.com", "2024-01-02 10:00:00"}},
+		PrimaryKey:   []string{"id"},
+		HasUniqueKey: true,
+	}
+	a, meta, _ := tableApp(t, browse)
+	a.selectConn("1")
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.newTableTab("1", "db", "", "t", false)
+	waitTable(t, tt, tab.table)
+
+	// A column name completes from the word being typed.
+	if err := tt.Click(bridge.Tr("table.filterWhere")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("em")
+	tt.Frame()
+	if !tt.HasText(bridge.Tr("table.suggestColumn")) {
+		t.Fatalf("no column hint: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if got := tab.table.where.Peek(); got != "email " {
+		t.Fatalf("column completion = %q", got)
+	}
+	if meta.whereSeen != "" {
+		t.Fatalf("Enter applied the filter: %q", meta.whereSeen)
+	}
+
+	// A keyword completes too, shown as a keyword.
+	tt.Type(" = 1 a")
+	tt.Frame()
+	if !tt.HasText("AND") || !tt.HasText(bridge.Tr("table.suggestKeyword")) {
+		t.Fatalf("no keyword hint: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if got := tab.table.where.Peek(); got != "email  = 1 AND " {
+		t.Fatalf("keyword completion = %q", got)
+	}
+
+	// The ORDER BY input completes its keywords.
+	if err := tt.Click(bridge.Tr("table.filterOrder")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("created_at d")
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if got := tab.table.orderBy.Peek(); got != "created_at DESC " {
+		t.Fatalf("order completion = %q", got)
+	}
+
+	// A click takes a suggestion too.
+	tab.table.orderBy.Set("")
+	tab.table.where.Set("")
+	tt.Frame()
+	if err := tt.Click(bridge.Tr("table.filterWhere")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("n")
+	tt.Frame()
+	if err := tt.Click("NULL"); err != nil {
+		t.Fatalf("click suggestion: %v", err)
+	}
+	tt.Frame()
+	if got := tab.table.where.Peek(); got != "NULL " {
+		t.Fatalf("clicked completion = %q", got)
+	}
+	tab.table.where.Set("email = 1 AND")
+	tab.table.orderBy.Set("created_at DESC")
+	tt.Frame()
+
+	// Apply runs the two fragments.
+	if err := tt.Click(bridge.Tr("table.filterApply")); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if meta.whereSeen == "email = 1 AND" && meta.orderSeen == "created_at DESC" {
+			break
+		}
+	}
+	if meta.whereSeen != "email = 1 AND" || meta.orderSeen != "created_at DESC" {
+		t.Fatalf("applied %q %q", meta.whereSeen, meta.orderSeen)
+	}
+}
+
+func TestTableFilterCompletesOperatorAndPhraseKeywords(t *testing.T) {
+	browse := services.BrowseResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", NativeType: "INT", LogicalType: dbdriver.TypeInt},
+			{Name: "name", NativeType: "VARCHAR", LogicalType: dbdriver.TypeString},
+		},
+		Rows:         [][]any{{int64(1), "Ada"}},
+		PrimaryKey:   []string{"id"},
+		HasUniqueKey: true,
+	}
+	a, meta, _ := tableApp(t, browse)
+	a.selectConn("1")
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.newTableTab("1", "db", "", "t", false)
+	waitTable(t, tt, tab.table)
+
+	if err := tt.Click(bridge.Tr("table.filterWhere")); err != nil {
+		t.Fatal(err)
+	}
+	// An operator completes from its symbol.
+	tt.Type("!")
+	tt.Frame()
+	if !tt.HasText("!=") {
+		t.Fatalf("no != suggestion: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if got := tab.table.where.Peek(); got != "!= " {
+		t.Fatalf("operator completion = %q", got)
+	}
+
+	// A phrase completes from its first word.
+	tab.table.where.Set("")
+	tt.Frame()
+	if err := tt.Click(bridge.Tr("table.filterWhere")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("is")
+	tt.Frame()
+	for _, want := range []string{"IS NOT", "IS NULL", "IS NOT NULL"} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing %q: %q", want, tt.Texts())
+		}
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if got := tab.table.where.Peek(); got != "IS NOT NULL " {
+		t.Fatalf("phrase completion = %q", got)
+	}
+
+	// NOT offers the phrases it begins.
+	tab.table.where.Set("")
+	tt.Frame()
+	if err := tt.Click(bridge.Tr("table.filterWhere")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("not")
+	tt.Frame()
+	for _, want := range []string{"NOT IN", "NOT LIKE"} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing %q: %q", want, tt.Texts())
+		}
+	}
+
+	// A word shows with the phrase it belongs to.
+	tab.table.where.Set("")
+	tt.Frame()
+	if err := tt.Click(bridge.Tr("table.filterWhere")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("in")
+	tt.Frame()
+	for _, want := range []string{"IN", "NOT IN"} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing %q for in: %q", want, tt.Texts())
+		}
+	}
+
+	// A complete word alone leaves no list: Enter runs the filter.
+	tab.table.where.Set("")
+	tt.Frame()
+	if err := tt.Click(bridge.Tr("table.filterWhere")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("and")
+	tt.Frame()
+	if tt.HasText("AND") {
+		t.Fatalf("a complete word still suggested: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if meta.whereSeen == "and" {
+			break
+		}
+	}
+	if meta.whereSeen != "and" {
+		t.Fatalf("Enter did not run the filter: %q", meta.whereSeen)
 	}
 }

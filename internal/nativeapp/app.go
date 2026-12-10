@@ -83,6 +83,7 @@ type App struct {
 	fkEdit       *ui.Signal[*fkEditRequest]
 	alterPreview *ui.Signal[*alterPreviewState]
 	dataTool     *ui.Signal[*dataToolRequest]
+	cellView     *ui.Signal[*cellViewReq]
 	tabSeq       int
 	lastTab      map[string]string
 
@@ -140,6 +141,7 @@ func New(deps Deps) *App {
 		fkEdit:       ui.NewSignal[*fkEditRequest](nil),
 		alterPreview: ui.NewSignal[*alterPreviewState](nil),
 		dataTool:     ui.NewSignal[*dataToolRequest](nil),
+		cellView:     ui.NewSignal[*cellViewReq](nil),
 		lastTab:      map[string]string{},
 	}
 }

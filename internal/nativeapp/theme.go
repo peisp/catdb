@@ -25,8 +25,12 @@ var (
 	colorHoverFill    = s.Palette.SurfaceHover
 	colorPressedFill  = s.Palette.SurfacePressed
 	colorAccentSoft   = s.Palette.Selection
-	colorDanger       = s.Palette.Danger
-	colorSuccess      = s.Palette.Success
+	// Selected rows and columns, and the row of a selected cell: light
+	// enough to keep the palette's text color, deep enough to see.
+	colorSelectionSoft = s.Palette.Accent.Alpha(0.20)
+	colorSelectionRow  = s.Palette.Accent.Alpha(0.10)
+	colorDanger        = s.Palette.Danger
+	colorSuccess       = s.Palette.Success
 
 	// Source-list selection: the accent while the list has the focus, a
 	// neutral fill otherwise, as macOS grays a list that lost the focus.
