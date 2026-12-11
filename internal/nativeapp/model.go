@@ -145,6 +145,7 @@ type queryService interface {
 	CommitTransaction(ctx context.Context, txnID string) error
 	RollbackTransaction(ctx context.Context, txnID string) error
 	FetchMore(ctx context.Context, handle string, batch int) (services.QueryBatchResult, error)
+	CountQuery(ctx context.Context, connID, sqlText string, opts services.QueryOptions) (int64, error)
 	Close(ctx context.Context, handle string) error
 	PreviewTableSQL(ctx context.Context, connID, db, schema, table string, limit int) (string, error)
 }

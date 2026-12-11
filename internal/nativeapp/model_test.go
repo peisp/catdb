@@ -698,6 +698,8 @@ func (f *fakeSavedQueries) Save(_ context.Context, q storage.SavedQuery) (storag
 
 type fakeQuery struct {
 	result     services.QueryRunResult
+	countRes   int64
+	countErr   error
 	runErr     error
 	batch      services.QueryBatchResult
 	fetchErr   error
@@ -750,6 +752,10 @@ func (f *fakeQuery) RollbackTransaction(_ context.Context, id string) error {
 	}
 	f.rolledBack = append(f.rolledBack, id)
 	return nil
+}
+
+func (f *fakeQuery) CountQuery(context.Context, string, string, services.QueryOptions) (int64, error) {
+	return f.countRes, f.countErr
 }
 
 func (f *fakeQuery) FetchMore(context.Context, string, int) (services.QueryBatchResult, error) {

@@ -74,12 +74,20 @@ type workspaceTab struct {
 	columns   *ui.Signal[[]dbdriver.ColumnMeta]
 	rows      *ui.Signal[[]queryRow]
 	total     *ui.Signal[int]
-	truncated *ui.Signal[bool]
-	more      *ui.Signal[bool]
-	affected  *ui.Signal[int64]
-	isResult  *ui.Signal[bool]
-	fetching  *ui.Signal[bool]
-	shape     *ui.Signal[int]
+	// page, pageSize and sizeName page the loaded rows; exactTotal is -1
+	// until Count rows asks the server.
+	page       *ui.Signal[int]
+	pageText   *ui.Signal[string]
+	pageSize   *ui.Signal[int]
+	sizeName   *ui.Signal[string]
+	exactTotal *ui.Signal[int64]
+	counting   *ui.Signal[bool]
+	truncated  *ui.Signal[bool]
+	more       *ui.Signal[bool]
+	affected   *ui.Signal[int64]
+	isResult   *ui.Signal[bool]
+	fetching   *ui.Signal[bool]
+	shape      *ui.Signal[int]
 	// picked and cells are what the result grid has chosen: rows, and the
 	// columns of the block (ui.CellSelect).
 	picked *ui.Set[int]
@@ -136,40 +144,46 @@ func (a *App) newQueryTab(connID, sql, title, db, schema, savedID, savedName str
 		title = tr("workspace.queryN", "n", strconv.Itoa(len(a.tabsForConn(connID))+1))
 	}
 	tab := &workspaceTab{
-		kind:      tabQuery,
-		id:        "tab-" + strconv.Itoa(a.tabSeq),
-		connID:    connID,
-		title:     ui.NewSignal(title),
-		db:        db,
-		schema:    schema,
-		buffer:    buf,
-		state:     st,
-		savedID:   savedID,
-		savedName: savedName,
-		status:    ui.NewSignal(int(queryIdle)),
-		message:   ui.NewSignal(""),
-		elapsed:   ui.NewSignal(int64(0)),
-		lastSQL:   ui.NewSignal(""),
-		stmtCount: ui.NewSignal(0),
-		insertID:  ui.NewSignal(int64(0)),
-		columns:   ui.NewSignalFunc[[]dbdriver.ColumnMeta](nil, func(a, b []dbdriver.ColumnMeta) bool { return reflect.DeepEqual(a, b) }),
-		rows:      ui.NewSignalFunc[[]queryRow](nil, func(x, y []queryRow) bool { return len(x) == len(y) }),
-		total:     ui.NewSignal(0),
-		truncated: ui.NewSignal(false),
-		more:      ui.NewSignal(false),
-		affected:  ui.NewSignal(int64(0)),
-		isResult:  ui.NewSignal(true),
-		fetching:  ui.NewSignal(false),
-		shape:     ui.NewSignal(0),
-		picked:    ui.NewSet[int](),
-		cells:     ui.NewSignal(ui.ColumnRange{}),
-		sort:      ui.NewSignal(ui.SortOrder{}),
-		aligns:    ui.NewSignalFunc[map[string]s.Alignment](nil, equalAligns),
-		layout:    ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
-		colPick:   ui.NewSignal(""),
-		dirtyRev:  ui.NewSignal(0),
-		txOn:      ui.NewSignal(false),
-		txBusy:    ui.NewSignal(false),
+		kind:       tabQuery,
+		id:         "tab-" + strconv.Itoa(a.tabSeq),
+		connID:     connID,
+		title:      ui.NewSignal(title),
+		db:         db,
+		schema:     schema,
+		buffer:     buf,
+		state:      st,
+		savedID:    savedID,
+		savedName:  savedName,
+		status:     ui.NewSignal(int(queryIdle)),
+		message:    ui.NewSignal(""),
+		elapsed:    ui.NewSignal(int64(0)),
+		lastSQL:    ui.NewSignal(""),
+		stmtCount:  ui.NewSignal(0),
+		insertID:   ui.NewSignal(int64(0)),
+		columns:    ui.NewSignalFunc[[]dbdriver.ColumnMeta](nil, func(a, b []dbdriver.ColumnMeta) bool { return reflect.DeepEqual(a, b) }),
+		rows:       ui.NewSignalFunc[[]queryRow](nil, func(x, y []queryRow) bool { return len(x) == len(y) }),
+		total:      ui.NewSignal(0),
+		page:       ui.NewSignal(1),
+		pageText:   ui.NewSignal("1"),
+		pageSize:   ui.NewSignal(500),
+		sizeName:   ui.NewSignal("500"),
+		exactTotal: ui.NewSignal(int64(-1)),
+		counting:   ui.NewSignal(false),
+		truncated:  ui.NewSignal(false),
+		more:       ui.NewSignal(false),
+		affected:   ui.NewSignal(int64(0)),
+		isResult:   ui.NewSignal(true),
+		fetching:   ui.NewSignal(false),
+		shape:      ui.NewSignal(0),
+		picked:     ui.NewSet[int](),
+		cells:      ui.NewSignal(ui.ColumnRange{}),
+		sort:       ui.NewSignal(ui.SortOrder{}),
+		aligns:     ui.NewSignalFunc[map[string]s.Alignment](nil, equalAligns),
+		layout:     ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
+		colPick:    ui.NewSignal(""),
+		dirtyRev:   ui.NewSignal(0),
+		txOn:       ui.NewSignal(false),
+		txBusy:     ui.NewSignal(false),
 	}
 	tab.nsPick = ui.NewSignal(tab.db)
 	if tab.db == "" {
@@ -356,6 +370,12 @@ func (a *App) runQuery(t *workspaceTab, selectionOnly bool) {
 	t.columns.Set(nil)
 	t.rows.Set(nil)
 	t.total.Set(0)
+	t.page.Set(1)
+	t.pageText.Set("1")
+	t.pageSize.Set(500)
+	t.sizeName.Set("500")
+	t.exactTotal.Set(-1)
+	t.counting.Set(false)
 	t.truncated.Set(false)
 	t.more.Set(false)
 	t.fetching.Set(false)
@@ -423,6 +443,12 @@ func (a *App) explainQuery(t *workspaceTab) {
 	t.columns.Set(nil)
 	t.rows.Set(nil)
 	t.total.Set(0)
+	t.page.Set(1)
+	t.pageText.Set("1")
+	t.pageSize.Set(500)
+	t.sizeName.Set("500")
+	t.exactTotal.Set(-1)
+	t.counting.Set(false)
 	t.truncated.Set(false)
 	t.more.Set(false)
 	t.fetching.Set(false)
@@ -1090,4 +1116,198 @@ func (a *App) newQueryAt(connID, db, schema string) {
 		return
 	}
 	a.newQueryTab(connID, "", "", db, schema, "", "")
+}
+
+// --- result paging -----------------------------------------------------------
+
+// pageRows is the sorted rows the result grid shows on the current page.
+func (t *workspaceTab) pageRows() []queryRow {
+	rows := sortQueryRows(t.rows.Get(), t.columns.Get(), t.sort.Get())
+	size := t.pageSize.Get()
+	if size <= 0 {
+		return rows
+	}
+	start := (t.page.Get() - 1) * size
+	if start >= len(rows) {
+		if len(rows) == 0 {
+			return nil
+		}
+		start = ((len(rows) - 1) / size) * size
+	}
+	end := start + size
+	if end > len(rows) {
+		end = len(rows)
+	}
+	return rows[start:end]
+}
+
+// hasNextResultPage reports whether another page may hold rows: from the
+// counted total when known, else from rows already loaded and the open cursor.
+func (t *workspaceTab) hasNextResultPage() bool {
+	size := t.pageSize.Get()
+	if size <= 0 {
+		return false
+	}
+	if exact := t.exactTotal.Get(); exact >= 0 {
+		return int64(t.page.Get()*size) < exact
+	}
+	if len(t.rows.Get()) > t.page.Get()*size {
+		return true
+	}
+	return t.more.Get()
+}
+
+// goResultPage shows page n, fetching the rows it needs when the first batch
+// did not reach it.
+func (a *App) goResultPage(t *workspaceTab, n int) {
+	if t == nil || n < 1 || t.pageSize.Peek() == tableAllRows {
+		return
+	}
+	if exact := t.exactTotal.Peek(); exact >= 0 && int64(t.pageSize.Peek()) > 0 {
+		last := int((exact + int64(t.pageSize.Peek()) - 1) / int64(t.pageSize.Peek()))
+		if last < 1 {
+			last = 1
+		}
+		if n > last {
+			n = last
+		}
+	}
+	if t.handle == "" {
+		last := (len(t.rows.Peek()) + t.pageSize.Peek() - 1) / t.pageSize.Peek()
+		if last < 1 {
+			last = 1
+		}
+		if n > last {
+			n = last
+		}
+	}
+	t.page.Set(n)
+	t.pageText.Set(strconv.Itoa(n))
+	t.picked.Clear()
+	t.cells.Set(ui.ColumnRange{})
+	t.colPick.Set("")
+	need := n * t.pageSize.Peek()
+	if len(t.rows.Peek()) >= need || t.handle == "" {
+		return
+	}
+	a.ensureResultRows(t, need)
+}
+
+// resultSizeChanged applies the page-size choice and returns to page one.
+func (a *App) resultSizeChanged(t *workspaceTab) {
+	if t == nil {
+		return
+	}
+	size := 500
+	if label := t.sizeName.Peek(); label == bridge.Tr("resultFooter.allRows") {
+		size = tableAllRows
+	} else if n, err := strconv.Atoi(label); err == nil && n > 0 {
+		size = n
+	}
+	if size == t.pageSize.Peek() {
+		return
+	}
+	t.pageSize.Set(size)
+	t.page.Set(1)
+	t.pageText.Set("1")
+	t.picked.Clear()
+	t.cells.Set(ui.ColumnRange{})
+	t.colPick.Set("")
+	if size > 0 && len(t.rows.Peek()) < size && t.handle != "" {
+		a.ensureResultRows(t, size)
+	}
+}
+
+// ensureResultRows fetches batches until the loaded rows reach need, while
+// the cursor lasts. One request of the user's, one bounded fetch.
+func (a *App) ensureResultRows(t *workspaceTab, need int) {
+	if t == nil || a.deps.Query == nil || t.handle == "" || t.fetching.Peek() || len(t.rows.Peek()) >= need {
+		return
+	}
+	handle := t.handle
+	page, size := t.page.Peek(), t.pageSize.Peek()
+	loaded := len(t.rows.Peek())
+	total, truncated := t.total.Peek(), t.truncated.Peek()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.fetchCancel = cancel
+	t.fetching.Set(true)
+	query := a.deps.Query
+	go func() {
+		var added [][]any
+		done := false
+		for loaded+len(added) < need {
+			batch, err := query.FetchMore(ctx, handle, 1000)
+			if err != nil {
+				break
+			}
+			added = append(added, batch.Rows...)
+			total, truncated = batch.RowsTotal, batch.Truncated
+			if batch.Done {
+				done = true
+				break
+			}
+		}
+		canceled := ctx.Err() != nil
+		a.post(func() {
+			t.fetchCancel = nil
+			t.fetching.Set(false)
+			if canceled {
+				return
+			}
+			if len(added) > 0 {
+				start := len(t.rows.Peek())
+				t.rows.Set(append(t.rows.Peek(), rowsFrom(start, added)...))
+			}
+			t.total.Set(total)
+			t.truncated.Set(truncated)
+			if done {
+				t.handle = ""
+				t.more.Set(false)
+			}
+			// A page past the last one (because the result ended sooner)
+			// falls back to the last page holding rows.
+			if size > 0 {
+				maxPage := (len(t.rows.Peek()) + size - 1) / size
+				if maxPage < 1 {
+					maxPage = 1
+				}
+				if page > maxPage {
+					t.page.Set(maxPage)
+					t.pageText.Set(strconv.Itoa(maxPage))
+				}
+			}
+		})
+	}()
+}
+
+// countResultRows asks the server for the exact size of the last SELECT, so
+// the pager can show a total and the last page.
+func (a *App) countResultRows(t *workspaceTab) {
+	if t == nil || a.deps.Query == nil || t.counting.Peek() || t.lastSQL.Peek() == "" {
+		return
+	}
+	sql := t.lastSQL.Peek()
+	connID, db, schema := t.connID, t.db, t.schema
+	t.counting.Set(true)
+	query := a.deps.Query
+	go func() {
+		n, err := query.CountQuery(context.Background(), connID, sql, services.QueryOptions{
+			DefaultDatabase: db, DefaultSchema: schema,
+		})
+		a.post(func() {
+			t.counting.Set(false)
+			if err != nil {
+				a.toast(tr("workspace.countFailed", "error", err.Error()))
+				return
+			}
+			t.exactTotal.Set(n)
+			if size := t.pageSize.Peek(); size > 0 && int64(t.page.Peek()*size) > n {
+				last := int((n + int64(size) - 1) / int64(size))
+				if last < 1 {
+					last = 1
+				}
+				a.goResultPage(t, last)
+			}
+		})
+	}()
 }

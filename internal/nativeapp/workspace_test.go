@@ -728,3 +728,101 @@ func TestQueryNamespaceSchemas(t *testing.T) {
 		t.Fatalf("default schema = %q", tab.schema)
 	}
 }
+
+func TestResultPaging(t *testing.T) {
+	a := liveApp(t)
+	tab := a.newQueryTab("1", "SELECT n FROM t", "Query 1", "", "", "", "")
+	a.applyRunResult(tab, services.QueryRunResult{
+		Columns:     []dbdriver.ColumnMeta{{Name: "n"}},
+		Rows:        [][]any{{int64(1)}, {int64(2)}, {int64(3)}},
+		RowsTotal:   3,
+		Done:        true,
+		IsResultSet: true,
+	})
+	tab.status.Set(int(queryDone))
+	tab.pageSize.Set(2)
+	tab.page.Set(1)
+	if got := tab.pageRows(); len(got) != 2 || got[0].index != 0 || got[1].index != 1 {
+		t.Fatalf("page 1 = %+v", got)
+	}
+	tab.page.Set(2)
+	if got := tab.pageRows(); len(got) != 1 || got[0].index != 2 {
+		t.Fatalf("page 2 = %+v", got)
+	}
+	tab.pageSize.Set(tableAllRows)
+	if got := tab.pageRows(); len(got) != 3 {
+		t.Fatalf("all rows = %+v", got)
+	}
+}
+
+func TestResultCountRows(t *testing.T) {
+	a := liveApp(t)
+	q := a.deps.Query.(*fakeQuery)
+	q.countRes = 10
+	tab := a.newQueryTab("1", "SELECT n FROM t", "Query 1", "", "", "", "")
+	a.applyRunResult(tab, services.QueryRunResult{
+		Columns:     []dbdriver.ColumnMeta{{Name: "n"}},
+		Rows:        [][]any{{int64(1)}},
+		RowsTotal:   1,
+		Done:        false,
+		Handle:      "h",
+		IsResultSet: true,
+	})
+	tab.lastSQL.Set("SELECT n FROM t")
+	tab.status.Set(int(queryDone))
+	tt := ui.NewTester(a.view, 1200, 760)
+	a.countResultRows(tab)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if tab.exactTotal.Peek() == 10 {
+			break
+		}
+	}
+	if tab.exactTotal.Peek() != 10 {
+		t.Fatalf("exact total = %d", tab.exactTotal.Peek())
+	}
+	if got := queryStatusText(tab); got != "1 / 10 rows · 0 ms" {
+		t.Fatalf("status = %q", got)
+	}
+}
+
+func TestResultPageFetchesMissingRows(t *testing.T) {
+	a := liveApp(t)
+	q := a.deps.Query.(*fakeQuery)
+	rows := make([][]any, 500)
+	for i := range rows {
+		rows[i] = []any{int64(i)}
+	}
+	q.batch = services.QueryBatchResult{Rows: rows, RowsTotal: 1000, Done: true}
+	tab := a.newQueryTab("1", "SELECT n FROM t", "Query 1", "", "", "", "")
+	first := make([][]any, 500)
+	for i := range first {
+		first[i] = []any{int64(i)}
+	}
+	a.applyRunResult(tab, services.QueryRunResult{
+		Columns:     []dbdriver.ColumnMeta{{Name: "n"}},
+		Rows:        first,
+		RowsTotal:   500,
+		Done:        false,
+		Handle:      "h",
+		IsResultSet: true,
+	})
+	tab.status.Set(int(queryDone))
+	tab.pageSize.Set(1000)
+	tt := ui.NewTester(a.view, 1200, 760)
+	a.goResultPage(tab, 1)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(tab.rows.Peek()) == 1000 {
+			break
+		}
+	}
+	if got := len(tab.rows.Peek()); got != 1000 {
+		t.Fatalf("rows = %d", got)
+	}
+	if tab.handle != "" {
+		t.Fatal("finished cursor should close")
+	}
+}

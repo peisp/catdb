@@ -241,6 +241,8 @@ func queryStatusText(t *workspaceTab) string {
 		text := tr("workspace.rowsCount", "n", fmt.Sprint(t.total.Get()))
 		if t.truncated.Get() {
 			text = tr("workspace.rowsLimited", "n", fmt.Sprint(t.total.Get()))
+		} else if exact := t.exactTotal.Get(); exact >= 0 {
+			text = tr("workspace.rowsOf", "n", fmt.Sprint(t.total.Get()), "total", fmt.Sprint(exact))
 		} else if t.more.Get() {
 			text = tr("workspace.rowsPartial", "n", fmt.Sprint(t.total.Get()))
 		}
@@ -320,10 +322,9 @@ func (a *App) resultGrid(t *workspaceTab) {
 	for i, c := range cols {
 		tableCols = append(tableCols, gridColumn(c, "c"+fmt.Sprint(i), t.aligns.Peek()))
 	}
-	// The sort orders the rows fetched, as the header's arrow says.
-	sorted := ui.NewMemoFunc(func() []queryRow {
-		return sortQueryRows(t.rows.Get(), t.columns.Get(), t.sort.Get())
-	}, nil)
+	// The sort orders the rows fetched, as the header's arrow says; the
+	// page shows only its slice of them.
+	sorted := ui.NewMemoFunc(func() []queryRow { return t.pageRows() }, nil)
 	table := ui.Table(sorted, func(r queryRow) int { return r.index }, tableCols, func(r queryRow, col int) {
 		idx := col - 1
 		align := s.End
@@ -517,18 +518,63 @@ func alignResultColumn(t *workspaceTab, id, name string) {
 }
 
 func (a *App) resultFooter(t *workspaceTab) {
+	sizes := []string{"200", "500", "1000", bridge.Tr("resultFooter.allRows")}
+	commitPage := func() {
+		n, err := strconv.Atoi(strings.TrimSpace(t.pageText.Peek()))
+		if err != nil || n < 1 {
+			t.pageText.Set(strconv.Itoa(t.page.Peek()))
+			return
+		}
+		a.goResultPage(t, n)
+	}
 	ui.Row().Style(resultFooter).Children(func() {
+		ui.Select(t.sizeName, sizes).Style(s.Width(80), s.Height(22), fs(11)).
+			OnChange(func() { a.resultSizeChanged(t) })
+		ui.Box().Style(iconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
+			Label(bridge.Tr("resultFooter.prevPage")).Tooltip(bridge.Tr("resultFooter.prevPage")).
+			Disabled(func() bool { return t.page.Get() <= 1 || t.pageSize.Get() == tableAllRows }).
+			OnClick(func() { a.goResultPage(t, t.page.Peek()-1) }).Children(func() {
+			ui.Icon(icons.chevronDown).Style(s.Width(12), s.Height(12), s.Rotate(90))
+		})
+		page := ui.TextInput(t.pageText)
+		page.OnSubmit(commitPage)
+		page.OnFocusLeave(commitPage)
+		page.Label(bridge.Tr("table.pageLabel"))
+		page.Style(s.Width(44), s.Height(22), fs(11), s.TextAlign(s.Center))
+		page.Disabled(func() bool { return t.pageSize.Get() == tableAllRows })
+		ui.Show(func() bool {
+			return t.exactTotal.Get() > 0 && t.pageSize.Get() != tableAllRows && t.pageSize.Get() > 0
+		}, func() {
+			ui.Text(func() string {
+				size := int64(t.pageSize.Get())
+				last := (t.exactTotal.Get() + size - 1) / size
+				return "/ " + strconv.FormatInt(last, 10)
+			}).Style(viewStatus)
+		}, func() {})
+		ui.Box().Style(iconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
+			Label(bridge.Tr("resultFooter.nextPage")).Tooltip(bridge.Tr("resultFooter.nextPage")).
+			Disabled(func() bool { return t.pageSize.Get() == tableAllRows || !t.hasNextResultPage() }).
+			OnClick(func() { a.goResultPage(t, t.page.Peek()+1) }).Children(func() {
+			ui.Icon(icons.chevronDown).Style(s.Width(12), s.Height(12), s.Rotate(270))
+		})
+		ui.Box().Style(statusSep)
 		ui.Text(func() string { return queryStatusText(t) }).Style(viewStatus)
 		ui.Show(func() bool { return t.sort.Get().Column != "" }, func() {
 			ui.Box().Style(statusSep)
 			ui.Text(bridge.Tr("workspace.sortedLocally")).Style(viewStatus)
 		}, func() {})
-		ui.Show(func() bool { return t.lastSQL.Get() != "" }, func() {
-			ui.Box().Style(statusSep)
-			a.lastSQLButton(t)
+		ui.Show(func() bool { return t.fetching.Get() }, func() {
+			ui.Spinner().Style(s.Width(12), s.Height(12))
 		}, func() {})
 		ui.Box().Style(s.Grow(1))
-		ui.Show(func() bool { return t.more.Get() }, func() {
+		ui.Show(func() bool { return t.lastSQL.Get() != "" }, func() {
+			a.lastSQLButton(t)
+			ui.Box().Style(statusSep)
+		}, func() {})
+		ui.Show(func() bool { return t.exactTotal.Get() < 0 && t.lastSQL.Get() != "" }, func() {
+			a.viewButton(bridge.Tr("workspace.countRows"), func() { a.countResultRows(t) })
+		}, func() {})
+		ui.Show(func() bool { return t.pageSize.Get() == tableAllRows && t.more.Get() }, func() {
 			ui.Button(bridge.Tr("workspace.loadMore")).Style(s.Height(22), fs(11)).
 				Disabled(func() bool { return t.fetching.Get() }).
 				OnClick(func() { a.fetchMore(t) })
