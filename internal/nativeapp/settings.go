@@ -29,6 +29,7 @@ type settingsWindow struct {
 
 	themeIdx  *ui.Signal[int]
 	localeIdx *ui.Signal[int]
+	section   *ui.Signal[int]
 	status    *ui.Signal[string]
 	ai        *settingsAI
 }
@@ -38,6 +39,7 @@ func newSettingsWindow(a *App) *settingsWindow {
 		app:       a,
 		themeIdx:  ui.NewSignal(themeIndex(bridge.CurrentTheme())),
 		localeIdx: ui.NewSignal(localeIndex(string(bridge.CurrentLocale()))),
+		section:   ui.NewSignal(0),
 		status:    ui.NewSignal(""),
 	}
 	sw.ai = newSettingsAI(a, sw)
@@ -80,6 +82,15 @@ func localeIndex(locale string) int {
 	return 0
 }
 
+// openSettingsAt opens the settings window on a section: 0 General,
+// 1 AI, 2 Updates, 3 About.
+func (a *App) openSettingsAt(section int) {
+	a.openSettings()
+	if a.settings != nil {
+		a.settings.section.Set(section)
+	}
+}
+
 func (a *App) openSettings() {
 	if a.settings != nil {
 		a.settings.win.Show()
@@ -114,82 +125,104 @@ func (sw *settingsWindow) view() {
 	sw.ctx = c
 	c.Root().Style(s.Background(colorContent))
 
-	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(settingsRoot).Children(func() {
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(pad(16, 20, 8, 20), gap(12)).Children(func() {
 			ui.Text(bridge.Tr("settings.title")).Style(fs(18), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
-
-			ui.Column().Style(settingsCard).Children(func() {
-				ui.Text(bridge.Tr("settings.appearance")).Style(settingsTitle)
-				seg := ui.Segmented(sw.themeIdx,
-					bridge.Tr("settings.theme.light"), bridge.Tr("settings.theme.dark"), bridge.Tr("settings.theme.system"))
-				seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
-				for i := 0; i < 3; i++ {
-					seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
-						s.BorderWidth(1), s.BorderColor(colorSeparator)))
-				}
-				seg.OnChange(func() {
-					pref := themePrefOf(sw.themeIdx.Peek())
-					if err := sw.app.deps.Settings.SetTheme(context.Background(), pref); err != nil {
-						log.Printf("settings: set theme: %v", err)
-					}
-				})
-			})
-
-			ui.Column().Style(settingsCard).Children(func() {
-				ui.Text(bridge.Tr("settings.language")).Style(settingsTitle)
-				seg := ui.Segmented(sw.localeIdx, "English", "中文（简体）")
-				seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
-				for i := 0; i < 2; i++ {
-					seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
-						s.BorderWidth(1), s.BorderColor(colorSeparator)))
-				}
-				seg.OnChange(func() {
-					locale := "en-US"
-					if sw.localeIdx.Peek() == 1 {
-						locale = "zh-CN"
-					}
-					if err := sw.app.deps.Settings.SetLocale(context.Background(), locale); err != nil {
-						log.Printf("settings: set locale: %v", err)
-						return
-					}
-					sw.status.Set(bridge.Tr("settings.languageHint"))
-				})
-				ui.Text(func() string { return sw.status.Get() }).Style(settingsHint)
-			})
-
-			sw.ai.section()
-
-			ui.Column().Style(settingsCard).Children(func() {
-				ui.Text(bridge.Tr("settings.updates")).Style(settingsTitle)
-				ui.Text(bridge.Tr("settings.updatesHint")).Style(settingsHint)
-				ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
-					ui.Button(bridge.Tr("settings.checkUpdates")).OnClick(func() {
-						updater.CheckForUpdates()
-					})
-					if v := updater.AvailableVersion(); v != "" {
-						ui.Text(v).Style(settingsHint)
-					}
-				})
-			})
-
-			ui.Column().Style(settingsCard).Children(func() {
-				ui.Text(bridge.Tr("settings.about")).Style(settingsTitle)
-				version := mygo.App.Version()
-				if version == "" {
-					version = "dev"
-				}
-				ui.Text("catdb " + version).Style(settingsHint)
-				ui.Box().Style(s.Direction(s.Horizontal), s.Align(s.Center), gap(4)).
-					Role(ui.RoleButton).Focusable().Label("GitHub").OnClick(func() {
-					if err := bridge.OpenURL(repoURL); err != nil {
-						log.Printf("settings: open repo: %v", err)
-					}
-				}).Children(func() {
-					ui.Icon(icons.github).Style(s.Width(14), s.Height(14))
-					ui.Text("GitHub").Style(fs(11), s.TextColor(colorAccent))
-				})
+			seg := ui.Segmented(sw.section,
+				bridge.Tr("settings.tab.general"), "AI",
+				bridge.Tr("settings.tab.updates"), bridge.Tr("settings.tab.about"))
+			seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
+			for i := 0; i < 4; i++ {
+				seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
+					s.BorderWidth(1), s.BorderColor(colorSeparator)))
+			}
+		})
+		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(pad(0, 20, 20, 20), gap(14)).Children(func() {
+				ui.Show(func() bool { return sw.section.Get() == 0 }, sw.generalCards, func() {})
+				ui.Show(func() bool { return sw.section.Get() == 1 }, func() { sw.ai.section() }, func() {})
+				ui.Show(func() bool { return sw.section.Get() == 2 }, sw.updatesCards, func() {})
+				ui.Show(func() bool { return sw.section.Get() == 3 }, sw.aboutCards, func() {})
 			})
 		})
 	})
 	sw.loadAI()
+}
+
+// generalCards is appearance and language.
+func (sw *settingsWindow) generalCards() {
+	ui.Column().Style(settingsCard).Children(func() {
+		ui.Text(bridge.Tr("settings.appearance")).Style(settingsTitle)
+		seg := ui.Segmented(sw.themeIdx,
+			bridge.Tr("settings.theme.light"), bridge.Tr("settings.theme.dark"), bridge.Tr("settings.theme.system"))
+		seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
+		for i := 0; i < 3; i++ {
+			seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
+				s.BorderWidth(1), s.BorderColor(colorSeparator)))
+		}
+		seg.OnChange(func() {
+			pref := themePrefOf(sw.themeIdx.Peek())
+			if err := sw.app.deps.Settings.SetTheme(context.Background(), pref); err != nil {
+				log.Printf("settings: set theme: %v", err)
+			}
+		})
+	})
+	ui.Column().Style(settingsCard).Children(func() {
+		ui.Text(bridge.Tr("settings.language")).Style(settingsTitle)
+		seg := ui.Segmented(sw.localeIdx, "English", "中文（简体）")
+		seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
+		for i := 0; i < 2; i++ {
+			seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
+				s.BorderWidth(1), s.BorderColor(colorSeparator)))
+		}
+		seg.OnChange(func() {
+			locale := "en-US"
+			if sw.localeIdx.Peek() == 1 {
+				locale = "zh-CN"
+			}
+			if err := sw.app.deps.Settings.SetLocale(context.Background(), locale); err != nil {
+				log.Printf("settings: set locale: %v", err)
+				return
+			}
+			sw.status.Set(bridge.Tr("settings.languageHint"))
+		})
+		ui.Text(func() string { return sw.status.Get() }).Style(settingsHint)
+	})
+}
+
+// updatesCards checks for updates.
+func (sw *settingsWindow) updatesCards() {
+	ui.Column().Style(settingsCard).Children(func() {
+		ui.Text(bridge.Tr("settings.updates")).Style(settingsTitle)
+		ui.Text(bridge.Tr("settings.updatesHint")).Style(settingsHint)
+		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+			ui.Button(bridge.Tr("settings.checkUpdates")).OnClick(func() {
+				updater.CheckForUpdates()
+			})
+			if v := updater.AvailableVersion(); v != "" {
+				ui.Text(v).Style(settingsHint)
+			}
+		})
+	})
+}
+
+// aboutCards is the version and the repository link.
+func (sw *settingsWindow) aboutCards() {
+	ui.Column().Style(settingsCard).Children(func() {
+		ui.Text(bridge.Tr("settings.about")).Style(settingsTitle)
+		version := mygo.App.Version()
+		if version == "" {
+			version = "dev"
+		}
+		ui.Text("catdb " + version).Style(settingsHint)
+		ui.Box().Style(s.Direction(s.Horizontal), s.Align(s.Center), gap(4)).
+			Role(ui.RoleButton).Focusable().Label("GitHub").OnClick(func() {
+			if err := bridge.OpenURL(repoURL); err != nil {
+				log.Printf("settings: open repo: %v", err)
+			}
+		}).Children(func() {
+			ui.Icon(icons.github).Style(s.Width(14), s.Height(14))
+			ui.Text("GitHub").Style(fs(11), s.TextColor(colorAccent))
+		})
+	})
 }

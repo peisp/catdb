@@ -470,6 +470,10 @@ func (w *agentPanel) setupCard() {
 				ui.Button(bridge.Tr("agent.test")).Style(s.Height(24), fs(11)).OnClick(w.testProvider)
 				ui.PrimaryButton(bridge.Tr("agent.save")).Style(s.Height(24), fs(11)).OnClick(w.saveProvider)
 			})
+			ui.Row().Style(s.Justify(s.End)).Children(func() {
+				ui.Button(bridge.Tr("agent.openSettings")).Style(s.Height(22), fs(11)).
+					OnClick(func() { w.app.openSettingsAt(1) })
+			})
 		})
 	}, func() {})
 }
