@@ -1905,3 +1905,53 @@ func (a *App) showAllTableColumns(t *tableState) {
 	t.gridRev.Update(func(v int) int { return v + 1 })
 	a.saveTableLayout(t, t.layout.Peek())
 }
+
+// moveTableCell starts editing the next (or previous with back) editable cell
+// in display order, after Tab committed the current one.
+func (a *App) moveTableCell(t *tableState, cell *tableCell, back bool) {
+	if t == nil || cell == nil {
+		return
+	}
+	br := t.browse.Peek()
+	cols, _ := t.visibleColumns()
+	pos := slices.Index(cols, cell.col-1)
+	if br == nil || pos < 0 || len(cols) == 0 {
+		return
+	}
+	row, col := cell.row, pos
+	for steps := 0; steps < len(cols)*len(br.Rows); steps++ {
+		if back {
+			col--
+			if col < 0 {
+				col = len(cols) - 1
+				row--
+			}
+		} else {
+			col++
+			if col >= len(cols) {
+				col = 0
+				row++
+			}
+		}
+		if row < 0 || row >= len(br.Rows) {
+			return
+		}
+		if t.deleted[row] {
+			continue
+		}
+		di := cols[col]
+		if di < 0 || di >= len(br.Columns) || di >= len(br.Rows[row]) {
+			continue
+		}
+		next := t.cellFor(row, di+1, br.Rows[row][di], br.Columns[di])
+		if !next.editable {
+			continue
+		}
+		t.picked.Clear()
+		t.picked.Add(row)
+		id := "c" + strconv.Itoa(di)
+		t.block.Set(ui.ColumnRange{Cursor: id, Anchor: id})
+		a.beginCellEdit(t, next)
+		return
+	}
+}

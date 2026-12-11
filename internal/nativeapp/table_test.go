@@ -1518,3 +1518,25 @@ func TestTableColumnsPanel(t *testing.T) {
 		t.Fatalf("filtered columns = %+v", got)
 	}
 }
+
+func TestTabMovesToTheNextEditableCell(t *testing.T) {
+	a, _, table := tableCopyApp(t)
+	br := table.browse.Peek()
+	first := table.cellFor(0, 1, br.Rows[0][0], br.Columns[0])
+	a.beginCellEdit(table, first)
+	table.editDraft.Set("11")
+	a.commitTableCell(table, first)
+	a.moveTableCell(table, first, false)
+	secondKey := cellKey(0, 2)
+	if table.editKey.Peek() != secondKey {
+		t.Fatalf("edit key = %q, want %q", table.editKey.Peek(), secondKey)
+	}
+	if !table.picked.PeekHas(0) {
+		t.Fatal("the row of the new cell is not selected")
+	}
+	second := table.cells[secondKey]
+	a.moveTableCell(table, second, true)
+	if table.editKey.Peek() != cellKey(0, 1) {
+		t.Fatalf("back edit key = %q", table.editKey.Peek())
+	}
+}

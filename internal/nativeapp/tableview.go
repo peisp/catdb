@@ -486,8 +486,13 @@ func (a *App) tableGrid(t *tableState) {
 						input := ui.TextInput(t.editDraft).
 							OnSubmit(func() { a.commitTableCell(t, cell) })
 						input.OnKey(func(e ui.KeyEvent) bool {
-							if e.Key == ui.KeyEscape {
+							switch e.Key {
+							case ui.KeyEscape:
 								a.cancelTableCell(t)
+								return true
+							case ui.KeyTab:
+								a.commitTableCell(t, cell)
+								a.moveTableCell(t, cell, e.Mods&ui.Shift != 0)
 								return true
 							}
 							return false

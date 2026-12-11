@@ -528,6 +528,7 @@ func (ai *settingsAI) section() {
 		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Switch(ai.privacy, bridge.Tr("settings.ai.privacy")).Style(s.Grow(1))
 		})
+		ui.Text(bridge.Tr("settings.ai.privacyHint")).Style(settingsHint)
 		aiRow(bridge.Tr("settings.ai.maxIterations"), func() {
 			ui.TextInput(ai.maxIter).Style(s.Width(90), s.Height(24), fs(12))
 		})
