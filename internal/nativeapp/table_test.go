@@ -1579,3 +1579,44 @@ func TestTablesOverviewDDLPanel(t *testing.T) {
 		t.Fatalf("DDL panel missing: open=%v texts=%q", tab.tables.ddlOpen.Peek(), tt.Texts())
 	}
 }
+
+// The overview chooses tables through the grid's own selection, as the data
+// tab does, so its stripes, chosen rows and cell look come from the same
+// grid: a click chooses the row the toolbar and the DDL panel act on.
+func TestTablesOverviewRowSelection(t *testing.T) {
+	a, _, _ := tableApp(t, services.BrowseResult{})
+	meta := a.deps.Metadata.(*fakeMetadata)
+	meta.tables = map[string][]dbdriver.TableInfo{
+		scopeKey("db", ""): {{Name: "users"}, {Name: "orders"}},
+	}
+	a.selectConn("1")
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.openTablesTab(&treeNode{kind: treeDatabase, db: "db"})
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if !tab.tables.loading.Peek() && len(tab.tables.rows.Peek()) == 2 {
+			break
+		}
+	}
+	tt.Frame()
+	rect, ok := tt.Find("orders")
+	if !ok {
+		t.Fatalf("orders row missing: %q", tt.Texts())
+	}
+	tt.ClickAt(rect.Center())
+	tt.Frame()
+	if !tab.tables.picked.Has("orders") || tab.tables.chosen.Peek() != "orders" {
+		t.Fatalf("click chose picked=%v chosen=%q", tab.tables.picked.Keys(), tab.tables.chosen.Peek())
+	}
+	if !tt.HasText(bridge.Tr("structure.ddl")) {
+		t.Fatalf("toolbar actions missing: %q", tt.Texts())
+	}
+
+	tab.tables.filter.Set("user")
+	tt.Frame()
+	if tab.tables.picked.Has("orders") || tab.tables.chosen.Peek() != "" {
+		t.Fatalf("filter kept hidden row: picked=%v chosen=%q",
+			tab.tables.picked.Keys(), tab.tables.chosen.Peek())
+	}
+}

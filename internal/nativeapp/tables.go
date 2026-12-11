@@ -26,6 +26,8 @@ type tablesState struct {
 	err     *ui.Signal[string]
 	filter  *ui.Signal[string]
 	chosen  *ui.Signal[string]
+	picked  *ui.Set[string]
+	cells   *ui.Signal[ui.ColumnRange]
 	sort    *ui.Signal[ui.SortOrder]
 
 	ddlOpen    *ui.Signal[bool]
@@ -47,6 +49,8 @@ func (a *App) newTablesTab(connID, db, schema string) *workspaceTab {
 		err:        ui.NewSignal(""),
 		filter:     ui.NewSignal(""),
 		chosen:     ui.NewSignal(""),
+		picked:     ui.NewSet[string](),
+		cells:      ui.NewSignal(ui.ColumnRange{}),
 		sort:       ui.NewSignal(ui.SortOrder{}),
 		ddlOpen:    ui.NewSignal(false),
 		ddl:        ui.NewSignal(""),
@@ -165,16 +169,18 @@ func (t *tablesState) sortedTables() []dbdriver.TableInfo {
 // clearHiddenChoice drops the selection when the filter hides it, so the
 // toolbar never acts on a table the user cannot see.
 func (t *tablesState) clearHiddenChoice() {
-	name := t.chosen.Get()
-	if name == "" {
-		return
-	}
+	shown := make(map[string]bool)
 	for _, r := range t.filteredTables() {
-		if r.Name == name {
-			return
+		shown[r.Name] = true
+	}
+	for _, name := range t.picked.PeekKeys() {
+		if !shown[name] {
+			t.picked.Delete(name)
 		}
 	}
-	t.chosen.Set("")
+	if name := t.chosen.Get(); name != "" && !shown[name] {
+		t.chosen.Set("")
+	}
 }
 
 // openTablesTab opens (or focuses) the overview of a database / schema.
@@ -201,6 +207,15 @@ func (a *App) tablesPane(tab *workspaceTab) {
 		return
 	}
 	ui.Watch(t.filter.Get, func(_, _ string) { t.clearHiddenChoice() })
+	// The rows chosen are the grid's single choice: the one the toolbar
+	// and the DDL panel act on.
+	ui.WatchFunc(t.picked.Keys, func(keys, _ []string) {
+		if len(keys) == 0 {
+			t.chosen.Set("")
+			return
+		}
+		t.chosen.Set(keys[len(keys)-1])
+	}, nil)
 	ui.Watch(t.chosen.Get, func(name, _ string) {
 		if name == "" {
 			t.ddlOpen.Set(false)
@@ -437,12 +452,13 @@ func (a *App) tablesGrid(t *tablesState) {
 			}
 		})
 	}).Sort(t.sort).
-		Select(t.chosen).
+		SelectMany(t.picked).
+		CellSelect(t.cells).
+		MenuKeepsSelection().
 		OnActivate(func(r overviewRow) {
 			a.openTableTabAt(t.connID, t.db, t.schema, r.info.Name, false)
 		}).
 		CellMenu(func(m *ui.Menu, r overviewRow, col int) {
-			t.chosen.Set(r.info.Name)
 			m.Item(bridge.Tr("ctx.open")).OnClick(func() {
 				a.openTableTabAt(t.connID, t.db, t.schema, r.info.Name, false)
 			})
