@@ -347,71 +347,134 @@ func (a *App) loadTablesDDL(t *tablesState) {
 	}()
 }
 
+// overviewRow is one table of the overview, with the row number the grid
+// shows.
+type overviewRow struct {
+	index int
+	info  dbdriver.TableInfo
+}
+
 func (a *App) tablesGrid(t *tablesState) {
+	header := gridRowHeader()
 	cols := []ui.TableColumn{
-		{Title: bridge.Tr("tables.name"), ID: "name", Width: 220, MinWidth: 100, Sortable: true},
-		{Title: bridge.Tr("tables.engine"), ID: "engine", Width: 100, Sortable: true},
-		{Title: bridge.Tr("structure.collation"), ID: "collation", Width: 150, MinWidth: 80, Sortable: true},
-		{Title: bridge.Tr("tables.rows"), ID: "rows", Width: 90, Align: s.End, Sortable: true},
-		{Title: bridge.Tr("tables.size"), ID: "size", Width: 110, Align: s.End, Sortable: true},
-		{Title: bridge.Tr("tables.comment"), ID: "comment", Width: 240, MinWidth: 80, Sortable: true},
-		{Title: bridge.Tr("tables.created"), ID: "created", Width: 160, MinWidth: 80, Sortable: true},
-		{Title: bridge.Tr("tables.updated"), ID: "updated", Width: 160, MinWidth: 80, Sortable: true},
+		header,
+		{ID: "name", Width: 220, MinWidth: 100, Align: s.Start},
+		{ID: "engine", Width: 100, Align: s.Start},
+		{ID: "collation", Width: 150, MinWidth: 80, Align: s.Start},
+		{ID: "rows", Width: 90, Align: s.End},
+		{ID: "size", Width: 110, Align: s.End},
+		{ID: "comment", Width: 240, MinWidth: 80, Align: s.Start},
+		{ID: "created", Width: 160, MinWidth: 80, Align: s.Start},
+		{ID: "updated", Width: 160, MinWidth: 80, Align: s.Start},
 	}
-	gridTable(func() []dbdriver.TableInfo { return t.sortedTables() },
-		func(r dbdriver.TableInfo) string { return r.Name }, cols, func(r dbdriver.TableInfo, col int) {
-			align := s.Start
-			if col == 3 || col == 4 {
-				align = s.End
+	metas := []dbdriver.ColumnMeta{
+		{Name: bridge.Tr("tables.name"), NativeType: "varchar", LogicalType: dbdriver.TypeString},
+		{Name: bridge.Tr("tables.engine"), NativeType: "varchar", LogicalType: dbdriver.TypeString},
+		{Name: bridge.Tr("structure.collation"), NativeType: "varchar", LogicalType: dbdriver.TypeString},
+		{Name: bridge.Tr("tables.rows"), NativeType: "bigint", LogicalType: dbdriver.TypeBigInt},
+		{Name: bridge.Tr("tables.size"), NativeType: "bigint", LogicalType: dbdriver.TypeBigInt},
+		{Name: bridge.Tr("tables.comment"), NativeType: "text", LogicalType: dbdriver.TypeText},
+		{Name: bridge.Tr("tables.created"), NativeType: "datetime", LogicalType: dbdriver.TypeDateTime},
+		{Name: bridge.Tr("tables.updated"), NativeType: "datetime", LogicalType: dbdriver.TypeDateTime},
+	}
+	sortState := gridSort{
+		order: func(id string) (int, bool) {
+			o := t.sort.Peek()
+			if o.Column == id {
+				return 1, o.Descending
 			}
-			frame := ui.Box().Style(gridCellFrame(align))
-			frame.Children(func() {
-				switch col {
-				case 0:
-					ui.Text(r.Name).Style(gridCell)
-				case 1:
-					ui.Text(r.Options["engine"]).Style(gridCell)
-				case 2:
-					ui.Text(r.Options["collation"]).Style(gridCell)
-				case 3:
-					ui.Text(strconv.FormatInt(r.Rows, 10)).Style(gridCell)
-				case 4:
-					ui.Text(formatBytes(r.DataLength)).Style(gridCell)
-				case 5:
-					ui.Text(r.Comment).Style(gridCell)
-				case 6:
-					ui.Text(r.CreateTime).Style(gridCell)
-				case 7:
-					ui.Text(r.UpdateTime).Style(gridCell)
-				}
-			})
-		}).Sort(t.sort).
+			return 0, false
+		},
+		total: func() int {
+			if t.sort.Peek().Column == "" {
+				return 0
+			}
+			return 1
+		},
+		choose: func(id string, desc, _ bool) {
+			t.sort.Set(ui.SortOrder{Column: id, Descending: desc})
+		},
+		clear: func() { t.sort.Set(ui.SortOrder{}) },
+	}
+	rows := ui.NewMemoFunc(func() []overviewRow {
+		tables := t.sortedTables()
+		out := make([]overviewRow, len(tables))
+		for i, info := range tables {
+			out[i] = overviewRow{index: i, info: info}
+		}
+		return out
+	}, nil)
+	table := gridTable(rows, func(r overviewRow) string { return r.info.Name }, cols, func(r overviewRow, col int) {
+		if col == 0 {
+			ui.Text(strconv.Itoa(r.index + 1)).Style(gridRowNum)
+			return
+		}
+		ci := col - 1
+		align := s.Start
+		if ci == 3 || ci == 4 {
+			align = s.End
+		}
+		frame := ui.Row().Style(gridCellFrame(align))
+		frame.Children(func() {
+			r := r.info
+			switch ci {
+			case 0:
+				ui.Text(r.Name).Style(gridCell)
+			case 1:
+				ui.Text(r.Options["engine"]).Style(gridCell)
+			case 2:
+				ui.Text(r.Options["collation"]).Style(gridCell)
+			case 3:
+				ui.Text(strconv.FormatInt(r.Rows, 10)).Style(gridCell)
+			case 4:
+				ui.Text(formatBytes(r.DataLength)).Style(gridCell)
+			case 5:
+				ui.Text(r.Comment).Style(gridCell)
+			case 6:
+				ui.Text(r.CreateTime).Style(gridCell)
+			case 7:
+				ui.Text(r.UpdateTime).Style(gridCell)
+			}
+		})
+	}).Sort(t.sort).
 		Select(t.chosen).
-		OnActivate(func(r dbdriver.TableInfo) {
-			a.openTableTabAt(t.connID, t.db, t.schema, r.Name, false)
+		OnActivate(func(r overviewRow) {
+			a.openTableTabAt(t.connID, t.db, t.schema, r.info.Name, false)
 		}).
-		CellMenu(func(m *ui.Menu, r dbdriver.TableInfo, col int) {
-			t.chosen.Set(r.Name)
+		CellMenu(func(m *ui.Menu, r overviewRow, col int) {
+			t.chosen.Set(r.info.Name)
 			m.Item(bridge.Tr("ctx.open")).OnClick(func() {
-				a.openTableTabAt(t.connID, t.db, t.schema, r.Name, false)
+				a.openTableTabAt(t.connID, t.db, t.schema, r.info.Name, false)
 			})
 			m.Item(bridge.Tr("structure.edit")).OnClick(func() {
-				a.openTableStructure(t.connID, t.db, t.schema, r.Name)
+				a.openTableStructure(t.connID, t.db, t.schema, r.info.Name)
 			})
 			m.Separator()
 			m.Item(bridge.Tr("table.rename")).OnClick(func() {
-				a.askRenameTableAt(t.connID, t.db, t.schema, r.Name)
+				a.askRenameTableAt(t.connID, t.db, t.schema, r.info.Name)
 			})
 			m.Item(bridge.Tr("table.truncate")).OnClick(func() {
-				a.askTruncateTableAt(t.connID, t.db, t.schema, r.Name)
+				a.askTruncateTableAt(t.connID, t.db, t.schema, r.info.Name)
 			})
 			m.Item(bridge.Tr("table.drop")).Danger().OnClick(func() {
-				a.askDropTableAt(t.connID, t.db, t.schema, r.Name)
+				a.askDropTableAt(t.connID, t.db, t.schema, r.info.Name)
 			})
 			m.Separator()
-			m.Item(bridge.Tr("ctx.tree.copyName")).OnClick(func() { bridge.SetClipboardText(r.Name) })
+			m.Item(bridge.Tr("ctx.tree.copyName")).OnClick(func() { bridge.SetClipboardText(r.info.Name) })
 		}).
 		Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
+	table.HeaderCell(func(cell ui.Element, col int) {
+		if col == 0 {
+			gridHeader(cell, dbdriver.ColumnMeta{Name: "#"}, "row", s.End, gridSort{}, false, nil, nil)
+			return
+		}
+		if col-1 >= len(metas) {
+			return
+		}
+		meta := metas[col-1]
+		gridHeader(cell, meta, cols[col].ID, gridAlign(nil, cols[col].ID, meta), sortState, true,
+			func(string) {}, nil)
+	})
 }
 
 func formatBytes(n int64) string {
