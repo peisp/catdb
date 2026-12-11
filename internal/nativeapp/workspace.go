@@ -97,6 +97,7 @@ func (a *App) tabItem(t *workspaceTab) {
 			m.Item(bridge.Tr("tab.closeOthers")).OnClick(func() { a.closeOtherTabs(t) })
 			m.Item(bridge.Tr("tab.closeLeft")).OnClick(func() { a.closeTabsLeft(t) })
 			m.Item(bridge.Tr("tab.closeRight")).OnClick(func() { a.closeTabsRight(t) })
+			m.Item(bridge.Tr("tab.closeAll")).OnClick(a.closeAllTabs)
 		}).
 		OnPointer(func(e ui.PointerEvent) {
 			// Middle-click closes, as a browser's tabs do.
@@ -707,6 +708,20 @@ func firstLine(sv string) string {
 // --- dialogs -----------------------------------------------------------------
 
 func (a *App) tabDialogs() {
+	ui.DialogFor(a.bulkClose, func(r *bulkCloseRequest, panel ui.Element) {
+		panel.Style(s.Width(400))
+		close := func() { a.bulkClose.Set(nil) }
+		ui.Column().Style(gap(12)).Children(func() {
+			ui.Text(bridge.Tr("tab.bulkCloseTitle")).Style(fs(15), s.FontWeight(s.Semibold))
+			ui.Text(tr("tab.bulkCloseBody", "n", strconv.Itoa(r.dirty))).Style(welcomeHint)
+			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
+				ui.Button(bridge.Tr("tab.discardAndClose")).Style(s.TextColor(colorDanger)).
+					OnClick(func() { a.confirmBulkClose(r) })
+			})
+		})
+	})
+
 	ui.DialogFor(a.closeTab, func(t *workspaceTab, panel ui.Element) {
 		panel.Style(s.Width(400))
 		close := func() { a.closeTab.Set(nil) }

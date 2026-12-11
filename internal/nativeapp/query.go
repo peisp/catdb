@@ -772,24 +772,52 @@ func (a *App) closeTabsRight(t *workspaceTab) {
 	})
 }
 
-// closeTabsMatching closes the visible tabs which reports true, all or none:
-// if any of them is dirty the whole action is refused with a toast.
+// bulkCloseRequest is a pending close of several tabs, some with unsaved
+// changes.
+type bulkCloseRequest struct {
+	tabs  []*workspaceTab
+	dirty int
+}
+
+// closeTabsMatching closes the visible tabs which reports true. When any of
+// them has unsaved work, it asks once before discarding all of it.
 func (a *App) closeTabsMatching(which func(*workspaceTab) bool) {
 	var victims []*workspaceTab
+	dirty := 0
 	for _, tab := range a.visibleTabs() {
 		if which(tab) {
 			victims = append(victims, tab)
+			if tab.dirty() {
+				dirty++
+			}
 		}
 	}
-	for _, tab := range victims {
-		if tab.dirty() {
-			a.toast(bridge.Tr("tab.unsavedBlock"))
-			return
-		}
+	if len(victims) == 0 {
+		return
+	}
+	if dirty > 0 {
+		a.bulkClose.Set(&bulkCloseRequest{tabs: victims, dirty: dirty})
+		return
 	}
 	for _, tab := range victims {
 		a.closeTabNow(tab)
 	}
+}
+
+// confirmBulkClose closes the tabs the sheet names, discarding their edits.
+func (a *App) confirmBulkClose(r *bulkCloseRequest) {
+	if r == nil {
+		return
+	}
+	a.bulkClose.Set(nil)
+	for _, tab := range r.tabs {
+		a.closeTabNow(tab)
+	}
+}
+
+// closeAllTabs closes every visible tab.
+func (a *App) closeAllTabs() {
+	a.closeTabsMatching(func(*workspaceTab) bool { return true })
 }
 
 func (a *App) requestCloseTab(t *workspaceTab) {

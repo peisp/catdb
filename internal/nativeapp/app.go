@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 
 	"catdb/bridge"
@@ -52,11 +53,13 @@ type App struct {
 	driverList []services.DriverInfo
 
 	// The connection editor window, when open; the settings window too.
-	editor     *connectionEditor
-	settings   *settingsWindow
-	agent      *agentPanel
-	agentOpen  *ui.Signal[bool]
-	agentWidth *ui.Signal[float32]
+	editor        *connectionEditor
+	settings      *settingsWindow
+	agent         *agentPanel
+	agentOpen     *ui.Signal[bool]
+	agentWidth    *ui.Signal[float32]
+	updateVersion *ui.Signal[string]
+	updatesReady  bool
 	// The object tree's state for the selected connection.
 	tree      *treeState
 	treeSplit *ui.Signal[float32]
@@ -74,6 +77,7 @@ type App struct {
 	saveSQL     *ui.Signal[*workspaceTab]
 	// saveThenClose closes this tab once the save dialog stores it.
 	saveThenClose *workspaceTab
+	bulkClose     *ui.Signal[*bulkCloseRequest]
 	savedRename   *ui.Signal[*treeNode]
 	savedDelete   *ui.Signal[*treeNode]
 	addRow        *ui.Signal[*workspaceTab]
@@ -121,41 +125,43 @@ const (
 // New makes the app state. Start is called once the framework is ready.
 func New(deps Deps) *App {
 	return &App{
-		deps:         deps,
-		m:            newModel(),
-		collapsed:    ui.NewSignal(false),
-		sidebarWidth: ui.NewSignal[float32](defaultSidebar),
-		themePref:    ui.NewSignal(bridge.CurrentTheme()),
-		agentOpen:    ui.NewSignal(false),
-		agentWidth:   ui.NewSignal[float32](380),
-		tree:         newTreeState(),
-		treeSplit:    ui.NewSignal[float32](260),
-		groupEdit:    ui.NewSignal[*groupEdit](nil),
-		groupDelete:  ui.NewSignal[*storage.Group](nil),
-		connDelete:   ui.NewSignal[*storage.ConnectionProfile](nil),
-		tabs:         ui.NewSignalFunc[[]*workspaceTab](nil, func(a, b []*workspaceTab) bool { return slices.Equal(a, b) }),
-		activeTabID:  ui.NewSignal(""),
-		editorSplit:  ui.NewSignal[float32](300),
-		closeTab:     ui.NewSignal[*workspaceTab](nil),
-		saveSQL:      ui.NewSignal[*workspaceTab](nil),
-		savedRename:  ui.NewSignal[*treeNode](nil),
-		savedDelete:  ui.NewSignal[*treeNode](nil),
-		addRow:       ui.NewSignal[*workspaceTab](nil),
-		exportReq:    ui.NewSignal[*exportRequest](nil),
-		importReq:    ui.NewSignal[*workspaceTab](nil),
-		tableRename:  ui.NewSignal[*tableRenameRequest](nil),
-		tableDrop:    ui.NewSignal[*tableDropRequest](nil),
-		tableTrunc:   ui.NewSignal[*tableTruncateRequest](nil),
-		dbEditor:     ui.NewSignal[*dbEditorRequest](nil),
-		launchAuth:   ui.NewSignal[*launchAuthRequest](nil),
-		colEdit:      ui.NewSignal[*columnEditRequest](nil),
-		indexEdit:    ui.NewSignal[*indexEditRequest](nil),
-		fkEdit:       ui.NewSignal[*fkEditRequest](nil),
-		alterPreview: ui.NewSignal[*alterPreviewState](nil),
-		dataTool:     ui.NewSignal[*dataToolRequest](nil),
-		cellView:     ui.NewSignal[*cellViewReq](nil),
-		cellEdit:     ui.NewSignal[*cellEditRequest](nil),
-		lastTab:      map[string]string{},
+		deps:          deps,
+		m:             newModel(),
+		collapsed:     ui.NewSignal(false),
+		sidebarWidth:  ui.NewSignal[float32](defaultSidebar),
+		themePref:     ui.NewSignal(bridge.CurrentTheme()),
+		agentOpen:     ui.NewSignal(false),
+		agentWidth:    ui.NewSignal[float32](380),
+		bulkClose:     ui.NewSignal[*bulkCloseRequest](nil),
+		updateVersion: ui.NewSignal(""),
+		tree:          newTreeState(),
+		treeSplit:     ui.NewSignal[float32](260),
+		groupEdit:     ui.NewSignal[*groupEdit](nil),
+		groupDelete:   ui.NewSignal[*storage.Group](nil),
+		connDelete:    ui.NewSignal[*storage.ConnectionProfile](nil),
+		tabs:          ui.NewSignalFunc[[]*workspaceTab](nil, func(a, b []*workspaceTab) bool { return slices.Equal(a, b) }),
+		activeTabID:   ui.NewSignal(""),
+		editorSplit:   ui.NewSignal[float32](300),
+		closeTab:      ui.NewSignal[*workspaceTab](nil),
+		saveSQL:       ui.NewSignal[*workspaceTab](nil),
+		savedRename:   ui.NewSignal[*treeNode](nil),
+		savedDelete:   ui.NewSignal[*treeNode](nil),
+		addRow:        ui.NewSignal[*workspaceTab](nil),
+		exportReq:     ui.NewSignal[*exportRequest](nil),
+		importReq:     ui.NewSignal[*workspaceTab](nil),
+		tableRename:   ui.NewSignal[*tableRenameRequest](nil),
+		tableDrop:     ui.NewSignal[*tableDropRequest](nil),
+		tableTrunc:    ui.NewSignal[*tableTruncateRequest](nil),
+		dbEditor:      ui.NewSignal[*dbEditorRequest](nil),
+		launchAuth:    ui.NewSignal[*launchAuthRequest](nil),
+		colEdit:       ui.NewSignal[*columnEditRequest](nil),
+		indexEdit:     ui.NewSignal[*indexEditRequest](nil),
+		fkEdit:        ui.NewSignal[*fkEditRequest](nil),
+		alterPreview:  ui.NewSignal[*alterPreviewState](nil),
+		dataTool:      ui.NewSignal[*dataToolRequest](nil),
+		cellView:      ui.NewSignal[*cellViewReq](nil),
+		cellEdit:      ui.NewSignal[*cellEditRequest](nil),
+		lastTab:       map[string]string{},
 	}
 }
 
@@ -166,6 +172,8 @@ func (a *App) Start() {
 	// window after follows it.
 	a.applyTheme(bridge.CurrentTheme())
 	a.loadDrivers()
+	a.updatesReady = true
+	a.watchUpdates()
 
 	conns, groups, live, err := a.fetch(context.Background())
 	if err != nil {
@@ -589,4 +597,18 @@ func (a *App) applyLaunch(out services.LaunchOutcome) {
 		a.openLaunchFile(path)
 	}
 	bridge.FocusMainWindow()
+}
+
+// watchUpdates mirrors the updater's available version into a signal for the
+// status bar, and follows later checks.
+func (a *App) watchUpdates() {
+	a.updateVersion.Set(updater.AvailableVersion())
+	updater.OnChange(func() { a.updateVersion.Set(updater.AvailableVersion()) })
+}
+
+// checkUpdates opens the updater's window, as the status bar's version does.
+func (a *App) checkUpdates() {
+	if a.updatesReady {
+		updater.CheckForUpdates()
+	}
 }

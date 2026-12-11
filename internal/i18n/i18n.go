@@ -181,6 +181,8 @@ var messages = map[Locale]map[string]string{
 		"status.themeDark":       "Dark",
 		"status.themeSystem":     "System",
 		"status.themeSystemWith": "System · {mode}",
+		"status.checkUpdates":    "Check for Updates…",
+		"status.updateAvailable": "Update {version} is available",
 		"status.viewRepo":        "View repository on GitHub",
 
 		"appShell.closeGuard.title":   "Discard unsaved SQL?",
@@ -352,6 +354,10 @@ var messages = map[Locale]map[string]string{
 		"tab.closeOthers":          "Close Other Tabs",
 		"tab.closeLeft":            "Close Tabs to the Left",
 		"tab.closeRight":           "Close Tabs to the Right",
+		"tab.closeAll":             "Close All Tabs",
+		"tab.bulkCloseTitle":       "Close Tabs?",
+		"tab.bulkCloseBody":        "{n} tab(s) have unsaved changes. Closing them now discards those changes.",
+		"tab.discardAndClose":      "Discard and Close",
 		"tab.unsavedBlock":         "Save or discard unsaved changes in the other tabs first.",
 
 		"menu.newQuery":    "New Query",
@@ -991,6 +997,8 @@ var messages = map[Locale]map[string]string{
 		"status.themeDark":       "深色",
 		"status.themeSystem":     "跟随系统",
 		"status.themeSystemWith": "跟随系统 · {mode}",
+		"status.checkUpdates":    "检查更新…",
+		"status.updateAvailable": "新版本 {version} 可用",
 		"status.viewRepo":        "在 GitHub 查看仓库",
 
 		"appShell.closeGuard.title":   "放弃未保存的 SQL？",
@@ -1161,6 +1169,10 @@ var messages = map[Locale]map[string]string{
 		"tab.closeOthers":          "关闭其他标签页",
 		"tab.closeLeft":            "关闭左侧标签页",
 		"tab.closeRight":           "关闭右侧标签页",
+		"tab.closeAll":             "关闭全部标签页",
+		"tab.bulkCloseTitle":       "关闭标签页？",
+		"tab.bulkCloseBody":        "有 {n} 个标签页包含未保存的修改，关闭将丢弃这些修改。",
+		"tab.discardAndClose":      "放弃并关闭",
 		"tab.unsavedBlock":         "请先保存或放弃其他标签页中的修改。",
 
 		"menu.newQuery":    "新建查询",

@@ -445,7 +445,19 @@ func (a *App) statusBar() {
 				}
 			}).Children(func() { ui.Icon(icons.github).Style(s.Width(13), s.Height(13)) })
 		ui.Box().Style(statusSep)
-		ui.Text(versionLabel()).Style(statusMono)
+		ui.Box().Role(ui.RoleButton).Focusable().
+			Style(statusMono, s.Radius(4), pad(0, 6), s.Hover(s.Background(colorHoverFill))).
+			Label(bridge.Tr("status.checkUpdates")).Tooltip(func() string {
+			if v := a.updateVersion.Get(); v != "" {
+				return tr("status.updateAvailable", "version", v)
+			}
+			return bridge.Tr("status.checkUpdates")
+		}).OnClick(a.checkUpdates).Children(func() {
+			ui.Show(func() bool { return a.updateVersion.Get() != "" }, func() {
+				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(colorAccent))
+			}, func() {})
+			ui.Text(versionLabel()).Style(statusMono)
+		})
 	})
 }
 

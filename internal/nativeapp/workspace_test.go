@@ -944,3 +944,32 @@ func TestResultCopyAsSQL(t *testing.T) {
 		t.Fatalf("pending edit not copied: %q", got)
 	}
 }
+
+func TestBulkCloseAsksOnceForDirtyTabs(t *testing.T) {
+	a := liveApp(t)
+	first := a.newQueryTab("1", "SELECT 1", "", "", "", "", "")
+	second := a.newQueryTab("1", "SELECT 2", "", "", "", "", "")
+	a.newQueryTab("1", "SELECT 3", "", "", "", "", "")
+	second.buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "-- edited\n"})
+	a.closeOtherTabs(first)
+	if a.bulkClose.Peek() == nil {
+		t.Fatal("dirty tabs closed without asking")
+	}
+	if len(a.tabs.Peek()) != 3 {
+		t.Fatalf("tabs closed before the answer: %d", len(a.tabs.Peek()))
+	}
+	a.confirmBulkClose(a.bulkClose.Peek())
+	if len(a.tabs.Peek()) != 1 || a.tabs.Peek()[0] != first {
+		t.Fatalf("tabs after close = %+v", a.tabs.Peek())
+	}
+}
+
+func TestBulkCloseCleanTabsImmediately(t *testing.T) {
+	a := liveApp(t)
+	a.newQueryTab("1", "SELECT 1", "", "", "", "", "")
+	a.newQueryTab("1", "SELECT 2", "", "", "", "", "")
+	a.closeAllTabs()
+	if len(a.tabs.Peek()) != 0 {
+		t.Fatalf("tabs = %d", len(a.tabs.Peek()))
+	}
+}
