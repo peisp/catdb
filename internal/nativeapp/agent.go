@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -2095,18 +2097,46 @@ func (w *agentPanel) resultTable(r agentResult) {
 	cols := make([]ui.TableColumn, 0, len(r.columns)+1)
 	cols = append(cols, ui.TableColumn{Title: "#", Width: 44, RowHeader: true, Align: s.End})
 	for i, name := range r.columns {
-		cols = append(cols, ui.TableColumn{Title: name, ID: "c" + fmt.Sprint(i), Width: 140, MinWidth: 70})
+		cols = append(cols, ui.TableColumn{Title: name, ID: "c" + fmt.Sprint(i), Width: 140, MinWidth: 70, Sortable: true})
 	}
-	rows := make([]agentRow, len(r.rows))
-	for i, cells := range r.rows {
-		rows[i] = agentRow{index: i, cells: cells}
-	}
+	order := ui.NewSignal(ui.SortOrder{})
+	rows := ui.NewMemoFunc(func() []agentRow {
+		out := make([]agentRow, len(r.rows))
+		for i, cells := range r.rows {
+			out[i] = agentRow{index: i, cells: cells}
+		}
+		o := order.Get()
+		if o.Column == "" {
+			return out
+		}
+		ci, err := strconv.Atoi(strings.TrimPrefix(o.Column, "c"))
+		if err != nil {
+			return out
+		}
+		sort.SliceStable(out, func(i, j int) bool {
+			less := agentCellLess(out[i].cells, out[j].cells, ci)
+			if o.Descending {
+				return !less && !agentCellEqual(out[i].cells, out[j].cells, ci)
+			}
+			return less
+		})
+		return out
+	}, nil)
 	ui.Column().Style(agentCardStyle).Children(func() {
 		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(tr("agent.resultRows", "n", fmt.Sprint(len(r.rows)))).Style(agentCardTitle)
 			if r.truncated {
 				ui.Text(bridge.Tr("agent.truncated")).Style(agentKeyHint)
 			}
+			ui.Box().Style(s.Grow(1))
+			ui.Box().Style(iconButton, s.Width(20), s.Height(20), s.Radius(4)).Role(ui.RoleButton).Focusable().
+				Label(bridge.Tr("agent.tool.copyResult")).Tooltip(bridge.Tr("agent.tool.copyResult")).
+				OnClick(func() {
+					bridge.SetClipboardText(agentRowsTSV(r.columns, rows.Peek()))
+					w.app.toast(bridge.Tr("common.copied"))
+				}).Children(func() {
+				ui.Icon(icons.copy).Style(s.Width(11), s.Height(11))
+			})
 		})
 		ui.Table(rows, func(x agentRow) int { return x.index }, cols, func(x agentRow, col int) {
 			if col == 0 {
@@ -2118,8 +2148,53 @@ func (w *agentPanel) resultTable(r agentResult) {
 				return
 			}
 			ui.Text(displayCell(x.cells[idx])).Style(gridCell)
-		}).RowHeight(22).Style(s.Width(s.Fill), s.MaxHeight(260))
+		}).Sort(order).RowHeight(22).Style(s.Width(s.Fill), s.MaxHeight(260))
 	})
+}
+
+// agentCellLess compares two result cells as numbers when both parse, else as
+// text.
+func agentCellLess(a, b []any, col int) bool {
+	if col < 0 || col >= len(a) || col >= len(b) {
+		return false
+	}
+	an, aok := agentNumber(a[col])
+	bn, bok := agentNumber(b[col])
+	if aok && bok {
+		return an < bn
+	}
+	return displayCell(a[col]) < displayCell(b[col])
+}
+
+func agentCellEqual(a, b []any, col int) bool {
+	if col < 0 || col >= len(a) || col >= len(b) {
+		return true
+	}
+	return displayCell(a[col]) == displayCell(b[col])
+}
+
+func agentNumber(v any) (float64, bool) {
+	n, err := strconv.ParseFloat(displayCell(v), 64)
+	return n, err == nil
+}
+
+// agentRowsTSV renders the rows in their displayed order as tab-separated
+// text, with the column names first.
+func agentRowsTSV(columns []string, rows []agentRow) string {
+	var b strings.Builder
+	b.WriteString(strings.Join(columns, "\t"))
+	b.WriteByte('\n')
+	for _, row := range rows {
+		for i, v := range row.cells {
+			if i > 0 {
+				b.WriteByte('\t')
+			}
+			text := strings.NewReplacer("\t", " ", "\n", " ", "\r", " ").Replace(displayCell(v))
+			b.WriteString(text)
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
 }
 
 // filteredSessions is the history list: newest first (as the service

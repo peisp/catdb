@@ -720,3 +720,16 @@ func TestProviderModelsFeedTheSessionPicker(t *testing.T) {
 		t.Fatal("unknown provider returned models")
 	}
 }
+
+func TestAgentResultTSVAndOrder(t *testing.T) {
+	rows := []agentRow{
+		{index: 0, cells: []any{int64(10), "b"}},
+		{index: 1, cells: []any{int64(2), "a\tb"}},
+	}
+	if !agentCellLess(rows[1].cells, rows[0].cells, 0) {
+		t.Fatal("numeric order compares as text")
+	}
+	if got := agentRowsTSV([]string{"id", "name"}, rows); got != "id\tname\n10\tb\n2\ta b\n" {
+		t.Fatalf("tsv = %q", got)
+	}
+}

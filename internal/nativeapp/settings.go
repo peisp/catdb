@@ -199,12 +199,22 @@ func (sw *settingsWindow) updatesCards() {
 		ui.Text(bridge.Tr("settings.updatesHint")).Style(settingsHint)
 		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Button(bridge.Tr("settings.checkUpdates")).OnClick(func() {
-				updater.CheckForUpdates()
+				if sw.app.updatesReady {
+					updater.CheckForUpdates()
+				}
 			})
-			if v := updater.AvailableVersion(); v != "" {
-				ui.Text(v).Style(settingsHint)
+			if sw.app.updatesReady {
+				if v := updater.AvailableVersion(); v != "" {
+					ui.Text(v).Style(settingsHint)
+				}
 			}
 		})
+		if sw.app.updatesReady {
+			auto := ui.NewSignal(updater.AutomaticChecks())
+			ui.Watch(auto.Get, func(on, _ bool) { updater.SetAutomaticChecks(on) })
+			ui.Checkbox(auto, bridge.Tr("settings.automaticChecks")).Style(fs(12))
+			ui.Text(bridge.Tr("settings.automaticChecksHint")).Style(settingsHint)
+		}
 	})
 }
 
