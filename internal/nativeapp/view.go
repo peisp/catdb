@@ -103,8 +103,8 @@ func (a *App) view() {
 	ui.Effect(func() { bridge.SetDirtyTabs(a.dirtyTabCount()) })
 	ui.Shortcut(ui.Cmd, ui.KeyS, a.saveActiveQuery)
 	ui.Shortcut(ui.Cmd, ui.KeyC, a.copyGridSelection)
-	ui.Shortcut(ui.Cmd, ui.KeyEnter, func() { a.runQuery(a.activeTab(), false) })
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter, func() { a.runQuery(a.activeTab(), true) })
+	ui.Shortcut(ui.Cmd, ui.KeyEnter, func() { a.runQuery(a.activeTab(), true) })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter, func() { a.runQuery(a.activeTab(), false) })
 }
 
 // sidebarToggle floats beside the window controls, over whichever pane shows.
@@ -173,6 +173,34 @@ func (a *App) sidebar(vibrant ui.Reader[bool], active ui.Reader[bool]) {
 		}, func() {
 			a.connectionList(active)
 		})
+
+		ui.Show(func() bool { return a.m.connecting.Get() }, func() {
+			ui.Row().Style(pad(4, 10), gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				ui.Spinner().Style(s.Width(12), s.Height(12))
+				ui.Text(bridge.Tr("detail.connecting")).Style(viewStatus)
+			})
+		}, func() {})
+
+		ui.Show(func() bool { return a.m.connErr.Get() != "" }, func() {
+			ui.Column().Style(pad(8, 10), gap(6), s.NoShrink(true),
+				s.BorderWidth(1, 0, 0, 0), s.BorderColor(colorSeparator)).Children(func() {
+				ui.Text(func() string {
+					return tr("detail.failed", "error", a.m.connErr.Get())
+				}).Style(fs(11), s.TextColor(colorDanger), s.LineHeight(1.35)).Selectable()
+				ui.Row().Style(gap(6)).Children(func() {
+					label := bridge.Tr("detail.connect")
+					action := a.connectSelected
+					if conn, ok := a.m.selected(); ok && a.m.live.PeekHas(conn.ID) {
+						label = bridge.Tr("detail.disconnect")
+						action = a.disconnectSelected
+					}
+					ui.Button(label).Style(s.Height(22), fs(11)).OnClick(action)
+					ui.Button(bridge.Tr("common.close")).Style(s.Height(22), fs(11)).OnClick(func() {
+						a.m.connErr.Set("")
+					})
+				})
+			})
+		}, func() {})
 
 		ui.Show(func() bool { return a.m.loadErr.Get() != "" }, func() {
 			ui.Column().Style(pad(8, 10), gap(6)).Children(func() {

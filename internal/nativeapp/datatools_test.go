@@ -150,3 +150,23 @@ func TestDataToolDataCompareAndApply(t *testing.T) {
 		t.Fatal("allowDelete should default false")
 	}
 }
+
+func TestDataToolRejectsSameSourceAndTarget(t *testing.T) {
+	a, _ := dataToolApp(t)
+	st := newDataToolState(a, &dataToolRequest{mode: toolTransfer, sourceConnID: "1", sourceDB: "db", table: "t"})
+	if !st.sameEndpoint() {
+		t.Fatal("the prefilled target names the source")
+	}
+	st.tgtDB.Set("db2")
+	if st.sameEndpoint() {
+		t.Fatal("a different database is a different endpoint")
+	}
+	st.tgtDB.Set("db")
+	if !st.sameEndpoint() {
+		t.Fatal("the same connection and database must be refused")
+	}
+	st.tgtName.Set(a.m.rows()[1].label)
+	if st.sameEndpoint() {
+		t.Fatal("another connection is a different endpoint")
+	}
+}

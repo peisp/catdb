@@ -62,6 +62,9 @@ type workspaceTab struct {
 	status    *ui.Signal[int]
 	message   *ui.Signal[string]
 	elapsed   *ui.Signal[int64]
+	lastSQL   *ui.Signal[string]
+	stmtCount *ui.Signal[int]
+	insertID  *ui.Signal[int64]
 	columns   *ui.Signal[[]dbdriver.ColumnMeta]
 	rows      *ui.Signal[[]queryRow]
 	total     *ui.Signal[int]
@@ -89,8 +92,9 @@ type workspaceTab struct {
 	resultTable *ui.TableElement[queryRow, int]
 	dirtyRev    *ui.Signal[int]
 
-	handle string
-	cancel context.CancelFunc
+	handle      string
+	cancel      context.CancelFunc
+	fetchCancel context.CancelFunc
 
 	completionTables  []string
 	completionCols    map[string][]string
@@ -139,6 +143,9 @@ func (a *App) newQueryTab(connID, sql, title, db, schema, savedID, savedName str
 		status:    ui.NewSignal(int(queryIdle)),
 		message:   ui.NewSignal(""),
 		elapsed:   ui.NewSignal(int64(0)),
+		lastSQL:   ui.NewSignal(""),
+		stmtCount: ui.NewSignal(0),
+		insertID:  ui.NewSignal(int64(0)),
 		columns:   ui.NewSignalFunc[[]dbdriver.ColumnMeta](nil, func(a, b []dbdriver.ColumnMeta) bool { return reflect.DeepEqual(a, b) }),
 		rows:      ui.NewSignalFunc[[]queryRow](nil, func(x, y []queryRow) bool { return len(x) == len(y) }),
 		total:     ui.NewSignal(0),
@@ -328,6 +335,7 @@ func (a *App) runQuery(t *workspaceTab, selectionOnly bool) {
 		return
 	}
 	a.stopQuery(t)
+	t.lastSQL.Set(sql)
 
 	t.status.Set(int(queryRunning))
 	t.message.Set(bridge.Tr("workspace.running"))
@@ -370,7 +378,7 @@ func (a *App) runQuery(t *workspaceTab, selectionOnly bool) {
 			}
 			if err != nil {
 				t.status.Set(int(queryError))
-				t.message.Set(err.Error())
+				t.message.Set(queryErrorText(err.Error()))
 				return
 			}
 			a.applyRunResult(t, res)
@@ -395,6 +403,7 @@ func (a *App) explainQuery(t *workspaceTab) {
 		return
 	}
 	a.stopQuery(t)
+	t.lastSQL.Set(sql)
 	t.status.Set(int(queryRunning))
 	t.message.Set(bridge.Tr("workspace.explaining"))
 	t.elapsed.Set(0)
@@ -436,7 +445,7 @@ func (a *App) explainQuery(t *workspaceTab) {
 			}
 			if err != nil {
 				t.status.Set(int(queryError))
-				t.message.Set(err.Error())
+				t.message.Set(queryErrorText(err.Error()))
 				return
 			}
 			a.applyRunResult(t, res)
@@ -533,13 +542,16 @@ func (a *App) rollbackTransaction(t *workspaceTab) {
 
 func (a *App) applyRunResult(t *workspaceTab, res services.QueryRunResult) {
 	t.elapsed.Set(res.ElapsedMs)
+	t.stmtCount.Set(res.StatementCount)
 	if !res.IsResultSet {
-		var affected int64
+		var affected, insertID int64
 		if res.ExecResult != nil {
 			affected = res.ExecResult.RowsAffected
+			insertID = res.ExecResult.LastInsertID
 		}
 		t.isResult.Set(false)
 		t.affected.Set(affected)
+		t.insertID.Set(insertID)
 		t.columns.Set(nil)
 		t.rows.Set(nil)
 		t.total.Set(0)
@@ -550,6 +562,7 @@ func (a *App) applyRunResult(t *workspaceTab, res services.QueryRunResult) {
 		return
 	}
 	t.isResult.Set(true)
+	t.insertID.Set(0)
 	t.columns.Set(res.Columns)
 	t.rows.Set(rowsFrom(0, res.Rows))
 	t.total.Set(res.RowsTotal)
@@ -564,14 +577,21 @@ func (a *App) fetchMore(t *workspaceTab) {
 		return
 	}
 	handle := t.handle
+	ctx, cancel := context.WithCancel(context.Background())
+	t.fetchCancel = cancel
 	t.fetching.Set(true)
 	go func() {
-		batch, err := a.deps.Query.FetchMore(context.Background(), handle, 500)
+		batch, err := a.deps.Query.FetchMore(ctx, handle, 500)
+		canceled := ctx.Err() != nil
 		a.post(func() {
+			t.fetchCancel = nil
 			t.fetching.Set(false)
+			if canceled {
+				return
+			}
 			if err != nil {
 				t.status.Set(int(queryError))
-				t.message.Set(err.Error())
+				t.message.Set(queryErrorText(err.Error()))
 				return
 			}
 			start := len(t.rows.Peek())
@@ -588,6 +608,18 @@ func (a *App) fetchMore(t *workspaceTab) {
 	}()
 }
 
+// queryErrorText translates the service's canceled/timeout prefixes into
+// user-facing copy, keeping SQL errors as the driver reported them.
+func queryErrorText(msg string) string {
+	if rest, ok := strings.CutPrefix(msg, "timeout: "); ok {
+		return tr("workspace.timedOut", "error", rest)
+	}
+	if _, ok := strings.CutPrefix(msg, "canceled: "); ok {
+		return bridge.Tr("workspace.canceled")
+	}
+	return msg
+}
+
 func rowsFrom(start int, data [][]any) []queryRow {
 	out := make([]queryRow, len(data))
 	for i, cells := range data {
@@ -597,9 +629,19 @@ func rowsFrom(start int, data [][]any) []queryRow {
 }
 
 func (a *App) cancelActiveQuery() {
-	t := a.activeTab()
-	if t != nil && t.cancel != nil {
+	a.cancelQueryWork(a.activeTab())
+}
+
+// cancelQueryWork stops a tab's running query and any in-flight fetch.
+func (a *App) cancelQueryWork(t *workspaceTab) {
+	if t == nil {
+		return
+	}
+	if t.cancel != nil {
 		t.cancel()
+	}
+	if t.fetchCancel != nil {
+		t.fetchCancel()
 	}
 }
 
@@ -611,6 +653,10 @@ func (a *App) stopQuery(t *workspaceTab) {
 	if t.cancel != nil {
 		t.cancel()
 		t.cancel = nil
+	}
+	if t.fetchCancel != nil {
+		t.fetchCancel()
+		t.fetchCancel = nil
 	}
 	if t.handle != "" && a.deps.Query != nil {
 		handle := t.handle
@@ -683,6 +729,9 @@ func (a *App) requestCloseTab(t *workspaceTab) {
 }
 
 func (a *App) closeTabNow(t *workspaceTab) {
+	if a.saveThenClose == t {
+		a.saveThenClose = nil
+	}
 	a.stopQuery(t)
 	if t.txnID != "" {
 		if a.deps.Query != nil {
@@ -756,10 +805,10 @@ func (a *App) saveActiveQuery() {
 	a.saveSQL.Set(t)
 }
 
-func (a *App) saveQueryAs(t *workspaceTab, name string) {
+func (a *App) saveQueryAs(t *workspaceTab, name string) bool {
 	name = strings.TrimSpace(name)
 	if t == nil || a.deps.SavedQueries == nil || name == "" {
-		return
+		return false
 	}
 	draft := storage.SavedQuery{
 		ID:         t.savedID,
@@ -771,8 +820,9 @@ func (a *App) saveQueryAs(t *workspaceTab, name string) {
 	}
 	saved, err := a.deps.SavedQueries.Save(context.Background(), draft)
 	if err != nil {
+		a.saveThenClose = nil
 		a.toast(tr("workspace.saveFailed", "error", err.Error()))
-		return
+		return false
 	}
 	t.savedID = saved.ID
 	t.savedName = saved.Name
@@ -783,6 +833,11 @@ func (a *App) saveQueryAs(t *workspaceTab, name string) {
 	a.saveSQL.Set(nil)
 	a.toast(bridge.Tr("common.saved"))
 	a.reloadQueriesTree(t.connID, t.db, t.schema)
+	if a.saveThenClose == t {
+		a.saveThenClose = nil
+		a.closeTabNow(t)
+	}
+	return true
 }
 
 // reloadQueriesTree refreshes the saved-query group of the tab's scope, if the
@@ -824,7 +879,64 @@ func (a *App) openSavedQuery(n *treeNode) {
 	if n == nil || a.tree == nil {
 		return
 	}
+	// A saved query opens once: its tab keeps the identity so a second open
+	// focuses it instead of editing the same SQL in two places.
+	for _, tab := range a.tabsForConn(a.tree.connID) {
+		if tab.kind == tabQuery && tab.savedID != "" && tab.savedID == n.queryID {
+			a.activateTab(tab.id)
+			return
+		}
+	}
 	a.newQueryTab(a.tree.connID, n.sql, n.label, n.db, n.schema, n.queryID, n.label)
+}
+
+// renameSavedQuery stores a new name for the tree's saved query and keeps
+// open tabs of it in step.
+func (a *App) renameSavedQuery(n *treeNode, name string) {
+	name = strings.TrimSpace(name)
+	if n == nil || a.deps.SavedQueries == nil || name == "" {
+		return
+	}
+	saved, err := a.deps.SavedQueries.Save(context.Background(), storage.SavedQuery{
+		ID: n.queryID, ConnID: a.tree.connID, DBName: n.db, SchemaName: n.schema,
+		Name: name, SQLText: n.sql,
+	})
+	if err != nil {
+		a.toast(tr("common.saveFailed", "error", err.Error()))
+		return
+	}
+	for _, tab := range a.tabsForConn(a.tree.connID) {
+		if tab.kind == tabQuery && tab.savedID == saved.ID {
+			tab.savedName = saved.Name
+			tab.title.Set(saved.Name)
+		}
+	}
+	a.tabs.Set(append([]*workspaceTab(nil), a.tabs.Peek()...))
+	a.savedRename.Set(nil)
+	a.toast(bridge.Tr("common.saved"))
+	a.reloadQueriesTree(a.tree.connID, n.db, n.schema)
+}
+
+// deleteSavedQuery removes the tree's saved query; its open tabs keep their
+// SQL but lose the link, so saving one later creates a new entry.
+func (a *App) deleteSavedQuery(n *treeNode) {
+	if n == nil || a.deps.SavedQueries == nil {
+		return
+	}
+	if err := a.deps.SavedQueries.Delete(context.Background(), n.queryID); err != nil {
+		a.toast(tr("common.deleteFailed", "error", err.Error()))
+		return
+	}
+	for _, tab := range a.tabsForConn(a.tree.connID) {
+		if tab.kind == tabQuery && tab.savedID == n.queryID {
+			tab.savedID = ""
+			tab.savedName = ""
+		}
+	}
+	a.tabs.Set(append([]*workspaceTab(nil), a.tabs.Peek()...))
+	a.savedDelete.Set(nil)
+	a.toast(bridge.Tr("common.deleted"))
+	a.reloadQueriesTree(a.tree.connID, n.db, n.schema)
 }
 
 // namespaceOptions lists the connection's databases for a query tab's
@@ -856,4 +968,41 @@ func (a *App) pickNamespace(t *workspaceTab) {
 		return
 	}
 	t.db, t.schema = label, ""
+}
+
+// savedQueryDialogs renames and deletes saved queries opened from the tree.
+func (a *App) savedQueryDialogs() {
+	ui.DialogFor(a.savedRename, func(n *treeNode, panel ui.Element) {
+		panel.Style(s.Width(400))
+		name := ui.NewSignal(n.label)
+		close := func() { a.savedRename.Set(nil) }
+		save := func() { a.renameSavedQuery(n, name.Peek()) }
+		ui.Column().Style(gap(12)).Children(func() {
+			ui.Text(bridge.Tr("savedQuery.renameTitle")).Style(fs(15), s.FontWeight(s.Semibold))
+			input := ui.TextInput(name).Placeholder(bridge.Tr("savedQuery.name")).OnSubmit(save).
+				Label(bridge.Tr("savedQuery.name"))
+			input.Focus()
+			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
+				ui.PrimaryButton(bridge.Tr("common.save")).Disabled(func() bool {
+					return strings.TrimSpace(name.Get()) == ""
+				}).OnClick(save)
+			})
+		})
+	})
+
+	ui.DialogFor(a.savedDelete, func(n *treeNode, panel ui.Element) {
+		panel.Style(s.Width(420))
+		close := func() { a.savedDelete.Set(nil) }
+		ui.Column().Style(gap(12)).Children(func() {
+			ui.Text(bridge.Tr("savedQuery.deleteTitle")).Style(fs(15), s.FontWeight(s.Semibold))
+			ui.Text(tr("savedQuery.deleteConfirm", "name", n.label)).Style(welcomeHint)
+			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
+				ui.Button(bridge.Tr("common.delete")).Style(s.TextColor(colorDanger)).OnClick(func() {
+					a.deleteSavedQuery(n)
+				})
+			})
+		})
+	})
 }

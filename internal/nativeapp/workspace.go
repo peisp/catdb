@@ -133,44 +133,43 @@ func (a *App) editorPane(t *workspaceTab) {
 
 func (a *App) queryToolbar(t *workspaceTab) {
 	running := func() bool { return t.status.Get() == int(queryRunning) }
+	caps := a.driverCaps(t.connID)
 	ui.Row().Style(queryBar).Children(func() {
-		a.viewButton(bridge.Tr("workspace.run"), func() { a.runQuery(t, false) })
-		ui.Box().Style(viewBtn).Disabled(func() bool {
-			return t.state.SelectedText() == ""
-		}).OnClick(func() { a.runQuery(t, true) }).Children(func() {
-			ui.Text(func() string { return bridge.Tr("workspace.runSelection") }).Style(s.NoWrap(true))
-		})
-		ui.Show(running, func() {
-			ui.Box().Style(viewBtn).OnClick(func() {
-				if t.cancel != nil {
-					t.cancel()
-				}
-			}).Children(func() {
+		a.viewButtonWhen(bridge.Tr("workspace.run"), running, func() { a.runQuery(t, false) })
+		a.viewButtonWhen(bridge.Tr("workspace.runSelection"), func() bool {
+			return running() || t.state.SelectedText() == ""
+		}, func() { a.runQuery(t, true) })
+		ui.Show(func() bool { return running() || t.fetching.Get() }, func() {
+			ui.Box().Style(viewBtn).OnClick(func() { a.cancelQueryWork(t) }).Children(func() {
 				ui.Text(bridge.Tr("workspace.cancel")).Style(s.NoWrap(true))
 			})
 		}, func() {})
-		a.viewButton(bridge.Tr("menu.explain"), func() { a.explainQuery(t) })
-		a.viewButton(bridge.Tr("workspace.format"), func() { a.formatQuery(t) })
+		if caps.ExplainPlan {
+			a.viewButtonWhen(bridge.Tr("menu.explain"), running, func() { a.explainQuery(t) })
+		}
+		a.viewButtonWhen(bridge.Tr("workspace.format"), running, func() { a.formatQuery(t) })
 		ui.Select(t.nsPick, func() []string { return a.namespaceOptions(t) }).
 			Style(s.Width(150), s.Height(22), fs(11)).
 			Label(bridge.Tr("workspace.namespace")).
-			Disabled(func() bool { return t.txOn.Get() }).
+			Disabled(func() bool { return t.txOn.Get() || running() }).
 			OnChange(func() { a.pickNamespace(t) })
-		a.viewButton(bridge.Tr("workspace.saveSql"), func() {
+		a.viewButtonWhen(bridge.Tr("workspace.saveSql"), running, func() {
 			if t.savedID != "" {
 				a.saveQueryAs(t, t.savedName)
 				return
 			}
 			a.saveSQL.Set(t)
 		})
-		a.viewButton(bridge.Tr("export.button"), func() { a.openQueryExport(t) })
-		ui.Show(func() bool { return t.txOn.Get() }, func() {
-			ui.Text(bridge.Tr("workspace.txActive")).Style(viewStatus)
-			a.viewButton(bridge.Tr("workspace.commit"), func() { a.commitTransaction(t) })
-			a.viewButton(bridge.Tr("workspace.rollback"), func() { a.rollbackTransaction(t) })
-		}, func() {
-			a.viewButton(bridge.Tr("workspace.manualTx"), func() { a.beginTransaction(t) })
-		})
+		a.viewButtonWhen(bridge.Tr("export.button"), running, func() { a.openQueryExport(t) })
+		if caps.Transactions {
+			ui.Show(func() bool { return t.txOn.Get() }, func() {
+				ui.Text(bridge.Tr("workspace.txActive")).Style(viewStatus)
+				a.viewButtonWhen(bridge.Tr("workspace.commit"), running, func() { a.commitTransaction(t) })
+				a.viewButtonWhen(bridge.Tr("workspace.rollback"), running, func() { a.rollbackTransaction(t) })
+			}, func() {
+				a.viewButtonWhen(bridge.Tr("workspace.manualTx"), running, func() { a.beginTransaction(t) })
+			})
+		}
 		ui.Box().Style(s.Grow(1))
 		ui.Show(running, func() {
 			ui.Spinner().Style(s.Width(12), s.Height(12))
@@ -190,8 +189,26 @@ func (a *App) queryToolbar(t *workspaceTab) {
 	})
 }
 
+// driverCaps returns the capabilities of the connection's driver, or zero
+// when the profile is gone.
+func (a *App) driverCaps(connID string) dbdriver.Capabilities {
+	conn, ok := a.m.lookup(connID)
+	if !ok {
+		return dbdriver.Capabilities{}
+	}
+	return a.drivers[conn.Driver].Capabilities
+}
+
 func (a *App) viewButton(label string, onClick func()) {
 	ui.Box().Style(viewBtn).Role(ui.RoleButton).Focusable().Label(label).OnClick(onClick).Children(func() {
+		ui.Text(label).Style(s.NoWrap(true))
+	})
+}
+
+// viewButtonWhen is viewButton with a disabled binding.
+func (a *App) viewButtonWhen(label string, disabled func() bool, onClick func()) {
+	ui.Box().Style(viewBtn).Role(ui.RoleButton).Focusable().Label(label).
+		Disabled(disabled).OnClick(onClick).Children(func() {
 		ui.Text(label).Style(s.NoWrap(true))
 	})
 }
@@ -249,21 +266,27 @@ func (a *App) resultPane(t *workspaceTab) {
 			ui.Show(func() bool {
 				return status() == queryDone && !t.isResult.Get()
 			}, func() {
-				ui.Column().Style(resultHintBox).Children(func() {
+				ui.Column().Style(resultHintBox, gap(4)).Children(func() {
 					ui.Text(func() string {
 						return tr("workspace.affectedCount", "n", fmt.Sprint(t.affected.Get()))
+					}).Style(resultHint)
+					ui.Show(func() bool { return t.insertID.Get() > 0 }, func() {
+						ui.Text(func() string {
+							return tr("workspace.lastInsertID", "n", fmt.Sprint(t.insertID.Get()))
+						}).Style(resultHint)
+					}, func() {})
+					ui.Show(func() bool { return t.stmtCount.Get() > 1 }, func() {
+						ui.Text(func() string {
+							return tr("workspace.statementCount", "n", fmt.Sprint(t.stmtCount.Get()))
+						}).Style(resultHint)
+					}, func() {})
+					ui.Text(func() string {
+						return tr("workspace.elapsed", "ms", fmt.Sprint(t.elapsed.Get()))
 					}).Style(resultHint)
 				})
 			}, func() {})
 			ui.Show(func() bool {
-				return status() == queryDone && t.isResult.Get() && t.total.Get() == 0
-			}, func() {
-				ui.Column().Style(resultHintBox).Children(func() {
-					ui.Text(bridge.Tr("workspace.noRows")).Style(resultHint)
-				})
-			}, func() {})
-			ui.Show(func() bool {
-				return status() == queryDone && t.isResult.Get() && t.total.Get() > 0
+				return status() == queryDone && t.isResult.Get()
 			}, func() {
 				ui.DynamicOn(func() int { return t.shape.Get() }, func(int) { a.resultGrid(t) })
 			}, func() {})
@@ -491,6 +514,10 @@ func (a *App) resultFooter(t *workspaceTab) {
 			ui.Box().Style(statusSep)
 			ui.Text(bridge.Tr("workspace.sortedLocally")).Style(viewStatus)
 		}, func() {})
+		ui.Show(func() bool { return t.lastSQL.Get() != "" }, func() {
+			ui.Box().Style(statusSep)
+			a.lastSQLButton(t)
+		}, func() {})
 		ui.Box().Style(s.Grow(1))
 		ui.Show(func() bool { return t.more.Get() }, func() {
 			ui.Button(bridge.Tr("workspace.loadMore")).Style(s.Height(22), fs(11)).
@@ -543,6 +570,15 @@ func (a *App) tabDialogs() {
 					close()
 					a.closeTabNow(t)
 				})
+				ui.PrimaryButton(bridge.Tr("workspace.saveAndClose")).OnClick(func() {
+					close()
+					a.saveThenClose = t
+					if t.savedID != "" {
+						a.saveQueryAs(t, t.savedName)
+						return
+					}
+					a.saveSQL.Set(t)
+				})
 			})
 		})
 	})
@@ -554,7 +590,10 @@ func (a *App) tabDialogs() {
 			initial = t.title.Peek()
 		}
 		name := ui.NewSignal(initial)
-		close := func() { a.saveSQL.Set(nil) }
+		close := func() {
+			a.saveThenClose = nil
+			a.saveSQL.Set(nil)
+		}
 		save := func() { a.saveQueryAs(t, name.Peek()) }
 		ui.Column().Style(gap(12)).Children(func() {
 			ui.Text(bridge.Tr("workspace.saveTitle")).Style(fs(15), s.FontWeight(s.Semibold))
@@ -746,4 +785,15 @@ func (a *App) copyGridSelection() {
 	if text != "" {
 		bridge.SetClipboardText(text)
 	}
+}
+
+// lastSQLButton shows the statement behind the result, truncated; a click
+// opens it whole with a Copy button.
+func (a *App) lastSQLButton(t *workspaceTab) {
+	ui.Box().Style(viewBtn, s.Height(22), s.MaxWidth(340)).Role(ui.RoleButton).Focusable().
+		Label(bridge.Tr("workspace.viewSql")).Tooltip(func() string { return t.lastSQL.Get() }).
+		OnClick(func() { a.openCellView(bridge.Tr("workspace.lastSql"), 0, t.lastSQL.Peek()) }).
+		Children(func() {
+			ui.Text(func() string { return firstLine(t.lastSQL.Get()) }).Style(viewStatus, s.MaxWidth(320))
+		})
 }

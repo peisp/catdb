@@ -1303,3 +1303,57 @@ func TestTableFilterCompletesOperatorAndPhraseKeywords(t *testing.T) {
 		t.Fatalf("Enter did not run the filter: %q", meta.whereSeen)
 	}
 }
+
+func TestCellNullEditing(t *testing.T) {
+	browse := services.BrowseResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", NativeType: "INT", LogicalType: dbdriver.TypeInt},
+			{Name: "num", NativeType: "INT", LogicalType: dbdriver.TypeInt},
+			{Name: "note", NativeType: "VARCHAR", LogicalType: dbdriver.TypeString},
+		},
+		Rows:         [][]any{{int64(1), int64(5), "hi"}, {int64(2), nil, nil}},
+		PrimaryKey:   []string{"id"},
+		HasUniqueKey: true,
+	}
+	a, _, _ := tableApp(t, browse)
+	a.selectConn("1")
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.newTableTab("1", "db", "", "t", false)
+	waitTable(t, tt, tab.table)
+	tst := tab.table
+
+	num := tst.cellFor(0, 2, int64(5), browse.Columns[1])
+	a.beginCellEdit(tst, num)
+	if got := tst.editDraft.Peek(); got != "5" {
+		t.Fatalf("numeric seed = %q", got)
+	}
+	tst.editDraft.Set("")
+	a.commitTableCell(tst, num)
+	if !num.null.Peek() || num.text.Peek() != "NULL" {
+		t.Fatalf("empty number = null=%v text=%q", num.null.Peek(), num.text.Peek())
+	}
+	changes := tst.pendingChanges()
+	if len(changes) != 1 || changes[0].value != nil {
+		t.Fatalf("changes = %+v", changes)
+	}
+
+	note := tst.cellFor(0, 3, "hi", browse.Columns[2])
+	a.beginCellEdit(tst, note)
+	tst.editDraft.Set("")
+	a.commitTableCell(tst, note)
+	if note.null.Peek() || note.text.Peek() != "" {
+		t.Fatalf("empty text = null=%v text=%q", note.null.Peek(), note.text.Peek())
+	}
+
+	nullCell := tst.cellFor(1, 2, nil, browse.Columns[1])
+	a.beginCellEdit(tst, nullCell)
+	if got := tst.editDraft.Peek(); got != "" {
+		t.Fatalf("NULL seed = %q, want empty", got)
+	}
+	a.commitTableCell(tst, nullCell)
+	for _, ch := range tst.pendingChanges() {
+		if ch.row == 1 {
+			t.Fatalf("committing an untouched NULL queued %+v", ch)
+		}
+	}
+}

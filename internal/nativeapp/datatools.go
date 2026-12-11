@@ -170,6 +170,9 @@ func (st *dataToolState) view(panel ui.Element) {
 			ui.Text(bridge.Tr("tools.database")).Style(toolLabel)
 			ui.TextInput(st.tgtDB).Placeholder(bridge.Tr("tools.database")).Style(s.Grow(1))
 		})
+		ui.Show(func() bool { return st.sameEndpoint() }, func() {
+			ui.Text(bridge.Tr("tools.sameSourceTarget")).Style(fs(11), s.TextColor(colorDanger), s.LineHeight(1.35))
+		}, func() {})
 		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(bridge.Tr("tools.tables")).Style(toolLabel)
 			ui.TextInput(st.tables).Placeholder(func() string {
@@ -199,14 +202,16 @@ func (st *dataToolState) view(panel ui.Element) {
 			}, func() {})
 			ui.Button(bridge.Tr("common.close")).OnClick(func() { st.app.dataTool.Set(nil) })
 			ui.Show(func() bool { return mode.Get() == toolTransfer }, func() {
-				ui.PrimaryButton(bridge.Tr("tools.start")).Disabled(func() bool { return st.busy.Get() }).
-					OnClick(st.runTransfer)
+				ui.PrimaryButton(bridge.Tr("tools.start")).Disabled(func() bool {
+					return st.busy.Get() || st.sameEndpoint()
+				}).OnClick(st.runTransfer)
 			}, func() {})
 			ui.Show(func() bool { return mode.Get() != toolTransfer }, func() {
-				ui.Button(bridge.Tr("tools.compare")).Disabled(func() bool { return st.busy.Get() }).
-					OnClick(func() { st.compare(mode.Peek()) })
+				ui.Button(bridge.Tr("tools.compare")).Disabled(func() bool {
+					return st.busy.Get() || st.sameEndpoint()
+				}).OnClick(func() { st.compare(mode.Peek()) })
 				ui.PrimaryButton(bridge.Tr("tools.apply")).Disabled(func() bool {
-					return st.busy.Get() || !st.hasResults(mode.Peek())
+					return st.busy.Get() || st.sameEndpoint() || !st.hasResults(mode.Peek())
 				}).OnClick(func() { st.apply(mode.Peek()) })
 			}, func() {})
 		})
@@ -333,6 +338,14 @@ func (st *dataToolState) tableNames(fallback string) []string {
 		return []string{fallback}
 	}
 	return raw
+}
+
+// sameEndpoint reports that the source and target name the same connection
+// and database: overwrite mode truncates the target first, so this would
+// erase the very table being copied.
+func (st *dataToolState) sameEndpoint() bool {
+	return st.srcName.Peek() == st.tgtName.Peek() &&
+		strings.TrimSpace(st.srcDB.Peek()) == strings.TrimSpace(st.tgtDB.Peek())
 }
 
 func (st *dataToolState) runTransfer() {

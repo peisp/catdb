@@ -271,30 +271,37 @@ func (a *App) structureDialogs() {
 			}
 		}
 		title := bridge.Tr("structure.addIndex")
-		initName, initType, initCols := "", "", ""
+		initName, initType, initCols, initComment := "", "", "", ""
 		initUnique := false
 		if cur != nil {
 			title = bridge.Tr("structure.editIndex")
 			initName, initType, initUnique = cur.idx.Name, cur.idx.Type, cur.idx.Unique
+			initComment = cur.idx.Comment
 			parts := make([]string, 0, len(cur.idx.Columns))
 			for _, c := range cur.idx.Columns {
-				parts = append(parts, c.Name)
+				part := c.Name
+				if c.Order != "" {
+					part += " " + c.Order
+				}
+				parts = append(parts, part)
 			}
 			initCols = strings.Join(parts, ", ")
 		}
 		name := ui.NewSignal(initName)
 		typ := ui.NewSignal(initType)
 		cols := ui.NewSignal(initCols)
+		comment := ui.NewSignal(initComment)
 		unique := ui.NewSignal(initUnique)
 		close := func() { a.indexEdit.Set(nil) }
 		save := func() {
-			a.saveDraftIndex(req, name.Peek(), typ.Peek(), cols.Peek(), unique.Peek())
+			a.saveDraftIndex(req, name.Peek(), typ.Peek(), cols.Peek(), comment.Peek(), unique.Peek())
 		}
 		ui.Column().Style(gap(10)).Children(func() {
 			ui.Text(title).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 			columnText(bridge.Tr("structure.name"), name, "")
-			columnText(bridge.Tr("structure.columnsHeader"), cols, "col_a, col_b")
+			columnText(bridge.Tr("structure.columnsHeader"), cols, "col_a, col_b DESC")
 			columnText(bridge.Tr("structure.type"), typ, "BTREE")
+			columnText(bridge.Tr("structure.comment"), comment, "")
 			ui.Checkbox(unique, bridge.Tr("structure.unique"))
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(bridge.Tr("common.cancel")).OnClick(close)

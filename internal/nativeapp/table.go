@@ -73,6 +73,9 @@ type tableState struct {
 	// shows.
 	sort        *ui.Signal[[]ui.SortOrder]
 	appliedSort []ui.SortOrder
+	// appliedWhere is the WHERE the rows shown were loaded with; the count
+	// uses it rather than the text typed but not applied.
+	appliedWhere string
 	// layout keeps the columns as the user arranged them: their order and
 	// widths; hidden names the columns the user hid, and aligns those the
 	// user placed themselves. All are saved per table in the settings.
@@ -513,10 +516,11 @@ func (a *App) loadTable(t *tableState, onDone func(error)) {
 	if size == tableAllRows {
 		limit, offset = tableAllRows, 0
 	}
+	where := t.where.Peek()
 	opts := services.BrowseOptions{
 		Limit:   limit,
 		Offset:  offset,
-		Where:   t.where.Peek(),
+		Where:   where,
 		OrderBy: t.orderBy.Peek(),
 		Sorts:   t.sortColumns(t.appliedSort),
 	}
@@ -535,6 +539,7 @@ func (a *App) loadTable(t *tableState, onDone func(error)) {
 				return
 			}
 			t.filterErr.Set("")
+			t.appliedWhere = where
 			t.browse.Set(&res)
 			if len(res.PrimaryKey) == 0 && !t.rowKeysAsked {
 				t.rowKeysAsked = true
@@ -604,6 +609,7 @@ func (a *App) tableApplyFilter(t *tableState) {
 			t.appliedSort = prevApplied
 			return
 		}
+		t.total.Set(-1)
 		a.rememberTableFilter(t, where, order)
 	})
 }
@@ -618,6 +624,7 @@ func (a *App) tableClearFilter(t *tableState) {
 	t.filterErr.Set("")
 	t.setTableSorts(nil)
 	t.page.Set(1)
+	t.total.Set(-1)
 	a.loadTableData(t)
 }
 
@@ -655,7 +662,7 @@ func (a *App) countTableRows(t *tableState) {
 		return
 	}
 	t.counting.Set(true)
-	where := t.where.Peek()
+	where := t.appliedWhere
 	connID, db, schema, table := t.connID, t.db, t.schema, t.table
 	meta := a.deps.Metadata
 	go func() {
@@ -770,6 +777,9 @@ func (t *tableState) canEdit() bool {
 // keeping the raw string when it does not parse (the driver reports the error).
 func coerceEditValue(raw string, meta dbdriver.ColumnMeta) any {
 	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" && !textualType(meta.LogicalType) {
+		return nil
+	}
 	switch meta.LogicalType {
 	case dbdriver.TypeInt, dbdriver.TypeBigInt:
 		if n, err := strconv.ParseInt(trimmed, 10, 64); err == nil {
@@ -974,28 +984,61 @@ func cellKey(row, col int) string {
 	return strconv.Itoa(row) + ":" + strconv.Itoa(col)
 }
 
-// beginCellEdit puts an input over the cell, seeded with what it shows.
+// beginCellEdit puts an input over the cell, seeded with what it shows. A
+// NULL cell starts empty, so typing replaces it instead of editing the word
+// "NULL".
 func (a *App) beginCellEdit(t *tableState, cell *tableCell) {
 	if t == nil || cell == nil || !cell.editable {
 		return
 	}
-	t.editDraft.Set(cell.text.Peek())
+	text := cell.text.Peek()
+	if cell.orig == nil || cell.null.Peek() {
+		text = ""
+	}
+	t.editDraft.Set(text)
 	t.editKey.Set(cellKey(cell.row, cell.col))
 }
 
 // commitTableCell keeps the typed text as a pending change (saved later in a
-// batch) and closes the inline editor.
+// batch) and closes the inline editor. Empty input on a NULL cell keeps it
+// NULL; on a number, boolean or date it means NULL, as the old grid did.
 func (a *App) commitTableCell(t *tableState, cell *tableCell) {
 	if t == nil || cell == nil {
 		return
 	}
 	raw := t.editDraft.Peek()
-	cell.null.Set(false)
-	if raw != cell.text.Peek() {
-		cell.text.Set(raw)
+	var meta dbdriver.ColumnMeta
+	if br := t.browse.Peek(); br != nil && cell.col-1 < len(br.Columns) {
+		meta = br.Columns[cell.col-1]
+	}
+	switch {
+	case cell.null.Peek() && raw == "":
+		// An explicit NULL stays one.
+	case raw == "" && cell.orig == nil:
+		cell.null.Set(false)
+		cell.text.Set(displayCell(cell.orig))
+	case raw == "" && !textualType(meta.LogicalType):
+		cell.null.Set(true)
+		cell.text.Set("NULL")
+	default:
+		cell.null.Set(false)
+		if raw != cell.text.Peek() {
+			cell.text.Set(raw)
+		}
 	}
 	t.editKey.Set("")
 	t.pendingRev.Update(func(v int) int { return v + 1 })
+}
+
+// textualType reports whether an empty string is a real value of the type,
+// rather than a request for NULL.
+func textualType(t dbdriver.LogicalType) bool {
+	switch t {
+	case dbdriver.TypeString, dbdriver.TypeText, dbdriver.TypeJSON, dbdriver.TypeUUID,
+		dbdriver.TypeEnum, dbdriver.TypeUnknown:
+		return true
+	}
+	return false
 }
 
 // cancelTableCell discards the inline editor.

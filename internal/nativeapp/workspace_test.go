@@ -145,6 +145,24 @@ func TestSaveQueryPersistsSQL(t *testing.T) {
 	}
 }
 
+func TestSaveBeforeCloseClosesTab(t *testing.T) {
+	a := liveApp(t)
+	saved := &fakeSavedQueries{}
+	a.deps.SavedQueries = saved
+	tab := a.newQueryTab("1", "SELECT 1", "Query 1", "", "", "", "")
+	tab.buffer.Edit(editor.Edit{Start: 0, End: 8, Text: "SELECT 2"})
+	a.saveThenClose = tab
+	if !a.saveQueryAs(tab, "Closing Query") {
+		t.Fatal("save failed")
+	}
+	if len(a.tabs.Peek()) != 0 {
+		t.Fatalf("tab not closed after saving: %d tabs", len(a.tabs.Peek()))
+	}
+	if len(saved.saved) != 1 || saved.saved[0].Name != "Closing Query" {
+		t.Fatalf("saved = %+v", saved.saved)
+	}
+}
+
 func TestDisplayCell(t *testing.T) {
 	cases := []struct {
 		v    any
@@ -170,9 +188,10 @@ func TestApplyExecResult(t *testing.T) {
 	a := liveApp(t)
 	tab := a.newQueryTab("1", "UPDATE t SET x = 1", "Query 1", "", "", "", "")
 	a.applyRunResult(tab, services.QueryRunResult{
-		IsResultSet: false,
-		ExecResult:  &dbdriver.ExecResult{RowsAffected: 3},
-		ElapsedMs:   5,
+		IsResultSet:    false,
+		ExecResult:     &dbdriver.ExecResult{RowsAffected: 3, LastInsertID: 42},
+		ElapsedMs:      5,
+		StatementCount: 2,
 	})
 	if tab.isResult.Get() {
 		t.Fatal("an exec result is not a result set")
@@ -180,6 +199,9 @@ func TestApplyExecResult(t *testing.T) {
 	tab.status.Set(int(queryDone))
 	if tab.affected.Get() != 3 || tab.elapsed.Get() != 5 {
 		t.Fatalf("affected=%d elapsed=%d", tab.affected.Get(), tab.elapsed.Get())
+	}
+	if tab.insertID.Get() != 42 || tab.stmtCount.Get() != 2 {
+		t.Fatalf("insertID=%d statements=%d", tab.insertID.Get(), tab.stmtCount.Get())
 	}
 	if got := queryStatusText(tab); got != "3 affected · 5 ms" {
 		t.Fatalf("status = %q", got)
@@ -638,5 +660,25 @@ func TestResultGridOpensTheFullValue(t *testing.T) {
 	}
 	if req.Column != "note" || req.Row != 1 || req.Value != long {
 		t.Fatalf("viewer = %+v", req)
+	}
+}
+
+func TestResultGridKeepsColumnsWithoutRows(t *testing.T) {
+	a := liveApp(t)
+	tab := a.newQueryTab("1", "SELECT id FROM t WHERE 1=0", "Query 1", "", "", "", "")
+	a.applyRunResult(tab, services.QueryRunResult{
+		Columns:     []dbdriver.ColumnMeta{{Name: "id", NativeType: "INT"}},
+		Done:        true,
+		ElapsedMs:   2,
+		IsResultSet: true,
+	})
+	tab.status.Set(int(queryDone))
+
+	tt := ui.NewTester(a.view, 1200, 760)
+	if !tt.HasText("id") {
+		t.Fatalf("column header missing on an empty result: %q", tt.Texts())
+	}
+	if !tt.HasText("0 rows · 2 ms") {
+		t.Fatalf("row count missing: %q", tt.Texts())
 	}
 }

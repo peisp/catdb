@@ -283,6 +283,7 @@ func (w *agentPanel) view() {
 		w.header()
 		w.setupCard()
 		w.sessionBar()
+		w.readOnlyBanner()
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Background(colorContent)).Children(func() {
 			ui.Column().Style(agentBody).Children(func() {
 				ui.For(w.messages, func(m agentMsgView) string { return m.id }, w.messageRow)
@@ -309,9 +310,23 @@ var agentMarkdown markdown.Options
 
 func (w *agentPanel) header() {
 	ui.Row().Style(agentHeader).Children(func() {
-		ui.Column().Style(gap(1), s.MinWidth(0), s.MaxWidth(110)).Children(func() {
+		ui.Column().Style(gap(1), s.MinWidth(0), s.MaxWidth(150)).Children(func() {
 			ui.Text(bridge.Tr("agent.title")).Style(fs(14), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary), s.NoWrap(true))
-			ui.Text(w.connName).Style(fs(11), s.TextColor(colorTextSecondary), s.NoWrap(true))
+			ui.Row().Style(gap(4), s.Align(s.Center)).Children(func() {
+				ui.Text(w.connName).Style(fs(11), s.TextColor(colorTextSecondary), s.NoWrap(true))
+				ui.Text(func() string { return envLabel(w.connEnv()) }).Style(fs(10),
+					s.TextColor(func() s.Color {
+						if w.prod() {
+							return colorDanger
+						}
+						return colorTextTertiary
+					}), s.NoWrap(true)).Tooltip(func() string {
+					if w.prod() {
+						return bridge.Tr("agent.env.prodTooltip")
+					}
+					return bridge.Tr("agent.env.unmarkedTooltip")
+				})
+			})
 		})
 		ui.Box().Style(s.Grow(1))
 		seg := ui.Segmented(w.mode, bridge.Tr("agent.mode.ask"), bridge.Tr("agent.mode.agent"))
@@ -409,9 +424,14 @@ func (w *agentPanel) sessionBar() {
 				m.Item(bridge.Tr("agent.model")).Subtitle(sess.Model).OnClick(func() { w.modelEdit.Set(sess) })
 				m.Item(bridge.Tr("agent.compact")).Disabled(w.running.Peek()).OnClick(func() { w.compactSession(sess) })
 				m.Submenu(bridge.Tr("agent.grants"), func(sm *ui.Menu) {
+					prod := w.prod()
 					for _, g := range agentGrantKeys {
 						g := g
-						sm.Item(bridge.Tr("agent.grant." + g)).Checked(w.hasGrant(g)).OnClick(func() { w.toggleGrant(g) })
+						item := sm.Item(bridge.Tr("agent.grant." + g)).Checked(w.hasGrant(g)).Disabled(prod)
+						if prod {
+							item.Tooltip(bridge.Tr("agent.env.prodTooltip"))
+						}
+						item.OnClick(func() { w.toggleGrant(g) })
 					}
 				})
 				if w.traceOn {
@@ -865,6 +885,31 @@ func (w *agentPanel) mentionMenu(m *ui.Menu) {
 
 var agentGrantKeys = []string{"insert", "update", "delete", "ddl"}
 
+// connEnv is the selected connection's environment label, "" when unmarked.
+func (w *agentPanel) connEnv() string {
+	if conn, ok := w.app.m.lookup(w.connID); ok {
+		return conn.Environment
+	}
+	return ""
+}
+
+// prod reports whether the panel's connection is marked Production: the
+// engine makes the agent read-only there, so the panel says so and leaves
+// the write grants alone.
+func (w *agentPanel) prod() bool { return w.connEnv() == "prod" }
+
+// readOnlyBanner tells Agent-mode users their connection is Production
+// before they ask for a write.
+func (w *agentPanel) readOnlyBanner() {
+	ui.Show(func() bool { return w.prod() && w.mode.Get() == 1 }, func() {
+		ui.Row().Style(pad(4, 12), gap(6), s.Align(s.Center), s.Background(colorChrome),
+			s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorSeparator)).Children(func() {
+			ui.Icon(icons.lock).Style(s.Width(11), s.Height(11), s.TextColor(colorDanger))
+			ui.Text(bridge.Tr("agent.env.readOnly")).Style(fs(11), s.TextColor(colorDanger), s.NoWrap(true))
+		})
+	}, func() {})
+}
+
 func (w *agentPanel) hasGrant(name string) bool {
 	sess := w.currentSession()
 	if sess == nil {
@@ -882,7 +927,7 @@ func (w *agentPanel) hasGrant(name string) bool {
 // statement still needs approval.
 func (w *agentPanel) toggleGrant(name string) {
 	sess := w.currentSession()
-	if sess == nil || w.app.deps.Agent == nil {
+	if sess == nil || w.app.deps.Agent == nil || w.prod() {
 		return
 	}
 	out := make([]string, 0, len(sess.Grants)+1)
@@ -1578,7 +1623,9 @@ func (w *agentPanel) resultTable(r agentResult) {
 	})
 }
 
-// clearSessions deletes every session of this connection's agent history.
+// clearSessions deletes this connection's chats. Other connections keep
+// theirs: the panel shows one connection at a time, so its "clear all" must
+// not reach further.
 func (w *agentPanel) clearSessions() {
 	if w.app.deps.Agent == nil {
 		return
@@ -1586,7 +1633,14 @@ func (w *agentPanel) clearSessions() {
 	w.clearAll.Set(false)
 	agent := w.app.deps.Agent
 	go func() {
-		err := agent.ClearSessions(context.Background())
+		sessions, err := agent.ListSessions(context.Background(), w.connID)
+		if err == nil {
+			for _, sess := range sessions {
+				if err = agent.DeleteSession(context.Background(), sess.ID); err != nil {
+					break
+				}
+			}
+		}
 		w.post(func() {
 			if err != nil {
 				w.status.Set(err.Error())

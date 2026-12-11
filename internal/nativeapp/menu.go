@@ -44,10 +44,10 @@ func (a *App) buildMenu() {
 		{Role: mygo.RoleEditMenu},
 		{Label: bridge.Tr("menu.query"), Submenu: []*mygo.MenuItem{
 			{Label: bridge.Tr("menu.run"), Accelerator: "CmdOrCtrl+Enter", Click: click(func() {
-				a.runQuery(a.activeTab(), false)
+				a.runActiveQuery(true)
 			})},
-			{Label: bridge.Tr("menu.runSelection"), Accelerator: "CmdOrCtrl+Shift+Enter", Click: click(func() {
-				a.runQuery(a.activeTab(), true)
+			{Label: bridge.Tr("menu.runAll"), Accelerator: "CmdOrCtrl+Shift+Enter", Click: click(func() {
+				a.runActiveQuery(false)
 			})},
 			mygo.Separator(),
 			{Label: bridge.Tr("menu.explain"), Click: click(func() { a.explainQuery(a.activeTab()) })},

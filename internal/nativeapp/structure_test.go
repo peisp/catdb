@@ -79,9 +79,10 @@ func TestStructureDraftEdit(t *testing.T) {
 		t.Fatalf("draft columns = %d after delete", got)
 	}
 
-	a.saveDraftIndex(&indexEditRequest{tab: tab, id: 0}, "idx_age", "BTREE", "age, app_id", true)
+	a.saveDraftIndex(&indexEditRequest{tab: tab, id: 0}, "idx_age", "BTREE", "age, app_id DESC", "by age", true)
 	if got := tst.draftIdx.Peek(); len(got) != 2 || got[1].idx.Name != "idx_age" || !got[1].idx.Unique ||
-		len(got[1].idx.Columns) != 2 {
+		len(got[1].idx.Columns) != 2 || got[1].idx.Comment != "by age" ||
+		got[1].idx.Columns[1].Order != "DESC" {
 		t.Fatalf("indexes = %+v", got)
 	}
 	a.deleteDraftIndex(tst, tst.draftIdx.Peek()[1].id)

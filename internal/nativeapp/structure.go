@@ -353,20 +353,19 @@ func (a *App) openIndexEditor(t *tableState, id int) {
 	a.indexEdit.Set(&indexEditRequest{tab: t.tab, id: id})
 }
 
-func (a *App) saveDraftIndex(req *indexEditRequest, name, typ, columns string, unique bool) {
+func (a *App) saveDraftIndex(req *indexEditRequest, name, typ, columns, comment string, unique bool) {
 	t := req.tab.table
 	if t == nil {
 		return
 	}
 	name = strings.TrimSpace(name)
-	cols := splitNames(columns)
+	cols := parseIndexColumns(columns)
 	if name == "" || len(cols) == 0 {
 		return
 	}
-	idx := schemadiff.Index{Name: name, Unique: unique, Type: strings.TrimSpace(typ)}
-	for _, c := range cols {
-		idx.Columns = append(idx.Columns, dbdriver.IndexColumn{Name: c})
-	}
+	idx := schemadiff.Index{Name: name, Unique: unique, Type: strings.TrimSpace(typ),
+		Comment: strings.TrimSpace(comment)}
+	idx.Columns = cols
 	list := append([]draftIndex(nil), t.draftIdx.Peek()...)
 	if req.id == 0 {
 		t.idxSeq++
@@ -375,6 +374,21 @@ func (a *App) saveDraftIndex(req *indexEditRequest, name, typ, columns string, u
 		for i := range list {
 			if list[i].id == req.id {
 				idx.OrigName = list[i].idx.OrigName
+				// Keep the order of a column whose direction the editor's
+				// text does not name, and the index properties it does not
+				// edit.
+				idx.Primary = list[i].idx.Primary
+				for j := range idx.Columns {
+					if idx.Columns[j].Order != "" {
+						continue
+					}
+					for _, old := range list[i].idx.Columns {
+						if old.Name == idx.Columns[j].Name {
+							idx.Columns[j].Order = old.Order
+							break
+						}
+					}
+				}
 				list[i].idx = idx
 				break
 			}
@@ -382,6 +396,30 @@ func (a *App) saveDraftIndex(req *indexEditRequest, name, typ, columns string, u
 	}
 	t.draftIdx.Set(list)
 	a.indexEdit.Set(nil)
+}
+
+// parseIndexColumns reads "col_a, col_b DESC" into index columns: an ASC or
+// DESC suffix sets the direction, anything else is part of the name.
+func parseIndexColumns(text string) []dbdriver.IndexColumn {
+	parts := strings.Split(text, ",")
+	out := make([]dbdriver.IndexColumn, 0, len(parts))
+	for _, part := range parts {
+		fields := strings.Fields(part)
+		if len(fields) == 0 {
+			continue
+		}
+		col := dbdriver.IndexColumn{}
+		last := strings.ToUpper(fields[len(fields)-1])
+		if len(fields) > 1 && (last == "ASC" || last == "DESC") {
+			col.Order = last
+			fields = fields[:len(fields)-1]
+		}
+		col.Name = strings.Join(fields, " ")
+		if col.Name != "" {
+			out = append(out, col)
+		}
+	}
+	return out
 }
 
 func (a *App) deleteDraftIndex(t *tableState, id int) {

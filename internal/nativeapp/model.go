@@ -134,6 +134,7 @@ type syncService interface {
 type savedQueryService interface {
 	List(ctx context.Context, connID, db, schema string) ([]storage.SavedQuery, error)
 	Save(ctx context.Context, draft storage.SavedQuery) (storage.SavedQuery, error)
+	Delete(ctx context.Context, id string) error
 }
 
 // queryService is the slice of *services.QueryService that the query tabs need.

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -64,28 +65,32 @@ type App struct {
 	connDelete  *ui.Signal[*storage.ConnectionProfile]
 
 	// Query tabs, the active one, and the dialogs guarding unsaved SQL.
-	tabs         *ui.Signal[[]*workspaceTab]
-	activeTabID  *ui.Signal[string]
-	editorSplit  *ui.Signal[float32]
-	closeTab     *ui.Signal[*workspaceTab]
-	saveSQL      *ui.Signal[*workspaceTab]
-	addRow       *ui.Signal[*workspaceTab]
-	exportReq    *ui.Signal[*exportRequest]
-	importReq    *ui.Signal[*workspaceTab]
-	tableRename  *ui.Signal[*tableRenameRequest]
-	tableDrop    *ui.Signal[*tableDropRequest]
-	tableTrunc   *ui.Signal[*tableTruncateRequest]
-	dbEditor     *ui.Signal[*dbEditorRequest]
-	launchAuth   *ui.Signal[*launchAuthRequest]
-	launchAuthID string
-	colEdit      *ui.Signal[*columnEditRequest]
-	indexEdit    *ui.Signal[*indexEditRequest]
-	fkEdit       *ui.Signal[*fkEditRequest]
-	alterPreview *ui.Signal[*alterPreviewState]
-	dataTool     *ui.Signal[*dataToolRequest]
-	cellView     *ui.Signal[*cellViewReq]
-	tabSeq       int
-	lastTab      map[string]string
+	tabs        *ui.Signal[[]*workspaceTab]
+	activeTabID *ui.Signal[string]
+	editorSplit *ui.Signal[float32]
+	closeTab    *ui.Signal[*workspaceTab]
+	saveSQL     *ui.Signal[*workspaceTab]
+	// saveThenClose closes this tab once the save dialog stores it.
+	saveThenClose *workspaceTab
+	savedRename   *ui.Signal[*treeNode]
+	savedDelete   *ui.Signal[*treeNode]
+	addRow        *ui.Signal[*workspaceTab]
+	exportReq     *ui.Signal[*exportRequest]
+	importReq     *ui.Signal[*workspaceTab]
+	tableRename   *ui.Signal[*tableRenameRequest]
+	tableDrop     *ui.Signal[*tableDropRequest]
+	tableTrunc    *ui.Signal[*tableTruncateRequest]
+	dbEditor      *ui.Signal[*dbEditorRequest]
+	launchAuth    *ui.Signal[*launchAuthRequest]
+	launchAuthID  string
+	colEdit       *ui.Signal[*columnEditRequest]
+	indexEdit     *ui.Signal[*indexEditRequest]
+	fkEdit        *ui.Signal[*fkEditRequest]
+	alterPreview  *ui.Signal[*alterPreviewState]
+	dataTool      *ui.Signal[*dataToolRequest]
+	cellView      *ui.Signal[*cellViewReq]
+	tabSeq        int
+	lastTab       map[string]string
 
 	pendingLaunch     *services.LaunchOutcome
 	workspaceRestored bool
@@ -128,6 +133,8 @@ func New(deps Deps) *App {
 		editorSplit:  ui.NewSignal[float32](300),
 		closeTab:     ui.NewSignal[*workspaceTab](nil),
 		saveSQL:      ui.NewSignal[*workspaceTab](nil),
+		savedRename:  ui.NewSignal[*treeNode](nil),
+		savedDelete:  ui.NewSignal[*treeNode](nil),
 		addRow:       ui.NewSignal[*workspaceTab](nil),
 		exportReq:    ui.NewSignal[*exportRequest](nil),
 		importReq:    ui.NewSignal[*workspaceTab](nil),
@@ -238,6 +245,22 @@ func (a *App) toast(message string) {
 	}
 }
 
+// toastError shows a failure long enough to read, in the theme's danger
+// color.
+func (a *App) toastError(message string) {
+	if c := a.ctx; c != nil {
+		c.AddToast(ui.Toast{Title: message, Type: "error", Timeout: 6 * time.Second})
+	}
+}
+
+// toastSuccess confirms an action that has no visible result of its own,
+// as connecting does.
+func (a *App) toastSuccess(message string) {
+	if c := a.ctx; c != nil {
+		c.AddToast(ui.Toast{Title: message, Type: "success", Timeout: 3 * time.Second})
+	}
+}
+
 // pending says that a not-yet-ported feature was used.
 func (a *App) pending() {
 	a.toast(bridge.Tr("migration.pending"))
@@ -316,6 +339,7 @@ func (a *App) connectSelected() {
 			a.m.connecting.Set(false)
 			if err != nil {
 				a.m.connErr.Set(err.Error())
+				a.toastError(tr("detail.failed", "error", err.Error()))
 				return
 			}
 			a.m.live.Add(conn.ID)
@@ -323,6 +347,7 @@ func (a *App) connectSelected() {
 			if info.Version != "" || info.User != "" {
 				a.m.server.Set(&info)
 			}
+			a.toastSuccess(bridge.Tr("detail.connected"))
 		})
 	}()
 }
@@ -341,11 +366,13 @@ func (a *App) disconnectSelected() {
 			a.m.connecting.Set(false)
 			if err != nil {
 				a.m.connErr.Set(err.Error())
+				a.toastError(tr("detail.failed", "error", err.Error()))
 				return
 			}
 			a.m.live.Delete(conn.ID)
 			a.m.server.Set(nil)
 			a.clearTree()
+			a.toastSuccess(bridge.Tr("detail.disconnected"))
 		})
 	}()
 }

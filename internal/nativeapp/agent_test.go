@@ -356,15 +356,45 @@ func TestAgentClearAllSessions(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if fa.clearedAll && w.currentID.Peek() == "" {
+		if len(fa.sessions) == 0 && w.currentID.Peek() == "" {
 			break
 		}
 	}
-	if !fa.clearedAll {
-		t.Fatal("ClearSessions was not called")
+	if len(fa.sessions) != 0 {
+		t.Fatalf("sessions not deleted: %+v", fa.sessions)
 	}
 	if w.currentID.Peek() != "" || len(w.messages.Peek()) != 0 || len(w.sessions.Peek()) != 0 {
 		t.Fatalf("state after clear: id=%q messages=%d sessions=%d",
 			w.currentID.Peek(), len(w.messages.Peek()), len(w.sessions.Peek()))
+	}
+}
+
+func TestAgentProdConnectionIsReadOnly(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{
+		conns: []storage.ConnectionProfile{func() storage.ConnectionProfile {
+			c := testConn("1", "Prod", "")
+			c.Environment = "prod"
+			return c
+		}()},
+		live: []string{"1"},
+	})
+	a.selectConn("1")
+	fa := a.deps.Agent.(*fakeAgent)
+	fa.sessions = []storage.AgentSession{{ID: "s1", ConnID: "1", Mode: "agent", Title: "Chat", Grants: []string{"select"}}}
+	fa.messages = map[string][]storage.AgentMessage{}
+	w := newAgentPanel(a, "1", "Prod")
+	t.Cleanup(w.unsubscribe)
+	w.mode.Set(1)
+
+	if !w.prod() {
+		t.Fatal("prod connection not detected")
+	}
+	w.toggleGrant("insert")
+	if len(fa.grants) != 0 {
+		t.Fatalf("grants changed on prod: %+v", fa.grants)
+	}
+	tt := ui.NewTester(w.view, 920, 740)
+	if !tt.HasText(bridge.Tr("agent.env.readOnly")) {
+		t.Fatalf("missing read-only banner: %q", tt.Texts())
 	}
 }

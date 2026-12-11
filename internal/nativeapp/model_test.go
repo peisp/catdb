@@ -657,6 +657,17 @@ func (f *fakeSavedQueries) List(context.Context, string, string, string) ([]stor
 	return f.items, f.err
 }
 
+func (f *fakeSavedQueries) Delete(_ context.Context, id string) error {
+	out := f.items[:0]
+	for _, q := range f.items {
+		if q.ID != id {
+			out = append(out, q)
+		}
+	}
+	f.items = out
+	return nil
+}
+
 func (f *fakeSavedQueries) Save(_ context.Context, q storage.SavedQuery) (storage.SavedQuery, error) {
 	if f.err != nil {
 		return storage.SavedQuery{}, f.err

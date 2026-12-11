@@ -449,6 +449,9 @@ func (a *App) treeMenu(n *treeNode) func(*ui.Menu) {
 		case treeQuery:
 			m.Item(bridge.Tr("ctx.open")).OnClick(func() { a.openSavedQuery(n) })
 			m.Separator()
+			m.Item(bridge.Tr("ctx.rename")).OnClick(func() { a.savedRename.Set(n) })
+			m.Item(bridge.Tr("ctx.delete")).Danger().OnClick(func() { a.savedDelete.Set(n) })
+			m.Separator()
 			m.Item(bridge.Tr("ctx.tree.copyName")).OnClick(func() {
 				bridge.SetClipboardText(n.label)
 			})

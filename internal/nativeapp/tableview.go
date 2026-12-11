@@ -461,6 +461,15 @@ func (a *App) tableGrid(t *tableState) {
 							}
 							return false
 						})
+						// Clicking another cell or a toolbar button commits
+						// what was typed, as leaving the editor does in a
+						// spreadsheet; Escape already closed it, so this sees
+						// the key cleared and does nothing then.
+						input.OnFocusLeave(func() {
+							if t.editKey.Peek() == key {
+								a.commitTableCell(t, cell)
+							}
+						})
 						input.Style(gridEditInput, s.TextAlign(align))
 						input.Focus()
 						input.SetTextSelection(0, len([]rune(t.editDraft.Peek())))

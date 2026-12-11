@@ -100,6 +100,7 @@ func (a *App) dialogs() {
 	a.structureDialogs()
 	a.dataToolDialogs()
 	a.cellViewDialogs()
+	a.savedQueryDialogs()
 
 	ui.DialogFor(a.groupEdit, func(g *groupEdit, panel ui.Element) {
 		panel.Style(s.Width(380))
