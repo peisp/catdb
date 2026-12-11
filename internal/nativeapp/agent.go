@@ -2371,7 +2371,12 @@ func (w *agentPanel) sessionDialogs() {
 		ui.Column().Style(gap(10)).Children(func() {
 			ui.Text(bridge.Tr("agent.modelTitle")).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 			ui.Text(bridge.Tr("agent.modelHint")).Style(welcomeHint)
-			ui.TextInput(model).Style(s.Width(s.Fill))
+			provider := sess.ProviderID
+			if provider == "" {
+				provider = w.providerID
+			}
+			ui.Combobox(model, func() []string { return w.providerModels(provider) }).
+				Placeholder(bridge.Tr("agent.model")).Style(s.Width(s.Fill))
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
 				ui.PrimaryButton(bridge.Tr("agent.save")).OnClick(save)
@@ -2792,3 +2797,21 @@ func extractMentions(text string, tables, chips []string) []string {
 }
 
 var mentionRe = regexp.MustCompile(`@([A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*)?)`)
+
+// providerModels lists the saved models of a provider, for the session's
+// model picker.
+func (w *agentPanel) providerModels(providerID string) []string {
+	for _, p := range w.providers {
+		if p.ID != providerID {
+			continue
+		}
+		out := make([]string, 0, len(p.Models))
+		for _, m := range p.Models {
+			if m.ID != "" {
+				out = append(out, m.ID)
+			}
+		}
+		return out
+	}
+	return nil
+}

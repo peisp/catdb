@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/bridge"
+	"catdb/internal/llm"
 	"catdb/internal/llmconfig"
 	"catdb/internal/storage"
 )
@@ -700,5 +701,22 @@ func TestAgentMentionSuggest(t *testing.T) {
 	}
 	if !w.hasMention("users") {
 		t.Fatalf("mention chip missing: %+v", w.mentions.Peek())
+	}
+}
+
+func TestProviderModelsFeedTheSessionPicker(t *testing.T) {
+	_, _, w, _ := agentTestWindow(t)
+	w.providers = []llmconfig.ProviderConfig{{
+		ID: "p1",
+		Models: []llm.ModelInfo{
+			{ID: "gpt-4o"}, {ID: "gpt-4o-mini"}, {ID: ""},
+		},
+	}}
+	got := w.providerModels("p1")
+	if len(got) != 2 || got[0] != "gpt-4o" || got[1] != "gpt-4o-mini" {
+		t.Fatalf("models = %+v", got)
+	}
+	if len(w.providerModels("missing")) != 0 {
+		t.Fatal("unknown provider returned models")
 	}
 }

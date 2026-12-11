@@ -2,6 +2,7 @@ package nativeapp
 
 import (
 	"runtime"
+	"strings"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -215,24 +216,42 @@ func (a *App) sidebar(vibrant ui.Reader[bool], active ui.Reader[bool]) {
 
 // connectionList is the grouped connection rows, shared by the full-height
 // and the split (connection list above the object tree) layouts.
+// connDrag is a connection dragged from the sidebar onto a group.
+type connDrag string
+
 func (a *App) connectionList(active ui.Reader[bool]) {
-	ui.ScrollView().Style(s.Grow(1)).ContextMenu(a.blankMenu).Children(func() {
-		ui.Column().Style(pad(2, 4, 8, 4)).Children(func() {
-			ui.For(func() []sidebarRow { return a.m.rows() },
-				func(r sidebarRow) string { return r.key },
-				func(r sidebarRow) {
-					if r.kind == rowGroup {
-						a.groupRow(r)
-						return
-					}
-					a.connRow(r, active)
-				})
+	ui.ScrollView().Style(s.Grow(1)).ContextMenu(a.blankMenu).
+		OnDrop(func(id connDrag, _ ui.Point) { a.moveConnection(string(id), "") }).
+		Children(func() {
+			ui.Column().Style(pad(2, 4, 8, 4)).Children(func() {
+				ui.For(func() []sidebarRow { return a.m.rows() },
+					func(r sidebarRow) string { return r.key },
+					func(r sidebarRow) {
+						if r.kind == rowGroup {
+							a.groupRow(r)
+							return
+						}
+						a.connRow(r, active)
+					})
+			})
 		})
-	})
 }
 
 func (a *App) groupRow(r sidebarRow) {
-	ui.Column().Style(groupHeader).ContextMenu(a.groupMenu(r)).Children(func() {
+	hot := ui.NewSignal(false)
+	groupID := strings.TrimPrefix(r.key, "g:")
+	ui.Column().Style(groupHeader, s.Background(func() s.Color {
+		if hot.Get() {
+			return colorAccentSoft
+		}
+		return s.Transparent
+	}), s.Radius(4)).
+		ContextMenu(a.groupMenu(r)).
+		OnDragOver(func(_ connDrag, in bool) { hot.Set(in) }).
+		OnDrop(func(id connDrag, _ ui.Point) {
+			hot.Set(false)
+			a.moveConnection(string(id), groupID)
+		}).Children(func() {
 		ui.Text(r.label).Style(groupLabelStyle)
 		if r.count == 0 {
 			ui.Text(bridge.Tr("sidebar.empty")).Style(groupEmpty)
@@ -242,7 +261,9 @@ func (a *App) groupRow(r sidebarRow) {
 
 func (a *App) connRow(r sidebarRow, active ui.Reader[bool]) {
 	id := r.conn.ID
+	dragging := ui.NewSignal(false)
 	row := ui.Row().Style(connRow).Focusable().Role(ui.RoleListItem).Label(r.conn.Name).
+		Drag(connDrag(id)).OnDragging(dragging.Set).
 		ContextMenu(a.connMenu(r.conn))
 
 	// macOS source-list rules: the chosen row is solid accent while the list
@@ -252,6 +273,7 @@ func (a *App) connRow(r sidebarRow, active ui.Reader[bool]) {
 	row.Style(
 		s.When(highlighted, s.Background(colorSelectionFocused)),
 		s.When(func() bool { return selected() && !highlighted() }, s.Background(colorSelectionUnfocused)),
+		s.When(func() bool { return dragging.Get() }, s.Opacity(0.5)),
 	)
 
 	label := func(plain, onAccent s.Color) func() s.Color {

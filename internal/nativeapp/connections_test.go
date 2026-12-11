@@ -26,3 +26,30 @@ func TestMoveConnectionToGroup(t *testing.T) {
 	}
 	t.Fatalf("group = %q", conns.conns[0].GroupID)
 }
+
+func TestDragConnectionToGroup(t *testing.T) {
+	conns := &fakeConnections{
+		conns:  []storage.ConnectionProfile{testConn("1", "Local", "")},
+		groups: []storage.Group{{ID: "g1", Name: "Work"}},
+	}
+	a := newTestApp(t, conns)
+	tt := ui.NewTester(a.view, 1200, 760)
+	from, ok := tt.Find("Local")
+	if !ok {
+		t.Fatalf("connection row missing: %q", tt.Texts())
+	}
+	to, ok := tt.Find("Work")
+	if !ok {
+		t.Fatalf("group header missing: %q", tt.Texts())
+	}
+	tt.Drag(ui.Point{X: from.X + from.W/2, Y: from.Y + from.H/2},
+		ui.Point{X: to.X + to.W/2, Y: to.Y + to.H/2})
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if conns.conns[0].GroupID == "g1" {
+			return
+		}
+	}
+	t.Fatalf("group after drop = %q", conns.conns[0].GroupID)
+}
