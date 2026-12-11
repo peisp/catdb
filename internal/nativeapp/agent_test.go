@@ -640,3 +640,31 @@ func TestAgentDraftSessionSavedOnFirstSend(t *testing.T) {
 		t.Fatalf("sessions = %d, want %d", len(fa.sessions), before+1)
 	}
 }
+
+func TestAgentScopeSchema(t *testing.T) {
+	a, fa, w, tt := agentTestWindow(t)
+	meta := a.deps.Metadata.(*fakeMetadata)
+	meta.schemas = map[string][]string{"db": {"public", "sales"}}
+	driver := a.drivers["mysql"]
+	driver.Capabilities.Schemas = true
+	a.drivers["mysql"] = driver
+
+	w.loadAgentSchemas("db")
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(w.schemaNames.Peek()) == 2 {
+			break
+		}
+	}
+	if got := w.schemaNames.Peek(); len(got) != 2 || got[1] != "sales" {
+		t.Fatalf("schemas = %+v", got)
+	}
+	w.setScope("db", "public")
+	if len(fa.scopes) == 0 || fa.scopes[len(fa.scopes)-1] != "s1:db/public" {
+		t.Fatalf("scopes = %+v", fa.scopes)
+	}
+	if got := w.scopeLabel.Peek(); got != "db.public" {
+		t.Fatalf("scope label = %q", got)
+	}
+}

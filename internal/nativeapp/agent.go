@@ -165,6 +165,8 @@ type agentPanel struct {
 	editMsg     *ui.Signal[*agentEdit]
 	menuTables  *ui.Signal[[]string]
 	dbNames     *ui.Signal[[]string]
+	schemaNames *ui.Signal[[]string]
+	schemaDB    string
 	scopeLabel  *ui.Signal[string]
 	choicesOnce bool
 	running     *ui.Signal[bool]
@@ -293,6 +295,9 @@ func newAgentPanel(a *App, connID, connName string) *agentPanel {
 			return reflect.DeepEqual(a, b)
 		}),
 		dbNames: ui.NewSignalFunc[[]string](nil, func(a, b []string) bool {
+			return reflect.DeepEqual(a, b)
+		}),
+		schemaNames: ui.NewSignalFunc[[]string](nil, func(a, b []string) bool {
 			return reflect.DeepEqual(a, b)
 		}),
 		scopeLabel:   ui.NewSignal(bridge.Tr("agent.scopeDefault")),
@@ -985,6 +990,9 @@ func (w *agentPanel) loadSessions(selectID string) {
 	w.updateModelName()
 	w.initScope()
 	w.updateScopeLabel()
+	if db, _ := w.scope(); db != "" {
+		w.loadAgentSchemas(db)
+	}
 }
 
 // scope returns the session's current database/schema.
@@ -1058,6 +1066,9 @@ func (w *agentPanel) setScope(db, schema string) {
 	w.mentions.Set(nil)
 	w.updateScopeLabel()
 	w.loadMentionTables()
+	if db != "" {
+		w.loadAgentSchemas(db)
+	}
 }
 
 // loadAgentChoices loads the database list once per panel; the scope menu is
@@ -1099,13 +1110,30 @@ func (w *agentPanel) loadMentionTables() {
 }
 
 func (w *agentPanel) scopeMenu(m *ui.Menu) {
-	db, _ := w.scope()
-	m.Item(bridge.Tr("agent.scopeDefault")).Radio(db == "").OnClick(func() { w.setScope("", "") })
+	db, schema := w.scope()
+	m.Item(bridge.Tr("agent.scopeDefault")).Radio(db == "" && schema == "").
+		OnClick(func() { w.setScope("", "") })
 	m.Separator()
 	for _, name := range w.dbNames.Peek() {
 		name := name
 		m.Item(name).Radio(db == name).OnClick(func() { w.setScope(name, "") })
 	}
+	if db == "" || !w.app.driverCaps(w.connID).Schemas {
+		return
+	}
+	m.Separator()
+	m.Submenu(bridge.Tr("agent.schema"), func(sm *ui.Menu) {
+		sm.Item(bridge.Tr("workspace.defaultSchema")).Radio(schema == "").
+			OnClick(func() { w.setScope(db, "") })
+		if w.schemaDB != db {
+			sm.Item(bridge.Tr("objectTree.loading")).Disabled(true)
+			return
+		}
+		for _, name := range w.schemaNames.Peek() {
+			name := name
+			sm.Item(name).Radio(schema == name).OnClick(func() { w.setScope(db, name) })
+		}
+	})
 }
 
 func (w *agentPanel) mentionMenu(m *ui.Menu) {
@@ -1290,6 +1318,9 @@ func (w *agentPanel) selectSession() {
 			}
 			w.updateScopeLabel()
 			w.loadMentionTables()
+			if db, _ := w.scope(); db != "" {
+				w.loadAgentSchemas(db)
+			}
 			return
 		}
 	}
@@ -1692,6 +1723,9 @@ func (w *agentPanel) newSession() {
 	w.updateModelName()
 	w.updateScopeLabel()
 	w.loadMentionTables()
+	if db, _ := w.scope(); db != "" {
+		w.loadAgentSchemas(db)
+	}
 }
 
 func (w *agentPanel) tx(commit bool) {
@@ -2593,4 +2627,29 @@ func doneHint(stopReason string, deliveryWarning bool) string {
 		return bridge.Tr("agent.hint.delivery")
 	}
 	return ""
+}
+
+// loadAgentSchemas caches the schemas of db for the scope menu, which cannot
+// fetch while it is open.
+func (w *agentPanel) loadAgentSchemas(db string) {
+	if db == "" || w.app.deps.Metadata == nil || !w.app.driverCaps(w.connID).Schemas {
+		return
+	}
+	if w.schemaDB == db {
+		return
+	}
+	w.schemaDB = db
+	w.schemaNames.Set(nil)
+	meta, connID := w.app.deps.Metadata, w.connID
+	go func() {
+		schemas, err := meta.ListSchemas(context.Background(), connID, db)
+		if err != nil {
+			return
+		}
+		w.post(func() {
+			if w.schemaDB == db {
+				w.schemaNames.Set(schemas)
+			}
+		})
+	}()
 }
