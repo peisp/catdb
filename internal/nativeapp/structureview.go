@@ -200,7 +200,7 @@ func (a *App) structureDialogs() {
 		if t == nil {
 			return
 		}
-		panel.Style(s.Width(520))
+		panel.Style(s.Width(560))
 		var cur *draftColumn
 		for _, d := range t.draftCols.Peek() {
 			if d.id == req.id {
@@ -211,46 +211,125 @@ func (a *App) structureDialogs() {
 		}
 		title := bridge.Tr("structure.addColumnTitle")
 		initName, initType, initDef, initComment := "", "", "", ""
-		initNullable, initPK, initAuto := true, false, false
+		initNullable, initPK, initAuto, initHasDefault := true, false, false, false
 		if cur != nil {
 			title = bridge.Tr("structure.editColumnTitle")
 			initName = cur.col.Name
 			initType = cur.col.NativeType
 			if cur.col.Default != nil {
 				initDef = *cur.col.Default
+				initHasDefault = true
 			}
 			initComment = cur.col.Comment
 			initNullable = cur.col.Nullable
 			initPK = cur.col.IsPrimaryKey
 			initAuto = cur.col.IsAutoIncrement
 		}
+		initBase, initParams, initUnsigned := splitColumnType(initType)
+		dialect := a.uiDialect(t.connID)
+		labels, byLabel := columnTypeLabels(dialect)
+		if len(labels) == 0 {
+			// A driver without a type catalog keeps the free-text field.
+			name := ui.NewSignal(initName)
+			typ := ui.NewSignal(initType)
+			def := ui.NewSignal(initDef)
+			comment := ui.NewSignal(initComment)
+			nullable := ui.NewSignal(initNullable)
+			pk := ui.NewSignal(initPK)
+			auto := ui.NewSignal(initAuto)
+			hasDefault := ui.NewSignal(initHasDefault)
+			close := func() { a.colEdit.Set(nil) }
+			save := func() {
+				a.saveDraftColumn(req, name.Peek(), typ.Peek(), def.Peek(), comment.Peek(),
+					nullable.Peek(), pk.Peek(), auto.Peek(), hasDefault.Peek())
+			}
+			ui.Column().Style(gap(10)).Children(func() {
+				ui.Text(title).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+				columnText(bridge.Tr("structure.name"), name, "")
+				columnText(bridge.Tr("structure.type"), typ, "varchar(64)")
+				defaultField(def, hasDefault)
+				columnFlags(nullable, pk, auto, dialect, initBase, nil)
+				columnText(bridge.Tr("structure.comment"), comment, "")
+				ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+					ui.Button(bridge.Tr("common.cancel")).OnClick(close)
+					ui.PrimaryButton(bridge.Tr("common.save")).Disabled(func() bool {
+						return strings.TrimSpace(name.Get()) == "" || strings.TrimSpace(typ.Get()) == ""
+					}).OnClick(save)
+				})
+			})
+			return
+		}
+		initLabel := labelForType(labels, byLabel, initBase)
 		name := ui.NewSignal(initName)
-		typ := ui.NewSignal(initType)
+		typePick := ui.NewSignal(initLabel)
+		params := ui.NewSignal(initParams)
 		def := ui.NewSignal(initDef)
 		comment := ui.NewSignal(initComment)
 		nullable := ui.NewSignal(initNullable)
 		pk := ui.NewSignal(initPK)
+		unsigned := ui.NewSignal(initUnsigned)
 		auto := ui.NewSignal(initAuto)
+		hasDefault := ui.NewSignal(initHasDefault)
 		close := func() { a.colEdit.Set(nil) }
-		save := func() {
-			a.saveDraftColumn(req, name.Peek(), typ.Peek(), def.Peek(), comment.Peek(),
-				nullable.Peek(), pk.Peek(), auto.Peek())
+		chosenBase := func() string {
+			if base := byLabel[typePick.Peek()]; base != "" {
+				return base
+			}
+			return initBase
 		}
+		save := func() {
+			base := chosenBase()
+			format := columnTypeFormat(dialect, base)
+			typ := composeColumnType(base, params.Peek(),
+				dialect.HasUnsigned && format.SupportsUnsigned && unsigned.Peek())
+			a.saveDraftColumn(req, name.Peek(), typ, def.Peek(), comment.Peek(),
+				nullable.Peek(), pk.Peek(), auto.Peek(), hasDefault.Peek())
+		}
+		ui.Watch(pk.Get, func(v, _ bool) {
+			if v && dialect.PrimaryKeyForcesNotNull {
+				nullable.Set(false)
+			}
+		})
 		ui.Column().Style(gap(10)).Children(func() {
 			ui.Text(title).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 			columnText(bridge.Tr("structure.name"), name, "")
-			columnText(bridge.Tr("structure.type"), typ, "varchar(64)")
-			columnText(bridge.Tr("structure.default"), def, bridge.Tr("structure.defaultNone"))
-			ui.Row().Style(gap(14), s.Align(s.Center)).Children(func() {
-				ui.Checkbox(nullable, bridge.Tr("structure.nullable"))
-				ui.Checkbox(pk, bridge.Tr("structure.primaryKey"))
-				ui.Checkbox(auto, bridge.Tr("structure.auto"))
+			ui.Row().Style(gap(10), s.Align(s.Center)).Children(func() {
+				ui.Text(bridge.Tr("structure.type")).Style(s.Width(118), fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
+				ui.Select(typePick, labels).Style(s.Grow(1), s.Height(26)).OnChange(func() {
+					format := columnTypeFormat(dialect, chosenBase())
+					if format.Kind == "none" {
+						params.Set("")
+					}
+					if !format.SupportsUnsigned {
+						unsigned.Set(false)
+					}
+				})
 			})
+			ui.Row().Style(gap(10), s.Align(s.Center)).Children(func() {
+				ui.Text(bridge.Tr("structure.params")).Style(s.Width(118), fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
+				ui.TextInput(params).Placeholder(func() string {
+					return typeParamPlaceholder(columnTypeFormat(dialect, chosenBase()))
+				}).Style(s.Grow(1))
+			})
+			ui.Show(func() bool {
+				return dialect.HasUnsigned && columnTypeFormat(dialect, chosenBase()).SupportsUnsigned
+			}, func() {
+				ui.Row().Style(gap(10), s.Align(s.Center)).Children(func() {
+					ui.Text("").Style(s.Width(118))
+					ui.Checkbox(unsigned, bridge.Tr("structure.unsigned"))
+				})
+			}, func() {})
+			defaultField(def, hasDefault)
+			columnFlags(nullable, pk, auto, dialect, initBase, typePick.Peek)
 			columnText(bridge.Tr("structure.comment"), comment, "")
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
 				ui.PrimaryButton(bridge.Tr("common.save")).Disabled(func() bool {
-					return strings.TrimSpace(name.Get()) == "" || strings.TrimSpace(typ.Get()) == ""
+					if strings.TrimSpace(name.Get()) == "" {
+						return true
+					}
+					format := columnTypeFormat(dialect, chosenBase())
+					return format.ParamsRequired && strings.TrimSpace(params.Get()) == ""
 				}).OnClick(save)
 			})
 		})
@@ -327,38 +406,50 @@ func (a *App) structureDialogs() {
 			}
 		}
 		title := bridge.Tr("structure.addFK")
-		initName, initCols, initRefTable, initRefCols, initUpdate, initDelete := "", "", "", "", "", ""
+		initName, initCols, initRefSchema, initRefTable, initRefCols := "", "", tableNamespace(t), "", ""
+		initUpdate, initDelete := "", ""
 		if cur != nil {
 			title = bridge.Tr("structure.editFK")
 			initName, initRefTable = cur.fk.Name, cur.fk.ReferencedTable
+			initRefSchema = cur.fk.ReferencedSchema
 			initCols = strings.Join(cur.fk.Columns, ", ")
 			initRefCols = strings.Join(cur.fk.ReferencedColumns, ", ")
 			initUpdate, initDelete = cur.fk.OnUpdate, cur.fk.OnDelete
 		}
+		actions := []string{bridge.Tr("structure.onActionNone"), "RESTRICT", "CASCADE", "SET NULL", "NO ACTION", "SET DEFAULT"}
+		actionLabel := func(v string) string {
+			if v == "" {
+				return actions[0]
+			}
+			return v
+		}
+		actionValue := func(v string) string {
+			if v == actions[0] {
+				return ""
+			}
+			return v
+		}
 		name := ui.NewSignal(initName)
 		cols := ui.NewSignal(initCols)
+		refSchema := ui.NewSignal(initRefSchema)
 		refTable := ui.NewSignal(initRefTable)
 		refCols := ui.NewSignal(initRefCols)
-		onUpdate := ui.NewSignal(initUpdate)
-		onDelete := ui.NewSignal(initDelete)
+		onUpdate := ui.NewSignal(actionLabel(initUpdate))
+		onDelete := ui.NewSignal(actionLabel(initDelete))
 		close := func() { a.fkEdit.Set(nil) }
 		save := func() {
-			a.saveDraftFK(req, name.Peek(), cols.Peek(), refTable.Peek(), refCols.Peek(), onUpdate.Peek(), onDelete.Peek())
+			a.saveDraftFK(req, name.Peek(), cols.Peek(), refSchema.Peek(), refTable.Peek(),
+				refCols.Peek(), actionValue(onUpdate.Peek()), actionValue(onDelete.Peek()))
 		}
 		ui.Column().Style(gap(10)).Children(func() {
 			ui.Text(title).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 			columnText(bridge.Tr("structure.name"), name, "")
 			columnText(bridge.Tr("structure.columnsHeader"), cols, "col_a, col_b")
+			columnText(bridge.Tr("structure.referencedSchema"), refSchema, tableNamespace(t))
 			columnText(bridge.Tr("structure.referencedTable"), refTable, "other_table")
 			columnText(bridge.Tr("structure.referencedColumns"), refCols, "id")
-			ui.Row().Style(gap(10), s.Align(s.Center)).Children(func() {
-				ui.Box().Style(s.Grow(1)).Children(func() {
-					columnText(bridge.Tr("structure.onUpdate"), onUpdate, "CASCADE")
-				})
-				ui.Box().Style(s.Grow(1)).Children(func() {
-					columnText(bridge.Tr("structure.onDelete"), onDelete, "SET NULL")
-				})
-			})
+			columnSelect(bridge.Tr("structure.onUpdate"), onUpdate, actions)
+			columnSelect(bridge.Tr("structure.onDelete"), onDelete, actions)
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
 				ui.PrimaryButton(bridge.Tr("common.save")).Disabled(func() bool {
@@ -423,4 +514,111 @@ func draftColumns(d []draftColumn) []schemadiff.Column {
 		out = append(out, c.col)
 	}
 	return out
+}
+
+// columnTypeLabels flattens the driver's type catalog into select labels,
+// prefixed by its localized group, and the base type each label names.
+func columnTypeLabels(ui dbdriver.UIDialect) ([]string, map[string]string) {
+	labels := make([]string, 0)
+	byLabel := map[string]string{}
+	for _, g := range ui.TypeGroups {
+		prefix := trOr("structure.typeGroup."+g.Key, g.Key)
+		for _, typ := range g.Types {
+			label := prefix + " · " + typ
+			labels = append(labels, label)
+			byLabel[label] = typ
+		}
+	}
+	return labels, byLabel
+}
+
+// labelForType finds the catalog label for base, or names base itself for a
+// custom type.
+func labelForType(labels []string, byLabel map[string]string, base string) string {
+	for _, label := range labels {
+		if strings.EqualFold(byLabel[label], base) {
+			return label
+		}
+	}
+	if base == "" {
+		return labels[0]
+	}
+	return base
+}
+
+// typeParamPlaceholder is the example the params field shows for a type.
+func typeParamPlaceholder(f dbdriver.UITypeFormat) string {
+	switch f.Kind {
+	case "length":
+		return "64"
+	case "displayWidth":
+		return "11"
+	case "precisionScale":
+		return "10,2"
+	case "fractionalSeconds":
+		return "3"
+	case "enumValues":
+		return "'a', 'b'"
+	}
+	return ""
+}
+
+// defaultField edits whether a column has a DEFAULT at all: checked with an
+// empty value means DEFAULT ”, unchecked means no DEFAULT clause.
+func defaultField(def *ui.Signal[string], hasDefault *ui.Signal[bool]) {
+	ui.Row().Style(gap(10), s.Align(s.Center)).Children(func() {
+		ui.Text(bridge.Tr("structure.default")).Style(s.Width(118), fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
+		ui.Checkbox(hasDefault, bridge.Tr("structure.hasDefault"))
+		ui.TextInput(def).Placeholder(bridge.Tr("structure.defaultValueHint")).
+			Disabled(func() bool { return !hasDefault.Get() }).Style(s.Grow(1))
+	})
+}
+
+// columnFlags is the nullable / PK / auto-increment row, following the
+// driver's rules.
+func columnFlags(nullable, pk, auto *ui.Signal[bool], dialect dbdriver.UIDialect, base string, pick func() string) {
+	ui.Row().Style(gap(14), s.Align(s.Center)).Children(func() {
+		ui.Checkbox(nullable, bridge.Tr("structure.nullable")).Disabled(func() bool {
+			return pk.Get() && dialect.PrimaryKeyForcesNotNull
+		})
+		ui.Checkbox(pk, bridge.Tr("structure.primaryKey"))
+		if dialect.AutoIncrement.Supported {
+			ui.Show(func() bool {
+				if pick != nil {
+					return autoTypeAllowed(dialect, pickBase(pick()))
+				}
+				return autoTypeAllowed(dialect, base)
+			}, func() {
+				ui.Checkbox(auto, bridge.Tr("structure.auto"))
+			}, func() {})
+		}
+	})
+}
+
+// pickBase reads the selected catalog label's base type; columnFlags uses it
+// so the auto-increment box follows the type.
+func pickBase(label string) string {
+	if i := strings.LastIndex(label, " · "); i >= 0 {
+		return label[i+len(" · "):]
+	}
+	return label
+}
+
+// columnSelect is a labeled select, for enum-like column properties.
+func columnSelect(label string, value *ui.Signal[string], options []string) {
+	ui.Row().Style(gap(10), s.Align(s.Center)).Children(func() {
+		ui.Text(label).Style(s.Width(118), fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
+		ui.Select(value, options).Style(s.Grow(1), s.Height(26))
+	})
+}
+
+// tableNamespace is the schema/database a table lives in, for defaults.
+func tableNamespace(t *tableState) string {
+	if t == nil {
+		return ""
+	}
+	if t.schema != "" {
+		return t.schema
+	}
+	return t.db
 }

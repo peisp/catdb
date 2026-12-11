@@ -59,7 +59,7 @@ func TestTableBrowseAndSaveEdits(t *testing.T) {
 	tab := a.newTableTab("1", "db", "", "t", false)
 	waitTable(t, tt, tab.table)
 
-	for _, want := range []string{"Data", "Structure", "id", "name", "Ada", "Bob", "Page 1"} {
+	for _, want := range []string{"Data", "Structure", "id", "name", "Ada", "Bob", "Page"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in table tab: %q", want, tt.Texts())
 		}
@@ -1356,4 +1356,39 @@ func TestCellNullEditing(t *testing.T) {
 			t.Fatalf("committing an untouched NULL queued %+v", ch)
 		}
 	}
+}
+
+func TestSetCellNullSkipsPrimaryKey(t *testing.T) {
+	a, _, table := tableCopyApp(t)
+	br := table.browse.Peek()
+	id := table.cellFor(0, 1, br.Rows[0][0], br.Columns[0])
+	a.setCellNull(table, id)
+	if id.null.Peek() {
+		t.Fatal("a primary key cell was staged as NULL")
+	}
+	name := table.cellFor(0, 2, br.Rows[0][1], br.Columns[1])
+	a.setCellNull(table, name)
+	if !name.null.Peek() {
+		t.Fatal("a regular cell was not staged as NULL")
+	}
+}
+
+func TestTablePageJump(t *testing.T) {
+	a, tt, table := tableCopyApp(t)
+	table.total.Set(500)
+	tt.Frame()
+	if err := tt.Focus(bridge.Tr("table.pageLabel")); err != nil {
+		t.Fatal(err)
+	}
+	table.pageText.Set("3")
+	tt.Key(0, ui.KeyEnter)
+	deadline := time.Now().Add(2 * time.Second)
+	meta := a.deps.Metadata.(*fakeMetadata)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if table.page.Peek() == 3 && meta.offsetSeen == 400 {
+			return
+		}
+	}
+	t.Fatalf("page=%d offset=%d", table.page.Peek(), meta.offsetSeen)
 }

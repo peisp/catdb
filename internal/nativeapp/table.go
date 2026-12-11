@@ -44,6 +44,7 @@ type tableState struct {
 	mode *ui.Signal[int] // 0 data, 1 structure
 
 	page     *ui.Signal[int]
+	pageText *ui.Signal[string]
 	pageSize *ui.Signal[int]
 	sizeName *ui.Signal[string]
 	where    *ui.Signal[string]
@@ -156,6 +157,7 @@ func newTableState(connID, db, schema, table string, isView bool) *tableState {
 		isView:        isView,
 		mode:          ui.NewSignal(0),
 		page:          ui.NewSignal(1),
+		pageText:      ui.NewSignal("1"),
 		pageSize:      ui.NewSignal(200),
 		sizeName:      ui.NewSignal("200"),
 		where:         ui.NewSignal(""),
@@ -760,6 +762,20 @@ func (t *tableState) pendingChanges() []cellChange {
 
 func (t *tableState) pendingCount() int { return len(t.pendingChanges()) + len(t.deleted) }
 
+// rowDirty reports whether a row has a pending edit or delete, for the
+// accent dot beside its number.
+func (t *tableState) rowDirty(row int) bool {
+	if t.deleted[row] {
+		return true
+	}
+	for _, c := range t.cells {
+		if c.row == row && c.dirty() {
+			return true
+		}
+	}
+	return false
+}
+
 // canEdit reports whether the loaded table has a usable unique key. It reads
 // the browse signal so buttons follow the load.
 // isDeleted reads pendingRev so bindings follow the delete marks.
@@ -1058,15 +1074,61 @@ func (a *App) revertTableCell(t *tableState, cell *tableCell) {
 	t.pendingRev.Update(func(v int) int { return v + 1 })
 }
 
-// setCellNull queues an explicit NULL for a cell.
+// setCellNull queues an explicit NULL for the chosen cells: the cell the
+// menu opened on, or the block it belongs to. Primary-key cells are skipped,
+// as the database would reject them.
 func (a *App) setCellNull(t *tableState, cell *tableCell) {
-	if t == nil || cell == nil || !cell.editable || (cell.null.Peek() || cell.orig == nil) && cell.text.Peek() == "NULL" {
+	if t == nil || cell == nil {
 		return
 	}
-	cell.null.Set(true)
-	cell.text.Set("NULL")
+	br := t.browse.Peek()
+	if br == nil {
+		return
+	}
+	rows, cols := []int{cell.row}, []int{cell.col - 1}
+	if t.tableEl != nil && t.tableEl.CellSelected(cell.row, cell.col) {
+		if picked := t.pickedRows(); len(picked) > 0 {
+			rows = picked
+		}
+		if selected := t.selectedColumns(); len(selected) > 0 {
+			cols = selected
+		}
+	}
+	skipped := false
+	changed := false
+	for _, row := range rows {
+		if t.deleted[row] || row < 0 || row >= len(br.Rows) {
+			continue
+		}
+		for _, ci := range cols {
+			if ci < 0 || ci >= len(br.Columns) {
+				continue
+			}
+			meta := br.Columns[ci]
+			var v any
+			if ci < len(br.Rows[row]) {
+				v = br.Rows[row][ci]
+			}
+			c := t.cellFor(row, ci+1, v, meta)
+			if !c.editable || c.orig == nil || c.null.Peek() {
+				continue
+			}
+			if slices.Contains(br.PrimaryKey, meta.Name) {
+				skipped = true
+				continue
+			}
+			c.null.Set(true)
+			c.text.Set("NULL")
+			changed = true
+		}
+	}
 	t.editKey.Set("")
-	t.pendingRev.Update(func(v int) int { return v + 1 })
+	if changed {
+		t.pendingRev.Update(func(v int) int { return v + 1 })
+	}
+	if skipped {
+		a.toast(bridge.Tr("table.pkCannotBeNull"))
+	}
 }
 
 // beginAddRow opens the insert dialog for a table.

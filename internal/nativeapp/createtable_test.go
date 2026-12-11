@@ -37,7 +37,7 @@ func TestCreateTablePreviewAndApply(t *testing.T) {
 	a, meta, query, tt := createTableApp(t)
 	meta.createSQL = "CREATE TABLE `db`.`new_t` (`id` int NOT NULL);"
 	tab := a.newCreateTableTab("1", "db", "")
-	a.saveDraftColumn(&columnEditRequest{tab: tab, id: 0}, "id", "int", "", "", false, true, true)
+	a.saveDraftColumn(&columnEditRequest{tab: tab, id: 0}, "id", "int", "", "", false, true, true, false)
 	tab.table.optEngine.Set("InnoDB")
 	tab.table.optCharset.Set("utf8mb4")
 	tab.table.optComment.Set("demo")

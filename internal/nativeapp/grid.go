@@ -104,8 +104,8 @@ func gridHeader(cell ui.Element, c dbdriver.ColumnMeta, id string, align s.Align
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Align(align), s.Justify(s.Center),
 				s.Gap(1), s.Overflow(s.Clip)).Children(func() {
 				ui.Text(c.Name).Style(gridHeaderName)
-				if c.NativeType != "" {
-					ui.Text(c.NativeType).Style(gridHeaderType)
+				if detail := gridColumnDetail(c); detail != "" {
+					ui.Text(detail).Style(gridHeaderType)
 				}
 			})
 			if sortable {
@@ -113,6 +113,19 @@ func gridHeader(cell ui.Element, c dbdriver.ColumnMeta, id string, align s.Align
 			}
 		})
 	})
+}
+
+// gridColumnDetail is the small line under a column's name: its native
+// type, marked when the column is part of the primary key.
+func gridColumnDetail(c dbdriver.ColumnMeta) string {
+	detail := c.NativeType
+	if c.IsPrimaryKey {
+		if detail == "" {
+			return "PK"
+		}
+		return detail + " · PK"
+	}
+	return detail
 }
 
 // gridHeaderStyle is the style of a grid column's header cell: no padding,
@@ -344,10 +357,10 @@ func gridColumnWidth(c dbdriver.ColumnMeta) float32 {
 
 // gridColumnTitle names a column's native type for its header's tooltip.
 func gridColumnTitle(c dbdriver.ColumnMeta) string {
-	if c.NativeType == "" {
-		return c.Name
+	if detail := gridColumnDetail(c); detail != "" {
+		return c.Name + " · " + detail
 	}
-	return c.Name + " · " + c.NativeType
+	return c.Name
 }
 
 // gridCopyText renders chosen cells for the clipboard: one cell whole,

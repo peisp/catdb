@@ -62,13 +62,13 @@ func TestStructureDraftEdit(t *testing.T) {
 			tst.optCollate.Peek(), tst.optComment.Peek())
 	}
 
-	a.saveDraftColumn(&columnEditRequest{tab: tab, id: 0}, "age", "int", "0", "", false, false, false)
+	a.saveDraftColumn(&columnEditRequest{tab: tab, id: 0}, "age", "int", "0", "", false, false, false, true)
 	draft = tst.draftCols.Peek()
 	if len(draft) != 3 || draft[2].col.Name != "age" || draft[2].col.Default == nil || *draft[2].col.Default != "0" {
 		t.Fatalf("add column = %+v", draft)
 	}
 
-	a.saveDraftColumn(&columnEditRequest{tab: tab, id: draft[1].id}, "display_name", "varchar(128)", "", "label", true, false, false)
+	a.saveDraftColumn(&columnEditRequest{tab: tab, id: draft[1].id}, "display_name", "varchar(128)", "", "label", true, false, false, false)
 	draft = tst.draftCols.Peek()
 	if draft[1].col.Name != "display_name" || draft[1].col.OrigName != "name" {
 		t.Fatalf("edit column = %+v", draft[1])
@@ -90,9 +90,10 @@ func TestStructureDraftEdit(t *testing.T) {
 		t.Fatalf("indexes = %d after delete", got)
 	}
 
-	a.saveDraftFK(&fkEditRequest{tab: tab, id: 0}, "fk_owner", "id", "users", "id", "CASCADE", "SET NULL")
+	a.saveDraftFK(&fkEditRequest{tab: tab, id: 0}, "fk_owner", "id", "other", "users", "id", "CASCADE", "SET NULL")
 	if got := tst.draftFKs.Peek(); len(got) != 2 || got[1].fk.Name != "fk_owner" ||
-		got[1].fk.ReferencedTable != "users" || got[1].fk.OnDelete != "SET NULL" {
+		got[1].fk.ReferencedTable != "users" || got[1].fk.OnDelete != "SET NULL" ||
+		got[1].fk.ReferencedSchema != "other" {
 		t.Fatalf("fks = %+v", got)
 	}
 	a.deleteDraftFK(tst, tst.draftFKs.Peek()[1].id)
@@ -189,6 +190,70 @@ func TestStructureEditorUI(t *testing.T) {
 		bridge.Tr("structure.collation"), bridge.Tr("structure.tableComment")} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in options tab: %q", want, tt.Texts())
+		}
+	}
+}
+
+func TestColumnTypeParts(t *testing.T) {
+	base, params, unsigned := splitColumnType("decimal(10,2) unsigned")
+	if base != "decimal" || params != "10,2" || !unsigned {
+		t.Fatalf("parts = %q %q %v", base, params, unsigned)
+	}
+	if got := composeColumnType(base, params, true); got != "decimal(10,2) unsigned" {
+		t.Fatalf("composed = %q", got)
+	}
+	if base, params, unsigned := splitColumnType("text"); base != "text" || params != "" || unsigned {
+		t.Fatalf("plain = %q %q %v", base, params, unsigned)
+	}
+}
+
+func TestColumnRulesAndEmptyDefault(t *testing.T) {
+	a := liveApp(t)
+	tab := a.newQueryTab("1", "", "", "", "", "", "")
+	a.tabByID(tab.id).kind = tabTable
+	tab.table = newTableState("1", "db", "", "t", false)
+	tab.table.tab = tab
+
+	a.saveDraftColumn(&columnEditRequest{tab: tab, id: 0}, "id", "INT", "", "", true, true, true, false)
+	a.saveDraftColumn(&columnEditRequest{tab: tab, id: 0}, "name", "varchar(64)", "", "", true, false, false, true)
+	draft := tab.table.draftCols.Peek()
+	if len(draft) != 2 {
+		t.Fatalf("draft = %+v", draft)
+	}
+	if draft[0].col.Nullable || !draft[0].col.IsAutoIncrement {
+		t.Fatalf("id rules not applied: %+v", draft[0].col)
+	}
+	if draft[1].col.Default == nil || *draft[1].col.Default != "" {
+		t.Fatalf("empty default not kept: %+v", draft[1].col.Default)
+	}
+
+	a.saveDraftColumn(&columnEditRequest{tab: tab, id: 0}, "code", "varchar(8)", "", "", true, false, true, false)
+	draft = tab.table.draftCols.Peek()
+	if !draft[0].col.IsAutoIncrement {
+		t.Fatal("an invalid new auto column cleared the existing one")
+	}
+	if draft[2].col.IsAutoIncrement {
+		t.Fatal("VARCHAR must not take auto-increment")
+	}
+
+	a.saveDraftColumn(&columnEditRequest{tab: tab, id: 0}, "id2", "INT", "", "", false, false, true, false)
+	draft = tab.table.draftCols.Peek()
+	if draft[0].col.IsAutoIncrement || !draft[3].col.IsAutoIncrement {
+		t.Fatalf("auto-increment must move to the newest column: %+v", draft)
+	}
+}
+
+func TestColumnEditorUsesTypeCatalog(t *testing.T) {
+	a, _, _, tt, tab := structureApp(t)
+	tst := tab.table
+	a.startStructureEdit(tst)
+	tt.Frame()
+	a.openColumnEditor(tst, 0)
+	tt.Frame()
+	for _, want := range []string{"String · VARCHAR", bridge.Tr("structure.params"),
+		bridge.Tr("structure.hasDefault")} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing %q in column editor: %q", want, tt.Texts())
 		}
 	}
 }

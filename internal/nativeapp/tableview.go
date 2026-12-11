@@ -430,15 +430,20 @@ func (a *App) tableGrid(t *tableState) {
 		}
 		frame.Children(func() {
 			if col == 0 {
-				ui.Text(strconv.Itoa(r.index+1)).Style(gridRowNum,
-					s.Strikethrough(func() bool { return t.isDeleted(r.index) }),
-					s.TextColor(func() s.Color {
-						if t.isDeleted(r.index) {
-							return colorDanger
-						}
-						return colorTextTertiary
-					}),
-				)
+				ui.Row().Style(gap(3), s.Align(s.Center)).Children(func() {
+					ui.Show(func() bool { return t.rowDirty(r.index) }, func() {
+						ui.Box().Style(s.Width(4), s.Height(4), s.Radius(2), s.Background(colorAccent))
+					}, func() {})
+					ui.Text(strconv.Itoa(r.index+1)).Style(gridRowNum,
+						s.Strikethrough(func() bool { return t.isDeleted(r.index) }),
+						s.TextColor(func() s.Color {
+							if t.isDeleted(r.index) {
+								return colorDanger
+							}
+							return colorTextTertiary
+						}),
+					)
+				})
 				return
 			}
 			if di < 0 || di >= len(br.Columns) || di >= len(r.cells) {
@@ -556,7 +561,7 @@ func (a *App) tableGrid(t *tableState) {
 				}
 				m.Item(label).OnClick(func() { a.tableDeleteSelectedRow(t) })
 			}
-			if !cell.null.Peek() && cell.orig != nil {
+			if !cell.null.Peek() {
 				m.Item(bridge.Tr("table.setNull")).OnClick(func() {
 					a.setCellNull(t, cell)
 				})
@@ -601,7 +606,9 @@ func (a *App) tableGrid(t *tableState) {
 			return
 		}
 		id := "c" + strconv.Itoa(di)
-		gridHeader(cell, br.Columns[di], id, gridAlign(t.aligns.Peek(), id, br.Columns[di]), sortState, true,
+		meta := br.Columns[di]
+		meta.IsPrimaryKey = slices.Contains(br.PrimaryKey, meta.Name)
+		gridHeader(cell, meta, id, gridAlign(t.aligns.Peek(), id, meta), sortState, true,
 			func(id string) { a.pickTableColumn(t, id) },
 			func() bool { return t.colPick.Get() == id })
 		heads = append(heads, gridHeaderCell{el: cell, sortable: true})
@@ -688,7 +695,32 @@ func cellValueOf(cell *tableCell, v any) any {
 }
 
 func (a *App) tableFooter(t *tableState) {
-	sizes := []string{"200", "500", "1000"}
+	sizes := []string{"200", "500", "1000", bridge.Tr("resultFooter.allRows")}
+	ui.Watch(t.page.Get, func(v, _ int) { t.pageText.Set(strconv.Itoa(v)) })
+	commitPage := func() {
+		n, err := strconv.Atoi(strings.TrimSpace(t.pageText.Peek()))
+		if err != nil || n < 1 {
+			t.pageText.Set(strconv.Itoa(t.page.Peek()))
+			return
+		}
+		if size := t.pageSize.Peek(); size != tableAllRows && size > 0 {
+			if total := t.total.Peek(); total >= 0 {
+				last := int((total + int64(size) - 1) / int64(size))
+				if last < 1 {
+					last = 1
+				}
+				if n > last {
+					n = last
+				}
+			}
+		}
+		if n == t.page.Peek() {
+			t.pageText.Set(strconv.Itoa(n))
+			return
+		}
+		t.page.Set(n)
+		a.loadTableData(t)
+	}
 	ui.Row().Style(resultFooter).Children(func() {
 		ui.Select(t.sizeName, sizes).Style(s.Width(84), s.Height(22), fs(11)).
 			Disabled(func() bool { return t.pendingCount() > 0 }).
@@ -699,7 +731,24 @@ func (a *App) tableFooter(t *tableState) {
 			OnClick(func() { a.tablePrevPage(t) }).Children(func() {
 			ui.Icon(icons.chevronDown).Style(s.Width(12), s.Height(12), s.Rotate(90))
 		})
-		ui.Text(func() string { return tr("table.page", "n", strconv.Itoa(t.page.Get())) }).Style(viewStatus)
+		page := ui.TextInput(t.pageText)
+		page.OnSubmit(commitPage)
+		page.OnFocusLeave(commitPage)
+		page.Label(bridge.Tr("table.pageLabel"))
+		page.Style(s.Width(48), s.Height(22), fs(11), s.TextAlign(s.Center))
+		page.Disabled(func() bool { return t.pageSize.Get() == tableAllRows })
+		ui.Show(func() bool {
+			return t.total.Get() >= 0 && t.pageSize.Get() != tableAllRows && t.pageSize.Get() > 0
+		}, func() {
+			ui.Text(func() string {
+				size := int64(t.pageSize.Get())
+				last := (t.total.Get() + size - 1) / size
+				if last < 1 {
+					last = 1
+				}
+				return "/ " + strconv.FormatInt(last, 10)
+			}).Style(viewStatus)
+		}, func() {})
 		ui.Box().Style(iconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
 			Label(bridge.Tr("resultFooter.nextPage")).Tooltip(bridge.Tr("resultFooter.nextPage")).
 			Disabled(func() bool { return t.pendingCount() > 0 || !t.hasNextPage() }).

@@ -126,7 +126,7 @@ func (a *App) openColumnEditor(t *tableState, id int) {
 	a.colEdit.Set(&columnEditRequest{tab: t.tab, id: id})
 }
 
-func (a *App) saveDraftColumn(req *columnEditRequest, name, typ, def, comment string, nullable, pk, auto bool) {
+func (a *App) saveDraftColumn(req *columnEditRequest, name, typ, def, comment string, nullable, pk, auto, hasDefault bool) {
 	t := req.tab.table
 	if t == nil {
 		return
@@ -134,6 +134,16 @@ func (a *App) saveDraftColumn(req *columnEditRequest, name, typ, def, comment st
 	name, typ = strings.TrimSpace(name), strings.TrimSpace(typ)
 	if name == "" || typ == "" {
 		return
+	}
+	ui := a.uiDialect(t.connID)
+	base, _, _ := splitColumnType(typ)
+	if pk && ui.PrimaryKeyForcesNotNull {
+		nullable = false
+	}
+	// Keep the dialect's auto-increment rules: only the allowed base types,
+	// and at most the number of columns it permits.
+	if auto && !autoTypeAllowed(ui, base) {
+		auto = false
 	}
 	col := schemadiff.Column{
 		Name:            name,
@@ -143,11 +153,18 @@ func (a *App) saveDraftColumn(req *columnEditRequest, name, typ, def, comment st
 		IsAutoIncrement: auto,
 		Comment:         comment,
 	}
-	if def != "" {
+	if hasDefault {
 		d := def
 		col.Default = &d
 	}
 	draft := append([]draftColumn(nil), t.draftCols.Peek()...)
+	if auto && ui.AutoIncrement.MaxPerTable == 1 {
+		for i := range draft {
+			if draft[i].id != req.id {
+				draft[i].col.IsAutoIncrement = false
+			}
+		}
+	}
 	if req.id == 0 {
 		t.colSeq++
 		draft = append(draft, draftColumn{id: t.colSeq, col: col})
@@ -162,6 +179,71 @@ func (a *App) saveDraftColumn(req *columnEditRequest, name, typ, def, comment st
 	}
 	t.draftCols.Set(draft)
 	a.colEdit.Set(nil)
+}
+
+// uiDialect returns the driver's UI descriptor, or a zero one when the
+// connection is gone.
+func (a *App) uiDialect(connID string) dbdriver.UIDialect {
+	conn, ok := a.m.lookup(connID)
+	if !ok {
+		return dbdriver.UIDialect{}
+	}
+	return a.drivers[conn.Driver].UI
+}
+
+// splitColumnType reads "VARCHAR(64)" / "int unsigned" into its base type,
+// parameters and modifier, as the column editor edits them separately.
+func splitColumnType(native string) (base, params string, unsigned bool) {
+	text := strings.TrimSpace(native)
+	if strings.HasSuffix(strings.ToLower(text), " unsigned") {
+		unsigned = true
+		text = strings.TrimSpace(text[:len(text)-len(" unsigned")])
+	}
+	if open := strings.Index(text, "("); open >= 0 && strings.HasSuffix(text, ")") {
+		base = strings.TrimSpace(text[:open])
+		params = strings.TrimSpace(text[open+1 : len(text)-1])
+		return base, params, unsigned
+	}
+	return text, "", unsigned
+}
+
+// composeColumnType builds the native type the editor's parts name.
+func composeColumnType(base, params string, unsigned bool) string {
+	base, params = strings.TrimSpace(base), strings.TrimSpace(params)
+	out := base
+	if params != "" {
+		out += "(" + params + ")"
+	}
+	if unsigned {
+		out += " unsigned"
+	}
+	return out
+}
+
+// columnTypeFormat finds a base type's params rules, ignoring case.
+func columnTypeFormat(ui dbdriver.UIDialect, base string) dbdriver.UITypeFormat {
+	for name, f := range ui.TypeFormats {
+		if strings.EqualFold(name, base) {
+			return f
+		}
+	}
+	return dbdriver.UITypeFormat{}
+}
+
+// autoTypeAllowed reports whether the dialect allows auto-increment on base.
+func autoTypeAllowed(ui dbdriver.UIDialect, base string) bool {
+	if !ui.AutoIncrement.Supported {
+		return false
+	}
+	if len(ui.AutoIncrement.BaseTypes) == 0 {
+		return true
+	}
+	for _, t := range ui.AutoIncrement.BaseTypes {
+		if strings.EqualFold(t, base) {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) deleteDraftColumn(t *tableState, id int) {
@@ -443,7 +525,7 @@ func (a *App) openFKEditor(t *tableState, id int) {
 	a.fkEdit.Set(&fkEditRequest{tab: t.tab, id: id})
 }
 
-func (a *App) saveDraftFK(req *fkEditRequest, name, columns, refTable, refColumns, onUpdate, onDelete string) {
+func (a *App) saveDraftFK(req *fkEditRequest, name, columns, refSchema, refTable, refColumns, onUpdate, onDelete string) {
 	t := req.tab.table
 	if t == nil {
 		return
@@ -455,7 +537,8 @@ func (a *App) saveDraftFK(req *fkEditRequest, name, columns, refTable, refColumn
 		return
 	}
 	fk := schemadiff.ForeignKey{
-		Name: name, Columns: cols, ReferencedTable: refTable, ReferencedColumns: refCols,
+		Name: name, Columns: cols, ReferencedSchema: strings.TrimSpace(refSchema),
+		ReferencedTable: refTable, ReferencedColumns: refCols,
 		OnUpdate: strings.TrimSpace(onUpdate), OnDelete: strings.TrimSpace(onDelete),
 	}
 	list := append([]draftFK(nil), t.draftFKs.Peek()...)

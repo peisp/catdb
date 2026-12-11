@@ -48,6 +48,22 @@ func fakeDrivers() []services.DriverInfo {
 	return []services.DriverInfo{{
 		Name:         "mysql",
 		Capabilities: dbdriver.Capabilities{Views: true},
+		UI: dbdriver.UIDialect{
+			HasUnsigned: true,
+			AutoIncrement: dbdriver.UIAutoIncrement{
+				Supported: true, BaseTypes: []string{"INT", "BIGINT"}, MaxPerTable: 1,
+			},
+			PrimaryKeyForcesNotNull: true,
+			TypeGroups: []dbdriver.UITypeGroup{
+				{Key: "string", Types: []string{"VARCHAR", "TEXT"}},
+				{Key: "integer", Types: []string{"INT", "BIGINT"}},
+			},
+			TypeFormats: map[string]dbdriver.UITypeFormat{
+				"VARCHAR": {Kind: "length", ParamsRequired: true},
+				"INT":     {Kind: "displayWidth", SupportsUnsigned: true},
+				"BIGINT":  {Kind: "displayWidth", SupportsUnsigned: true},
+			},
+		},
 		Schema: []dbdriver.ConnParamField{
 			{Key: "host", Label: "Host", Type: "text", Default: "127.0.0.1", Required: true, Group: "general"},
 			{Key: "port", Label: "Port", Type: "number", Default: "3306", Required: true, Group: "general"},
