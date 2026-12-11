@@ -63,6 +63,8 @@ type dataToolState struct {
 	transferRows *ui.Signal[[]transferRow]
 	objects      *ui.Signal[[]services.SchemaObjectDiff]
 	diffs        *ui.Signal[[]services.DataTableDiff]
+	objChecks    map[string]*ui.Signal[bool]
+	diffChecks   map[string]*ui.Signal[bool]
 	preview      *ui.Signal[string]
 }
 
@@ -226,6 +228,35 @@ func (st *dataToolState) view(panel ui.Element) {
 
 		ui.Text(func() string { return st.status.Get() }).Style(welcomeHint)
 
+		ui.Show(func() bool {
+			return (mode.Get() == toolStructureSync && len(st.objects.Get()) > 0) ||
+				(mode.Get() == toolDataSync && len(st.diffs.Get()) > 0)
+		}, func() {
+			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(func() string {
+					selected, total := st.checkedCount(mode.Get())
+					return tr("tools.selectedOf", "n", strconv.Itoa(selected), "total", strconv.Itoa(total))
+				}).Style(toolLabel, s.Width(s.Auto))
+				ui.Box().Style(s.Grow(1))
+				ui.Button(bridge.Tr("objectTree.selectAll")).Style(s.Height(20), fs(10)).
+					OnClick(func() {
+						if mode.Get() == toolStructureSync {
+							st.selectObjects(true)
+						} else {
+							st.selectDiffs(true)
+						}
+					})
+				ui.Button(bridge.Tr("objectTree.selectNone")).Style(s.Height(20), fs(10)).
+					OnClick(func() {
+						if mode.Get() == toolStructureSync {
+							st.selectObjects(false)
+						} else {
+							st.selectDiffs(false)
+						}
+					})
+			})
+		}, func() {})
+
 		ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
 			ui.Column().Style(gap(8)).Children(func() {
 				ui.Show(func() bool {
@@ -251,6 +282,7 @@ func (st *dataToolState) view(panel ui.Element) {
 				}, func() {
 					ui.Table(st.objects, func(o services.SchemaObjectDiff) string { return o.Kind + ":" + o.Name },
 						[]ui.TableColumn{
+							{Title: "", ID: "sel", Width: 32},
 							{Title: bridge.Tr("tools.name"), ID: "name", Width: 220, MinWidth: 100},
 							{Title: bridge.Tr("tools.kind"), ID: "kind", Width: 80},
 							{Title: bridge.Tr("tools.status"), ID: "status", Width: 80},
@@ -260,16 +292,20 @@ func (st *dataToolState) view(panel ui.Element) {
 						}, func(o services.SchemaObjectDiff, col int) {
 							switch col {
 							case 0:
-								ui.Text(o.Name).Style(gridCell)
+								if sig := st.objChecks[objectKey(o)]; sig != nil {
+									ui.Checkbox(sig, "")
+								}
 							case 1:
-								ui.Text(o.Kind).Style(gridCell)
+								ui.Text(o.Name).Style(gridCell)
 							case 2:
-								ui.Text(o.Status).Style(gridCell)
+								ui.Text(o.Kind).Style(gridCell)
 							case 3:
-								ui.Text(yesNo(o.Destructive)).Style(gridCell)
+								ui.Text(o.Status).Style(gridCell)
 							case 4:
-								ui.Text(strconv.Itoa(len(o.Statements))).Style(gridCell)
+								ui.Text(yesNo(o.Destructive)).Style(gridCell)
 							case 5:
+								ui.Text(strconv.Itoa(len(o.Statements))).Style(gridCell)
+							case 6:
 								ui.Text(o.Error).Style(gridCell, s.TextColor(colorDanger))
 							}
 						}).RowHeight(22)
@@ -281,6 +317,7 @@ func (st *dataToolState) view(panel ui.Element) {
 					return mode.Get() == toolDataSync && len(st.diffs.Get()) > 0
 				}, func() {
 					ui.Table(st.diffs, func(d services.DataTableDiff) string { return d.Table }, []ui.TableColumn{
+						{Title: "", ID: "sel", Width: 32},
 						{Title: bridge.Tr("tools.name"), ID: "name", Width: 200, MinWidth: 100},
 						{Title: bridge.Tr("tools.inserts"), ID: "ins", Width: 70, Align: s.End},
 						{Title: bridge.Tr("tools.updates"), ID: "upd", Width: 70, Align: s.End},
@@ -290,16 +327,20 @@ func (st *dataToolState) view(panel ui.Element) {
 					}, func(d services.DataTableDiff, col int) {
 						switch col {
 						case 0:
-							ui.Text(d.Table).Style(gridCell)
+							if sig := st.diffChecks[d.Table]; sig != nil {
+								ui.Checkbox(sig, "")
+							}
 						case 1:
-							ui.Text(strconv.FormatInt(d.Inserts, 10)).Style(gridCell)
+							ui.Text(d.Table).Style(gridCell)
 						case 2:
-							ui.Text(strconv.FormatInt(d.Updates, 10)).Style(gridCell)
+							ui.Text(strconv.FormatInt(d.Inserts, 10)).Style(gridCell)
 						case 3:
-							ui.Text(strconv.FormatInt(d.Deletes, 10)).Style(gridCell)
+							ui.Text(strconv.FormatInt(d.Updates, 10)).Style(gridCell)
 						case 4:
-							ui.Text(d.Skipped).Style(gridCell)
+							ui.Text(strconv.FormatInt(d.Deletes, 10)).Style(gridCell)
 						case 5:
+							ui.Text(d.Skipped).Style(gridCell)
+						case 6:
 							ui.Text(d.Error).Style(gridCell, s.TextColor(colorDanger))
 						}
 					}).RowHeight(22)
@@ -312,6 +353,7 @@ func (st *dataToolState) view(panel ui.Element) {
 var toolLabel = s.Of(s.Width(64), fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
 
 func (st *dataToolState) resetResults() {
+	st.resetSelections()
 	st.transferRows.Set(nil)
 	st.objects.Set(nil)
 	st.diffs.Set(nil)
@@ -455,7 +497,7 @@ func (st *dataToolState) compare(mode int) {
 					st.app.toast(st.status.Peek())
 					return
 				}
-				st.objects.Set(res.Objects)
+				st.setObjects(res.Objects)
 				st.preview.Set(st.structurePreview(res.Objects))
 				st.status.Set(tr("tools.compared", "n", strconv.Itoa(len(res.Objects))))
 			})
@@ -481,7 +523,7 @@ func (st *dataToolState) compare(mode int) {
 				st.app.toast(st.status.Peek())
 				return
 			}
-			st.diffs.Set(res.Tables)
+			st.setDiffs(res.Tables)
 			st.status.Set(tr("tools.compared", "n", strconv.Itoa(len(res.Tables))))
 		})
 	}()
@@ -511,7 +553,7 @@ func (st *dataToolState) apply(mode int) {
 	if mode == toolStructureSync {
 		var statements []string
 		for _, o := range st.objects.Peek() {
-			if o.Error != "" || o.Status == "same" || len(o.Statements) == 0 {
+			if o.Error != "" || o.Status == "same" || len(o.Statements) == 0 || !st.objectChecked(o) {
 				continue
 			}
 			if o.Destructive && !st.destructive.Peek() {
@@ -550,7 +592,7 @@ func (st *dataToolState) apply(mode int) {
 
 	var tables []string
 	for _, d := range st.diffs.Peek() {
-		if d.Skipped != "" || d.Error != "" {
+		if d.Skipped != "" || d.Error != "" || !st.diffChecked(d) {
 			continue
 		}
 		if d.Inserts+d.Updates+d.Deletes == 0 {
@@ -682,4 +724,90 @@ func (st *dataToolState) end(ctx context.Context, err error, setStatus func()) {
 	}
 	_ = err
 	setStatus()
+}
+
+// objectKey names one structure diff in the selection map.
+func objectKey(o services.SchemaObjectDiff) string { return o.Kind + ":" + o.Name }
+
+// setObjects replaces the structure diff list, preselecting every object
+// that can be applied without dropping anything.
+func (st *dataToolState) setObjects(objs []services.SchemaObjectDiff) {
+	checks := make(map[string]*ui.Signal[bool], len(objs))
+	for _, o := range objs {
+		on := o.Error == "" && o.Status != "same" && len(o.Statements) > 0 && !o.Destructive
+		checks[objectKey(o)] = ui.NewSignal(on)
+	}
+	st.objChecks = checks
+	st.objects.Set(objs)
+}
+
+func (st *dataToolState) objectChecked(o services.SchemaObjectDiff) bool {
+	if sig, ok := st.objChecks[objectKey(o)]; ok {
+		return sig.Peek()
+	}
+	return false
+}
+
+// setDiffs replaces the data diff list, preselecting tables with changes.
+func (st *dataToolState) setDiffs(diffs []services.DataTableDiff) {
+	checks := make(map[string]*ui.Signal[bool], len(diffs))
+	for _, d := range diffs {
+		on := d.Skipped == "" && d.Error == "" && d.Inserts+d.Updates+d.Deletes > 0
+		checks[d.Table] = ui.NewSignal(on)
+	}
+	st.diffChecks = checks
+	st.diffs.Set(diffs)
+}
+
+func (st *dataToolState) diffChecked(d services.DataTableDiff) bool {
+	if sig, ok := st.diffChecks[d.Table]; ok {
+		return sig.Peek()
+	}
+	return false
+}
+
+// selectObjects marks every selectable object or none of them.
+func (st *dataToolState) selectObjects(on bool) {
+	for key, sig := range st.objChecks {
+		if !on {
+			sig.Set(false)
+			continue
+		}
+		for _, o := range st.objects.Peek() {
+			if objectKey(o) == key {
+				sig.Set(o.Error == "" && o.Status != "same" && len(o.Statements) > 0)
+				break
+			}
+		}
+	}
+}
+
+func (st *dataToolState) selectDiffs(on bool) {
+	for _, sig := range st.diffChecks {
+		sig.Set(on)
+	}
+}
+
+// checkedCount counts the selected objects or tables.
+func (st *dataToolState) checkedCount(mode int) (selected, total int) {
+	if mode == toolStructureSync {
+		for _, sig := range st.objChecks {
+			if sig.Peek() {
+				selected++
+			}
+		}
+		return selected, len(st.objChecks)
+	}
+	for _, sig := range st.diffChecks {
+		if sig.Peek() {
+			selected++
+		}
+	}
+	return selected, len(st.diffChecks)
+}
+
+// resetSelections clears the selection maps with the results.
+func (st *dataToolState) resetSelections() {
+	st.objChecks = nil
+	st.diffChecks = nil
 }

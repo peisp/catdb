@@ -106,6 +106,11 @@ func TestDataToolStructureCompareAndApply(t *testing.T) {
 	}
 
 	st.destructive.Set(true)
+	for _, o := range st.objects.Peek() {
+		if o.Destructive {
+			st.objChecks[objectKey(o)].Set(true)
+		}
+	}
 	st.apply(toolStructureSync)
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
@@ -184,5 +189,49 @@ func TestDataToolCancel(t *testing.T) {
 	}
 	if got := st.status.Peek(); got != bridge.Tr("tools.canceled") {
 		t.Fatalf("status = %q", got)
+	}
+}
+
+func TestDataToolPerObjectSelection(t *testing.T) {
+	a, tt := dataToolApp(t)
+	st := newDataToolState(a, &dataToolRequest{mode: toolStructureSync, sourceConnID: "1", sourceDB: "db"})
+	st.tgtDB.Set("db2")
+	objs := []services.SchemaObjectDiff{
+		{Name: "t", Kind: "table", Status: "alter", Statements: []string{"ALTER TABLE t ADD c int"}},
+		{Name: "old", Kind: "table", Status: "drop", Destructive: true, Statements: []string{"DROP TABLE old"}},
+	}
+	st.setObjects(objs)
+	if !st.objectChecked(objs[0]) || st.objectChecked(objs[1]) {
+		t.Fatalf("default selection = %+v", st.objChecks)
+	}
+	st.objChecks[objectKey(objs[1])].Set(false)
+	fs := a.deps.Sync.(*fakeSync)
+	st.apply(toolStructureSync)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(fs.execSchemaReq.Statements) > 0 {
+			break
+		}
+	}
+	if got := fs.execSchemaReq.Statements; len(got) != 1 || got[0] != "ALTER TABLE t ADD c int" {
+		t.Fatalf("statements = %+v", got)
+	}
+	if selected, total := st.checkedCount(toolStructureSync); selected != 1 || total != 2 {
+		t.Fatalf("checked = %d/%d", selected, total)
+	}
+}
+
+func TestDataToolSelectsChangedTables(t *testing.T) {
+	a, _ := dataToolApp(t)
+	st := newDataToolState(a, &dataToolRequest{mode: toolDataSync, sourceConnID: "1", sourceDB: "db"})
+	diffs := []services.DataTableDiff{
+		{Table: "a", Inserts: 2},
+		{Table: "b", Skipped: "no key"},
+		{Table: "c"},
+	}
+	st.setDiffs(diffs)
+	if !st.diffChecked(diffs[0]) || st.diffChecked(diffs[1]) || st.diffChecked(diffs[2]) {
+		t.Fatalf("default diff selection = %+v", st.diffChecks)
 	}
 }
