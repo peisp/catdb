@@ -455,12 +455,7 @@ func (ai *settingsAI) section() {
 		})
 
 		aiRow(locales.AgentProviderType(), func() {
-			seg := ui.Segmented(ai.typeIdx, "Anthropic", "OpenAI-compatible")
-			seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator), s.Grow(1))
-			for i := 0; i < 2; i++ {
-				seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
-					s.BorderWidth(1), s.BorderColor(colorSeparator)))
-			}
+			ui.Tabs(ai.typeIdx, "Anthropic", "OpenAI-compatible").Style(tabRow)
 		})
 		aiRow(locales.AgentProviderName(), func() {
 			ui.TextInput(ai.name).Style(s.Grow(1), s.Height(24), fs(12))

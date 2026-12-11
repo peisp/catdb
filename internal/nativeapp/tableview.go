@@ -74,7 +74,7 @@ func (a *App) tableViewBar(t *tableState) {
 		// The Data and Structure tabs look as the connection editor's do:
 		// muted labels, the chosen one underlined in the accent.
 		tabs := ui.Tabs(t.mode, locales.TableData(), locales.TableStructure()).
-			Style(s.Height(s.Fill), s.Align(s.Stretch), gap(2))
+			Style(tabRow, s.Height(s.Fill))
 		tabs.OnChange(func() {
 			if t.mode.Peek() == 1 {
 				a.ensureStructure(t)

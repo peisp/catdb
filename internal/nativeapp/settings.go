@@ -132,14 +132,9 @@ func (sw *settingsWindow) view() {
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(pad(16, 20, 8, 20), gap(12)).Children(func() {
 			ui.Text(locales.SettingsTitle()).Style(fs(18), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
-			seg := ui.Segmented(sw.section,
+			ui.Tabs(sw.section,
 				locales.SettingsTabGeneral(), "AI",
-				locales.SettingsTabUpdates(), locales.SettingsTabAbout())
-			seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
-			for i := 0; i < 4; i++ {
-				seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
-					s.BorderWidth(1), s.BorderColor(colorSeparator)))
-			}
+				locales.SettingsTabUpdates(), locales.SettingsTabAbout()).Style(tabRow)
 		})
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(pad(0, 20, 20, 20), gap(14)).Children(func() {
@@ -157,39 +152,31 @@ func (sw *settingsWindow) view() {
 func (sw *settingsWindow) generalCards() {
 	ui.Column().Style(settingsCard).Children(func() {
 		ui.Text(locales.SettingsAppearance()).Style(settingsTitle)
-		seg := ui.Segmented(sw.themeIdx,
-			locales.SettingsThemeLight(), locales.SettingsThemeDark(), locales.SettingsThemeSystem())
-		seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
-		for i := 0; i < 3; i++ {
-			seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
-				s.BorderWidth(1), s.BorderColor(colorSeparator)))
-		}
-		seg.OnChange(func() {
-			pref := themePrefOf(sw.themeIdx.Peek())
-			if err := sw.app.deps.Settings.SetTheme(context.Background(), pref); err != nil {
-				log.Printf("settings: set theme: %v", err)
-			}
-		})
+		ui.Tabs(sw.themeIdx,
+			locales.SettingsThemeLight(), locales.SettingsThemeDark(), locales.SettingsThemeSystem()).
+			Style(tabRow).
+			OnChange(func() {
+				pref := themePrefOf(sw.themeIdx.Peek())
+				if err := sw.app.deps.Settings.SetTheme(context.Background(), pref); err != nil {
+					log.Printf("settings: set theme: %v", err)
+				}
+			})
 	})
 	ui.Column().Style(settingsCard).Children(func() {
 		ui.Text(locales.SettingsLanguage()).Style(settingsTitle)
-		seg := ui.Segmented(sw.localeIdx, "English", "中文（简体）")
-		seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
-		for i := 0; i < 2; i++ {
-			seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
-				s.BorderWidth(1), s.BorderColor(colorSeparator)))
-		}
-		seg.OnChange(func() {
-			locale := "en-US"
-			if sw.localeIdx.Peek() == 1 {
-				locale = "zh-CN"
-			}
-			if err := sw.app.deps.Settings.SetLocale(context.Background(), locale); err != nil {
-				log.Printf("settings: set locale: %v", err)
-				return
-			}
-			sw.status.Set(locales.SettingsLanguageHint())
-		})
+		ui.Tabs(sw.localeIdx, "English", "中文（简体）").
+			Style(tabRow).
+			OnChange(func() {
+				locale := "en-US"
+				if sw.localeIdx.Peek() == 1 {
+					locale = "zh-CN"
+				}
+				if err := sw.app.deps.Settings.SetLocale(context.Background(), locale); err != nil {
+					log.Printf("settings: set locale: %v", err)
+					return
+				}
+				sw.status.Set(locales.SettingsLanguageHint())
+			})
 		ui.Text(func() string { return sw.status.Get() }).Style(settingsHint)
 	})
 }

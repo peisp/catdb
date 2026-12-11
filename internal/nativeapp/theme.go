@@ -40,6 +40,13 @@ var (
 	colorTextOnAccentMuted  = s.Palette.AccentText.Alpha(0.78)
 )
 
+// tabRow is every tab row's look, and it is MyGo's: ui.Tabs says how a tab
+// is drawn (a muted label, the chosen one in the text color, semibold,
+// over the accent's underline). The app only tightens the row's gap, as
+// the connection editor's sections and the table's Data/Structure tabs
+// already are.
+var tabRow = gap(2)
+
 // applyTheme is the bridge's theme applier: it records the preference for the
 // status bar and gives the app its appearance, which MyGo paints every window
 // in. The windows set no theme of their own, so each shows MyGo's light or

@@ -417,25 +417,21 @@ func (w *agentPanel) header() {
 			})
 		})
 		ui.Box().Style(s.Grow(1))
-		seg := ui.Segmented(w.mode, locales.AgentModeAsk(), locales.AgentModeAgent())
-		seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
-		for i := 0; i < 2; i++ {
-			seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
-				s.BorderWidth(1), s.BorderColor(colorSeparator)))
-		}
-		seg.OnChange(func() {
-			id := w.currentID.Peek()
-			if id == "" || w.app.deps.Agent == nil {
-				return
-			}
-			mode := "ask"
-			if w.mode.Peek() == 1 {
-				mode = "agent"
-			}
-			if err := w.app.deps.Agent.SetMode(context.Background(), id, mode); err != nil {
-				w.status.Set(err.Error())
-			}
-		})
+		ui.Tabs(w.mode, locales.AgentModeAsk(), locales.AgentModeAgent()).
+			Style(tabRow).
+			OnChange(func() {
+				id := w.currentID.Peek()
+				if id == "" || w.app.deps.Agent == nil {
+					return
+				}
+				mode := "ask"
+				if w.mode.Peek() == 1 {
+					mode = "agent"
+				}
+				if err := w.app.deps.Agent.SetMode(context.Background(), id, mode); err != nil {
+					w.status.Set(err.Error())
+				}
+			})
 		ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().Label(locales.AgentProvider()).
 			Tooltip(locales.AgentProvider()).OnClick(func() { w.setupOpen.Set(!w.setupOpen.Peek()) }).Children(func() {
 			ui.Icon(icons.settings).Style(s.Width(14), s.Height(14))
@@ -466,12 +462,7 @@ func (w *agentPanel) setupCard() {
 			}
 			ui.Row().Style(gap(6), s.Align(s.Center)).Children(func() {
 				ui.Text(locales.AgentProviderType()).Style(s.Width(58), s.NoWrap(true), fs(11), s.TextColor(colorTextSecondary))
-				seg := ui.Segmented(w.provType, "Anthropic", "OpenAI-compatible")
-				seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator), s.Grow(1))
-				for i := 0; i < 2; i++ {
-					seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
-						s.BorderWidth(1), s.BorderColor(colorSeparator)))
-				}
+				ui.Tabs(w.provType, "Anthropic", "OpenAI-compatible").Style(tabRow)
 			})
 			field(locales.AgentProviderName(), func() *ui.TextInputElement {
 				return ui.TextInput(w.provName)

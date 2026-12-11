@@ -105,12 +105,7 @@ func (a *App) exportDialogs() {
 			}).Style(welcomeHint)
 
 			ui.Text(locales.ExportFormat()).Style(fieldTypeStyle)
-			seg := ui.Segmented(format, "CSV", "Excel", "JSON", "SQL")
-			seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
-			for i := 0; i < len(exportFormats); i++ {
-				seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
-					s.BorderWidth(1), s.BorderColor(colorSeparator)))
-			}
+			ui.Tabs(format, "CSV", "Excel", "JSON", "SQL").Style(tabRow)
 
 			ui.Show(func() bool { return format.Get() == 0 || format.Get() == 1 }, func() {
 				ui.Checkbox(header, locales.ExportIncludeHeader())
@@ -196,12 +191,7 @@ func (a *App) exportDialogs() {
 			}).Style(welcomeHint)
 
 			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
-				seg := ui.Segmented(format, "CSV", "SQL", "Excel", "JSON")
-				seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
-				for i := 0; i < len(importFormats); i++ {
-					seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
-						s.BorderWidth(1), s.BorderColor(colorSeparator)))
-				}
+				ui.Tabs(format, "CSV", "SQL", "Excel", "JSON").Style(tabRow)
 				ui.Box().Style(s.Grow(1))
 				ui.Show(func() bool { return format.Get() == 0 || format.Get() == 2 }, func() {
 					ui.Checkbox(header, locales.ImportHasHeader())

@@ -20,14 +20,9 @@ func (a *App) structureEditor(t *tableState) {
 			hint = locales.StructureCreateHint()
 		}
 		ui.Text(hint).Style(welcomeHint)
-		seg := ui.Segmented(t.editTab,
+		ui.Tabs(t.editTab,
 			locales.StructureColumns(), locales.StructureIndexes(),
-			locales.StructureForeignKeys(), locales.StructureOptions())
-		seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
-		for i := 0; i < 4; i++ {
-			seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
-				s.BorderWidth(1), s.BorderColor(colorSeparator)))
-		}
+			locales.StructureForeignKeys(), locales.StructureOptions()).Style(tabRow)
 		ui.Show(func() bool { return t.editTab.Get() == 0 }, func() {
 			a.structureColumnsTab(t)
 		}, func() {})
@@ -498,13 +493,8 @@ func (a *App) structureDialogs() {
 			ui.Text(title).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 			ui.Text(locales.StructurePlanHint()).Style(welcomeHint)
 			if !st.create {
-				seg := ui.Segmented(section, labels...)
-				seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
-				for i := range labels {
-					seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
-						s.BorderWidth(1), s.BorderColor(colorSeparator)))
-				}
-				seg.OnChange(func() { sqlSig.Set(sqlText()) })
+				ui.Tabs(section, labels...).Style(tabRow).
+					OnChange(func() { sqlSig.Set(sqlText()) })
 			}
 			ui.TextArea(sqlSig).Lines(8, 20).ReadOnly(true).
 				Style(ddlText, s.Width(s.Fill), s.MinHeight(160), s.MaxHeight(340))

@@ -172,16 +172,12 @@ func (st *dataToolState) view(panel ui.Element) {
 		}
 
 		mode := ui.NewSignal(st.mode)
-		seg := ui.Segmented(mode, locales.ToolsTransfer(), locales.ToolsStructSync(), locales.ToolsDataSync())
-		seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
-		for i := 0; i < 3; i++ {
-			seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
-				s.BorderWidth(1), s.BorderColor(colorSeparator)))
-		}
-		seg.OnChange(func() {
-			st.mode = mode.Peek()
-			st.resetResults()
-		})
+		ui.Tabs(mode, locales.ToolsTransfer(), locales.ToolsStructSync(), locales.ToolsDataSync()).
+			Style(tabRow).
+			OnChange(func() {
+				st.mode = mode.Peek()
+				st.resetResults()
+			})
 
 		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(locales.ToolsSource()).Style(toolLabel)
