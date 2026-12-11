@@ -539,3 +539,23 @@ func cellText(v any) string {
 	}
 	return fmt.Sprint(v)
 }
+
+// gridRowHeight is the row height all data grids use.
+const gridRowHeight float32 = 24
+
+// gridCellsStyle is the one selection and stripe look of the data grids.
+var gridCellsStyle = ui.CellsStyle{
+	Cell:     colorSelectionSoft,
+	CellText: s.Transparent,
+	Row:      colorSelectionRow,
+	Stripe:   gridStripe,
+}
+
+// gridTable makes a data grid with the shared row height, zebra stripes and
+// selection colors; callers add their own columns, sorting and menus.
+func gridTable[T any, K comparable, V ui.ListValue[T]](items V, key func(T) K, cols []ui.TableColumn,
+	cell func(T, int)) *ui.TableElement[T, K] {
+	return ui.Table(items, key, cols, cell).
+		RowHeight(gridRowHeight).
+		CellsStyle(gridCellsStyle)
+}

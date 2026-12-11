@@ -358,7 +358,7 @@ func (a *App) resultGrid(t *workspaceTab) {
 	// The sort orders the rows fetched, as the header's arrow says; the
 	// page shows only its slice of them.
 	sorted := ui.NewMemoFunc(func() []queryRow { return t.pageRows() }, nil)
-	table := ui.Table(sorted, func(r queryRow) int { return r.index }, tableCols, func(r queryRow, col int) {
+	table := gridTable(sorted, func(r queryRow) int { return r.index }, tableCols, func(r queryRow, col int) {
 		idx := col - 1
 		align := s.End
 		if idx >= 0 && idx < len(cols) {
@@ -423,17 +423,10 @@ func (a *App) resultGrid(t *workspaceTab) {
 			}
 			ui.Text(displayCell(v)).Style(gridCell)
 		})
-	}).RowHeight(24).
-		Columns(t.layout).
+	}).Columns(t.layout).
 		SelectMany(t.picked).
 		CellSelect(t.cells).
 		MenuKeepsSelection().
-		CellsStyle(ui.CellsStyle{
-			Cell:     colorSelectionSoft,
-			CellText: s.Transparent,
-			Row:      colorSelectionRow,
-			Stripe:   gridStripe,
-		}).
 		CellMenu(func(m *ui.Menu, r queryRow, col int) {
 			a.resultMenuChoose(t, r.index, col)
 			if col == 0 {

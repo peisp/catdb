@@ -438,7 +438,7 @@ func (a *App) tableGrid(t *tableState) {
 		clear:  func() { a.clearTableSort(t) },
 		extend: true,
 	}
-	table := ui.Table(rows, func(r browseRow) int { return r.index }, cols, func(r browseRow, col int) {
+	table := gridTable(rows, func(r browseRow) int { return r.index }, cols, func(r browseRow, col int) {
 		di := dataOf[col]
 		align := s.End
 		if di >= 0 && di < len(br.Columns) {
@@ -530,17 +530,10 @@ func (a *App) tableGrid(t *tableState) {
 				ui.Text(displayCell(v)).Style(gridCell)
 			})
 		})
-	}).RowHeight(24).
-		Columns(t.layout).
+	}).Columns(t.layout).
 		SelectMany(t.picked).
 		CellSelect(t.block).
 		MenuKeepsSelection().
-		CellsStyle(ui.CellsStyle{
-			Cell:     colorSelectionSoft,
-			CellText: s.Transparent,
-			Row:      colorSelectionRow,
-			Stripe:   gridStripe,
-		}).
 		CellMenu(func(m *ui.Menu, r browseRow, col int) {
 			di := -1
 			if col >= 0 && col < len(dataOf) {
