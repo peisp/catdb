@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -130,7 +131,7 @@ func New(deps Deps) *App {
 		groupEdit:    ui.NewSignal[*groupEdit](nil),
 		groupDelete:  ui.NewSignal[*storage.Group](nil),
 		connDelete:   ui.NewSignal[*storage.ConnectionProfile](nil),
-		tabs:         ui.NewSignalFunc[[]*workspaceTab](nil, func(a, b []*workspaceTab) bool { return len(a) == len(b) }),
+		tabs:         ui.NewSignalFunc[[]*workspaceTab](nil, func(a, b []*workspaceTab) bool { return slices.Equal(a, b) }),
 		activeTabID:  ui.NewSignal(""),
 		editorSplit:  ui.NewSignal[float32](300),
 		closeTab:     ui.NewSignal[*workspaceTab](nil),

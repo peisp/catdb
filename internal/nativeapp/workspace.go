@@ -85,9 +85,20 @@ func (a *App) tabItem(t *workspaceTab) {
 		ContextMenu(func(m *ui.Menu) {
 			m.Item(bridge.Tr("tab.close")).OnClick(func() { a.requestCloseTab(t) })
 			m.Separator()
+			m.Item(bridge.Tr("tab.moveLeft")).Disabled(!a.canMoveTab(t, -1)).
+				OnClick(func() { a.moveTab(t, -1) })
+			m.Item(bridge.Tr("tab.moveRight")).Disabled(!a.canMoveTab(t, 1)).
+				OnClick(func() { a.moveTab(t, 1) })
+			m.Separator()
 			m.Item(bridge.Tr("tab.closeOthers")).OnClick(func() { a.closeOtherTabs(t) })
 			m.Item(bridge.Tr("tab.closeLeft")).OnClick(func() { a.closeTabsLeft(t) })
 			m.Item(bridge.Tr("tab.closeRight")).OnClick(func() { a.closeTabsRight(t) })
+		}).
+		OnPointer(func(e ui.PointerEvent) {
+			// Middle-click closes, as a browser's tabs do.
+			if e.Kind == ui.PointerPress && e.Button == 1 {
+				a.requestCloseTab(t)
+			}
 		}).
 		OnClick(func() { a.activateTab(t.id) })
 	row.Children(func() {
@@ -851,4 +862,47 @@ func (a *App) lastSQLButton(t *workspaceTab) {
 		Children(func() {
 			ui.Text(func() string { return firstLine(t.lastSQL.Get()) }).Style(viewStatus, s.MaxWidth(320))
 		})
+}
+
+// tabNeighbor returns the index of the same connection's tab delta places
+// away from t, or -1.
+func (a *App) tabNeighbor(t *workspaceTab, delta int) (int, int) {
+	if t == nil || delta == 0 {
+		return -1, -1
+	}
+	tabs := a.tabs.Peek()
+	idx := -1
+	for i, tab := range tabs {
+		if tab == t {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return -1, -1
+	}
+	for j := idx + delta; j >= 0 && j < len(tabs); j += delta {
+		if tabs[j].connID == t.connID {
+			return idx, j
+		}
+	}
+	return -1, -1
+}
+
+// canMoveTab reports whether a same-connection tab lies in that direction.
+func (a *App) canMoveTab(t *workspaceTab, delta int) bool {
+	idx, _ := a.tabNeighbor(t, delta)
+	return idx >= 0
+}
+
+// moveTab swaps a tab with the next tab of its connection, so the tab strip
+// order follows.
+func (a *App) moveTab(t *workspaceTab, delta int) {
+	idx, j := a.tabNeighbor(t, delta)
+	if idx < 0 {
+		return
+	}
+	tabs := append([]*workspaceTab(nil), a.tabs.Peek()...)
+	tabs[idx], tabs[j] = tabs[j], tabs[idx]
+	a.tabs.Set(tabs)
 }

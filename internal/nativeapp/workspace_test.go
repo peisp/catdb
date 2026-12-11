@@ -826,3 +826,21 @@ func TestResultPageFetchesMissingRows(t *testing.T) {
 		t.Fatal("finished cursor should close")
 	}
 }
+
+func TestMoveTabs(t *testing.T) {
+	a := liveApp(t)
+	first := a.newQueryTab("1", "SELECT 1", "", "", "", "", "")
+	second := a.newQueryTab("1", "SELECT 2", "", "", "", "", "")
+	third := a.newQueryTab("1", "SELECT 3", "", "", "", "", "")
+	if a.canMoveTab(first, -1) {
+		t.Fatal("the first tab cannot move left")
+	}
+	a.moveTab(third, -1)
+	tabs := a.visibleTabs()
+	if len(tabs) != 3 || tabs[0] != first || tabs[1] != third || tabs[2] != second {
+		t.Fatalf("order = %v %v %v", tabs[0].id, tabs[1].id, tabs[2].id)
+	}
+	if !a.canMoveTab(third, -1) || a.canMoveTab(third, 1) == false {
+		t.Fatal("neighbour checks are off")
+	}
+}
