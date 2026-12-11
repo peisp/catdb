@@ -641,6 +641,26 @@ func (a *App) objectTree() {
 				}, func() {
 					ui.Text(bridge.Tr("objectTree.empty")).Style(pad(8, 10), fs(11), s.TextColor(colorTextTertiary))
 				}, func() {
+					// A single click on a database (schema-less drivers) or a
+					// schema opens its tables overview, as the old tree did;
+					// double-click still expands the node.
+					ui.Watch(t.sel.Get, func(key, _ string) {
+						if key == "" {
+							return
+						}
+						n := t.find(key)
+						if n == nil {
+							return
+						}
+						switch n.kind {
+						case treeDatabase:
+							if !a.drivers[t.driver].Capabilities.Schemas {
+								a.openTablesTab(n)
+							}
+						case treeSchema:
+							a.openTablesTab(n)
+						}
+					})
 					ui.Effect(func() {
 						t.open.Keys()
 						t.version.Get()

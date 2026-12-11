@@ -217,3 +217,20 @@ func TestTreeDatabaseFilterDialogApplyLabel(t *testing.T) {
 		t.Fatalf("filter hint should be gone: %q", tt.Texts())
 	}
 }
+
+func TestClickingDatabaseOpensTablesOverview(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{conns: []storage.ConnectionProfile{testConn("1", "Local", "")}, live: []string{"1"}})
+	a.selectConn("1")
+	a.tree.reset("1", "mysql")
+	a.tree.roots.Set(a.buildRoots([]string{"app", "zoo"}))
+	tt := ui.NewTester(a.view, 1200, 760)
+	tt.Frame()
+	if err := tt.Click("app"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tabs := a.tabsForConn("1")
+	if len(tabs) != 1 || tabs[0].kind != tabTables || tabs[0].tables == nil || tabs[0].tables.db != "app" {
+		t.Fatalf("click did not open the tables overview: %+v", tabs)
+	}
+}
