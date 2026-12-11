@@ -93,10 +93,8 @@ type workspaceTab struct {
 	// columns of the block (ui.CellSelect).
 	picked *ui.Set[int]
 	cells  *ui.Signal[ui.ColumnRange]
-	// sort orders the rows fetched: ui.SortOrder.Column names a column of
-	// the grid, and the sort stays local to the rows loaded. aligns keeps
-	// the columns the user placed themselves, for this result only.
-	sort   *ui.Signal[ui.SortOrder]
+	// aligns keeps the columns the user placed themselves, for this result
+	// only.
 	aligns *ui.Signal[map[string]s.Alignment]
 	// layout keeps the column order of this result while it shows; the grid
 	// rebuilds it as a column move ends, and its headers with it. colPick
@@ -186,7 +184,6 @@ func (a *App) newQueryTab(connID, sql, title, db, schema, savedID, savedName str
 		shape:          ui.NewSignal(0),
 		picked:         ui.NewSet[int](),
 		cells:          ui.NewSignal(ui.ColumnRange{}),
-		sort:           ui.NewSignal(ui.SortOrder{}),
 		aligns:         ui.NewSignalFunc[map[string]s.Alignment](nil, equalAligns),
 		layout:         ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
 		colPick:        ui.NewSignal(""),
@@ -400,7 +397,6 @@ func (a *App) runQuery(t *workspaceTab, selectionOnly bool) {
 	t.fetching.Set(false)
 	t.picked.Clear()
 	t.cells.Set(ui.ColumnRange{})
-	t.sort.Set(ui.SortOrder{})
 	t.aligns.Set(nil)
 	t.layout.Set(ui.TableLayout{})
 	t.colPick.Set("")
@@ -479,7 +475,6 @@ func (a *App) explainQuery(t *workspaceTab) {
 	t.fetching.Set(false)
 	t.picked.Clear()
 	t.cells.Set(ui.ColumnRange{})
-	t.sort.Set(ui.SortOrder{})
 	t.aligns.Set(nil)
 	t.layout.Set(ui.TableLayout{})
 	t.colPick.Set("")
@@ -1199,9 +1194,9 @@ func (a *App) newQueryAt(connID, db, schema string) {
 
 // --- result paging -----------------------------------------------------------
 
-// pageRows is the sorted rows the result grid shows on the current page.
+// pageRows is the rows the result grid shows on the current page.
 func (t *workspaceTab) pageRows() []queryRow {
-	rows := sortQueryRows(t.rows.Get(), t.columns.Get(), t.sort.Get())
+	rows := t.rows.Get()
 	size := t.pageSize.Get()
 	if size <= 0 {
 		return rows

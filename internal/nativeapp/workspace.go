@@ -350,31 +350,29 @@ func (a *App) resultPane(t *workspaceTab) {
 
 func (a *App) resultGrid(t *workspaceTab) {
 	cols := t.columns.Peek()
-	tableCols := make([]ui.TableColumn, 0, len(cols)+1)
-	tableCols = append(tableCols, gridRowHeader())
+	visible := make([]gridColumn, len(cols))
 	for i, c := range cols {
-		tableCols = append(tableCols, gridColumn(c, "c"+fmt.Sprint(i), t.aligns.Peek()))
+		visible[i] = gridColumnFor(c, "c"+fmt.Sprint(i), t.aligns.Peek())
 	}
-	// The sort orders the rows fetched, as the header's arrow says; the
-	// page shows only its slice of them.
-	sorted := ui.NewMemoFunc(func() []queryRow { return t.pageRows() }, nil)
-	table := gridTable(sorted, func(r queryRow) int { return r.index }, tableCols, func(r queryRow, col int) {
-		idx := col - 1
-		align := s.End
-		if idx >= 0 && idx < len(cols) {
-			align = gridAlign(t.aligns.Peek(), "c"+fmt.Sprint(idx), cols[idx])
-		}
-		frame := ui.Row().Style(gridCellFrame(align))
-		if idx >= 0 {
-			id := "c" + fmt.Sprint(idx)
-			frame.Style(s.Background(func() s.Color {
-				if t.colPick.Get() == id {
-					return colorSelectionSoft
-				}
-				return s.Transparent
-			}))
-		}
-		frame.Children(func() {
+	paged := ui.NewMemoFunc(func() []queryRow { return t.pageRows() }, nil)
+	table := gridView(paged, gridSpec[queryRow, int]{
+		Key:     func(r queryRow) int { return r.index },
+		Columns: visible,
+		Cell: func(r queryRow, col int, frame ui.Element) {
+			idx := col - 1
+			align := s.End
+			if idx >= 0 && idx < len(cols) {
+				align = gridAlign(t.aligns.Peek(), "c"+fmt.Sprint(idx), cols[idx])
+			}
+			if idx >= 0 {
+				id := "c" + fmt.Sprint(idx)
+				frame.Style(s.Background(func() s.Color {
+					if t.colPick.Get() == id {
+						return colorSelectionSoft
+					}
+					return s.Transparent
+				}))
+			}
 			if col == 0 {
 				ui.Text(fmt.Sprint(r.index + 1)).Style(gridRowNum)
 				return
@@ -422,11 +420,13 @@ func (a *App) resultGrid(t *workspaceTab) {
 				return
 			}
 			ui.Text(displayCell(v)).Style(gridCell)
-		})
-	}).Columns(t.layout).
-		SelectMany(t.picked).
-		CellSelect(t.cells).
-		MenuKeepsSelection().
+		},
+		Picked:       t.picked,
+		Cells:        t.cells,
+		Layout:       t.layout,
+		PickColumn:   func(id string) { a.pickResultColumn(t, id) },
+		ColumnPicked: func(id string) bool { return t.colPick.Get() == id },
+	}).MenuKeepsSelection().
 		CellMenu(func(m *ui.Menu, r queryRow, col int) {
 			a.resultMenuChoose(t, r.index, col)
 			if col == 0 {
@@ -489,58 +489,12 @@ func (a *App) resultGrid(t *workspaceTab) {
 		a.openCellView(cols[ci].Name, r.index+1, r.cells[ci])
 	})
 	t.resultTable = table
-	// The headers order the rows fetched, one column at a time.
-	sortState := gridSort{
-		order: func(id string) (int, bool) {
-			so := t.sort.Get()
-			if so.Column == id {
-				return 1, so.Descending
-			}
-			return 0, false
-		},
-		total: func() int {
-			if t.sort.Get().Column != "" {
-				return 1
-			}
-			return 0
-		},
-		choose: func(id string, desc, add bool) {
-			so := t.sort.Peek()
-			if so.Column == id && so.Descending == desc {
-				t.sort.Set(ui.SortOrder{})
-				return
-			}
-			t.sort.Set(ui.SortOrder{Column: id, Descending: desc})
-		},
-		clear: func() { t.sort.Set(ui.SortOrder{}) },
-	}
 	// A chosen cell or row takes the highlight from a header's column.
 	ui.Watch(func() ui.ColumnRange { return t.cells.Get() }, func(cr, _ ui.ColumnRange) {
 		if cr.All || t.picked.Len() > 0 {
 			t.colPick.Set("")
 		}
 	})
-	var heads []gridHeaderCell
-	table.HeaderCell(func(cell ui.Element, col int) {
-		if col == 0 {
-			gridHeader(cell, dbdriver.ColumnMeta{Name: "#"}, "row", s.End, gridSort{}, false, nil, nil)
-			heads = append(heads, gridHeaderCell{el: cell})
-			return
-		}
-		if col-1 >= len(cols) {
-			return
-		}
-		id := "c" + fmt.Sprint(col-1)
-		gridHeader(cell, cols[col-1], id, gridAlign(t.aligns.Peek(), id, cols[col-1]), sortState, true,
-			func(id string) { a.pickResultColumn(t, id) },
-			func() bool { return t.colPick.Get() == id })
-		heads = append(heads, gridHeaderCell{el: cell, sortable: true})
-	})
-	ui.WatchFunc(func() ui.TableLayout { return t.layout.Get() }, func(_, _ ui.TableLayout) {
-		for _, h := range heads {
-			h.el.Style(gridHeaderStyle(h.sortable)...)
-		}
-	}, ui.TableLayout.Equal)
 	table.HeaderMenu(func(m *ui.Menu, col int) {
 		if col < 0 || col > len(cols) {
 			return
@@ -574,12 +528,6 @@ func (a *App) resultGrid(t *workspaceTab) {
 		gridHeaderAlignMenu(m, t.aligns.Peek(), id, cols[col-1], func(name string) {
 			alignResultColumn(t, id, name)
 		})
-		m.Separator()
-		p, desc := 0, false
-		if so := t.sort.Peek(); so.Column == id {
-			p, desc = 1, so.Descending
-		}
-		gridSortMenu(m, id, p, desc, sortState)
 	})
 }
 
@@ -647,10 +595,6 @@ func (a *App) resultFooter(t *workspaceTab) {
 		})
 		ui.Box().Style(statusSep)
 		ui.Text(func() string { return queryStatusText(t) }).Style(viewStatus)
-		ui.Show(func() bool { return t.sort.Get().Column != "" }, func() {
-			ui.Box().Style(statusSep)
-			ui.Text(bridge.Tr("workspace.sortedLocally")).Style(viewStatus)
-		}, func() {})
 		ui.Show(func() bool { return t.fetching.Get() }, func() {
 			ui.Spinner().Style(s.Width(12), s.Height(12))
 		}, func() {})
@@ -766,12 +710,6 @@ func (a *App) tabDialogs() {
 	})
 }
 
-// displayedRows returns the result rows as the grid shows them: sorted as
-// the headers say.
-func (t *workspaceTab) displayedRows() []queryRow {
-	return sortQueryRows(t.rows.Peek(), t.columns.Peek(), t.sort.Peek())
-}
-
 // pickResultColumn highlights a column as a click on its header does, and
 // takes the highlight from the rows and cells chosen.
 func (a *App) pickResultColumn(t *workspaceTab, id string) {
@@ -843,14 +781,14 @@ func (t *workspaceTab) resultRowsText(row int, header bool) string {
 	}
 	var picked []queryRow
 	if row >= 0 {
-		for _, r := range t.displayedRows() {
+		for _, r := range t.rows.Peek() {
 			if r.index == row {
 				picked = append(picked, r)
 				break
 			}
 		}
 	} else {
-		for _, r := range t.displayedRows() {
+		for _, r := range t.rows.Peek() {
 			if t.picked.PeekHas(r.index) {
 				picked = append(picked, r)
 			}
@@ -870,7 +808,7 @@ func (t *workspaceTab) resultColumnText(ci int, header bool) string {
 	if ci < 0 || ci >= len(cols) {
 		return ""
 	}
-	all := t.displayedRows()
+	all := t.rows.Peek()
 	rows := make([][]any, len(all))
 	for i, r := range all {
 		var v any
@@ -908,7 +846,7 @@ func (t *workspaceTab) resultSelectionWithHeader(header bool) string {
 		return ""
 	}
 	var picked []queryRow
-	for _, r := range t.displayedRows() {
+	for _, r := range t.rows.Peek() {
 		if t.picked.PeekHas(r.index) {
 			picked = append(picked, r)
 		}

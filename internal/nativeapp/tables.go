@@ -370,27 +370,23 @@ type overviewRow struct {
 }
 
 func (a *App) tablesGrid(t *tablesState) {
-	header := gridRowHeader()
-	cols := []ui.TableColumn{
-		header,
-		{ID: "name", Width: 220, MinWidth: 100, Align: s.Start},
-		{ID: "engine", Width: 100, Align: s.Start},
-		{ID: "collation", Width: 150, MinWidth: 80, Align: s.Start},
-		{ID: "rows", Width: 90, Align: s.End},
-		{ID: "size", Width: 110, Align: s.End},
-		{ID: "comment", Width: 240, MinWidth: 80, Align: s.Start},
-		{ID: "created", Width: 160, MinWidth: 80, Align: s.Start},
-		{ID: "updated", Width: 160, MinWidth: 80, Align: s.Start},
-	}
-	metas := []dbdriver.ColumnMeta{
-		{Name: bridge.Tr("tables.name"), NativeType: "varchar", LogicalType: dbdriver.TypeString},
-		{Name: bridge.Tr("tables.engine"), NativeType: "varchar", LogicalType: dbdriver.TypeString},
-		{Name: bridge.Tr("structure.collation"), NativeType: "varchar", LogicalType: dbdriver.TypeString},
-		{Name: bridge.Tr("tables.rows"), NativeType: "bigint", LogicalType: dbdriver.TypeBigInt},
-		{Name: bridge.Tr("tables.size"), NativeType: "bigint", LogicalType: dbdriver.TypeBigInt},
-		{Name: bridge.Tr("tables.comment"), NativeType: "text", LogicalType: dbdriver.TypeText},
-		{Name: bridge.Tr("tables.created"), NativeType: "datetime", LogicalType: dbdriver.TypeDateTime},
-		{Name: bridge.Tr("tables.updated"), NativeType: "datetime", LogicalType: dbdriver.TypeDateTime},
+	cols := []gridColumn{
+		{Table: ui.TableColumn{ID: "name", Width: 220, MinWidth: 100, Align: s.Start},
+			Meta: dbdriver.ColumnMeta{Name: bridge.Tr("tables.name"), NativeType: "varchar", LogicalType: dbdriver.TypeString}},
+		{Table: ui.TableColumn{ID: "engine", Width: 100, Align: s.Start},
+			Meta: dbdriver.ColumnMeta{Name: bridge.Tr("tables.engine"), NativeType: "varchar", LogicalType: dbdriver.TypeString}},
+		{Table: ui.TableColumn{ID: "collation", Width: 150, MinWidth: 80, Align: s.Start},
+			Meta: dbdriver.ColumnMeta{Name: bridge.Tr("structure.collation"), NativeType: "varchar", LogicalType: dbdriver.TypeString}},
+		{Table: ui.TableColumn{ID: "rows", Width: 90, Align: s.End},
+			Meta: dbdriver.ColumnMeta{Name: bridge.Tr("tables.rows"), NativeType: "bigint", LogicalType: dbdriver.TypeBigInt}},
+		{Table: ui.TableColumn{ID: "size", Width: 110, Align: s.End},
+			Meta: dbdriver.ColumnMeta{Name: bridge.Tr("tables.size"), NativeType: "bigint", LogicalType: dbdriver.TypeBigInt}},
+		{Table: ui.TableColumn{ID: "comment", Width: 240, MinWidth: 80, Align: s.Start},
+			Meta: dbdriver.ColumnMeta{Name: bridge.Tr("tables.comment"), NativeType: "text", LogicalType: dbdriver.TypeText}},
+		{Table: ui.TableColumn{ID: "created", Width: 160, MinWidth: 80, Align: s.Start},
+			Meta: dbdriver.ColumnMeta{Name: bridge.Tr("tables.created"), NativeType: "datetime", LogicalType: dbdriver.TypeDateTime}},
+		{Table: ui.TableColumn{ID: "updated", Width: 160, MinWidth: 80, Align: s.Start},
+			Meta: dbdriver.ColumnMeta{Name: bridge.Tr("tables.updated"), NativeType: "datetime", LogicalType: dbdriver.TypeDateTime}},
 	}
 	sortState := gridSort{
 		order: func(id string) (int, bool) {
@@ -419,46 +415,38 @@ func (a *App) tablesGrid(t *tablesState) {
 		}
 		return out
 	}, nil)
-	table := gridTable(rows, func(r overviewRow) string { return r.info.Name }, cols, func(r overviewRow, col int) {
-		// The row number's frame draws the line between it and the first
-		// column, as the data grids' row number does.
-		align := s.End
-		ci := col - 1
-		if col > 0 {
-			align = s.Start
-			if ci == 3 || ci == 4 {
-				align = s.End
-			}
-		}
-		frame := ui.Row().Style(gridCellFrame(align))
-		frame.Children(func() {
+	gridView(rows, gridSpec[overviewRow, string]{
+		Key:     func(r overviewRow) string { return r.info.Name },
+		Columns: cols,
+		Cell: func(r overviewRow, col int, _ ui.Element) {
 			if col == 0 {
 				ui.Text(strconv.Itoa(r.index + 1)).Style(gridRowNum)
 				return
 			}
-			r := r.info
-			switch ci {
+			info := r.info
+			switch col - 1 {
 			case 0:
-				ui.Text(r.Name).Style(gridCell)
+				ui.Text(info.Name).Style(gridCell)
 			case 1:
-				ui.Text(r.Options["engine"]).Style(gridCell)
+				ui.Text(info.Options["engine"]).Style(gridCell)
 			case 2:
-				ui.Text(r.Options["collation"]).Style(gridCell)
+				ui.Text(info.Options["collation"]).Style(gridCell)
 			case 3:
-				ui.Text(strconv.FormatInt(r.Rows, 10)).Style(gridCell)
+				ui.Text(strconv.FormatInt(info.Rows, 10)).Style(gridCell)
 			case 4:
-				ui.Text(formatBytes(r.DataLength)).Style(gridCell)
+				ui.Text(formatBytes(info.DataLength)).Style(gridCell)
 			case 5:
-				ui.Text(r.Comment).Style(gridCell)
+				ui.Text(info.Comment).Style(gridCell)
 			case 6:
-				ui.Text(r.CreateTime).Style(gridCell)
+				ui.Text(info.CreateTime).Style(gridCell)
 			case 7:
-				ui.Text(r.UpdateTime).Style(gridCell)
+				ui.Text(info.UpdateTime).Style(gridCell)
 			}
-		})
+		},
+		Picked: t.picked,
+		Cells:  t.cells,
+		Sort:   &sortState,
 	}).Sort(t.sort).
-		SelectMany(t.picked).
-		CellSelect(t.cells).
 		MenuKeepsSelection().
 		OnActivate(func(r overviewRow) {
 			a.openTableTabAt(t.connID, t.db, t.schema, r.info.Name, false)
@@ -484,18 +472,6 @@ func (a *App) tablesGrid(t *tablesState) {
 			m.Item(bridge.Tr("ctx.tree.copyName")).OnClick(func() { bridge.SetClipboardText(r.info.Name) })
 		}).
 		Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
-	table.HeaderCell(func(cell ui.Element, col int) {
-		if col == 0 {
-			gridHeader(cell, dbdriver.ColumnMeta{Name: "#"}, "row", s.End, gridSort{}, false, nil, nil)
-			return
-		}
-		if col-1 >= len(metas) {
-			return
-		}
-		meta := metas[col-1]
-		gridHeader(cell, meta, cols[col].ID, gridAlign(nil, cols[col].ID, meta), sortState, true,
-			func(string) {}, nil)
-	})
 }
 
 func formatBytes(n int64) string {

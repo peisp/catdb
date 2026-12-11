@@ -536,15 +536,14 @@ func TestResultGridHeaderSelectsTheColumn(t *testing.T) {
 	if got := tab.picked.Len(); got != 0 {
 		t.Fatalf("the click chose %d rows, want none", got)
 	}
-	if so := tab.sort.Peek(); so.Column != "" {
-		t.Fatalf("the header sorted: %+v", so)
-	}
 	if got, want := tab.resultSelectionText(), "Zoe\nAda\nBob"; got != want {
 		t.Fatalf("column copy = %q, want %q", got, want)
 	}
 }
 
-func TestResultGridSortArrows(t *testing.T) {
+// A query's rows are the server's: its grid shows no sort arrows, and a
+// click on a header chooses the column without reordering anything.
+func TestResultGridHasNoSortArrows(t *testing.T) {
 	a := liveApp(t)
 	tab := a.newQueryTab("1", "SELECT id, name FROM t", "Query 1", "", "", "", "")
 	a.applyRunResult(tab, services.QueryRunResult{
@@ -561,43 +560,16 @@ func TestResultGridSortArrows(t *testing.T) {
 	if !tt.HasText("VARCHAR(80)") {
 		t.Fatalf("the header shows no type: %q", tt.Texts())
 	}
-
-	if err := tt.Click(tr("table.sortAscBy", "column", "name")); err != nil {
-		t.Fatal(err)
+	for _, column := range []string{"id", "name"} {
+		if _, ok := tt.Find(tr("table.sortAscBy", "column", column)); ok {
+			t.Fatalf("%s has a sort arrow", column)
+		}
 	}
-	tt.Frame()
-	if so := tab.sort.Peek(); so.Column != "c1" || so.Descending {
-		t.Fatalf("ascending sort = %+v", so)
-	}
+	zoe, _ := tt.Find("Zoe")
 	ada, _ := tt.Find("Ada")
 	bob, _ := tt.Find("Bob")
-	if !(ada.Y < bob.Y) {
-		t.Fatalf("not ascending: Ada %v, Bob %v", ada.Y, bob.Y)
-	}
-
-	if err := tt.Click(tr("table.sortDescBy", "column", "name")); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if so := tab.sort.Peek(); so.Column != "c1" || !so.Descending {
-		t.Fatalf("descending sort = %+v", so)
-	}
-	ada, _ = tt.Find("Ada")
-	bob, _ = tt.Find("Bob")
-	if !(bob.Y < ada.Y) {
-		t.Fatalf("not descending: Bob %v, Ada %v", bob.Y, ada.Y)
-	}
-	if !tt.HasText(bridge.Tr("workspace.sortedLocally")) {
-		t.Fatalf("no local-sort note: %q", tt.Texts())
-	}
-
-	// The arrow of the order chosen again clears the sort.
-	if err := tt.Click(bridge.Tr("table.clearSort")); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if so := tab.sort.Peek(); so.Column != "" {
-		t.Fatalf("the sort did not clear: %+v", so)
+	if !(zoe.Y < ada.Y && ada.Y < bob.Y) {
+		t.Fatalf("the rows reordered: Zoe %v, Ada %v, Bob %v", zoe.Y, ada.Y, bob.Y)
 	}
 }
 

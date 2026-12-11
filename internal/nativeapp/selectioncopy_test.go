@@ -311,7 +311,7 @@ func TestTableCopyKeepsWholeValues(t *testing.T) {
 	}
 }
 
-func TestResultCopyFollowsDisplayedOrder(t *testing.T) {
+func TestResultCopyFollowsRowOrder(t *testing.T) {
 	a := liveApp(t)
 	tab := a.newQueryTab("1", "SELECT id, name FROM t", "Query 1", "", "", "", "")
 	a.applyRunResult(tab, services.QueryRunResult{
@@ -326,17 +326,15 @@ func TestResultCopyFollowsDisplayedOrder(t *testing.T) {
 	tt := ui.NewTester(a.view, 1200, 760)
 	tt.Frame()
 
-	tab.sort.Set(ui.SortOrder{Column: "c1"})
-	tt.Frame()
 	tab.resultTable.SelectColumns("c0", "c1")
 	tt.Frame()
-	if got, want := tab.resultSelectionText(), "1\tAda\n2\tBob\n3\tZoe"; got != want {
+	if got, want := tab.resultSelectionText(), "3\tZoe\n1\tAda\n2\tBob"; got != want {
 		t.Fatalf("block copy = %q, want the shown order %q", got, want)
 	}
 	if got, want := tab.resultRowsText(0, false), "3\tZoe"; got != want {
 		t.Fatalf("row copy = %q, want %q", got, want)
 	}
-	if got, want := tab.resultColumnText(1, false), "Ada\nBob\nZoe"; got != want {
+	if got, want := tab.resultColumnText(1, false), "Zoe\nAda\nBob"; got != want {
 		t.Fatalf("column copy = %q, want %q", got, want)
 	}
 

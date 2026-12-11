@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
 
 	"catdb/internal/dbdriver"
 )
@@ -38,40 +37,16 @@ func TestGridColumnMetrics(t *testing.T) {
 	}
 }
 
-func TestSortQueryRows(t *testing.T) {
-	cols := []dbdriver.ColumnMeta{
-		{Name: "n", LogicalType: dbdriver.TypeDecimal},
-		{Name: "s", LogicalType: dbdriver.TypeString},
-	}
-	rows := []queryRow{
-		{index: 0, cells: []any{[]byte("9.5"), "b"}},
-		{index: 1, cells: []any{[]byte("10.25"), "a"}},
-		{index: 2, cells: []any{nil, "c"}},
-	}
-	byN := sortQueryRows(rows, cols, ui.SortOrder{Column: "c0"})
-	if got := []int{byN[0].index, byN[1].index, byN[2].index}; got[0] != 2 || got[1] != 0 || got[2] != 1 {
-		t.Fatalf("numeric order = %v (nil first, decimals by value)", got)
-	}
-	desc := sortQueryRows(rows, cols, ui.SortOrder{Column: "c0", Descending: true})
-	if got := []int{desc[0].index, desc[1].index, desc[2].index}; got[0] != 1 || got[1] != 0 || got[2] != 2 {
-		t.Fatalf("descending order = %v", got)
-	}
-	byS := sortQueryRows(rows, cols, ui.SortOrder{Column: "c1"})
-	if got := []int{byS[0].index, byS[1].index, byS[2].index}; got[0] != 1 || got[1] != 0 || got[2] != 2 {
-		t.Fatalf("text order = %v", got)
-	}
-}
-
 func TestGridColumnAlignmentOverride(t *testing.T) {
 	num := dbdriver.ColumnMeta{Name: "n", LogicalType: dbdriver.TypeInt}
 	override := map[string]s.Alignment{"c0": s.Center}
-	if got := gridColumn(num, "c0", nil).Align; got != s.End {
+	if got := gridColumnFor(num, "c0", nil).Table.Align; got != s.End {
 		t.Fatalf("default align = %v, want end", got)
 	}
-	if got := gridColumn(num, "c0", override).Align; got != s.Center {
+	if got := gridColumnFor(num, "c0", override).Table.Align; got != s.Center {
 		t.Fatalf("chosen align = %v, want center", got)
 	}
-	if got := gridColumn(num, "c1", override).Align; got != s.End {
+	if got := gridColumnFor(num, "c1", override).Table.Align; got != s.End {
 		t.Fatalf("another column's align = %v, want end", got)
 	}
 }

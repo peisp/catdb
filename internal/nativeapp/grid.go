@@ -1,13 +1,9 @@
 package nativeapp
 
 import (
-	"cmp"
-	"fmt"
 	"maps"
-	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -16,27 +12,33 @@ import (
 	"catdb/internal/dbdriver"
 )
 
-// The grids (query results and table data) share their column metrics: a
-// column starts as wide as its type needs, keeps the row number pinned while
-// the others scroll, and places its values by type unless the user aligned
-// the column otherwise: numbers to the end, check marks in the middle, text
-// at the start.
+// The data grids (query results, table data and a database's table
+// overview) share their column metrics: a column starts as wide as its type
+// needs, keeps the row number pinned while the others scroll, and places its
+// values by type unless the user aligned the column otherwise: numbers to
+// the end, check marks in the middle, text at the start.
 
 // gridStripe is the fill of every other row of a grid choosing cells, so the
 // eye keeps its line across wide rows.
 var gridStripe = s.Palette.Text.Alpha(0.04)
 
-// gridColumn is the table column of a result column; aligns overrides the
-// alignment the column's type gives it, by column ID. The title is drawn by
-// gridHeader, which shows the column's type beside its name and its sort
-// controls at the end.
-func gridColumn(c dbdriver.ColumnMeta, id string, aligns map[string]s.Alignment) ui.TableColumn {
-	return ui.TableColumn{
+// gridColumn is one column of a data grid: how the table sizes and places
+// it, and the metadata its header shows.
+type gridColumn struct {
+	Table ui.TableColumn
+	Meta  dbdriver.ColumnMeta
+}
+
+// gridColumnFor makes a column of a result: as wide as its type needs, and
+// placed as the user chose or its type says. The header shows the column's
+// type beside its name and its sort controls at the end.
+func gridColumnFor(c dbdriver.ColumnMeta, id string, aligns map[string]s.Alignment) gridColumn {
+	return gridColumn{Table: ui.TableColumn{
 		ID:       id,
 		Width:    gridColumnWidth(c),
 		MinWidth: 60,
 		Align:    gridAlign(aligns, id, c),
-	}
+	}, Meta: c}
 }
 
 var (
@@ -57,15 +59,16 @@ type gridSort struct {
 }
 
 // gridHeader draws a grid column's header into the header cell: its name,
-// its type and length under it, and at the end the arrows that sort the rows
-// by it. The native title is left empty, so the name and type sit in a column
-// that the column's alignment places, with the arrows pinned to the end. A
-// click on the header selects the column; selectColumn does that.
-func gridHeader(cell ui.Element, c dbdriver.ColumnMeta, id string, align s.Alignment, sort gridSort, sortable bool, selectColumn func(id string), selected func() bool) {
-	cell.Style(gridHeaderStyle(sortable)...)
+// its type and length under it, and when sort is set, at the end, the
+// arrows that sort the rows by it. The native title is left empty, so the
+// name and type sit in a column that the column's alignment places, with the
+// arrows pinned to the end. A click on the header chooses the column when
+// selectColumn is set.
+func gridHeader(cell ui.Element, c dbdriver.ColumnMeta, id string, align s.Alignment, sort *gridSort, selectColumn func(id string), selected func() bool) {
+	cell.Style(gridHeaderStyle(selectColumn != nil)...)
 	cell.Label(c.Name)
 	cell.Tooltip(gridColumnTitle(c))
-	if sortable {
+	if selectColumn != nil {
 		cell.Focusable()
 		cell.OnClick(func() { selectColumn(id) })
 		cell.OnKey(func(e ui.KeyEvent) bool {
@@ -75,7 +78,8 @@ func gridHeader(cell ui.Element, c dbdriver.ColumnMeta, id string, align s.Align
 			}
 			return false
 		})
-
+	}
+	if sort != nil {
 		ui.Effect(func() {
 			p, desc := sort.order(id)
 			switch {
@@ -108,8 +112,8 @@ func gridHeader(cell ui.Element, c dbdriver.ColumnMeta, id string, align s.Align
 					ui.Text(detail).Style(gridHeaderType)
 				}
 			})
-			if sortable {
-				gridSortControl(sort, id, c.Name)
+			if sort != nil {
+				gridSortControl(*sort, id, c.Name)
 			}
 		})
 	})
@@ -130,21 +134,21 @@ func gridColumnDetail(c dbdriver.ColumnMeta) string {
 
 // gridHeaderStyle is the style of a grid column's header cell: no padding,
 // so its content reaches the column's edges and its divider lines up with
-// the rows', and a pointer with a hover for a column that selects.
-func gridHeaderStyle(sortable bool) []s.Attr {
+// the rows', and a pointer with a hover for a column that chooses.
+func gridHeaderStyle(clickable bool) []s.Attr {
 	st := []s.Attr{s.Padding(0), s.Gap(0)}
-	if sortable {
+	if clickable {
 		st = append(st, s.Cursor(s.CursorPointer), s.Hover(s.Background(colorHoverFill)))
 	}
 	return st
 }
 
-// gridHeaderCell is a header cell, and whether it selects its column. MyGo
+// gridHeaderCell is a header cell, and whether it chooses its column. MyGo
 // resets a header's style as a column move ends, so the grid puts
 // gridHeaderStyle back when its columns change.
 type gridHeaderCell struct {
-	el       ui.Element
-	sortable bool
+	el        ui.Element
+	clickable bool
 }
 
 // gridCellFrame is the inside of a grid cell: its content, and at its end
@@ -413,133 +417,6 @@ func gridColumnIndex(id string) int {
 	return n
 }
 
-// sortQueryRows orders the result rows by a column's values: the rows
-// already fetched, as a page of the result.
-func sortQueryRows(rows []queryRow, cols []dbdriver.ColumnMeta, so ui.SortOrder) []queryRow {
-	ci := gridColumnIndex(so.Column)
-	if ci < 0 || ci >= len(cols) || len(rows) < 2 {
-		return rows
-	}
-	out := append([]queryRow(nil), rows...)
-	kind := cols[ci].LogicalType
-	sort.SliceStable(out, func(i, j int) bool {
-		var a, b any
-		if ci < len(out[i].cells) {
-			a = out[i].cells[ci]
-		}
-		if ci < len(out[j].cells) {
-			b = out[j].cells[ci]
-		}
-		d := compareCells(kind, a, b)
-		if so.Descending {
-			d = -d
-		}
-		return d < 0
-	})
-	return out
-}
-
-// compareCells orders two values of a column, nil first, by its type:
-// numbers by their value, times by the instant, the rest as text.
-func compareCells(kind dbdriver.LogicalType, a, b any) int {
-	switch {
-	case a == nil && b == nil:
-		return 0
-	case a == nil:
-		return -1
-	case b == nil:
-		return 1
-	}
-	switch kind {
-	case dbdriver.TypeInt, dbdriver.TypeFloat, dbdriver.TypeDecimal:
-		if x, ok := cellFloat(a); ok {
-			if y, ok := cellFloat(b); ok {
-				return cmp.Compare(x, y)
-			}
-		}
-	case dbdriver.TypeTime, dbdriver.TypeTimestamp:
-		if x, ok := cellTime(a); ok {
-			if y, ok := cellTime(b); ok {
-				return x.Compare(y)
-			}
-		}
-	case dbdriver.TypeBool:
-		x, xok := a.(bool)
-		y, yok := b.(bool)
-		if xok && yok {
-			switch {
-			case x == y:
-				return 0
-			case !x:
-				return -1
-			}
-			return 1
-		}
-	}
-	return strings.Compare(cellText(a), cellText(b))
-}
-
-// cellFloat reads a value as a number, decimals included, which the drivers
-// give as text.
-func cellFloat(v any) (float64, bool) {
-	switch x := v.(type) {
-	case int64:
-		return float64(x), true
-	case int:
-		return float64(x), true
-	case uint64:
-		return float64(x), true
-	case float64:
-		return x, true
-	case float32:
-		return float64(x), true
-	case string:
-		f, err := strconv.ParseFloat(strings.TrimSpace(x), 64)
-		return f, err == nil
-	case []byte:
-		f, err := strconv.ParseFloat(strings.TrimSpace(string(x)), 64)
-		return f, err == nil
-	}
-	return 0, false
-}
-
-// cellTime reads a value as an instant, which the drivers give as a time or
-// as text.
-func cellTime(v any) (time.Time, bool) {
-	switch x := v.(type) {
-	case time.Time:
-		return x, true
-	case string:
-		return parseCellTime(x)
-	case []byte:
-		return parseCellTime(string(x))
-	}
-	return time.Time{}, false
-}
-
-func parseCellTime(s string) (time.Time, bool) {
-	s = strings.TrimSpace(s)
-	for _, layout := range []string{"2006-01-02 15:04:05.999999", "2006-01-02 15:04:05", "2006-01-02", time.RFC3339Nano} {
-		if t, err := time.Parse(layout, s); err == nil {
-			return t, true
-		}
-	}
-	return time.Time{}, false
-}
-
-// cellText reads a value as text, for the comparisons of other columns.
-func cellText(v any) string {
-	switch x := v.(type) {
-	case string:
-		return x
-	case []byte:
-		return string(x)
-	case time.Time:
-		return x.Format("2006-01-02 15:04:05")
-	}
-	return fmt.Sprint(v)
-}
-
 // gridRowHeight is the row height all data grids use.
 const gridRowHeight float32 = 24
 
@@ -551,11 +428,79 @@ var gridCellsStyle = ui.CellsStyle{
 	Stripe:   gridStripe,
 }
 
-// gridTable makes a data grid with the shared row height, zebra stripes and
-// selection colors; callers add their own columns, sorting and menus.
-func gridTable[T any, K comparable, V ui.ListValue[T]](items V, key func(T) K, cols []ui.TableColumn,
-	cell func(T, int)) *ui.TableElement[T, K] {
-	return ui.Table(items, key, cols, cell).
-		RowHeight(gridRowHeight).
-		CellsStyle(gridCellsStyle)
+// gridSpec is a data grid: its columns and what a cell shows. Every data
+// grid shares the row height, the stripes and chosen rows, the lines between
+// cells and the row numbers; Sort, when set, adds the headers' sorting, and a
+// grid whose rows the server orders, as a query's results, leaves it nil.
+type gridSpec[T any, K comparable] struct {
+	Key func(T) K
+	// Columns are the data columns; the grid adds the row numbers first.
+	Columns []gridColumn
+	// Cell draws a cell's content into the frame it is given, col 0 being
+	// the row number and the others the columns in order.
+	Cell func(row T, col int, frame ui.Element)
+	// Picked and Cells are the rows and the block of cells the user
+	// chooses.
+	Picked *ui.Set[K]
+	Cells  *ui.Signal[ui.ColumnRange]
+	// Sort, when set, lets the headers' arrows sort the rows.
+	Sort *gridSort
+	// Layout, when set, is the columns' arrangement the user keeps; a move
+	// resets the headers' own style, so the grid puts it back.
+	Layout *ui.Signal[ui.TableLayout]
+	// PickColumn, when set, makes a click on a header choose its column;
+	// ColumnPicked says whether a header shows its column chosen.
+	PickColumn   func(id string)
+	ColumnPicked func(id string) bool
+}
+
+// gridView makes a data grid with the shared look: the row height, the
+// stripes and chosen rows, the lines between cells, the row numbers and the
+// headers. Callers add their menus, their activation and their sorting.
+func gridView[T any, K comparable, V ui.ListValue[T]](rows V, spec gridSpec[T, K]) *ui.TableElement[T, K] {
+	cols := make([]ui.TableColumn, 0, len(spec.Columns)+1)
+	cols = append(cols, gridRowHeader())
+	for _, c := range spec.Columns {
+		cols = append(cols, c.Table)
+	}
+	table := ui.Table(rows, spec.Key, cols, func(row T, col int) {
+		align := s.End
+		if col > 0 {
+			align = spec.Columns[col-1].Table.Align
+		}
+		frame := ui.Row().Style(gridCellFrame(align))
+		frame.Children(func() { spec.Cell(row, col, frame) })
+	}).RowHeight(gridRowHeight).
+		CellsStyle(gridCellsStyle).
+		SelectMany(spec.Picked).
+		CellSelect(spec.Cells)
+	if spec.Layout != nil {
+		table.Columns(spec.Layout)
+	}
+	var heads []gridHeaderCell
+	table.HeaderCell(func(cell ui.Element, col int) {
+		if col == 0 {
+			gridHeader(cell, dbdriver.ColumnMeta{Name: "#"}, "row", s.End, nil, nil, nil)
+			heads = append(heads, gridHeaderCell{el: cell})
+			return
+		}
+		if col-1 >= len(spec.Columns) {
+			return
+		}
+		c := spec.Columns[col-1]
+		var picked func() bool
+		if spec.ColumnPicked != nil {
+			picked = func() bool { return spec.ColumnPicked(c.Table.ID) }
+		}
+		gridHeader(cell, c.Meta, c.Table.ID, c.Table.Align, spec.Sort, spec.PickColumn, picked)
+		heads = append(heads, gridHeaderCell{el: cell, clickable: spec.PickColumn != nil})
+	})
+	if spec.Layout != nil {
+		ui.WatchFunc(func() ui.TableLayout { return spec.Layout.Get() }, func(_, _ ui.TableLayout) {
+			for _, h := range heads {
+				h.el.Style(gridHeaderStyle(h.clickable)...)
+			}
+		}, ui.TableLayout.Equal)
+	}
+	return table
 }

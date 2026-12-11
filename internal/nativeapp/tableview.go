@@ -413,12 +413,13 @@ func (a *App) tableGrid(t *tableState) {
 			visible = append(visible, i)
 		}
 	}
-	cols := make([]ui.TableColumn, 0, len(visible)+1)
-	cols = append(cols, gridRowHeader())
+	cols := make([]gridColumn, 0, len(visible))
 	for _, di := range visible {
-		cols = append(cols, gridColumn(br.Columns[di], "c"+strconv.Itoa(di), t.aligns.Peek()))
+		meta := br.Columns[di]
+		meta.IsPrimaryKey = slices.Contains(br.PrimaryKey, meta.Name)
+		cols = append(cols, gridColumnFor(meta, "c"+strconv.Itoa(di), t.aligns.Peek()))
 	}
-	dataOf := make([]int, len(cols))
+	dataOf := make([]int, len(cols)+1)
 	dataOf[0] = -1
 	for k, di := range visible {
 		dataOf[k+1] = di
@@ -438,23 +439,24 @@ func (a *App) tableGrid(t *tableState) {
 		clear:  func() { a.clearTableSort(t) },
 		extend: true,
 	}
-	table := gridTable(rows, func(r browseRow) int { return r.index }, cols, func(r browseRow, col int) {
-		di := dataOf[col]
-		align := s.End
-		if di >= 0 && di < len(br.Columns) {
-			align = gridAlign(t.aligns.Peek(), "c"+strconv.Itoa(di), br.Columns[di])
-		}
-		frame := ui.Row().Style(gridCellFrame(align))
-		if di >= 0 {
-			id := "c" + strconv.Itoa(di)
-			frame.Style(s.Background(func() s.Color {
-				if t.colPick.Get() == id {
-					return colorSelectionSoft
-				}
-				return s.Transparent
-			}))
-		}
-		frame.Children(func() {
+	table := gridView(rows, gridSpec[browseRow, int]{
+		Key:     func(r browseRow) int { return r.index },
+		Columns: cols,
+		Cell: func(r browseRow, col int, frame ui.Element) {
+			di := dataOf[col]
+			align := s.End
+			if di >= 0 && di < len(br.Columns) {
+				align = gridAlign(t.aligns.Peek(), "c"+strconv.Itoa(di), br.Columns[di])
+			}
+			if di >= 0 {
+				id := "c" + strconv.Itoa(di)
+				frame.Style(s.Background(func() s.Color {
+					if t.colPick.Get() == id {
+						return colorSelectionSoft
+					}
+					return s.Transparent
+				}))
+			}
 			if col == 0 {
 				ui.Row().Style(gap(3), s.Align(s.Center)).Children(func() {
 					ui.Show(func() bool { return t.rowDirty(r.index) }, func() {
@@ -529,11 +531,14 @@ func (a *App) tableGrid(t *tableState) {
 				}
 				ui.Text(displayCell(v)).Style(gridCell)
 			})
-		})
-	}).Columns(t.layout).
-		SelectMany(t.picked).
-		CellSelect(t.block).
-		MenuKeepsSelection().
+		},
+		Picked:       t.picked,
+		Cells:        t.block,
+		Sort:         &sortState,
+		Layout:       t.layout,
+		PickColumn:   func(id string) { a.pickTableColumn(t, id) },
+		ColumnPicked: func(id string) bool { return t.colPick.Get() == id },
+	}).MenuKeepsSelection().
 		CellMenu(func(m *ui.Menu, r browseRow, col int) {
 			di := -1
 			if col >= 0 && col < len(dataOf) {
@@ -632,32 +637,9 @@ func (a *App) tableGrid(t *tableState) {
 		}
 		a.openCellView(br.Columns[ci].Name, r.index+1, cellValueOf(cell, r.cells[ci]))
 	})
-	var heads []gridHeaderCell
-	table.HeaderCell(func(cell ui.Element, col int) {
-		di := dataOf[col]
-		if di < 0 {
-			gridHeader(cell, dbdriver.ColumnMeta{Name: "#"}, "row", s.End, gridSort{}, false, nil, nil)
-			heads = append(heads, gridHeaderCell{el: cell})
-			return
-		}
-		if di >= len(br.Columns) {
-			return
-		}
-		id := "c" + strconv.Itoa(di)
-		meta := br.Columns[di]
-		meta.IsPrimaryKey = slices.Contains(br.PrimaryKey, meta.Name)
-		gridHeader(cell, meta, id, gridAlign(t.aligns.Peek(), id, meta), sortState, true,
-			func(id string) { a.pickTableColumn(t, id) },
-			func() bool { return t.colPick.Get() == id })
-		heads = append(heads, gridHeaderCell{el: cell, sortable: true})
-	})
-	// The columns as the user arranges them, kept per table. A move resets
-	// the headers' own style, so put it back with the arrangement.
+	// The columns as the user arranges them, kept per table.
 	ui.WatchFunc(func() ui.TableLayout { return t.layout.Get() }, func(l, _ ui.TableLayout) {
 		a.saveTableLayout(t, l)
-		for _, h := range heads {
-			h.el.Style(gridHeaderStyle(h.sortable)...)
-		}
 	}, ui.TableLayout.Equal)
 	table.HeaderMenu(func(m *ui.Menu, col int) {
 		if col < 0 || col >= len(dataOf) {
