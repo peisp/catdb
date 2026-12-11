@@ -353,7 +353,7 @@ func (a *App) dbDialogs() {
 			}
 
 			ui.Text(locales.DatabasePreview()).Style(fs(11), s.TextColor(colorTextSecondary))
-			ui.TextArea(req.ddl).ReadOnly(true).Lines(6, 12).
+			ui.TextArea(req.ddl).Lines(6, 12).ReadOnly(true).
 				Style(ddlText, s.Width(s.Fill), s.MinHeight(120), s.MaxHeight(260))
 
 			ui.Show(func() bool { return req.err.Get() != "" }, func() {

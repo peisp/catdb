@@ -12,7 +12,7 @@ tasks:
   build:
     summary: Build the packaged app (a .app and a .dmg on macOS)
     cmds:
-      - go tool mygo build
+      - GOFLAGS=-tags=mygo_nowebview go tool mygo build
 
   test:
     summary: Run Go unit + contract tests (no Docker)

@@ -329,7 +329,7 @@ func (st *dataToolState) view(panel ui.Element) {
 							}
 						}).RowHeight(22)
 					ui.Text(locales.ToolsSqlPreview()).Style(settingsTitle)
-					ui.TextArea(st.preview).ReadOnly(true).Lines(4, 12).
+					ui.TextArea(st.preview).Lines(4, 12).ReadOnly(true).
 						Style(ddlText, s.Width(s.Fill), s.MinHeight(100), s.MaxHeight(200))
 				}, func() {})
 				ui.Show(func() bool {

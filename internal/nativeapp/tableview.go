@@ -906,7 +906,7 @@ func (a *App) ddlSection(t *tableState) {
 			ui.Text(func() string { return locales.StructureDdlFailed(errText) }).Style(resultError).Selectable()
 			return
 		}
-		ui.TextArea(t.ddl).ReadOnly(true).Lines(4, 16).
+		ui.TextArea(t.ddl).Lines(4, 16).ReadOnly(true).
 			Style(ddlText, s.Width(s.Fill), s.MinHeight(120), s.MaxHeight(260))
 	})
 }
