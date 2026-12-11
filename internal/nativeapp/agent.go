@@ -254,13 +254,13 @@ func (a *App) closeAgent() {
 }
 
 // agentPane is the embedded right-hand panel: it shares the main window's
-// height and never opens a child window.
+// height and never opens a child window. The split's own 1px divider is
+// its left edge.
 func (a *App) agentPane() {
 	if a.agent == nil {
 		return
 	}
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(colorContent),
-		s.BorderWidth(0, 1, 0, 0), s.BorderColor(colorSeparator)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(colorContent)).Children(func() {
 		a.agent.view()
 	})
 }

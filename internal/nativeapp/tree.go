@@ -535,13 +535,12 @@ func (a *App) treeMenu(n *treeNode) func(*ui.Menu) {
 // --- view --------------------------------------------------------------------
 
 var (
-	treeHeaderStyle = s.Of(s.Height(28), s.NoShrink(true), pad(0, 8, 0, 10), gap(2), s.Align(s.Center),
-		s.BorderWidth(1, 1, 0, 0), s.BorderColor(colorSeparator))
-	treeRowStyle   = s.Of(s.Height(24), pad(0, 6), gap(6), s.Align(s.Center))
-	treeName       = s.Of(fs(13), s.TextColor(colorTextPrimary), s.NoWrap(true), s.Grow(1))
-	treeCount      = s.Of(fs(11), s.TextColor(colorTextTertiary), s.NoWrap(true))
-	treeBadge      = s.Of(fs(9), s.TextColor(colorTextTertiary), s.NoWrap(true))
-	treeColumnType = s.Of(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true), s.MaxWidth(96))
+	treeHeaderStyle = s.Of(s.Height(28), s.NoShrink(true), pad(0, 8, 0, 10), gap(2), s.Align(s.Center))
+	treeRowStyle    = s.Of(s.Height(24), pad(0, 6), gap(6), s.Align(s.Center))
+	treeName        = s.Of(fs(13), s.TextColor(colorTextPrimary), s.NoWrap(true), s.Grow(1))
+	treeCount       = s.Of(fs(11), s.TextColor(colorTextTertiary), s.NoWrap(true))
+	treeBadge       = s.Of(fs(9), s.TextColor(colorTextTertiary), s.NoWrap(true))
+	treeColumnType  = s.Of(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true), s.MaxWidth(96))
 )
 
 func treeIcon(kind treeKind) *ui.SVG {

@@ -16,10 +16,9 @@ var (
 	rootBox = s.Of(s.Width(s.Fill), s.Height(s.Fill))
 	rootRow = s.Of(s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
 
-	// Sidebar: 24px rows, 11px section labels, a 1px separator on its right.
-	// Over the window material it draws no background.
-	sidebarColumn = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical),
-		s.BorderWidth(0, 1, 0, 0), s.BorderColor(colorSeparator))
+	// Sidebar: 24px rows, 11px section labels. Over the window material it
+	// draws no background; the split's own 1px divider is its right edge.
+	sidebarColumn   = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical))
 	sidebarHeader   = s.Of(s.Height(28), s.NoShrink(true), pad(0, 8, 0, 10), gap(2), s.Align(s.Center))
 	sidebarTitle    = s.Of(fs(11), tracking(0.5), s.TextColor(colorTextSecondary), s.Opacity(0.75), s.NoWrap(true), s.Grow(1))
 	groupHeader     = s.Of(pad(6, 10, 2, 10), gap(2))
