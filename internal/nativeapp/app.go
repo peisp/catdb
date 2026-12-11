@@ -117,8 +117,12 @@ const (
 
 	toolbarHeight  = 55
 	tabStripHeight = 36
-	statusHeight   = 24
-	defaultSidebar = 210
+	// workspaceTabHeight is taller than the connection editor's tabs, so
+	// that the strip's scroll bar, along its bottom edge, clears the tabs'
+	// two lines of text.
+	workspaceTabHeight = 42
+	statusHeight       = 24
+	defaultSidebar     = 210
 )
 
 // New makes the app state. Start is called once the framework is ready.

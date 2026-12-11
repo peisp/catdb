@@ -63,6 +63,23 @@ func TestQueryTabLifecycle(t *testing.T) {
 	}
 }
 
+func TestNewTabScrollsIntoView(t *testing.T) {
+	a := liveApp(t)
+	tt := ui.NewTester(a.view, 640, 760)
+	var last *workspaceTab
+	for range 20 {
+		last = a.newQueryTab("1", "", "", "", "", "", "")
+		tt.Frame()
+	}
+	rect, ok := tt.Find(last.title.Peek())
+	if !ok {
+		t.Fatalf("tab %q not found: %q", last.title.Peek(), tt.Texts())
+	}
+	if rect.X < 0 || rect.X+rect.W > 640 {
+		t.Fatalf("the new tab should scroll into view: %v in a 640 wide window", rect)
+	}
+}
+
 func TestQueryTabDirtyDotAndDialog(t *testing.T) {
 	a := liveApp(t)
 	tab := a.newQueryTab("1", "SELECT 1", "", "", "", "", "")

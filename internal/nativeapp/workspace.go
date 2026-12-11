@@ -16,12 +16,16 @@ import (
 )
 
 var (
-	tabText = s.Of(fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true), s.MaxLines(1), s.MaxWidth(150), s.LineHeight(1.15))
+	// The tab strip caps a tab's width; its lines end with an ellipsis
+	// where they do not fit, and its tooltip names what it shows in full.
+	tabText = s.Of(fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true), s.MaxLines(1),
+		s.SingleLine(true), s.LineHeight(1.15))
 	// A table tab names its database above the table, in a smaller, muted
 	// line, as the sidebar tree nests them.
-	tabScopeText = s.Of(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true), s.MaxLines(1), s.MaxWidth(150), s.LineHeight(1.1))
-	tabTitles    = s.Of(s.Direction(s.Vertical), s.Align(s.Start), s.Justify(s.Center), s.MinWidth(0))
-	tabClose     = s.Of(s.Width(16), s.Height(16), s.Radius(3), s.Align(s.Center), s.Justify(s.Center),
+	tabScopeText = s.Of(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true), s.MaxLines(1),
+		s.SingleLine(true), s.LineHeight(1.1))
+	tabTitles = s.Of(s.Direction(s.Vertical), s.Align(s.Start), s.Justify(s.Center), s.MinWidth(0))
+	tabClose  = s.Of(s.Width(16), s.Height(16), s.Radius(3), s.Align(s.Center), s.Justify(s.Center),
 		s.TextColor(colorTextTertiary), s.Hover(s.Background(colorHoverFill)))
 	dirtyDot = s.Of(s.Width(6), s.Height(6), s.Radius(3), s.Background(colorAccent))
 	queryBar = s.Of(s.Height(36), s.NoShrink(true), pad(0, 8), gap(2), s.Align(s.Center),
@@ -48,9 +52,12 @@ func (a *App) workspace() {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(tabStrip).Children(func() {
 			// The strip scrolls sideways when the tabs outgrow it, so later
-			// tabs stay reachable.
+			// tabs stay reachable. Its bar runs along the strip's bottom
+			// edge, over the tabs: thin and flush, it keeps clear of their
+			// text.
 			ui.Row().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Grow(1),
-				s.Height(s.Fill), s.MinWidth(0), s.Align(s.Stretch)).Children(func() {
+				s.Height(s.Fill), s.MinWidth(0), s.Align(s.Stretch)).
+				ScrollbarStyle(ui.ScrollbarStyle{TrackWidth: 6, ThumbWidth: 4, Flush: true}).Children(func() {
 				ui.For(a.visibleTabs, func(t *workspaceTab) string { return t.id }, a.tabItem)
 			})
 			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
@@ -90,6 +97,7 @@ func (a *App) tabItem(t *workspaceTab) {
 	active := func() bool { return a.activeTabID.Get() == t.id }
 	row := ui.Row().Style(tabBase, s.When(active, tabActive)).
 		Role(ui.RoleTab).Focusable().Label(func() string { return t.title.Get() }).
+		Tooltip(func() string { return a.tabTooltip(t) }).
 		ContextMenu(func(m *ui.Menu) {
 			m.Item(locales.TabClose()).OnClick(func() { a.requestCloseTab(t) })
 			m.Separator()
@@ -121,11 +129,11 @@ func (a *App) tabItem(t *workspaceTab) {
 		ui.Icon(icon).Style(tabIcon)
 		if t.kind == tabTable && t.table != nil {
 			ui.Column().Style(tabTitles).Children(func() {
-				ui.Show(func() bool { scope, _ := tabLines(t); return scope != "" }, func() {
-					ui.Text(func() string { scope, _ := tabLines(t); return scope }).
+				ui.Show(func() bool { scope, _ := a.tabLines(t); return scope != "" }, func() {
+					ui.Text(func() string { scope, _ := a.tabLines(t); return scope }).
 						Style(tabScopeText, s.When(active, s.TextColor(colorTextSecondary)))
 				}, func() {})
-				ui.Text(func() string { _, name := tabLines(t); return name }).Style(tabText, s.When(active,
+				ui.Text(func() string { _, name := a.tabLines(t); return name }).Style(tabText, s.When(active,
 					s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary)))
 			})
 		} else {
@@ -141,12 +149,20 @@ func (a *App) tabItem(t *workspaceTab) {
 			ui.Icon(icons.close).Style(s.Width(11), s.Height(11))
 		})
 	})
+	// A tab that becomes active scrolls into view: a new tab opens at the
+	// end of the strip, which may show only the tabs before it.
+	ui.Effect(func() {
+		if a.activeTabID.Get() == t.id {
+			row.ScrollIntoView(ui.ScrollIntoViewOptions{})
+		}
+	})
 }
 
 // tabLines is what a table tab shows: the database (or schema) the table
-// lives in, above the table's name. A new table's draft names its scope in
-// the first line and the draft in the second.
-func tabLines(t *workspaceTab) (scope, name string) {
+// lives in and the connection it comes from, above the table's name. A new
+// table's draft names its scope in the first line and the draft in the
+// second.
+func (a *App) tabLines(t *workspaceTab) (scope, name string) {
 	ts := t.table
 	if ts == nil {
 		return "", t.title.Get()
@@ -154,6 +170,13 @@ func tabLines(t *workspaceTab) (scope, name string) {
 	scope = ts.db
 	if scope == "" {
 		scope = ts.schema
+	}
+	if c, ok := a.m.lookup(t.connID); ok && c.Name != "" {
+		if scope != "" {
+			scope += " (" + c.Name + ")"
+		} else {
+			scope = c.Name
+		}
 	}
 	switch {
 	case ts.creating:
@@ -164,6 +187,16 @@ func tabLines(t *workspaceTab) (scope, name string) {
 		name = t.title.Get()
 	}
 	return scope, name
+}
+
+// tabTooltip is what a tab names in full, which the strip may cut short:
+// its title, and the connection it belongs to.
+func (a *App) tabTooltip(t *workspaceTab) string {
+	full := t.title.Get()
+	if c, ok := a.m.lookup(t.connID); ok && c.Name != "" {
+		return full + "\n" + c.Name
+	}
+	return full
 }
 
 func (a *App) queryPane(t *workspaceTab) {

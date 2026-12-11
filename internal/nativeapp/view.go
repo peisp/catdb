@@ -48,9 +48,9 @@ var (
 
 	// Workspace tab strip: 36px, chrome, the active tab joins the content
 	// surface (its bottom border covers the strip's hairline).
-	tabStrip = s.Of(s.Height(tabStripHeight), s.NoShrink(true), s.Align(s.Center), s.Background(colorChrome),
+	tabStrip = s.Of(s.Height(workspaceTabHeight), s.NoShrink(true), s.Align(s.Center), s.Background(colorChrome),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorSeparator))
-	tabBase = s.Of(s.Height(tabStripHeight), s.MinWidth(90), pad(0, 10), gap(5), s.Align(s.Center))
+	tabBase = s.Of(s.Height(workspaceTabHeight), s.MinWidth(90), s.MaxWidth(220), pad(0, 10), gap(5), s.Align(s.Center))
 	// Only what the chosen tab adds to tabBase: s.When takes constants alone.
 	tabActive = s.Of(s.Background(colorContent), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorContent))
 	tabIcon   = s.Of(s.Width(13), s.Height(13), s.TextColor(colorTextSecondary))

@@ -242,12 +242,12 @@ func TestTableTabShowsDatabaseAboveTable(t *testing.T) {
 	tab := a.newTableTab("1", "shop", "", "orders", false)
 	tt := ui.NewTester(a.view, 1200, 760)
 	tt.Frame()
-	for _, want := range []string{"shop", "orders"} {
+	for _, want := range []string{"shop (Local MySQL)", "orders"} {
 		if !tt.HasText(want) {
 			t.Fatalf("tab should show %q: %q", want, tt.Texts())
 		}
 	}
-	scope, hasScope := tt.Find("shop")
+	scope, hasScope := tt.Find("shop (Local MySQL)")
 	name, hasName := tt.Find("orders")
 	if !hasScope || !hasName || scope.Y >= name.Y {
 		t.Fatalf("the database should sit above the table: shop=%v orders=%v", scope, name)
@@ -257,6 +257,25 @@ func TestTableTabShowsDatabaseAboveTable(t *testing.T) {
 	}
 	if tab.title.Peek() != "shop.orders" {
 		t.Fatalf("title = %q, want the full title for menus and restore", tab.title.Peek())
+	}
+}
+
+func TestTableTabCapsItsWidth(t *testing.T) {
+	a, _, _ := tableApp(t, services.BrowseResult{})
+	a.selectConn("1")
+	a.newTableTab("1", "a_database_with_a_long_name", "", "a_table_with_a_long_name", false)
+	tt := ui.NewTester(a.view, 1200, 760)
+	tt.Frame()
+	tab, ok := tt.Find("a_database_with_a_long_name.a_table_with_a_long_name")
+	if !ok {
+		t.Fatalf("tab not found: %q", tt.Texts())
+	}
+	if tab.W > 220 {
+		t.Fatalf("tab width = %v, want at most 220", tab.W)
+	}
+	close, hasClose := tt.Find(locales.CommonClose())
+	if !hasClose || close.X+close.W > tab.X+tab.W {
+		t.Fatalf("the close button should stay inside the tab: tab=%v close=%v", tab, close)
 	}
 }
 

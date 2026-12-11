@@ -61,11 +61,14 @@ func (a *App) newTablesTab(connID, db, schema string) *workspaceTab {
 	if name == "" {
 		name = schema
 	}
+	if name == "" {
+		name = locales.TablesTitle()
+	}
 	tab := &workspaceTab{
 		kind:   tabTables,
 		id:     "tab-" + strconv.Itoa(a.tabSeq),
 		connID: connID,
-		title:  ui.NewSignal(name + " · " + locales.TablesTitle()),
+		title:  ui.NewSignal(name),
 		tables: ts,
 	}
 	a.tabs.Set(append(append([]*workspaceTab(nil), a.tabs.Peek()...), tab))
