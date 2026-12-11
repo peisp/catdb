@@ -6,5 +6,10 @@
   "i18n": {
     "dir": "locales",
     "source": "en"
+  },
+  "macos": {
+    "infoPlist": {
+      "NSLocalNetworkUsageDescription": "catdb connects to database servers on your local network."
+    }
   }
 }
