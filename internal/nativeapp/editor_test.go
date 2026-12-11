@@ -167,3 +167,17 @@ func TestEditorTestMessageIsSelectable(t *testing.T) {
 		t.Fatalf("copied %q, want %q", got, msg)
 	}
 }
+
+func TestEditorClearsTestResultOnEdit(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{})
+	ed := newConnectionEditor(a, "mysql", nil)
+	tt := ui.NewTester(ed.view, 720, 600)
+	ed.testState.Set(testOK)
+	ed.testMessage.Set(bridge.Tr("connection.form.testSuccess"))
+	tt.Frame()
+	ed.name.Set("edited")
+	tt.Frame()
+	if ed.testState.Peek() != testIdle || ed.testMessage.Peek() != "" {
+		t.Fatalf("stale test result kept: state=%d message=%q", ed.testState.Peek(), ed.testMessage.Peek())
+	}
+}

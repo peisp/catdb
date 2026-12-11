@@ -244,8 +244,7 @@ func (a *App) agentPane() {
 	if a.agent == nil {
 		return
 	}
-	ui.Column().Style(s.Width(380), s.MinWidth(320), s.MaxWidth(440), s.Height(s.Fill),
-		s.NoShrink(true), s.Background(colorContent),
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(colorContent),
 		s.BorderWidth(0, 1, 0, 0), s.BorderColor(colorSeparator)).Children(func() {
 		a.agent.view()
 	})

@@ -304,17 +304,25 @@ func (a *App) connRow(r sidebarRow, active ui.Reader[bool]) {
 func (a *App) mainPane(bar ui.Reader[ui.TitleBar]) {
 	ui.Column().Style(mainColumn).Children(func() {
 		a.toolbar(bar)
-		ui.Show(func() bool { _, ok := a.m.selected(); return ok }, func() {
-			ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
+		ui.Show(func() bool { _, ok := a.m.selected(); return ok && a.agentOpen.Get() }, func() {
+			ui.Split(a.agentWidth,
+				func() {
+					ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Height(s.Fill)).Children(func() {
+						a.workspace()
+					})
+				},
+				func() { a.agentPane() },
+			).Second().Reset(380).
+				Limits(ui.SplitLimits{SecondMin: 300, SecondMax: 620}).
+				Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
+		}, func() {
+			ui.Show(func() bool { _, ok := a.m.selected(); return ok }, func() {
 				ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Height(s.Fill)).Children(func() {
 					a.workspace()
 				})
-				ui.Show(func() bool { return a.agentOpen.Get() }, func() {
-					a.agentPane()
-				}, func() {})
+			}, func() {
+				a.welcome()
 			})
-		}, func() {
-			a.welcome()
 		})
 		a.statusBar()
 	})

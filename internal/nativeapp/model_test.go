@@ -149,6 +149,16 @@ func (f *fakeConnections) SaveGroup(_ context.Context, g storage.Group) (storage
 	return g, nil
 }
 
+func (f *fakeConnections) MoveConnection(_ context.Context, id, groupID string) error {
+	for i := range f.conns {
+		if f.conns[i].ID == id {
+			f.conns[i].GroupID = groupID
+			return nil
+		}
+	}
+	return nil
+}
+
 func (f *fakeConnections) DeleteGroup(_ context.Context, id string) error {
 	f.deletedGrp = append(f.deletedGrp, id)
 	out := f.groups[:0]

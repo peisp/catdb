@@ -652,6 +652,41 @@ func (ed *connectionEditor) view() {
 			ed.actionBar()
 		})
 	})
+	// Editing any value makes an earlier test result stale.
+	ui.WatchFunc(func() string {
+		var b strings.Builder
+		b.WriteString(ed.driver.Get())
+		b.WriteByte(0)
+		b.WriteString(ed.name.Get())
+		b.WriteString(ed.group.Get())
+		b.WriteString(ed.envLabel.Get())
+		for _, f := range ed.fields {
+			if f.text != nil {
+				b.WriteString(f.text.Get())
+			}
+			if f.flag != nil {
+				if f.flag.Get() {
+					b.WriteByte('1')
+				} else {
+					b.WriteByte('0')
+				}
+			}
+			if f.cleared != nil {
+				if f.cleared.Get() {
+					b.WriteByte('1')
+				} else {
+					b.WriteByte('0')
+				}
+			}
+		}
+		return b.String()
+	}, func(_, _ string) {
+		if ed.testState.Peek() == testOK || ed.testState.Peek() == testFailed {
+			ed.testState.Set(testIdle)
+			ed.testMessage.Set("")
+			ed.testMs.Set(0)
+		}
+	}, func(a, b string) bool { return a == b })
 	ui.Shortcut(ui.Cmd, ui.KeyS, ed.save)
 	ui.Shortcut(0, ui.KeyEscape, ed.close)
 	// Return runs the dialog's default action, as in a macOS sheet.

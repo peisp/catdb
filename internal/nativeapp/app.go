@@ -52,10 +52,11 @@ type App struct {
 	driverList []services.DriverInfo
 
 	// The connection editor window, when open; the settings window too.
-	editor    *connectionEditor
-	settings  *settingsWindow
-	agent     *agentPanel
-	agentOpen *ui.Signal[bool]
+	editor     *connectionEditor
+	settings   *settingsWindow
+	agent      *agentPanel
+	agentOpen  *ui.Signal[bool]
+	agentWidth *ui.Signal[float32]
 	// The object tree's state for the selected connection.
 	tree      *treeState
 	treeSplit *ui.Signal[float32]
@@ -126,6 +127,7 @@ func New(deps Deps) *App {
 		sidebarWidth: ui.NewSignal[float32](defaultSidebar),
 		themePref:    ui.NewSignal(bridge.CurrentTheme()),
 		agentOpen:    ui.NewSignal(false),
+		agentWidth:   ui.NewSignal[float32](380),
 		tree:         newTreeState(),
 		treeSplit:    ui.NewSignal[float32](260),
 		groupEdit:    ui.NewSignal[*groupEdit](nil),

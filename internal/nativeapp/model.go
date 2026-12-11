@@ -26,6 +26,7 @@ type connectionsService interface {
 	ListGroups(ctx context.Context) ([]storage.Group, error)
 	SaveGroup(ctx context.Context, g storage.Group) (storage.Group, error)
 	DeleteGroup(ctx context.Context, id string) error
+	MoveConnection(ctx context.Context, id, groupID string) error
 	ConnectedIDs(ctx context.Context) []string
 	Connect(ctx context.Context, id string) error
 	Disconnect(ctx context.Context, id string) error

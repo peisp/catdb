@@ -109,9 +109,10 @@ var messages = map[Locale]map[string]string{
 		"ctx.tree.newQuery":       "New Query",
 
 		// --- connection row ---
-		"ctx.conn.connect":    "Connect",
-		"ctx.conn.disconnect": "Disconnect",
-		"ctx.conn.edit":       "Edit",
+		"ctx.conn.connect":     "Connect",
+		"ctx.conn.disconnect":  "Disconnect",
+		"ctx.conn.moveToGroup": "Move to Group",
+		"ctx.conn.edit":        "Edit",
 
 		// --- connection sidebar groups ---
 		"ctx.sidebar.newGroup": "New Group",
@@ -907,9 +908,10 @@ var messages = map[Locale]map[string]string{
 		"ctx.tree.editDatabase":   "编辑数据库",
 		"ctx.tree.newQuery":       "新建查询",
 
-		"ctx.conn.connect":    "打开连接",
-		"ctx.conn.disconnect": "断开连接",
-		"ctx.conn.edit":       "编辑",
+		"ctx.conn.connect":     "打开连接",
+		"ctx.conn.disconnect":  "断开连接",
+		"ctx.conn.moveToGroup": "移动到分组",
+		"ctx.conn.edit":        "编辑",
 
 		"ctx.sidebar.newGroup": "新建分组",
 

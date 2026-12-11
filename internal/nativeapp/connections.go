@@ -30,6 +30,15 @@ func (a *App) connMenu(conn storage.ConnectionProfile) func(*ui.Menu) {
 		m.Item(bridge.Tr("ctx.conn.edit")).OnClick(func() {
 			a.openConnectionEditor(conn.Driver, conn.ID)
 		})
+		m.Submenu(bridge.Tr("ctx.conn.moveToGroup"), func(sm *ui.Menu) {
+			sm.Item(bridge.Tr("connection.form.ungrouped")).Radio(conn.GroupID == "").
+				OnClick(func() { a.moveConnection(conn.ID, "") })
+			for _, g := range a.m.groups.Peek() {
+				g := g
+				sm.Item(g.Name).Radio(conn.GroupID == g.ID).
+					OnClick(func() { a.moveConnection(conn.ID, g.ID) })
+			}
+		})
 		m.Separator()
 		m.Item(bridge.Tr("ctx.conn.delete")).Danger().OnClick(func() {
 			c := conn
@@ -208,4 +217,15 @@ func (a *App) dialogs() {
 			})
 		})
 	})
+}
+
+// moveConnection puts a connection in another group, or ungroups it.
+func (a *App) moveConnection(id, groupID string) {
+	go func() {
+		if err := a.deps.Connections.MoveConnection(context.Background(), id, groupID); err != nil {
+			a.post(func() { a.toast(err.Error()) })
+			return
+		}
+		a.post(a.refresh)
+	}()
 }
