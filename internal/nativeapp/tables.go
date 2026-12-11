@@ -1,9 +1,11 @@
 package nativeapp
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -24,6 +26,7 @@ type tablesState struct {
 	err     *ui.Signal[string]
 	filter  *ui.Signal[string]
 	chosen  *ui.Signal[string]
+	sort    *ui.Signal[ui.SortOrder]
 }
 
 func (a *App) newTablesTab(connID, db, schema string) *workspaceTab {
@@ -39,6 +42,7 @@ func (a *App) newTablesTab(connID, db, schema string) *workspaceTab {
 		err:     ui.NewSignal(""),
 		filter:  ui.NewSignal(""),
 		chosen:  ui.NewSignal(""),
+		sort:    ui.NewSignal(ui.SortOrder{}),
 	}
 	name := db
 	if name == "" {
@@ -74,6 +78,7 @@ func (a *App) loadTables(t *tablesState) {
 				return
 			}
 			t.rows.Set(rows)
+			t.clearHiddenChoice()
 		})
 	}()
 }
@@ -104,6 +109,65 @@ func (t *tablesState) filteredTables() []dbdriver.TableInfo {
 	return out
 }
 
+// sortedTables is filteredTables ordered by the header clicked; numbers sort
+// as numbers, everything else as text.
+func (t *tablesState) sortedTables() []dbdriver.TableInfo {
+	rows := append([]dbdriver.TableInfo(nil), t.filteredTables()...)
+	order := t.sort.Get()
+	if order.Column == "" {
+		return rows
+	}
+	key := func(r dbdriver.TableInfo) string {
+		switch order.Column {
+		case "name":
+			return r.Name
+		case "engine":
+			return r.Options["engine"]
+		case "collation":
+			return r.Options["collation"]
+		case "comment":
+			return r.Comment
+		case "created":
+			return r.CreateTime
+		case "updated":
+			return r.UpdateTime
+		}
+		return ""
+	}
+	compare := func(a, b dbdriver.TableInfo) int {
+		switch order.Column {
+		case "rows":
+			return cmp.Compare(a.Rows, b.Rows)
+		case "size":
+			return cmp.Compare(a.DataLength, b.DataLength)
+		default:
+			return strings.Compare(strings.ToLower(key(a)), strings.ToLower(key(b)))
+		}
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		if order.Descending {
+			return compare(rows[i], rows[j]) > 0
+		}
+		return compare(rows[i], rows[j]) < 0
+	})
+	return rows
+}
+
+// clearHiddenChoice drops the selection when the filter hides it, so the
+// toolbar never acts on a table the user cannot see.
+func (t *tablesState) clearHiddenChoice() {
+	name := t.chosen.Get()
+	if name == "" {
+		return
+	}
+	for _, r := range t.filteredTables() {
+		if r.Name == name {
+			return
+		}
+	}
+	t.chosen.Set("")
+}
+
 // openTablesTab opens (or focuses) the overview of a database / schema.
 func (a *App) openTablesTab(n *treeNode) *workspaceTab {
 	if n == nil || a.tree == nil {
@@ -127,11 +191,21 @@ func (a *App) tablesPane(tab *workspaceTab) {
 	if t == nil {
 		return
 	}
+	ui.Watch(t.filter.Get, func(_, _ string) { t.clearHiddenChoice() })
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(queryBar).Children(func() {
 			ui.TextInput(t.filter).Placeholder(bridge.Tr("tables.filter")).
 				Style(s.Width(260), s.Height(24), fs(12))
+			a.viewButton(bridge.Tr("tables.newTable"), func() {
+				a.newCreateTableTab(t.connID, t.db, t.schema)
+			})
 			ui.Show(func() bool { return t.chosen.Get() != "" }, func() {
+				a.viewButton(bridge.Tr("ctx.open"), func() {
+					a.openTableTabAt(t.connID, t.db, t.schema, t.chosen.Peek(), false)
+				})
+				a.viewButton(bridge.Tr("structure.edit"), func() {
+					a.openTableStructure(t.connID, t.db, t.schema, t.chosen.Peek())
+				})
 				a.viewButton(bridge.Tr("table.rename"), func() {
 					a.askRenameTableAt(t.connID, t.db, t.schema, t.chosen.Peek())
 				})
@@ -188,35 +262,61 @@ func (a *App) tablesPane(tab *workspaceTab) {
 
 func (a *App) tablesGrid(t *tablesState) {
 	cols := []ui.TableColumn{
-		{Title: bridge.Tr("tables.name"), ID: "name", Width: 220, MinWidth: 100},
-		{Title: bridge.Tr("tables.engine"), ID: "engine", Width: 100},
-		{Title: bridge.Tr("tables.rows"), ID: "rows", Width: 90, Align: s.End},
-		{Title: bridge.Tr("tables.size"), ID: "size", Width: 110, Align: s.End},
-		{Title: bridge.Tr("tables.comment"), ID: "comment", Width: 240, MinWidth: 80},
-		{Title: bridge.Tr("tables.created"), ID: "created", Width: 160, MinWidth: 80},
-		{Title: bridge.Tr("tables.updated"), ID: "updated", Width: 160, MinWidth: 80},
+		{Title: bridge.Tr("tables.name"), ID: "name", Width: 220, MinWidth: 100, Sortable: true},
+		{Title: bridge.Tr("tables.engine"), ID: "engine", Width: 100, Sortable: true},
+		{Title: bridge.Tr("structure.collation"), ID: "collation", Width: 150, MinWidth: 80, Sortable: true},
+		{Title: bridge.Tr("tables.rows"), ID: "rows", Width: 90, Align: s.End, Sortable: true},
+		{Title: bridge.Tr("tables.size"), ID: "size", Width: 110, Align: s.End, Sortable: true},
+		{Title: bridge.Tr("tables.comment"), ID: "comment", Width: 240, MinWidth: 80, Sortable: true},
+		{Title: bridge.Tr("tables.created"), ID: "created", Width: 160, MinWidth: 80, Sortable: true},
+		{Title: bridge.Tr("tables.updated"), ID: "updated", Width: 160, MinWidth: 80, Sortable: true},
 	}
-	ui.Table(t.filteredTables, func(r dbdriver.TableInfo) string { return r.Name }, cols, func(r dbdriver.TableInfo, col int) {
-		switch col {
-		case 0:
-			ui.Text(r.Name).Style(gridCell)
-		case 1:
-			ui.Text(r.Options["engine"]).Style(gridCell)
-		case 2:
-			ui.Text(strconv.FormatInt(r.Rows, 10)).Style(gridCell)
-		case 3:
-			ui.Text(formatBytes(r.DataLength)).Style(gridCell)
-		case 4:
-			ui.Text(r.Comment).Style(gridCell)
-		case 5:
-			ui.Text(r.CreateTime).Style(gridCell)
-		case 6:
-			ui.Text(r.UpdateTime).Style(gridCell)
-		}
-	}).RowHeight(24).
+	ui.Table(func() []dbdriver.TableInfo { return t.sortedTables() },
+		func(r dbdriver.TableInfo) string { return r.Name }, cols, func(r dbdriver.TableInfo, col int) {
+			switch col {
+			case 0:
+				ui.Text(r.Name).Style(gridCell)
+			case 1:
+				ui.Text(r.Options["engine"]).Style(gridCell)
+			case 2:
+				ui.Text(r.Options["collation"]).Style(gridCell)
+			case 3:
+				ui.Text(strconv.FormatInt(r.Rows, 10)).Style(gridCell)
+			case 4:
+				ui.Text(formatBytes(r.DataLength)).Style(gridCell)
+			case 5:
+				ui.Text(r.Comment).Style(gridCell)
+			case 6:
+				ui.Text(r.CreateTime).Style(gridCell)
+			case 7:
+				ui.Text(r.UpdateTime).Style(gridCell)
+			}
+		}).RowHeight(24).
+		Sort(t.sort).
 		Select(t.chosen).
 		OnActivate(func(r dbdriver.TableInfo) {
 			a.openTableTabAt(t.connID, t.db, t.schema, r.Name, false)
+		}).
+		CellMenu(func(m *ui.Menu, r dbdriver.TableInfo, col int) {
+			t.chosen.Set(r.Name)
+			m.Item(bridge.Tr("ctx.open")).OnClick(func() {
+				a.openTableTabAt(t.connID, t.db, t.schema, r.Name, false)
+			})
+			m.Item(bridge.Tr("structure.edit")).OnClick(func() {
+				a.openTableStructure(t.connID, t.db, t.schema, r.Name)
+			})
+			m.Separator()
+			m.Item(bridge.Tr("table.rename")).OnClick(func() {
+				a.askRenameTableAt(t.connID, t.db, t.schema, r.Name)
+			})
+			m.Item(bridge.Tr("table.truncate")).OnClick(func() {
+				a.askTruncateTableAt(t.connID, t.db, t.schema, r.Name)
+			})
+			m.Item(bridge.Tr("table.drop")).Danger().OnClick(func() {
+				a.askDropTableAt(t.connID, t.db, t.schema, r.Name)
+			})
+			m.Separator()
+			m.Item(bridge.Tr("ctx.tree.copyName")).OnClick(func() { bridge.SetClipboardText(r.Name) })
 		}).
 		Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
 }
@@ -239,4 +339,14 @@ func formatBytes(n int64) string {
 		return fmt.Sprintf("%.1f %s", f, units[i])
 	}
 	return fmt.Sprintf("%.0f %s", f, units[i])
+}
+
+// openTableStructure opens a table's tab in structure mode.
+func (a *App) openTableStructure(connID, db, schema, table string) {
+	t := a.tableTabState(connID, db, schema, table)
+	if t == nil {
+		return
+	}
+	t.mode.Set(1)
+	a.ensureStructure(t)
 }

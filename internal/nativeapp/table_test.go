@@ -388,8 +388,8 @@ func TestTablesOverview(t *testing.T) {
 	meta := a.deps.Metadata.(*fakeMetadata)
 	meta.tables = map[string][]dbdriver.TableInfo{
 		scopeKey("db", ""): {
-			{Name: "users", Rows: 10, DataLength: 2048, Comment: "People", Options: map[string]string{"engine": "InnoDB"}},
-			{Name: "orders", Rows: 3, DataLength: 0, Comment: "Sales", Options: map[string]string{"engine": "InnoDB"}},
+			{Name: "users", Rows: 10, DataLength: 2048, Comment: "People", Options: map[string]string{"engine": "InnoDB", "collation": "utf8mb4_general_ci"}},
+			{Name: "orders", Rows: 3, DataLength: 0, Comment: "Sales", Options: map[string]string{"engine": "InnoDB", "collation": "utf8mb4_bin"}},
 		},
 	}
 	a.selectConn("1")
@@ -403,12 +403,25 @@ func TestTablesOverview(t *testing.T) {
 		}
 	}
 	tt.Frame()
-	for _, want := range []string{"users", "orders", "People", "InnoDB", "2 tables", "2.0 KB"} {
+	for _, want := range []string{"users", "orders", "People", "InnoDB", "utf8mb4_general_ci", "2 tables", "2.0 KB"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in tables overview: %q", want, tt.Texts())
 		}
 	}
 
+	if got := tab.tables.sortedTables(); got[0].Name != "users" {
+		t.Fatalf("default order = %+v", got)
+	}
+	tab.tables.sort.Set(ui.SortOrder{Column: "rows", Descending: true})
+	if got := tab.tables.sortedTables(); got[0].Name != "users" || got[1].Name != "orders" {
+		t.Fatalf("rows sort = %+v", got)
+	}
+	tab.tables.chosen.Set("users")
+	tab.tables.filter.Set("order")
+	tt.Frame()
+	if got := tab.tables.chosen.Peek(); got != "" {
+		t.Fatalf("hidden choice kept: %q", got)
+	}
 	tab.tables.filter.Set("user")
 	tt.Frame()
 	if !tt.HasText("1 table") || !tt.HasText("users") {
@@ -1391,4 +1404,35 @@ func TestTablePageJump(t *testing.T) {
 		}
 	}
 	t.Fatalf("page=%d offset=%d", table.page.Peek(), meta.offsetSeen)
+}
+
+func TestPasteTableCells(t *testing.T) {
+	a, _, table := tableCopyApp(t)
+	table.picked.Replace(0)
+	table.block.Set(ui.ColumnRange{Cursor: "c1", Anchor: "c1"})
+	a.pasteTableText(table, "A\tB\nC\tD")
+	br := table.browse.Peek()
+	for _, tc := range []struct {
+		row, col int
+		want     string
+	}{{0, 1, "A"}, {0, 2, "B"}, {1, 1, "C"}, {1, 2, "D"}} {
+		cell := table.cellFor(tc.row, tc.col+1, br.Rows[tc.row][tc.col], br.Columns[tc.col])
+		if cell.text.Peek() != tc.want {
+			t.Fatalf("cell %d:%d = %q, want %q", tc.row, tc.col, cell.text.Peek(), tc.want)
+		}
+	}
+	if got := len(table.pendingChanges()); got != 4 {
+		t.Fatalf("pending changes = %d", got)
+	}
+}
+
+func TestLongTextUsesEditorDialog(t *testing.T) {
+	a, tt, table := tableCopyApp(t)
+	br := table.browse.Peek()
+	cell := table.cellFor(0, 3, "x", br.Columns[2])
+	a.openCellEdit(table, cell)
+	tt.Frame()
+	if !tt.HasText(bridge.Tr("table.editValue")) || !tt.HasText("note") {
+		t.Fatalf("missing long-value editor: %q", tt.Texts())
+	}
 }

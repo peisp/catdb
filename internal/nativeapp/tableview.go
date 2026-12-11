@@ -550,6 +550,9 @@ func (a *App) tableGrid(t *tableState) {
 			m.Item(bridge.Tr("table.viewValue")).OnClick(func() {
 				a.openCellView(br.Columns[di].Name, r.index+1, cellValueOf(cell, v))
 			})
+			if cell.editable && longTextType(br.Columns[di].LogicalType) {
+				m.Item(bridge.Tr("table.editValue")).OnClick(func() { a.openCellEdit(t, cell) })
+			}
 			if t.deleted[r.index] || !cell.editable {
 				return
 			}
@@ -575,6 +578,13 @@ func (a *App) tableGrid(t *tableState) {
 		}).
 		Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
 	t.tableEl = table
+	table.OnKey(func(e ui.KeyEvent) bool {
+		if e.Key == ui.KeyV && e.Mods&ui.Cmd != 0 && t.editKey.Peek() == "" {
+			a.pasteTableCells(t)
+			return true
+		}
+		return false
+	})
 	// A chosen cell or row takes the highlight from a header's column.
 	ui.Watch(func() ui.ColumnRange { return t.block.Get() }, func(cr, _ ui.ColumnRange) {
 		if cr.All || t.picked.Len() > 0 {
@@ -589,6 +599,10 @@ func (a *App) tableGrid(t *tableState) {
 		t.selected.Set(r.index)
 		cell := t.cellFor(r.index, ci+1, r.cells[ci], br.Columns[ci])
 		if cell.editable {
+			if longTextType(br.Columns[ci].LogicalType) {
+				a.openCellEdit(t, cell)
+				return
+			}
 			a.beginCellEdit(t, cell)
 			return
 		}

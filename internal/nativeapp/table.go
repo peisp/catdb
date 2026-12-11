@@ -1074,6 +1074,82 @@ func (a *App) revertTableCell(t *tableState, cell *tableCell) {
 	t.pendingRev.Update(func(v int) int { return v + 1 })
 }
 
+// longTextType reports a type that needs the multi-line editor: its values
+// hold newlines the grid's one-line editor cannot type.
+func longTextType(t dbdriver.LogicalType) bool {
+	return t == dbdriver.TypeText || t == dbdriver.TypeJSON
+}
+
+// pasteTableCells fills the grid from tab-separated clipboard text, starting
+// at the chosen cell. Rows and columns stop at the loaded data and read-only
+// cells are left alone.
+func (a *App) pasteTableCells(t *tableState) {
+	a.pasteTableText(t, bridge.ClipboardText())
+}
+
+// pasteTableText is pasteTableCells with the text at hand, for tests.
+func (a *App) pasteTableText(t *tableState, text string) {
+	if t == nil || text == "" {
+		return
+	}
+	br := t.browse.Peek()
+	if br == nil {
+		return
+	}
+	startRow, startCol := -1, -1
+	if rows := t.pickedRows(); len(rows) > 0 {
+		startRow = rows[0]
+	} else if t.selected.Peek() >= 0 {
+		startRow = t.selected.Peek()
+	}
+	startCol = gridColumnIndex(t.block.Peek().Cursor)
+	if startCol < 0 {
+		startCol = gridColumnIndex(t.colPick.Peek())
+	}
+	if startRow < 0 || startCol < 0 {
+		a.toast(bridge.Tr("table.pasteNoCell"))
+		return
+	}
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	for len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	pasted := 0
+	for i, line := range lines {
+		row := startRow + i
+		if row >= len(br.Rows) {
+			break
+		}
+		if t.deleted[row] {
+			continue
+		}
+		for j, value := range strings.Split(line, "\t") {
+			ci := startCol + j
+			if ci >= len(br.Columns) {
+				break
+			}
+			meta := br.Columns[ci]
+			var v any
+			if ci < len(br.Rows[row]) {
+				v = br.Rows[row][ci]
+			}
+			c := t.cellFor(row, ci+1, v, meta)
+			if !c.editable {
+				continue
+			}
+			c.null.Set(false)
+			c.text.Set(value)
+			pasted++
+		}
+	}
+	if pasted == 0 {
+		return
+	}
+	t.editKey.Set("")
+	t.pendingRev.Update(func(v int) int { return v + 1 })
+	a.toast(tr("table.pasted", "n", strconv.Itoa(pasted)))
+}
+
 // setCellNull queues an explicit NULL for the chosen cells: the cell the
 // menu opened on, or the block it belongs to. Primary-key cells are skipped,
 // as the database would reject them.
