@@ -28,6 +28,10 @@ import (
 	"catdb/internal/nativeapp"
 	"catdb/internal/services"
 	"catdb/internal/storage"
+
+	// The catalogs make the app's languages its own; MyGo says its own
+	// menus and controls in them too.
+	_ "catdb/locales"
 	_ "catdb/plugins"
 )
 
@@ -85,12 +89,10 @@ func main() {
 	launcher.CleanupEphemeral(context.Background())
 	launcher.SetPending(launchReq)
 
-	// Seed the theme before the window exists, so the first frame is right
-	// instead of flashing the system defaults.
-	if theme, err := settings.GetTheme(context.Background()); err == nil {
-		bridge.InitTheme(theme)
-	}
-	// The stored locale wins; without one the app follows the desktop's.
+	// The stored appearance and language win; without them the app follows
+	// the desktop's. Both are seeded in WhenReady, on the main thread: MyGo's
+	// setters wait for it, and it runs before the first window.
+	storedTheme, _ := settings.GetTheme(context.Background())
 	storedLocale, _ := settings.GetLocale(context.Background())
 
 	app := nativeapp.New(nativeapp.Deps{
@@ -122,6 +124,9 @@ func main() {
 	})
 
 	mygo.App.WhenReady(func() {
+		// Seed the appearance before the first window, so it does not flash
+		// the system defaults.
+		mygo.Theme.SetSource(mygo.ThemeSource(bridge.NormalizeTheme(storedTheme)))
 		locale := storedLocale
 		if locale == "" {
 			locale = mygo.App.Locale()

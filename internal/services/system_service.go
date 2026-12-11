@@ -2,11 +2,11 @@ package services
 
 import (
 	"context"
-	"fmt"
 	"net/url"
 	"strings"
 
 	"catdb/bridge"
+	"catdb/locales"
 )
 
 // SystemService exposes a small set of OS-level helpers to the front-end:
@@ -104,9 +104,9 @@ func (s *SystemService) OpenConnectionEditor(_ context.Context, driver, connID s
 	if enc := q.Encode(); enc != "" {
 		target += "?" + enc
 	}
-	title := bridge.Tr("window.newConnection")
+	title := locales.WindowNewConnection()
 	if connID != "" {
-		title = bridge.Tr("window.editConnection")
+		title = locales.WindowEditConnection()
 	}
 	if strings.TrimSpace(driver) != "" {
 		title += " — " + driver
@@ -133,9 +133,9 @@ func (s *SystemService) OpenDatabaseEditor(_ context.Context, connID, dbName str
 	if enc := q.Encode(); enc != "" {
 		target += "?" + enc
 	}
-	title := bridge.Tr("window.newDatabase")
+	title := locales.WindowNewDatabase()
 	if dbName != "" {
-		title = bridge.Tr("window.editDatabase") + " — " + dbName
+		title = locales.WindowEditDatabase() + " — " + dbName
 	}
 	bridge.OpenChildWindow("database-editor", title, target, 600, 520)
 }
@@ -150,19 +150,19 @@ func (s *SystemService) BroadcastDatabaseSaved(_ context.Context, connID, dbName
 // OpenTransferDialog opens the Data Transfer dialog as its own native
 // child window, keyed by name "transfer-editor".
 func (s *SystemService) OpenTransferDialog(_ context.Context) {
-	bridge.OpenChildWindow("transfer-editor", bridge.Tr("window.dataTransfer"), "/#/transfer-editor", 800, 640)
+	bridge.OpenChildWindow("transfer-editor", locales.WindowDataTransfer(), "/#/transfer-editor", 800, 640)
 }
 
 // OpenStructureSyncDialog opens the Structure Synchronization dialog as its
 // own native child window, keyed by name "structure-sync".
 func (s *SystemService) OpenStructureSyncDialog(_ context.Context) {
-	bridge.OpenChildWindow("structure-sync", bridge.Tr("window.structureSync"), "/#/structure-sync", 860, 680)
+	bridge.OpenChildWindow("structure-sync", locales.WindowStructureSync(), "/#/structure-sync", 860, 680)
 }
 
 // OpenDataSyncDialog opens the Data Synchronization dialog as its own native
 // child window, keyed by name "data-sync".
 func (s *SystemService) OpenDataSyncDialog(_ context.Context) {
-	bridge.OpenChildWindow("data-sync", bridge.Tr("window.dataSync"), "/#/data-sync", 860, 680)
+	bridge.OpenChildWindow("data-sync", locales.WindowDataSync(), "/#/data-sync", 860, 680)
 }
 
 // OpenSettingsWindow opens the app settings as its own native child window,
@@ -170,16 +170,6 @@ func (s *SystemService) OpenDataSyncDialog(_ context.Context) {
 // category (e.g. "ai"); empty string means the default category.
 func (s *SystemService) OpenSettingsWindow(_ context.Context, section string) {
 	bridge.OpenSettingsWindow(section)
-}
-
-// CopyToClipboard writes text to the native system clipboard. The WebView's
-// own navigator.clipboard is permission-gated (WKWebView denies it), so the
-// front-end's copy actions call this instead (api/system.copyText).
-func (s *SystemService) CopyToClipboard(_ context.Context, text string) error {
-	if !bridge.SetClipboardText(text) {
-		return fmt.Errorf("clipboard write failed")
-	}
-	return nil
 }
 
 // OpenExternalURL opens the given URL in the user's default browser.

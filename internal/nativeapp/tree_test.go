@@ -6,9 +6,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
 	"catdb/internal/dbdriver"
 	"catdb/internal/storage"
+	"catdb/locales"
 )
 
 func TestBuildRootsGroupsByCapability(t *testing.T) {
@@ -118,7 +118,7 @@ func TestTreeFilterShowsNoMatches(t *testing.T) {
 	a.tree.filterOpen.Set(true)
 	a.tree.filter.Set("zzz")
 	tt.Frame()
-	if !tt.HasText(bridge.Tr("objectTree.noMatches")) {
+	if !tt.HasText(locales.ObjectTreeNoMatches()) {
 		t.Fatalf("missing no-matches hint: %q", tt.Texts())
 	}
 }
@@ -210,10 +210,10 @@ func TestTreeDatabaseFilterDialogApplyLabel(t *testing.T) {
 	tt := ui.NewTester(a.view, 1200, 760)
 	a.tree.dbFilterOpen.Set(true)
 	tt.Frame()
-	if !tt.HasText(bridge.Tr("common.apply")) || tt.HasText("common.apply") {
+	if !tt.HasText(locales.CommonApply()) || tt.HasText("common.apply") {
 		t.Fatalf("apply label missing: %q", tt.Texts())
 	}
-	if tt.HasText(bridge.Tr("objectTree.filterDatabasesHint")) {
+	if tt.HasText(locales.ObjectTreeFilterDatabasesHint()) {
 		t.Fatalf("filter hint should be gone: %q", tt.Texts())
 	}
 }

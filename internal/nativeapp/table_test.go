@@ -12,10 +12,10 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
 	"catdb/internal/dbdriver"
 	"catdb/internal/services"
 	"catdb/internal/storage"
+	"catdb/locales"
 )
 
 func tableApp(t *testing.T, browse services.BrowseResult) (*App, *fakeMetadata, *fakeEdit) {
@@ -113,7 +113,7 @@ func TestTableReadOnlyWithoutUniqueKey(t *testing.T) {
 	tab := a.newTableTab("1", "db", "", "t", false)
 	waitTable(t, tt, tab.table)
 
-	if !tt.HasText(bridge.Tr("table.readOnlyBanner")) {
+	if !tt.HasText(locales.TableReadOnlyBanner()) {
 		t.Fatalf("missing read-only banner: %q", tt.Texts())
 	}
 	cell := tab.table.cellFor(0, 1, "Ada", browse.Columns[0])
@@ -289,10 +289,10 @@ func TestInsertDialogOpens(t *testing.T) {
 	a, _, tt, tab := loadTable(t, editableBrowse())
 	a.beginAddRow(tab)
 	tt.Frame()
-	if !tt.HasText(bridge.Tr("table.addRowTitle")) || !tt.HasText(bridge.Tr("table.insert")) {
+	if !tt.HasText(locales.TableAddRowTitle()) || !tt.HasText(locales.TableInsert()) {
 		t.Fatalf("insert dialog missing: %q", tt.Texts())
 	}
-	if err := tt.Click(bridge.Tr("common.cancel")); err != nil {
+	if err := tt.Click(locales.CommonCancel()); err != nil {
 		t.Fatal(err)
 	}
 	if a.addRow.Peek() != nil {
@@ -632,15 +632,15 @@ func TestTableHeaderShowsTypesAndSortsWithArrows(t *testing.T) {
 		}
 		t.Fatalf("the arrow did not sort %q (%q)", label, meta.dirSeen)
 	}
-	clickArrow(tr("table.sortAscBy", "column", "name"), "ASC")
-	clickArrow(tr("table.sortDescBy", "column", "name"), "DESC")
+	clickArrow(locales.TableSortAscBy("name"), "ASC")
+	clickArrow(locales.TableSortDescBy("name"), "DESC")
 	if sorts := tab.table.sort.Peek(); len(sorts) != 1 || sorts[0].Column != "c1" || !sorts[0].Descending {
 		t.Fatalf("sort signal = %+v", sorts)
 	}
 
 	// The arrow of the order chosen again clears it, and the rows load
 	// unordered again.
-	if err := tt.Click(bridge.Tr("table.clearSort")); err != nil {
+	if err := tt.Click(locales.TableClearSort()); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(2 * time.Second)
@@ -674,7 +674,7 @@ func TestTableSortWaitsForPendingChanges(t *testing.T) {
 	tab.table.pendingRev.Update(func(v int) int { return v + 1 })
 	tt.Frame()
 
-	if err := tt.Click(tr("table.sortAscBy", "column", "name")); err != nil {
+	if err := tt.Click(locales.TableSortAscBy("name")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -702,7 +702,7 @@ func TestTableClearSortWaitsForPendingChanges(t *testing.T) {
 	tab := a.newTableTab("1", "db", "", "t", false)
 	waitTable(t, tt, tab.table)
 
-	if err := tt.Click(tr("table.sortAscBy", "column", "name")); err != nil {
+	if err := tt.Click(locales.TableSortAscBy("name")); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(2 * time.Second)
@@ -719,7 +719,7 @@ func TestTableClearSortWaitsForPendingChanges(t *testing.T) {
 	cell.text.Set("Ada Lovelace")
 	tab.table.pendingRev.Update(func(v int) int { return v + 1 })
 	tt.Frame()
-	if err := tt.Click(bridge.Tr("table.clearSort")); err != nil {
+	if err := tt.Click(locales.TableClearSort()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -805,7 +805,7 @@ func TestTableColumnAlignmentPersists(t *testing.T) {
 	if err := tt.RightClick("name"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem(bridge.Tr("table.align"), bridge.Tr("table.alignCenter")); err != nil {
+	if err := tt.ChooseMenuItem(locales.TableAlign(), locales.TableAlignCenter()); err != nil {
 		t.Fatal(err)
 	}
 	if got := tab.table.aligns.Peek()["c1"]; got != s.Center {
@@ -844,7 +844,7 @@ func TestTableColumnAlignmentPersists(t *testing.T) {
 	if err := tt.RightClick("name"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem(bridge.Tr("table.align"), bridge.Tr("table.alignDefault")); err != nil {
+	if err := tt.ChooseMenuItem(locales.TableAlign(), locales.TableAlignDefault()); err != nil {
 		t.Fatal(err)
 	}
 	if aligns := tab2.table.aligns.Peek(); len(aligns) != 0 {
@@ -907,7 +907,7 @@ func TestTableEmptyState(t *testing.T) {
 	tab := a.newTableTab("1", "db", "", "t", false)
 	waitTable(t, tt, tab.table)
 	tt.Frame()
-	if !tt.HasText(bridge.Tr("workspace.noRows")) || !tt.HasText(bridge.Tr("table.emptyHint")) {
+	if !tt.HasText(locales.WorkspaceNoRows()) || !tt.HasText(locales.TableEmptyHint()) {
 		t.Fatalf("no empty state: %q", tt.Texts())
 	}
 }
@@ -928,14 +928,14 @@ func TestTableSortAddsColumnsWithShift(t *testing.T) {
 	tab := a.newTableTab("1", "db", "", "t", false)
 	waitTable(t, tt, tab.table)
 
-	if err := tt.Click(tr("table.sortAscBy", "column", "name")); err != nil {
+	if err := tt.Click(locales.TableSortAscBy("name")); err != nil {
 		t.Fatal(err)
 	}
 	if !waitSorts(t, tt, meta, []services.BrowseSort{{Column: "name"}}) {
 		t.Fatalf("first sort = %#v", meta.sortsSeen)
 	}
 	tt.HoldModifiers(ui.Shift)
-	if err := tt.Click(tr("table.sortAscBy", "column", "id")); err != nil {
+	if err := tt.Click(locales.TableSortAscBy("id")); err != nil {
 		t.Fatal(err)
 	}
 	tt.HoldModifiers(0)
@@ -945,31 +945,31 @@ func TestTableSortAddsColumnsWithShift(t *testing.T) {
 	if sorts := tab.table.sort.Peek(); len(sorts) != 2 || sorts[1].Column != "c0" {
 		t.Fatalf("sort state = %+v", sorts)
 	}
-	if !tt.HasText(bridge.Tr("table.sortBy")) {
+	if !tt.HasText(locales.TableSortBy()) {
 		t.Fatalf("no sort chips: %q", tt.Texts())
 	}
 
 	// A chip flips its column's direction, and its cross drops the column.
-	if err := tt.Click(tr("table.sortToggle", "column", "name")); err != nil {
+	if err := tt.Click(locales.TableSortToggle("name")); err != nil {
 		t.Fatal(err)
 	}
 	if !waitSorts(t, tt, meta, []services.BrowseSort{{Column: "name", Desc: true}, {Column: "id"}}) {
 		t.Fatalf("flipped sort = %#v", meta.sortsSeen)
 	}
-	if err := tt.Click(tr("table.removeSort", "column", "id")); err != nil {
+	if err := tt.Click(locales.TableRemoveSort("id")); err != nil {
 		t.Fatal(err)
 	}
 	if !waitSorts(t, tt, meta, []services.BrowseSort{{Column: "name", Desc: true}}) {
 		t.Fatalf("removed sort = %#v", meta.sortsSeen)
 	}
 
-	if err := tt.Click(bridge.Tr("table.clearSort")); err != nil {
+	if err := tt.Click(locales.TableClearSort()); err != nil {
 		t.Fatal(err)
 	}
 	if !waitSorts(t, tt, meta, nil) {
 		t.Fatalf("cleared sort = %#v", meta.sortsSeen)
 	}
-	if tt.HasText(bridge.Tr("table.sortBy")) {
+	if tt.HasText(locales.TableSortBy()) {
 		t.Fatalf("the chips stayed: %q", tt.Texts())
 	}
 }
@@ -1006,7 +1006,7 @@ func TestTableFilterRunsSQLAndKeepsRowsOnError(t *testing.T) {
 	// The typed SQL is trimmed of its semicolon and run.
 	tab.table.where.Set("id > 1;")
 	tt.Frame()
-	if err := tt.Click(bridge.Tr("table.filterApply")); err != nil {
+	if err := tt.Click(locales.TableFilterApply()); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(2 * time.Second)
@@ -1030,7 +1030,7 @@ func TestTableFilterRunsSQLAndKeepsRowsOnError(t *testing.T) {
 	meta.browseErr = errors.New(`Unknown column 'nope' in 'where clause'`)
 	tab.table.where.Set("nope = 1")
 	tt.Frame()
-	if err := tt.Click(bridge.Tr("table.filterApply")); err != nil {
+	if err := tt.Click(locales.TableFilterApply()); err != nil {
 		t.Fatal(err)
 	}
 	deadline = time.Now().Add(2 * time.Second)
@@ -1046,7 +1046,7 @@ func TestTableFilterRunsSQLAndKeepsRowsOnError(t *testing.T) {
 	if br := tab.table.browse.Peek(); br == nil || len(br.Rows) != 2 {
 		t.Fatalf("the rows went away: %#v", br)
 	}
-	if !tt.HasText(tr("table.filterFailed", "error", tab.table.filterErr.Peek())) {
+	if !tt.HasText(locales.TableFilterFailed(tab.table.filterErr.Peek())) {
 		t.Fatalf("no inline error: %q", tt.Texts())
 	}
 	if tab.table.page.Peek() != 1 {
@@ -1055,7 +1055,7 @@ func TestTableFilterRunsSQLAndKeepsRowsOnError(t *testing.T) {
 
 	// The history menu puts a past filter back and runs it.
 	meta.browseErr = nil
-	if err := tt.Click(bridge.Tr("table.filterHistory")); err != nil {
+	if err := tt.Click(locales.TableFilterHistory()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -1091,7 +1091,7 @@ func TestTableTypedOrderByReplacesTheSort(t *testing.T) {
 	tab := a.newTableTab("1", "db", "", "t", false)
 	waitTable(t, tt, tab.table)
 
-	if err := tt.Click(tr("table.sortAscBy", "column", "id")); err != nil {
+	if err := tt.Click(locales.TableSortAscBy("id")); err != nil {
 		t.Fatal(err)
 	}
 	if !waitSorts(t, tt, meta, []services.BrowseSort{{Column: "id"}}) {
@@ -1100,7 +1100,7 @@ func TestTableTypedOrderByReplacesTheSort(t *testing.T) {
 
 	tab.table.orderBy.Set("id DESC")
 	tt.Frame()
-	if err := tt.Click(bridge.Tr("table.filterApply")); err != nil {
+	if err := tt.Click(locales.TableFilterApply()); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(2 * time.Second)
@@ -1137,12 +1137,12 @@ func TestTableFilterCompletesColumnsAndKeywords(t *testing.T) {
 	waitTable(t, tt, tab.table)
 
 	// A column name completes from the word being typed.
-	if err := tt.Click(bridge.Tr("table.filterWhere")); err != nil {
+	if err := tt.Click(locales.TableFilterWhere()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("em")
 	tt.Frame()
-	if !tt.HasText(bridge.Tr("table.suggestColumn")) {
+	if !tt.HasText(locales.TableSuggestColumn()) {
 		t.Fatalf("no column hint: %q", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEnter)
@@ -1157,7 +1157,7 @@ func TestTableFilterCompletesColumnsAndKeywords(t *testing.T) {
 	// A keyword completes too, shown as a keyword.
 	tt.Type(" = 1 a")
 	tt.Frame()
-	if !tt.HasText("AND") || !tt.HasText(bridge.Tr("table.suggestKeyword")) {
+	if !tt.HasText("AND") || !tt.HasText(locales.TableSuggestKeyword()) {
 		t.Fatalf("no keyword hint: %q", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEnter)
@@ -1167,7 +1167,7 @@ func TestTableFilterCompletesColumnsAndKeywords(t *testing.T) {
 	}
 
 	// The ORDER BY input completes its keywords.
-	if err := tt.Click(bridge.Tr("table.filterOrder")); err != nil {
+	if err := tt.Click(locales.TableFilterOrder()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("created_at d")
@@ -1182,7 +1182,7 @@ func TestTableFilterCompletesColumnsAndKeywords(t *testing.T) {
 	tab.table.orderBy.Set("")
 	tab.table.where.Set("")
 	tt.Frame()
-	if err := tt.Click(bridge.Tr("table.filterWhere")); err != nil {
+	if err := tt.Click(locales.TableFilterWhere()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("n")
@@ -1199,7 +1199,7 @@ func TestTableFilterCompletesColumnsAndKeywords(t *testing.T) {
 	tt.Frame()
 
 	// Apply runs the two fragments.
-	if err := tt.Click(bridge.Tr("table.filterApply")); err != nil {
+	if err := tt.Click(locales.TableFilterApply()); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(2 * time.Second)
@@ -1230,7 +1230,7 @@ func TestTableFilterCompletesOperatorAndPhraseKeywords(t *testing.T) {
 	tab := a.newTableTab("1", "db", "", "t", false)
 	waitTable(t, tt, tab.table)
 
-	if err := tt.Click(bridge.Tr("table.filterWhere")); err != nil {
+	if err := tt.Click(locales.TableFilterWhere()); err != nil {
 		t.Fatal(err)
 	}
 	// An operator completes from its symbol.
@@ -1248,7 +1248,7 @@ func TestTableFilterCompletesOperatorAndPhraseKeywords(t *testing.T) {
 	// A phrase completes from its first word.
 	tab.table.where.Set("")
 	tt.Frame()
-	if err := tt.Click(bridge.Tr("table.filterWhere")); err != nil {
+	if err := tt.Click(locales.TableFilterWhere()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("is")
@@ -1269,7 +1269,7 @@ func TestTableFilterCompletesOperatorAndPhraseKeywords(t *testing.T) {
 	// NOT offers the phrases it begins.
 	tab.table.where.Set("")
 	tt.Frame()
-	if err := tt.Click(bridge.Tr("table.filterWhere")); err != nil {
+	if err := tt.Click(locales.TableFilterWhere()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("not")
@@ -1283,7 +1283,7 @@ func TestTableFilterCompletesOperatorAndPhraseKeywords(t *testing.T) {
 	// A word shows with the phrase it belongs to.
 	tab.table.where.Set("")
 	tt.Frame()
-	if err := tt.Click(bridge.Tr("table.filterWhere")); err != nil {
+	if err := tt.Click(locales.TableFilterWhere()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("in")
@@ -1297,7 +1297,7 @@ func TestTableFilterCompletesOperatorAndPhraseKeywords(t *testing.T) {
 	// A complete word alone leaves no list: Enter runs the filter.
 	tab.table.where.Set("")
 	tt.Frame()
-	if err := tt.Click(bridge.Tr("table.filterWhere")); err != nil {
+	if err := tt.Click(locales.TableFilterWhere()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("and")
@@ -1391,7 +1391,7 @@ func TestTablePageJump(t *testing.T) {
 	a, tt, table := tableCopyApp(t)
 	table.total.Set(500)
 	tt.Frame()
-	if err := tt.Focus(bridge.Tr("table.pageLabel")); err != nil {
+	if err := tt.Focus(locales.TablePageLabel()); err != nil {
 		t.Fatal(err)
 	}
 	table.pageText.Set("3")
@@ -1433,7 +1433,7 @@ func TestLongTextUsesEditorDialog(t *testing.T) {
 	cell := table.cellFor(0, 3, "x", br.Columns[2])
 	a.openCellEdit(table, cell)
 	tt.Frame()
-	if !tt.HasText(bridge.Tr("table.editValue")) || !tt.HasText("note") {
+	if !tt.HasText(locales.TableEditValue()) || !tt.HasText("note") {
 		t.Fatalf("missing long-value editor: %q", tt.Texts())
 	}
 }
@@ -1482,7 +1482,7 @@ func TestTableClearFilterFields(t *testing.T) {
 	tab.table.where.Set("id = 1")
 	tab.table.orderBy.Set("id DESC")
 	tt.Frame()
-	if err := tt.Click(bridge.Tr("table.clearWhere")); err != nil {
+	if err := tt.Click(locales.TableClearWhere()); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(2 * time.Second)
@@ -1499,7 +1499,7 @@ func TestTableColumnsPanel(t *testing.T) {
 	_, tt, table := tableCopyApp(t)
 	table.columnsOpen.Set(true)
 	tt.Frame()
-	for _, want := range []string{bridge.Tr("table.columns"), "Filter columns", "id", "name", "PK"} {
+	for _, want := range []string{locales.TableColumns(), "Filter columns", "id", "name", "PK"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in column panel: %q", want, tt.Texts())
 		}
@@ -1559,7 +1559,7 @@ func TestTablesOverviewDDLPanel(t *testing.T) {
 		}
 	}
 	tt.Frame()
-	if !tt.HasText(bridge.Tr("tables.filterLabel")) {
+	if !tt.HasText(locales.TablesFilterLabel()) {
 		t.Fatalf("filter bar missing: %q", tt.Texts())
 	}
 	tab.tables.chosen.Set("users")
@@ -1609,7 +1609,7 @@ func TestTablesOverviewRowSelection(t *testing.T) {
 	if !tab.tables.picked.Has("orders") || tab.tables.chosen.Peek() != "orders" {
 		t.Fatalf("click chose picked=%v chosen=%q", tab.tables.picked.Keys(), tab.tables.chosen.Peek())
 	}
-	if !tt.HasText(bridge.Tr("structure.ddl")) {
+	if !tt.HasText(locales.StructureDdl()) {
 		t.Fatalf("toolbar actions missing: %q", tt.Texts())
 	}
 

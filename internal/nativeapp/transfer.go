@@ -11,6 +11,7 @@ import (
 
 	"catdb/bridge"
 	"catdb/internal/services"
+	"catdb/locales"
 )
 
 // exportRequest is one export: a table tab, or a query tab's SQL.
@@ -85,7 +86,7 @@ func (a *App) exportDialogs() {
 				return
 			}
 			f := exportFormats[idx]
-			path, err := bridge.SaveFileSimple(bridge.Tr("export.title"), name+"."+f.ext,
+			path, err := bridge.SaveFileSimple(locales.ExportTitle(), name+"."+f.ext,
 				[]bridge.SimpleFilter{{DisplayName: f.label, Pattern: "*." + f.ext}})
 			if err != nil || path == "" {
 				return
@@ -95,15 +96,15 @@ func (a *App) exportDialogs() {
 		}
 
 		ui.Column().Style(gap(12)).Children(func() {
-			ui.Text(bridge.Tr("export.title")).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+			ui.Text(locales.ExportTitle()).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 			ui.Text(func() string {
 				if req.sql != "" {
-					return bridge.Tr("export.queryHint")
+					return locales.ExportQueryHint()
 				}
-				return tr("export.tableHint", "name", name)
+				return locales.ExportTableHint(name)
 			}).Style(welcomeHint)
 
-			ui.Text(bridge.Tr("export.format")).Style(fieldTypeStyle)
+			ui.Text(locales.ExportFormat()).Style(fieldTypeStyle)
 			seg := ui.Segmented(format, "CSV", "Excel", "JSON", "SQL")
 			seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
 			for i := 0; i < len(exportFormats); i++ {
@@ -112,15 +113,15 @@ func (a *App) exportDialogs() {
 			}
 
 			ui.Show(func() bool { return format.Get() == 0 || format.Get() == 1 }, func() {
-				ui.Checkbox(header, bridge.Tr("export.includeHeader"))
+				ui.Checkbox(header, locales.ExportIncludeHeader())
 			}, func() {})
 			ui.Show(func() bool { return format.Get() == 3 }, func() {
-				ui.Checkbox(ddl, bridge.Tr("export.includeDDL"))
+				ui.Checkbox(ddl, locales.ExportIncludeDDL())
 			}, func() {})
 
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
-				ui.PrimaryButton(bridge.Tr("export.button")).OnClick(run)
+				ui.Button(locales.CommonCancel()).OnClick(close)
+				ui.PrimaryButton(locales.ExportButton()).OnClick(run)
 			})
 		})
 	})
@@ -143,7 +144,7 @@ func (a *App) exportDialogs() {
 				idx = 0
 			}
 			f := importFormats[idx]
-			p, err := bridge.OpenFileSimple(bridge.Tr("import.choose"),
+			p, err := bridge.OpenFileSimple(locales.ImportChoose(),
 				[]bridge.SimpleFilter{{DisplayName: f.label, Pattern: "*." + f.ext}})
 			if err == nil && p != "" {
 				path.Set(p)
@@ -179,18 +180,18 @@ func (a *App) exportDialogs() {
 		}
 
 		ui.Column().Style(gap(12)).Children(func() {
-			ui.Text(bridge.Tr("import.title")).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+			ui.Text(locales.ImportTitle()).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 			ui.Text(func() string {
 				table := tableTitle(t.db, t.schema, t.table)
 				switch format.Get() {
 				case 1:
-					return tr("import.sqlHint", "db", t.db)
+					return locales.ImportSqlHint(t.db)
 				case 2:
-					return tr("import.excelHint", "table", table)
+					return locales.ImportExcelHint(table)
 				case 3:
-					return tr("import.jsonHint", "table", table)
+					return locales.ImportJsonHint(table)
 				default:
-					return tr("import.csvHint", "table", table)
+					return locales.ImportCsvHint(table)
 				}
 			}).Style(welcomeHint)
 
@@ -203,7 +204,7 @@ func (a *App) exportDialogs() {
 				}
 				ui.Box().Style(s.Grow(1))
 				ui.Show(func() bool { return format.Get() == 0 || format.Get() == 2 }, func() {
-					ui.Checkbox(header, bridge.Tr("import.hasHeader"))
+					ui.Checkbox(header, locales.ImportHasHeader())
 				}, func() {})
 			})
 
@@ -212,14 +213,14 @@ func (a *App) exportDialogs() {
 					if p := path.Get(); p != "" {
 						return p
 					}
-					return bridge.Tr("import.noFile")
+					return locales.ImportNoFile()
 				}).Style(fs(12), s.TextColor(func() s.Color {
 					if path.Get() == "" {
 						return colorTextTertiary
 					}
 					return colorTextPrimary
 				}), s.NoWrap(true), s.MaxLines(1), s.Grow(1))
-				ui.Button(bridge.Tr("import.choose")).OnClick(pick)
+				ui.Button(locales.ImportChoose()).OnClick(pick)
 			})
 
 			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
@@ -227,8 +228,8 @@ func (a *App) exportDialogs() {
 					ui.Spinner().Style(s.Width(12), s.Height(12))
 				}, func() {})
 				ui.Box().Style(s.Grow(1))
-				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
-				ui.PrimaryButton(bridge.Tr("import.button")).Disabled(func() bool {
+				ui.Button(locales.CommonCancel()).OnClick(close)
+				ui.PrimaryButton(locales.ImportButton()).Disabled(func() bool {
 					return busy.Get() || strings.TrimSpace(path.Get()) == ""
 				}).OnClick(run)
 			})
@@ -267,10 +268,10 @@ func (a *App) runExport(req *exportRequest, format services.TransferFormat, ext,
 		}
 		a.post(func() {
 			if err != nil {
-				a.toastError(tr("export.failed", "error", err.Error()))
+				a.toastError(locales.ExportFailed(err.Error()))
 				return
 			}
-			a.toast(tr("export.done", "n", strconv.FormatInt(res.RowsTotal, 10), "path", path))
+			a.toast(locales.ExportDone(strconv.FormatInt(res.RowsTotal, 10), path))
 		})
 	}()
 }
@@ -302,12 +303,12 @@ func (a *App) runImport(tab *workspaceTab, format services.ImportFormat, path st
 		res, err := transfer.ImportFile(context.Background(), connID, opts)
 		a.post(func() {
 			if err != nil {
-				a.toastError(tr("import.failed", "error", err.Error()))
+				a.toastError(locales.ImportFailed(err.Error()))
 				done(err)
 				return
 			}
-			a.toast(fmt.Sprintf("%s / %s", tr("import.done", "n", strconv.FormatInt(res.RowsAffected, 10)),
-				tr("import.statements", "s", strconv.FormatInt(res.StatementsRun, 10))))
+			a.toast(fmt.Sprintf("%s / %s", locales.ImportDone(strconv.FormatInt(res.RowsAffected, 10)),
+				locales.ImportStatements(strconv.FormatInt(res.StatementsRun, 10))))
 			a.loadTableData(t)
 			done(nil)
 		})

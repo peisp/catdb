@@ -11,10 +11,10 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"catdb/bridge"
 	"catdb/internal/dbdriver"
 	"catdb/internal/services"
 	"catdb/internal/storage"
+	"catdb/locales"
 )
 
 func liveApp(t *testing.T) *App {
@@ -70,10 +70,10 @@ func TestQueryTabDirtyDotAndDialog(t *testing.T) {
 	a.requestCloseTab(tab)
 
 	tt := ui.NewTester(a.view, 1200, 760)
-	if !tt.HasText(bridge.Tr("workspace.closeTitle")) {
+	if !tt.HasText(locales.WorkspaceCloseTitle()) {
 		t.Fatalf("missing close dialog: %q", tt.Texts())
 	}
-	if err := tt.Click(bridge.Tr("workspace.discard")); err != nil {
+	if err := tt.Click(locales.WorkspaceDiscard()); err != nil {
 		t.Fatal(err)
 	}
 	if len(a.tabs.Peek()) != 0 {
@@ -380,7 +380,7 @@ func TestQueryNamespacePicker(t *testing.T) {
 	if tab.db != "other" || tab.schema != "" {
 		t.Fatalf("namespace = %q/%q", tab.db, tab.schema)
 	}
-	tab.nsPick.Set(bridge.Tr("workspace.defaultDb"))
+	tab.nsPick.Set(locales.WorkspaceDefaultDb())
 	a.pickNamespace(tab)
 	if tab.db != "" || tab.schema != "" {
 		t.Fatalf("default namespace = %q/%q", tab.db, tab.schema)
@@ -561,7 +561,7 @@ func TestResultGridHasNoSortArrows(t *testing.T) {
 		t.Fatalf("the header shows no type: %q", tt.Texts())
 	}
 	for _, column := range []string{"id", "name"} {
-		if _, ok := tt.Find(tr("table.sortAscBy", "column", column)); ok {
+		if _, ok := tt.Find(locales.TableSortAscBy(column)); ok {
 			t.Fatalf("%s has a sort arrow", column)
 		}
 	}
@@ -591,7 +591,7 @@ func TestResultGridColumnAlignment(t *testing.T) {
 	if err := tt.RightClick("name"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem(bridge.Tr("table.align"), bridge.Tr("table.alignEnd")); err != nil {
+	if err := tt.ChooseMenuItem(locales.TableAlign(), locales.TableAlignEnd()); err != nil {
 		t.Fatal(err)
 	}
 	if got := tab.aligns.Peek()["c1"]; got != s.End {
@@ -696,7 +696,7 @@ func TestQueryNamespaceSchemas(t *testing.T) {
 	if tab.schema != "sales" || tab.db != "db1" {
 		t.Fatalf("namespace = %q/%q", tab.db, tab.schema)
 	}
-	tab.nsSchemaPick.Set(bridge.Tr("workspace.defaultSchema"))
+	tab.nsSchemaPick.Set(locales.WorkspaceDefaultSchema())
 	a.pickNamespaceSchema(tab)
 	if tab.schema != "" {
 		t.Fatalf("default schema = %q", tab.schema)

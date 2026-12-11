@@ -14,6 +14,7 @@ import (
 	"catdb/bridge"
 	"catdb/internal/services"
 	"catdb/internal/storage"
+	"catdb/locales"
 )
 
 const (
@@ -157,21 +158,21 @@ func newDataToolState(a *App, req *dataToolRequest) *dataToolState {
 
 func (st *dataToolState) view(panel ui.Element) {
 	ui.Column().Style(gap(12)).Children(func() {
-		ui.Text(bridge.Tr("tools.title")).Style(fs(16), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+		ui.Text(locales.ToolsTitle()).Style(fs(16), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 		if len(st.conns) == 0 {
-			ui.Text(bridge.Tr("tools.noConn")).Style(welcomeHint)
+			ui.Text(locales.ToolsNoConn()).Style(welcomeHint)
 			ui.Row().Style(s.Justify(s.End)).Children(func() {
-				ui.Button(bridge.Tr("common.close")).Disabled(func() bool { return st.busy.Get() }).
+				ui.Button(locales.CommonClose()).Disabled(func() bool { return st.busy.Get() }).
 					OnClick(func() { st.app.dataTool.Set(nil) })
 				ui.Show(func() bool { return st.busy.Get() }, func() {
-					ui.Button(bridge.Tr("common.cancel")).OnClick(st.stop)
+					ui.Button(locales.CommonCancel()).OnClick(st.stop)
 				}, func() {})
 			})
 			return
 		}
 
 		mode := ui.NewSignal(st.mode)
-		seg := ui.Segmented(mode, bridge.Tr("tools.transfer"), bridge.Tr("tools.structSync"), bridge.Tr("tools.dataSync"))
+		seg := ui.Segmented(mode, locales.ToolsTransfer(), locales.ToolsStructSync(), locales.ToolsDataSync())
 		seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
 		for i := 0; i < 3; i++ {
 			seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
@@ -183,62 +184,62 @@ func (st *dataToolState) view(panel ui.Element) {
 		})
 
 		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(bridge.Tr("tools.source")).Style(toolLabel)
+			ui.Text(locales.ToolsSource()).Style(toolLabel)
 			ui.Select(st.srcName, st.names).Style(s.Width(230))
-			ui.Text(bridge.Tr("tools.database")).Style(toolLabel)
+			ui.Text(locales.ToolsDatabase()).Style(toolLabel)
 			ui.Combobox(st.srcDB, func() []string { return st.srcDBs.Get() }).
-				Placeholder(bridge.Tr("tools.database")).Style(s.Grow(1))
+				Placeholder(locales.ToolsDatabase()).Style(s.Grow(1))
 		})
 		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(bridge.Tr("tools.target")).Style(toolLabel)
+			ui.Text(locales.ToolsTarget()).Style(toolLabel)
 			ui.Select(st.tgtName, st.names).Style(s.Width(230))
-			ui.Text(bridge.Tr("tools.database")).Style(toolLabel)
+			ui.Text(locales.ToolsDatabase()).Style(toolLabel)
 			ui.Combobox(st.tgtDB, func() []string { return st.tgtDBs.Get() }).
-				Placeholder(bridge.Tr("tools.database")).Style(s.Grow(1))
+				Placeholder(locales.ToolsDatabase()).Style(s.Grow(1))
 		})
 		ui.Show(func() bool { return st.sameEndpoint() }, func() {
-			ui.Text(bridge.Tr("tools.sameSourceTarget")).Style(fs(11), s.TextColor(colorDanger), s.LineHeight(1.35))
+			ui.Text(locales.ToolsSameSourceTarget()).Style(fs(11), s.TextColor(colorDanger), s.LineHeight(1.35))
 		}, func() {})
 		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(bridge.Tr("tools.tables")).Style(toolLabel)
+			ui.Text(locales.ToolsTables()).Style(toolLabel)
 			ui.TextInput(st.tables).Placeholder(func() string {
 				if mode.Get() == toolTransfer {
-					return bridge.Tr("tools.tablesHintTransfer")
+					return locales.ToolsTablesHintTransfer()
 				}
-				return bridge.Tr("tools.tablesHint")
+				return locales.ToolsTablesHint()
 			}).Style(s.Grow(1))
-			ui.Button(bridge.Tr("tools.chooseTables")).Style(s.Height(24), fs(11)).
+			ui.Button(locales.ToolsChooseTables()).Style(s.Height(24), fs(11)).
 				OnClick(st.openTablePicker)
 		})
 
 		ui.Show(func() bool { return mode.Get() == toolTransfer }, func() {
 			ui.Row().Style(gap(14), s.Align(s.Center)).Children(func() {
-				ui.Checkbox(st.createTable, bridge.Tr("tools.createTable"))
-				ui.Checkbox(st.overwrite, bridge.Tr("tools.overwrite"))
+				ui.Checkbox(st.createTable, locales.ToolsCreateTable())
+				ui.Checkbox(st.overwrite, locales.ToolsOverwrite())
 			})
 		}, func() {})
 		ui.Show(func() bool { return mode.Get() == toolStructureSync }, func() {
-			ui.Checkbox(st.destructive, bridge.Tr("tools.includeDestructive"))
+			ui.Checkbox(st.destructive, locales.ToolsIncludeDestructive())
 		}, func() {})
 		ui.Show(func() bool { return mode.Get() == toolDataSync }, func() {
-			ui.Checkbox(st.allowDelete, bridge.Tr("tools.allowDelete"))
+			ui.Checkbox(st.allowDelete, locales.ToolsAllowDelete())
 		}, func() {})
 
 		ui.Row().Style(gap(8), s.Align(s.Center), s.Justify(s.End)).Children(func() {
 			ui.Show(func() bool { return st.busy.Get() }, func() {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
 			}, func() {})
-			ui.Button(bridge.Tr("common.close")).OnClick(func() { st.app.dataTool.Set(nil) })
+			ui.Button(locales.CommonClose()).OnClick(func() { st.app.dataTool.Set(nil) })
 			ui.Show(func() bool { return mode.Get() == toolTransfer }, func() {
-				ui.PrimaryButton(bridge.Tr("tools.start")).Disabled(func() bool {
+				ui.PrimaryButton(locales.ToolsStart()).Disabled(func() bool {
 					return st.busy.Get() || st.sameEndpoint()
 				}).OnClick(st.runTransfer)
 			}, func() {})
 			ui.Show(func() bool { return mode.Get() != toolTransfer }, func() {
-				ui.Button(bridge.Tr("tools.compare")).Disabled(func() bool {
+				ui.Button(locales.ToolsCompare()).Disabled(func() bool {
 					return st.busy.Get() || st.sameEndpoint()
 				}).OnClick(func() { st.compare(mode.Peek()) })
-				ui.PrimaryButton(bridge.Tr("tools.apply")).Disabled(func() bool {
+				ui.PrimaryButton(locales.ToolsApply()).Disabled(func() bool {
 					return st.busy.Get() || st.sameEndpoint() || !st.hasResults(mode.Peek())
 				}).OnClick(func() { st.apply(mode.Peek()) })
 			}, func() {})
@@ -253,10 +254,10 @@ func (st *dataToolState) view(panel ui.Element) {
 			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(func() string {
 					selected, total := st.checkedCount(mode.Get())
-					return tr("tools.selectedOf", "n", strconv.Itoa(selected), "total", strconv.Itoa(total))
+					return locales.ToolsSelectedOf(strconv.Itoa(selected), strconv.Itoa(total))
 				}).Style(toolLabel, s.Width(s.Auto))
 				ui.Box().Style(s.Grow(1))
-				ui.Button(bridge.Tr("objectTree.selectAll")).Style(s.Height(20), fs(10)).
+				ui.Button(locales.ObjectTreeSelectAll()).Style(s.Height(20), fs(10)).
 					OnClick(func() {
 						if mode.Get() == toolStructureSync {
 							st.selectObjects(true)
@@ -264,7 +265,7 @@ func (st *dataToolState) view(panel ui.Element) {
 							st.selectDiffs(true)
 						}
 					})
-				ui.Button(bridge.Tr("objectTree.selectNone")).Style(s.Height(20), fs(10)).
+				ui.Button(locales.ObjectTreeSelectNone()).Style(s.Height(20), fs(10)).
 					OnClick(func() {
 						if mode.Get() == toolStructureSync {
 							st.selectObjects(false)
@@ -281,9 +282,9 @@ func (st *dataToolState) view(panel ui.Element) {
 					return mode.Get() == toolTransfer && len(st.transferRows.Get()) > 0
 				}, func() {
 					ui.Table(st.transferRows, func(r transferRow) string { return r.name }, []ui.TableColumn{
-						{Title: bridge.Tr("tools.name"), ID: "name", Width: 220, MinWidth: 100},
-						{Title: bridge.Tr("tools.rows"), ID: "rows", Width: 100, Align: s.End},
-						{Title: bridge.Tr("tools.error"), ID: "error", Width: 300, MinWidth: 120},
+						{Title: locales.ToolsName(), ID: "name", Width: 220, MinWidth: 100},
+						{Title: locales.ToolsRows(), ID: "rows", Width: 100, Align: s.End},
+						{Title: locales.ToolsError(), ID: "error", Width: 300, MinWidth: 120},
 					}, func(r transferRow, col int) {
 						switch col {
 						case 0:
@@ -301,12 +302,12 @@ func (st *dataToolState) view(panel ui.Element) {
 					ui.Table(st.objects, func(o services.SchemaObjectDiff) string { return o.Kind + ":" + o.Name },
 						[]ui.TableColumn{
 							{Title: "", ID: "sel", Width: 32},
-							{Title: bridge.Tr("tools.name"), ID: "name", Width: 220, MinWidth: 100},
-							{Title: bridge.Tr("tools.kind"), ID: "kind", Width: 80},
-							{Title: bridge.Tr("tools.status"), ID: "status", Width: 80},
-							{Title: bridge.Tr("tools.destructive"), ID: "destructive", Width: 100},
-							{Title: bridge.Tr("tools.statements"), ID: "statements", Width: 80, Align: s.End},
-							{Title: bridge.Tr("tools.error"), ID: "error", Width: 220, MinWidth: 80},
+							{Title: locales.ToolsName(), ID: "name", Width: 220, MinWidth: 100},
+							{Title: locales.ToolsKind(), ID: "kind", Width: 80},
+							{Title: locales.ToolsStatus(), ID: "status", Width: 80},
+							{Title: locales.ToolsDestructive(), ID: "destructive", Width: 100},
+							{Title: locales.ToolsStatements(), ID: "statements", Width: 80, Align: s.End},
+							{Title: locales.ToolsError(), ID: "error", Width: 220, MinWidth: 80},
 						}, func(o services.SchemaObjectDiff, col int) {
 							switch col {
 							case 0:
@@ -327,7 +328,7 @@ func (st *dataToolState) view(panel ui.Element) {
 								ui.Text(o.Error).Style(gridCell, s.TextColor(colorDanger))
 							}
 						}).RowHeight(22)
-					ui.Text(bridge.Tr("tools.sqlPreview")).Style(settingsTitle)
+					ui.Text(locales.ToolsSqlPreview()).Style(settingsTitle)
 					ui.TextArea(st.preview).ReadOnly(true).Lines(4, 12).
 						Style(ddlText, s.Width(s.Fill), s.MinHeight(100), s.MaxHeight(200))
 				}, func() {})
@@ -336,12 +337,12 @@ func (st *dataToolState) view(panel ui.Element) {
 				}, func() {
 					ui.Table(st.diffs, func(d services.DataTableDiff) string { return d.Table }, []ui.TableColumn{
 						{Title: "", ID: "sel", Width: 32},
-						{Title: bridge.Tr("tools.name"), ID: "name", Width: 200, MinWidth: 100},
-						{Title: bridge.Tr("tools.inserts"), ID: "ins", Width: 70, Align: s.End},
-						{Title: bridge.Tr("tools.updates"), ID: "upd", Width: 70, Align: s.End},
-						{Title: bridge.Tr("tools.deletes"), ID: "del", Width: 70, Align: s.End},
-						{Title: bridge.Tr("tools.skipped"), ID: "skipped", Width: 130},
-						{Title: bridge.Tr("tools.error"), ID: "error", Width: 220, MinWidth: 80},
+						{Title: locales.ToolsName(), ID: "name", Width: 200, MinWidth: 100},
+						{Title: locales.ToolsInserts(), ID: "ins", Width: 70, Align: s.End},
+						{Title: locales.ToolsUpdates(), ID: "upd", Width: 70, Align: s.End},
+						{Title: locales.ToolsDeletes(), ID: "del", Width: 70, Align: s.End},
+						{Title: locales.ToolsSkipped(), ID: "skipped", Width: 130},
+						{Title: locales.ToolsError(), ID: "error", Width: 220, MinWidth: 80},
 					}, func(d services.DataTableDiff, col int) {
 						switch col {
 						case 0:
@@ -404,7 +405,7 @@ func (st *dataToolState) openTablePicker() {
 func (st *dataToolState) loadTableChoices() {
 	connID, db := st.connID(st.srcName.Peek()), strings.TrimSpace(st.srcDB.Peek())
 	if connID == "" || db == "" || st.app.deps.Metadata == nil {
-		st.tableErr.Set(bridge.Tr("tools.needDB"))
+		st.tableErr.Set(locales.ToolsNeedDB())
 		return
 	}
 	chosen := map[string]bool{}
@@ -438,13 +439,13 @@ func (st *dataToolState) tableDialog() {
 	ui.DialogFor(st.tablePick, func(_ bool, panel ui.Element) {
 		panel.Style(s.Width(440))
 		ui.Column().Style(gap(10)).Children(func() {
-			ui.Text(bridge.Tr("tools.tablePicker")).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
-			ui.TextInput(st.tableSearch).Placeholder(bridge.Tr("tools.searchTables")).
-				Label(bridge.Tr("tools.searchTables")).Style(s.Width(s.Fill), s.Height(26))
+			ui.Text(locales.ToolsTablePicker()).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+			ui.TextInput(st.tableSearch).Placeholder(locales.ToolsSearchTables()).
+				Label(locales.ToolsSearchTables()).Style(s.Width(s.Fill), s.Height(26))
 			ui.Show(func() bool { return st.tableLoading.Get() }, func() {
 				ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 					ui.Spinner().Style(s.Width(12), s.Height(12))
-					ui.Text(bridge.Tr("objectTree.loading")).Style(welcomeHint)
+					ui.Text(locales.ObjectTreeLoading()).Style(welcomeHint)
 				})
 			}, func() {})
 			ui.Show(func() bool { return st.tableErr.Get() != "" }, func() {
@@ -468,16 +469,16 @@ func (st *dataToolState) tableDialog() {
 			ui.Show(func() bool {
 				return !st.tableLoading.Get() && st.tableErr.Get() == "" && len(st.tableOpts.Get()) == 0
 			}, func() {
-				ui.Text(bridge.Tr("tools.noTables")).Style(welcomeHint)
+				ui.Text(locales.ToolsNoTables()).Style(welcomeHint)
 			}, func() {})
 			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
-				ui.Button(bridge.Tr("objectTree.selectAll")).Style(s.Height(20), fs(10)).
+				ui.Button(locales.ObjectTreeSelectAll()).Style(s.Height(20), fs(10)).
 					OnClick(func() { st.checkAllTables(true) })
-				ui.Button(bridge.Tr("objectTree.selectNone")).Style(s.Height(20), fs(10)).
+				ui.Button(locales.ObjectTreeSelectNone()).Style(s.Height(20), fs(10)).
 					OnClick(func() { st.checkAllTables(false) })
 				ui.Box().Style(s.Grow(1))
-				ui.Button(bridge.Tr("common.cancel")).OnClick(func() { st.tablePick.Set(false) })
-				ui.PrimaryButton(bridge.Tr("common.apply")).OnClick(st.applyTableChoices)
+				ui.Button(locales.CommonCancel()).OnClick(func() { st.tablePick.Set(false) })
+				ui.PrimaryButton(locales.CommonApply()).OnClick(st.applyTableChoices)
 			})
 		})
 	})
@@ -562,16 +563,16 @@ func (st *dataToolState) runTransfer() {
 	src, tgt := st.connID(st.srcName.Peek()), st.connID(st.tgtName.Peek())
 	srcDB, tgtDB := strings.TrimSpace(st.srcDB.Peek()), strings.TrimSpace(st.tgtDB.Peek())
 	if src == "" || tgt == "" {
-		st.status.Set(bridge.Tr("tools.noConn"))
+		st.status.Set(locales.ToolsNoConn())
 		return
 	}
 	if srcDB == "" || tgtDB == "" {
-		st.status.Set(bridge.Tr("tools.needDB"))
+		st.status.Set(locales.ToolsNeedDB())
 		return
 	}
 	tables := st.tableNames(st.req.table)
 	if len(tables) == 0 {
-		st.status.Set(bridge.Tr("tools.needTables"))
+		st.status.Set(locales.ToolsNeedTables())
 		return
 	}
 	mode := "append"
@@ -592,11 +593,11 @@ func (st *dataToolState) runTransfer() {
 			st.busy.Set(false)
 			st.cancel = nil
 			if canceled {
-				st.status.Set(bridge.Tr("tools.canceled"))
+				st.status.Set(locales.ToolsCanceled())
 				return
 			}
 			if err != nil {
-				st.status.Set(tr("tools.transferFailed", "error", err.Error()))
+				st.status.Set(locales.ToolsTransferFailed(err.Error()))
 				st.app.toastError(st.status.Peek())
 				return
 			}
@@ -611,7 +612,7 @@ func (st *dataToolState) runTransfer() {
 			}
 			sort.Slice(rows, func(i, j int) bool { return rows[i].name < rows[j].name })
 			st.transferRows.Set(rows)
-			st.status.Set(tr("tools.transferDone", "n", strconv.FormatInt(total, 10)))
+			st.status.Set(locales.ToolsTransferDone(strconv.FormatInt(total, 10)))
 			st.app.toast(st.status.Peek())
 		})
 	}()
@@ -624,11 +625,11 @@ func (st *dataToolState) compare(mode int) {
 	src, tgt := st.connID(st.srcName.Peek()), st.connID(st.tgtName.Peek())
 	srcDB, tgtDB := strings.TrimSpace(st.srcDB.Peek()), strings.TrimSpace(st.tgtDB.Peek())
 	if src == "" || tgt == "" {
-		st.status.Set(bridge.Tr("tools.noConn"))
+		st.status.Set(locales.ToolsNoConn())
 		return
 	}
 	if srcDB == "" || tgtDB == "" {
-		st.status.Set(bridge.Tr("tools.needDB"))
+		st.status.Set(locales.ToolsNeedDB())
 		return
 	}
 	tables := st.tableNames("")
@@ -646,17 +647,17 @@ func (st *dataToolState) compare(mode int) {
 				st.busy.Set(false)
 				st.cancel = nil
 				if canceled {
-					st.status.Set(bridge.Tr("tools.canceled"))
+					st.status.Set(locales.ToolsCanceled())
 					return
 				}
 				if err != nil {
-					st.status.Set(tr("tools.compareFailed", "error", err.Error()))
+					st.status.Set(locales.ToolsCompareFailed(err.Error()))
 					st.app.toastError(st.status.Peek())
 					return
 				}
 				st.setObjects(res.Objects)
 				st.preview.Set(st.structurePreview(res.Objects))
-				st.status.Set(tr("tools.compared", "n", strconv.Itoa(len(res.Objects))))
+				st.status.Set(locales.ToolsCompared(strconv.Itoa(len(res.Objects))))
 			})
 		}()
 		return
@@ -672,16 +673,16 @@ func (st *dataToolState) compare(mode int) {
 			st.busy.Set(false)
 			st.cancel = nil
 			if canceled {
-				st.status.Set(bridge.Tr("tools.canceled"))
+				st.status.Set(locales.ToolsCanceled())
 				return
 			}
 			if err != nil {
-				st.status.Set(tr("tools.compareFailed", "error", err.Error()))
+				st.status.Set(locales.ToolsCompareFailed(err.Error()))
 				st.app.toastError(st.status.Peek())
 				return
 			}
 			st.setDiffs(res.Tables)
-			st.status.Set(tr("tools.compared", "n", strconv.Itoa(len(res.Tables))))
+			st.status.Set(locales.ToolsCompared(strconv.Itoa(len(res.Tables))))
 		})
 	}()
 }
@@ -704,7 +705,7 @@ func (st *dataToolState) apply(mode int) {
 	tgt := st.connID(st.tgtName.Peek())
 	tgtDB := strings.TrimSpace(st.tgtDB.Peek())
 	if tgt == "" || tgtDB == "" {
-		st.status.Set(bridge.Tr("tools.needDB"))
+		st.status.Set(locales.ToolsNeedDB())
 		return
 	}
 	if mode == toolStructureSync {
@@ -719,7 +720,7 @@ func (st *dataToolState) apply(mode int) {
 			statements = append(statements, o.Statements...)
 		}
 		if len(statements) == 0 {
-			st.status.Set(bridge.Tr("tools.nothing"))
+			st.status.Set(locales.ToolsNothing())
 			return
 		}
 		req := services.SchemaSyncExecRequest{TargetConnID: tgt, TargetDB: tgtDB, Statements: statements}
@@ -732,15 +733,15 @@ func (st *dataToolState) apply(mode int) {
 				st.busy.Set(false)
 				st.cancel = nil
 				if canceled {
-					st.status.Set(bridge.Tr("tools.canceled"))
+					st.status.Set(locales.ToolsCanceled())
 					return
 				}
 				if err != nil {
-					st.status.Set(tr("tools.schemaFailed", "error", err.Error()))
+					st.status.Set(locales.ToolsSchemaFailed(err.Error()))
 					st.app.toastError(st.status.Peek())
 					return
 				}
-				st.status.Set(tr("tools.schemaDone", "n", strconv.Itoa(res.Executed), "failed", strconv.Itoa(res.Failed)))
+				st.status.Set(locales.ToolsSchemaDone(strconv.Itoa(res.Executed), strconv.Itoa(res.Failed)))
 				st.app.toast(st.status.Peek())
 			})
 		}()
@@ -758,7 +759,7 @@ func (st *dataToolState) apply(mode int) {
 		tables = append(tables, d.Table)
 	}
 	if len(tables) == 0 {
-		st.status.Set(bridge.Tr("tools.nothing"))
+		st.status.Set(locales.ToolsNothing())
 		return
 	}
 	src := st.connID(st.srcName.Peek())
@@ -777,11 +778,11 @@ func (st *dataToolState) apply(mode int) {
 			st.busy.Set(false)
 			st.cancel = nil
 			if canceled {
-				st.status.Set(bridge.Tr("tools.canceled"))
+				st.status.Set(locales.ToolsCanceled())
 				return
 			}
 			if err != nil {
-				st.status.Set(tr("tools.dataFailed", "error", err.Error()))
+				st.status.Set(locales.ToolsDataFailed(err.Error()))
 				st.app.toastError(st.status.Peek())
 				return
 			}
@@ -791,8 +792,7 @@ func (st *dataToolState) apply(mode int) {
 				upd += d.Updates
 				del += d.Deletes
 			}
-			st.status.Set(tr("tools.dataDone", "i", strconv.FormatInt(ins, 10),
-				"u", strconv.FormatInt(upd, 10), "d", strconv.FormatInt(del, 10)))
+			st.status.Set(locales.ToolsDataDone(strconv.FormatInt(ins, 10), strconv.FormatInt(upd, 10), strconv.FormatInt(del, 10)))
 			st.app.toast(st.status.Peek())
 		})
 	}()
@@ -824,21 +824,20 @@ func (st *dataToolState) subscribe() {
 		}))
 	}
 	on("transfer:progress", func(m map[string]any) {
-		st.status.Set(tr("tools.transferProgress", "n", fmt.Sprint(int64Of(m["rows"]))))
+		st.status.Set(locales.ToolsTransferProgress(fmt.Sprint(int64Of(m["rows"]))))
 	})
 	on("sync:schema-progress", func(m map[string]any) {
 		if strOf(m["phase"]) == "object-start" {
-			st.status.Set(tr("tools.compareObject", "name", strOf(m["name"])))
+			st.status.Set(locales.ToolsCompareObject(strOf(m["name"])))
 		}
 	})
 	on("sync:progress", func(m map[string]any) {
-		st.status.Set(tr("tools.syncProgress", "i", fmt.Sprint(int64Of(m["index"])+1),
-			"total", fmt.Sprint(int64Of(m["total"]))))
+		st.status.Set(locales.ToolsSyncProgress(fmt.Sprint(int64Of(m["index"])+1), fmt.Sprint(int64Of(m["total"]))))
 	})
 	on("sync:data-progress", func(m map[string]any) {
 		switch strOf(m["phase"]) {
 		case "table-start", "progress":
-			st.status.Set(tr("tools.dataProgress", "table", strOf(m["table"])))
+			st.status.Set(locales.ToolsDataProgress(strOf(m["table"])))
 		}
 	})
 }
@@ -858,7 +857,7 @@ func (st *dataToolState) stop() {
 		st.cancel()
 		st.cancel = nil
 	}
-	st.status.Set(bridge.Tr("tools.canceled"))
+	st.status.Set(locales.ToolsCanceled())
 }
 
 // begin starts an operation's context and marks the dialog busy.
@@ -866,7 +865,7 @@ func (st *dataToolState) begin() context.Context {
 	ctx, cancel := context.WithCancel(context.Background())
 	st.cancel = cancel
 	st.busy.Set(true)
-	st.status.Set(bridge.Tr("tools.running"))
+	st.status.Set(locales.ToolsRunning())
 	return ctx
 }
 
@@ -876,7 +875,7 @@ func (st *dataToolState) end(ctx context.Context, err error, setStatus func()) {
 	st.busy.Set(false)
 	st.cancel = nil
 	if canceled {
-		st.status.Set(bridge.Tr("tools.canceled"))
+		st.status.Set(locales.ToolsCanceled())
 		return
 	}
 	_ = err

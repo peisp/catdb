@@ -6,8 +6,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
 	"catdb/internal/services"
+	"catdb/locales"
 )
 
 func createTableApp(t *testing.T) (*App, *fakeMetadata, *fakeQuery, *ui.Tester) {
@@ -22,8 +22,8 @@ func TestCreateTableUI(t *testing.T) {
 	a, _, _, tt := createTableApp(t)
 	tab := a.newCreateTableTab("1", "db", "")
 	tt.Frame()
-	for _, want := range []string{bridge.Tr("structure.newTable"), bridge.Tr("structure.tableName"),
-		bridge.Tr("structure.createTable"), bridge.Tr("structure.addColumn"), bridge.Tr("structure.options")} {
+	for _, want := range []string{locales.StructureNewTable(), locales.StructureTableName(),
+		locales.StructureCreateTable(), locales.StructureAddColumn(), locales.StructureOptions()} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in create table tab: %q", want, tt.Texts())
 		}

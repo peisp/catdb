@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/bridge"
+	"catdb/locales"
 )
 
 var (
@@ -112,9 +113,9 @@ func (a *App) view() {
 func (a *App) sidebarToggle(bar ui.Reader[ui.TitleBar]) {
 	label := func() string {
 		if a.collapsed.Get() {
-			return bridge.Tr("sidebar.expand")
+			return locales.SidebarExpand()
 		}
-		return bridge.Tr("sidebar.collapse")
+		return locales.SidebarCollapse()
 	}
 	ui.Box().Style(s.Dynamic(func() s.Attr {
 		return s.Of(
@@ -154,9 +155,9 @@ func (a *App) sidebar(vibrant ui.Reader[bool], active ui.Reader[bool]) {
 		ui.Box().Style(s.Height(36), s.NoShrink(true)).DragWindow()
 
 		ui.Row().Style(sidebarHeader).DragWindow().Children(func() {
-			ui.Text(bridge.Tr("sidebar.title")).Style(sidebarTitle)
+			ui.Text(locales.SidebarTitle()).Style(sidebarTitle)
 			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
-				Label(bridge.Tr("sidebar.refresh")).Tooltip(bridge.Tr("sidebar.refresh")).
+				Label(locales.SidebarRefresh()).Tooltip(locales.SidebarRefresh()).
 				Disabled(func() bool { return a.m.loading.Get() }).
 				OnClick(a.refresh).Children(func() { ui.Icon(icons.refresh).Style(s.Width(14), s.Height(14)) })
 		})
@@ -178,7 +179,7 @@ func (a *App) sidebar(vibrant ui.Reader[bool], active ui.Reader[bool]) {
 		ui.Show(func() bool { return a.m.connecting.Get() }, func() {
 			ui.Row().Style(pad(4, 10), gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
-				ui.Text(bridge.Tr("detail.connecting")).Style(viewStatus)
+				ui.Text(locales.DetailConnecting()).Style(viewStatus)
 			})
 		}, func() {})
 
@@ -186,17 +187,17 @@ func (a *App) sidebar(vibrant ui.Reader[bool], active ui.Reader[bool]) {
 			ui.Column().Style(pad(8, 10), gap(6), s.NoShrink(true),
 				s.BorderWidth(1, 0, 0, 0), s.BorderColor(colorSeparator)).Children(func() {
 				ui.Text(func() string {
-					return tr("detail.failed", "error", a.m.connErr.Get())
+					return locales.DetailFailed(a.m.connErr.Get())
 				}).Style(fs(11), s.TextColor(colorDanger), s.LineHeight(1.35)).Selectable()
 				ui.Row().Style(gap(6)).Children(func() {
-					label := bridge.Tr("detail.connect")
+					label := locales.DetailConnect()
 					action := a.connectSelected
 					if conn, ok := a.m.selected(); ok && a.m.live.PeekHas(conn.ID) {
-						label = bridge.Tr("detail.disconnect")
+						label = locales.DetailDisconnect()
 						action = a.disconnectSelected
 					}
 					ui.Button(label).Style(s.Height(22), fs(11)).OnClick(action)
-					ui.Button(bridge.Tr("common.close")).Style(s.Height(22), fs(11)).OnClick(func() {
+					ui.Button(locales.CommonClose()).Style(s.Height(22), fs(11)).OnClick(func() {
 						a.m.connErr.Set("")
 					})
 				})
@@ -206,9 +207,9 @@ func (a *App) sidebar(vibrant ui.Reader[bool], active ui.Reader[bool]) {
 		ui.Show(func() bool { return a.m.loadErr.Get() != "" }, func() {
 			ui.Column().Style(pad(8, 10), gap(6)).Children(func() {
 				ui.Text(func() string {
-					return tr("sidebar.loadFailed", "error", a.m.loadErr.Get())
+					return locales.SidebarLoadFailed(a.m.loadErr.Get())
 				}).Style(fs(11), s.TextColor(colorDanger), s.LineHeight(1.35))
-				ui.Button(bridge.Tr("sidebar.retry")).Style(s.Height(22), fs(11)).OnClick(a.refresh)
+				ui.Button(locales.SidebarRetry()).Style(s.Height(22), fs(11)).OnClick(a.refresh)
 			})
 		}, func() {})
 	})
@@ -254,7 +255,7 @@ func (a *App) groupRow(r sidebarRow) {
 		}).Children(func() {
 		ui.Text(r.label).Style(groupLabelStyle)
 		if r.count == 0 {
-			ui.Text(bridge.Tr("sidebar.empty")).Style(groupEmpty)
+			ui.Text(locales.SidebarEmpty()).Style(groupEmpty)
 		}
 	})
 }
@@ -364,19 +365,19 @@ func (a *App) toolbar(bar ui.Reader[ui.TitleBar]) {
 		// On Windows the window controls live in this band at the right edge.
 		return s.Of(toolbar, s.PaddingLeft(left), s.PaddingRight(bar.Get().Right+8))
 	})).DragWindow().Children(func() {
-		a.toolbarButton(icons.unplug, bridge.Tr("toolbar.newConnection"), func() {
+		a.toolbarButton(icons.unplug, locales.ToolbarNewConnection(), func() {
 			a.openConnectionEditor("", "")
 		})
-		a.toolbarButton(icons.transfer, bridge.Tr("toolbar.dataTransfer"), func() { a.openDataTool(toolTransfer) })
-		a.toolbarButton(icons.structureSync, bridge.Tr("toolbar.structureSync"), func() { a.openDataTool(toolStructureSync) })
-		a.toolbarButton(icons.dataSync, bridge.Tr("toolbar.dataSync"), func() { a.openDataTool(toolDataSync) })
-		a.toolbarButton(icons.newQuery, bridge.Tr("toolbar.newQuery"), a.newQueryForSelected).Disabled(func() bool {
+		a.toolbarButton(icons.transfer, locales.ToolbarDataTransfer(), func() { a.openDataTool(toolTransfer) })
+		a.toolbarButton(icons.structureSync, locales.ToolbarStructureSync(), func() { a.openDataTool(toolStructureSync) })
+		a.toolbarButton(icons.dataSync, locales.ToolbarDataSync(), func() { a.openDataTool(toolDataSync) })
+		a.toolbarButton(icons.newQuery, locales.ToolbarNewQuery(), a.newQueryForSelected).Disabled(func() bool {
 			_, ok := a.m.selected()
 			return !ok
 		})
 		ui.Box().Style(toolbarSpace)
-		a.toolbarIconButton(icons.agent, bridge.Tr("toolbar.agent"), a.toggleAgent)
-		a.toolbarIconButton(icons.settings, bridge.Tr("toolbar.settings"), a.openSettings)
+		a.toolbarIconButton(icons.agent, locales.ToolbarAgent(), a.toggleAgent)
+		a.toolbarIconButton(icons.settings, locales.ToolbarSettings(), a.openSettings)
 	})
 }
 
@@ -402,11 +403,11 @@ func (a *App) welcome() {
 		ui.Text("catdb").Style(detailTitle)
 		ui.Text(func() string {
 			if hasConnections() {
-				return bridge.Tr("welcome.hintHasConnections")
+				return locales.WelcomeHintHasConnections()
 			}
-			return bridge.Tr("welcome.hintEmpty")
+			return locales.WelcomeHintEmpty()
 		}).Style(welcomeHint)
-		ui.PrimaryButton(bridge.Tr("welcome.newConnection")).OnClick(func() {
+		ui.PrimaryButton(locales.WelcomeNewConnection()).OnClick(func() {
 			a.openConnectionEditor("", "")
 		})
 	})
@@ -418,15 +419,15 @@ func (a *App) statusBar() {
 			if conn, ok := a.m.selected(); ok {
 				return conn.Name
 			}
-			return bridge.Tr("status.noConnection")
+			return locales.StatusNoConnection()
 		}).Style(statusMono)
 		ui.Box().Style(statusSep)
 		ui.Text(func() string {
 			if conn, ok := a.m.selected(); ok && a.m.live.Has(conn.ID) {
-				return bridge.Tr("status.connected")
+				return locales.StatusConnected()
 			}
 			if _, ok := a.m.selected(); ok {
-				return bridge.Tr("status.disconnected")
+				return locales.StatusDisconnected()
 			}
 			return "—"
 		}).Style(statusText)
@@ -460,7 +461,7 @@ func (a *App) statusBar() {
 		a.themeButton()
 		ui.Box().Style(statusSep)
 		ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
-			Label(bridge.Tr("status.viewRepo")).Tooltip(bridge.Tr("status.viewRepo")).
+			Label(locales.StatusViewRepo()).Tooltip(locales.StatusViewRepo()).
 			OnClick(func() {
 				if err := bridge.OpenURL(repoURL); err != nil {
 					bridge.Logf("nativeapp: open repository: %v", err)
@@ -469,11 +470,11 @@ func (a *App) statusBar() {
 		ui.Box().Style(statusSep)
 		ui.Box().Role(ui.RoleButton).Focusable().
 			Style(statusMono, s.Radius(4), pad(0, 6), s.Hover(s.Background(colorHoverFill))).
-			Label(bridge.Tr("status.checkUpdates")).Tooltip(func() string {
+			Label(locales.StatusCheckUpdates()).Tooltip(func() string {
 			if v := a.updateVersion.Get(); v != "" {
-				return tr("status.updateAvailable", "version", v)
+				return locales.StatusUpdateAvailable(v)
 			}
-			return bridge.Tr("status.checkUpdates")
+			return locales.StatusCheckUpdates()
 		}).OnClick(a.checkUpdates).Children(func() {
 			ui.Show(func() bool { return a.updateVersion.Get() != "" }, func() {
 				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(colorAccent))
@@ -496,15 +497,15 @@ func (a *App) themeButton() {
 	label := func() string {
 		switch a.themePref.Get() {
 		case bridge.ThemeLight:
-			return bridge.Tr("status.themeLight")
+			return locales.StatusThemeLight()
 		case bridge.ThemeDark:
-			return bridge.Tr("status.themeDark")
+			return locales.StatusThemeDark()
 		default:
-			mode := bridge.Tr("status.themeLight")
+			mode := locales.StatusThemeLight()
 			if a.ctx != nil && a.ctx.Theme().Dark {
-				mode = bridge.Tr("status.themeDark")
+				mode = locales.StatusThemeDark()
 			}
-			return tr("status.themeSystemWith", "mode", mode)
+			return locales.StatusThemeSystemWith(mode)
 		}
 	}
 	ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).

@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"catdb/locales"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -86,7 +87,7 @@ func Question(title, message string) bool {
 		Type:          mygo.MessageQuestion,
 		Title:         title,
 		Message:       message,
-		Buttons:       []string{Tr("common.no"), Tr("common.yes")},
+		Buttons:       []string{locales.CommonNo(), locales.CommonYes()},
 		DefaultButton: 1,
 		CancelButton:  0,
 	})

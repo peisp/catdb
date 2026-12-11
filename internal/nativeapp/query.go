@@ -13,11 +13,11 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"catdb/bridge"
 	"catdb/internal/dbdriver"
 	"catdb/internal/services"
 	"catdb/internal/sqlformat"
 	"catdb/internal/storage"
+	"catdb/locales"
 )
 
 // The query workspace: one editor, one result set and one service handle per
@@ -139,7 +139,7 @@ func (a *App) newQueryTab(connID, sql, title, db, schema, savedID, savedName str
 	buf.MarkSaved()
 	st := &editor.State{
 		Buffer:      buf,
-		Placeholder: bridge.Tr("workspace.sqlPlaceholder"),
+		Placeholder: locales.WorkspaceSqlPlaceholder(),
 		// The editor's defaults make Cmd+Enter a newline; yield both run
 		// shortcuts to the window.
 		Bindings: []editor.Binding{
@@ -148,7 +148,7 @@ func (a *App) newQueryTab(connID, sql, title, db, schema, savedID, savedName str
 		},
 	}
 	if title == "" {
-		title = tr("workspace.queryN", "n", strconv.Itoa(len(a.tabsForConn(connID))+1))
+		title = locales.WorkspaceQueryN(strconv.Itoa(len(a.tabsForConn(connID)) + 1))
 	}
 	tab := &workspaceTab{
 		kind:           tabQuery,
@@ -197,11 +197,11 @@ func (a *App) newQueryTab(connID, sql, title, db, schema, savedID, savedName str
 	}
 	tab.nsPick = ui.NewSignal(tab.db)
 	if tab.db == "" {
-		tab.nsPick.Set(bridge.Tr("workspace.defaultDb"))
+		tab.nsPick.Set(locales.WorkspaceDefaultDb())
 	}
 	tab.nsOptions = ui.NewSignalFunc[[]string](nil, func(a, b []string) bool { return reflect.DeepEqual(a, b) })
 	tab.nsSchemas = ui.NewSignalFunc[[]string](nil, func(a, b []string) bool { return reflect.DeepEqual(a, b) })
-	tab.nsSchemaPick = ui.NewSignal(bridge.Tr("workspace.defaultSchema"))
+	tab.nsSchemaPick = ui.NewSignal(locales.WorkspaceDefaultSchema())
 	a.installCompletion(tab)
 	a.loadNamespaceOptions(tab)
 	a.loadNamespaceSchemas(tab)
@@ -317,7 +317,7 @@ func (a *App) newQueryForSelected() {
 func (a *App) openLaunchFile(path string) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		a.toastError(tr("launch.fileFailed", "name", filepath.Base(path), "error", err.Error()))
+		a.toastError(locales.LaunchFileFailed(filepath.Base(path), err.Error()))
 		return
 	}
 	connID := ""
@@ -366,14 +366,14 @@ func (a *App) runQuery(t *workspaceTab, selectionOnly bool) {
 	}
 	if strings.TrimSpace(sql) == "" {
 		t.status.Set(int(queryError))
-		t.message.Set(bridge.Tr("workspace.sqlEmpty"))
+		t.message.Set(locales.WorkspaceSqlEmpty())
 		return
 	}
 	a.stopQuery(t)
 	t.lastSQL.Set(sql)
 
 	t.status.Set(int(queryRunning))
-	t.message.Set(bridge.Tr("workspace.running"))
+	t.message.Set(locales.WorkspaceRunning())
 	t.elapsed.Set(0)
 	t.affected.Set(0)
 	t.isResult.Set(true)
@@ -419,7 +419,7 @@ func (a *App) runQuery(t *workspaceTab, selectionOnly bool) {
 			t.cancel = nil
 			if canceled {
 				t.status.Set(int(queryCanceled))
-				t.message.Set(bridge.Tr("workspace.canceled"))
+				t.message.Set(locales.WorkspaceCanceled())
 				return
 			}
 			if err != nil {
@@ -445,13 +445,13 @@ func (a *App) explainQuery(t *workspaceTab) {
 	}
 	if strings.TrimSpace(sql) == "" {
 		t.status.Set(int(queryError))
-		t.message.Set(bridge.Tr("workspace.sqlEmpty"))
+		t.message.Set(locales.WorkspaceSqlEmpty())
 		return
 	}
 	a.stopQuery(t)
 	t.lastSQL.Set(sql)
 	t.status.Set(int(queryRunning))
-	t.message.Set(bridge.Tr("workspace.explaining"))
+	t.message.Set(locales.WorkspaceExplaining())
 	t.elapsed.Set(0)
 	t.affected.Set(0)
 	t.isResult.Set(true)
@@ -497,7 +497,7 @@ func (a *App) explainQuery(t *workspaceTab) {
 			t.cancel = nil
 			if canceled {
 				t.status.Set(int(queryCanceled))
-				t.message.Set(bridge.Tr("workspace.canceled"))
+				t.message.Set(locales.WorkspaceCanceled())
 				return
 			}
 			if err != nil {
@@ -519,7 +519,7 @@ func (a *App) formatQuery(t *workspaceTab) {
 	}
 	sql := t.buffer.String()
 	if strings.TrimSpace(sql) == "" {
-		a.toast(bridge.Tr("workspace.sqlEmpty"))
+		a.toast(locales.WorkspaceSqlEmpty())
 		return
 	}
 	out := sqlformat.Format(sql)
@@ -543,12 +543,12 @@ func (a *App) beginTransaction(t *workspaceTab) {
 		a.post(func() {
 			t.txBusy.Set(false)
 			if err != nil {
-				a.toastError(tr("workspace.txFailed", "error", err.Error()))
+				a.toastError(locales.WorkspaceTxFailed(err.Error()))
 				return
 			}
 			t.txnID = id
 			t.txOn.Set(true)
-			a.toast(bridge.Tr("workspace.txStarted"))
+			a.toast(locales.WorkspaceTxStarted())
 		})
 	}()
 }
@@ -565,12 +565,12 @@ func (a *App) commitTransaction(t *workspaceTab) {
 		a.post(func() {
 			t.txBusy.Set(false)
 			if err != nil {
-				a.toastError(tr("workspace.txFailed", "error", err.Error()))
+				a.toastError(locales.WorkspaceTxFailed(err.Error()))
 				return
 			}
 			t.txnID = ""
 			t.txOn.Set(false)
-			a.toast(bridge.Tr("workspace.committed"))
+			a.toast(locales.WorkspaceCommitted())
 		})
 	}()
 }
@@ -587,12 +587,12 @@ func (a *App) rollbackTransaction(t *workspaceTab) {
 		a.post(func() {
 			t.txBusy.Set(false)
 			if err != nil {
-				a.toastError(tr("workspace.txFailed", "error", err.Error()))
+				a.toastError(locales.WorkspaceTxFailed(err.Error()))
 				return
 			}
 			t.txnID = ""
 			t.txOn.Set(false)
-			a.toast(bridge.Tr("workspace.rolledBack"))
+			a.toast(locales.WorkspaceRolledBack())
 		})
 	}()
 }
@@ -683,10 +683,10 @@ func (a *App) fetchMore(t *workspaceTab) {
 // user-facing copy, keeping SQL errors as the driver reported them.
 func queryErrorText(msg string) string {
 	if rest, ok := strings.CutPrefix(msg, "timeout: "); ok {
-		return tr("workspace.timedOut", "error", rest)
+		return locales.WorkspaceTimedOut(rest)
 	}
 	if _, ok := strings.CutPrefix(msg, "canceled: "); ok {
-		return bridge.Tr("workspace.canceled")
+		return locales.WorkspaceCanceled()
 	}
 	return msg
 }
@@ -920,7 +920,7 @@ func (a *App) saveQueryAs(t *workspaceTab, name string) bool {
 	saved, err := a.deps.SavedQueries.Save(context.Background(), draft)
 	if err != nil {
 		a.saveThenClose = nil
-		a.toastError(tr("workspace.saveFailed", "error", err.Error()))
+		a.toastError(locales.WorkspaceSaveFailed(err.Error()))
 		return false
 	}
 	t.savedID = saved.ID
@@ -930,7 +930,7 @@ func (a *App) saveQueryAs(t *workspaceTab, name string) bool {
 	t.dirtyRev.Update(func(v int) int { return v + 1 })
 	a.tabs.Set(append([]*workspaceTab(nil), a.tabs.Peek()...))
 	a.saveSQL.Set(nil)
-	a.toast(bridge.Tr("common.saved"))
+	a.toast(locales.CommonSaved())
 	a.reloadQueriesTree(t.connID, t.db, t.schema)
 	if a.saveThenClose == t {
 		a.saveThenClose = nil
@@ -1001,7 +1001,7 @@ func (a *App) renameSavedQuery(n *treeNode, name string) {
 		Name: name, SQLText: n.sql,
 	})
 	if err != nil {
-		a.toastError(tr("common.saveFailed", "error", err.Error()))
+		a.toastError(locales.CommonSaveFailed(err.Error()))
 		return
 	}
 	for _, tab := range a.tabsForConn(a.tree.connID) {
@@ -1012,7 +1012,7 @@ func (a *App) renameSavedQuery(n *treeNode, name string) {
 	}
 	a.tabs.Set(append([]*workspaceTab(nil), a.tabs.Peek()...))
 	a.savedRename.Set(nil)
-	a.toast(bridge.Tr("common.saved"))
+	a.toast(locales.CommonSaved())
 	a.reloadQueriesTree(a.tree.connID, n.db, n.schema)
 }
 
@@ -1023,7 +1023,7 @@ func (a *App) deleteSavedQuery(n *treeNode) {
 		return
 	}
 	if err := a.deps.SavedQueries.Delete(context.Background(), n.queryID); err != nil {
-		a.toastError(tr("common.deleteFailed", "error", err.Error()))
+		a.toastError(locales.CommonDeleteFailed(err.Error()))
 		return
 	}
 	for _, tab := range a.tabsForConn(a.tree.connID) {
@@ -1034,14 +1034,14 @@ func (a *App) deleteSavedQuery(n *treeNode) {
 	}
 	a.tabs.Set(append([]*workspaceTab(nil), a.tabs.Peek()...))
 	a.savedDelete.Set(nil)
-	a.toast(bridge.Tr("common.deleted"))
+	a.toast(locales.CommonDeleted())
 	a.reloadQueriesTree(a.tree.connID, n.db, n.schema)
 }
 
 // namespaceOptions lists the connection's databases for a query tab's
 // namespace picker; the first entry means the connection default.
 func (a *App) namespaceOptions(t *workspaceTab) []string {
-	out := []string{bridge.Tr("workspace.defaultDb")}
+	out := []string{locales.WorkspaceDefaultDb()}
 	seen := map[string]bool{"": true}
 	add := func(db string) {
 		if db == "" || seen[db] {
@@ -1099,7 +1099,7 @@ func (a *App) loadNamespaceSchemas(t *workspaceTab) {
 		!a.driverCaps(t.connID).Schemas {
 		if t != nil {
 			t.nsSchemas.Set(nil)
-			t.nsSchemaPick.Set(bridge.Tr("workspace.defaultSchema"))
+			t.nsSchemaPick.Set(locales.WorkspaceDefaultSchema())
 		}
 		return
 	}
@@ -1115,7 +1115,7 @@ func (a *App) loadNamespaceSchemas(t *workspaceTab) {
 
 // schemaOptions is the schema picker's list, "default" first.
 func (a *App) schemaOptions(t *workspaceTab) []string {
-	out := []string{bridge.Tr("workspace.defaultSchema")}
+	out := []string{locales.WorkspaceDefaultSchema()}
 	return append(out, t.nsSchemas.Peek()...)
 }
 
@@ -1123,13 +1123,13 @@ func (a *App) schemaOptions(t *workspaceTab) []string {
 // means the connection default and clears the schema.
 func (a *App) pickNamespace(t *workspaceTab) {
 	label := t.nsPick.Peek()
-	if label == bridge.Tr("workspace.defaultDb") {
+	if label == locales.WorkspaceDefaultDb() {
 		t.db, t.schema = "", ""
-		t.nsSchemaPick.Set(bridge.Tr("workspace.defaultSchema"))
+		t.nsSchemaPick.Set(locales.WorkspaceDefaultSchema())
 		t.nsSchemas.Set(nil)
 	} else {
 		t.db, t.schema = label, ""
-		t.nsSchemaPick.Set(bridge.Tr("workspace.defaultSchema"))
+		t.nsSchemaPick.Set(locales.WorkspaceDefaultSchema())
 		a.loadNamespaceSchemas(t)
 	}
 	a.loadCompletionTables(t)
@@ -1138,7 +1138,7 @@ func (a *App) pickNamespace(t *workspaceTab) {
 // pickNamespaceSchema applies the chosen schema of the tab's database.
 func (a *App) pickNamespaceSchema(t *workspaceTab) {
 	label := t.nsSchemaPick.Peek()
-	if label == bridge.Tr("workspace.defaultSchema") {
+	if label == locales.WorkspaceDefaultSchema() {
 		t.schema = ""
 	} else {
 		t.schema = label
@@ -1154,13 +1154,13 @@ func (a *App) savedQueryDialogs() {
 		close := func() { a.savedRename.Set(nil) }
 		save := func() { a.renameSavedQuery(n, name.Peek()) }
 		ui.Column().Style(gap(12)).Children(func() {
-			ui.Text(bridge.Tr("savedQuery.renameTitle")).Style(fs(15), s.FontWeight(s.Semibold))
-			input := ui.TextInput(name).Placeholder(bridge.Tr("savedQuery.name")).OnSubmit(save).
-				Label(bridge.Tr("savedQuery.name"))
+			ui.Text(locales.SavedQueryRenameTitle()).Style(fs(15), s.FontWeight(s.Semibold))
+			input := ui.TextInput(name).Placeholder(locales.SavedQueryName()).OnSubmit(save).
+				Label(locales.SavedQueryName())
 			input.Focus()
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
-				ui.PrimaryButton(bridge.Tr("common.save")).Disabled(func() bool {
+				ui.Button(locales.CommonCancel()).OnClick(close)
+				ui.PrimaryButton(locales.CommonSave()).Disabled(func() bool {
 					return strings.TrimSpace(name.Get()) == ""
 				}).OnClick(save)
 			})
@@ -1171,11 +1171,11 @@ func (a *App) savedQueryDialogs() {
 		panel.Style(s.Width(420))
 		close := func() { a.savedDelete.Set(nil) }
 		ui.Column().Style(gap(12)).Children(func() {
-			ui.Text(bridge.Tr("savedQuery.deleteTitle")).Style(fs(15), s.FontWeight(s.Semibold))
-			ui.Text(tr("savedQuery.deleteConfirm", "name", n.label)).Style(welcomeHint)
+			ui.Text(locales.SavedQueryDeleteTitle()).Style(fs(15), s.FontWeight(s.Semibold))
+			ui.Text(locales.SavedQueryDeleteConfirm(n.label)).Style(welcomeHint)
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
-				ui.Button(bridge.Tr("common.delete")).Style(s.TextColor(colorDanger)).OnClick(func() {
+				ui.Button(locales.CommonCancel()).OnClick(close)
+				ui.Button(locales.CommonDelete()).Style(s.TextColor(colorDanger)).OnClick(func() {
 					a.deleteSavedQuery(n)
 				})
 			})
@@ -1273,7 +1273,7 @@ func (a *App) resultSizeChanged(t *workspaceTab) {
 		return
 	}
 	size := 500
-	if label := t.sizeName.Peek(); label == bridge.Tr("resultFooter.allRows") {
+	if label := t.sizeName.Peek(); label == locales.ResultFooterAllRows() {
 		size = tableAllRows
 	} else if n, err := strconv.Atoi(label); err == nil && n > 0 {
 		size = n
@@ -1371,7 +1371,7 @@ func (a *App) countResultRows(t *workspaceTab) {
 		a.post(func() {
 			t.counting.Set(false)
 			if err != nil {
-				a.toastError(tr("workspace.countFailed", "error", err.Error()))
+				a.toastError(locales.WorkspaceCountFailed(err.Error()))
 				return
 			}
 			t.exactTotal.Set(n)

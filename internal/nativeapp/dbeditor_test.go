@@ -6,10 +6,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
 	"catdb/internal/dbdriver"
 	"catdb/internal/services"
 	"catdb/internal/storage"
+	"catdb/locales"
 )
 
 func dbEditorApp(t *testing.T) (*App, *fakeMetadata, *ui.Tester) {
@@ -65,8 +65,8 @@ func TestDatabaseEditorCreate(t *testing.T) {
 	if req == nil || req.mode != "create" {
 		t.Fatalf("request = %+v", req)
 	}
-	for _, want := range []string{bridge.Tr("database.newTitle"), bridge.Tr("database.name"),
-		"Charset", "Collation", bridge.Tr("database.create")} {
+	for _, want := range []string{locales.DatabaseNewTitle(), locales.DatabaseName(),
+		"Charset", "Collation", locales.DatabaseCreate()} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in database dialog: %q", want, tt.Texts())
 		}
@@ -165,7 +165,7 @@ func TestDatabaseEditorHiddenWithoutCapability(t *testing.T) {
 	a.selectConn("1")
 	tt := ui.NewTester(a.view, 1200, 760)
 	tt.Frame()
-	if tt.HasText(bridge.Tr("objectTree.newDatabase")) {
+	if tt.HasText(locales.ObjectTreeNewDatabase()) {
 		t.Fatal("new database button shown for a driver without the capability")
 	}
 }
@@ -177,7 +177,7 @@ func TestTruncateTableDialogAndApply(t *testing.T) {
 	if a.tableTrunc.Peek() == nil {
 		t.Fatal("truncate dialog did not open")
 	}
-	for _, want := range []string{bridge.Tr("table.truncateTitle"), bridge.Tr("table.truncate")} {
+	for _, want := range []string{locales.TableTruncateTitle(), locales.TableTruncate()} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in truncate dialog: %q", want, tt.Texts())
 		}

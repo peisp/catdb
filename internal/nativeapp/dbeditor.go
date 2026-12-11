@@ -9,8 +9,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
 	"catdb/internal/dbdriver"
+	"catdb/locales"
 )
 
 // dbEditorRequest is the create/edit-database dialog's state. The driver
@@ -43,7 +43,7 @@ type dbField struct {
 }
 
 // dbDefaultPick is the select label that stands for an empty option value.
-func dbDefaultPick() string { return bridge.Tr("database.defaultOption") }
+func dbDefaultPick() string { return locales.DatabaseDefaultOption() }
 
 // openDatabaseEditor loads the driver's option form, then shows the dialog.
 // db empty means create mode.
@@ -77,7 +77,7 @@ func (a *App) openDatabaseEditor(connID, db string) {
 		}
 		a.post(func() {
 			if err != nil {
-				a.toastError(tr("database.loadFailed", "error", err.Error()))
+				a.toastError(locales.DatabaseLoadFailed(err.Error()))
 				return
 			}
 			for _, def := range fields {
@@ -213,7 +213,7 @@ func (a *App) refreshDBPreview(req *dbEditorRequest) {
 	}
 	name := strings.TrimSpace(req.name.Peek())
 	if name == "" {
-		req.ddl.Set("-- " + bridge.Tr("database.enterName"))
+		req.ddl.Set("-- " + locales.DatabaseEnterName())
 		return
 	}
 	opts := req.values()
@@ -221,7 +221,7 @@ func (a *App) refreshDBPreview(req *dbEditorRequest) {
 		opts = req.changed()
 		req.dirty.Set(len(opts) > 0)
 		if len(opts) == 0 {
-			req.ddl.Set("-- " + bridge.Tr("database.noChanges"))
+			req.ddl.Set("-- " + locales.DatabaseNoChanges())
 			return
 		}
 	}
@@ -271,11 +271,11 @@ func (a *App) submitDBEditor(req *dbEditorRequest) {
 	}
 	name := strings.TrimSpace(req.name.Peek())
 	if name == "" {
-		req.err.Set(bridge.Tr("database.nameRequired"))
+		req.err.Set(locales.DatabaseNameRequired())
 		return
 	}
 	if !validDatabaseName(name) {
-		req.err.Set(bridge.Tr("database.nameInvalid"))
+		req.err.Set(locales.DatabaseNameInvalid())
 		return
 	}
 	opts := req.values()
@@ -305,10 +305,10 @@ func (a *App) submitDBEditor(req *dbEditorRequest) {
 			}
 			a.dbEditor.Set(nil)
 			if mode == "create" {
-				a.toast(tr("database.created", "name", name))
+				a.toast(locales.DatabaseCreated(name))
 				a.loadTreeRoots()
 			} else {
-				a.toast(tr("database.updated", "name", name))
+				a.toast(locales.DatabaseUpdated(name))
 			}
 		})
 	}()
@@ -319,22 +319,22 @@ func (a *App) dbDialogs() {
 	ui.DialogFor(a.dbEditor, func(req *dbEditorRequest, panel ui.Element) {
 		panel.Style(s.Width(560))
 		close := func() { a.dbEditor.Set(nil) }
-		title := bridge.Tr("database.newTitle")
+		title := locales.DatabaseNewTitle()
 		if req.mode == "edit" {
-			title = tr("database.editTitle", "name", req.db)
+			title = locales.DatabaseEditTitle(req.db)
 		}
-		okLabel := bridge.Tr("database.create")
+		okLabel := locales.DatabaseCreate()
 		if req.mode == "edit" {
-			okLabel = bridge.Tr("common.save")
+			okLabel = locales.CommonSave()
 		}
 		ui.Column().Style(gap(10)).Children(func() {
 			ui.Text(title).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 
 			ui.Row().Style(gap(10), s.Align(s.Center)).Children(func() {
-				ui.Text(bridge.Tr("database.name")).Style(s.Width(90), fs(12),
+				ui.Text(locales.DatabaseName()).Style(s.Width(90), fs(12),
 					s.TextColor(colorTextSecondary), s.NoWrap(true))
 				ui.TextInput(req.name).
-					Placeholder(bridge.Tr("database.namePlaceholder")).
+					Placeholder(locales.DatabaseNamePlaceholder()).
 					Disabled(req.mode == "edit").
 					OnChange(func() { a.refreshDBPreview(req) }).
 					Style(s.Grow(1))
@@ -352,7 +352,7 @@ func (a *App) dbDialogs() {
 				})
 			}
 
-			ui.Text(bridge.Tr("database.preview")).Style(fs(11), s.TextColor(colorTextSecondary))
+			ui.Text(locales.DatabasePreview()).Style(fs(11), s.TextColor(colorTextSecondary))
 			ui.TextArea(req.ddl).ReadOnly(true).Lines(6, 12).
 				Style(ddlText, s.Width(s.Fill), s.MinHeight(120), s.MaxHeight(260))
 
@@ -366,7 +366,7 @@ func (a *App) dbDialogs() {
 					ui.Spinner().Style(s.Width(12), s.Height(12))
 				}, func() {})
 				ui.Box().Style(s.Grow(1))
-				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
+				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.PrimaryButton(okLabel).Disabled(func() bool {
 					return req.busy.Get() || (req.mode == "edit" && !req.dirty.Get())
 				}).

@@ -5,10 +5,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
 	"catdb/internal/dbdriver"
 	"catdb/internal/services"
 	"catdb/internal/storage"
+	"catdb/locales"
 )
 
 func TestEditorDefaultsBuildDraft(t *testing.T) {
@@ -53,7 +53,7 @@ func TestEditorNumberFieldsAreTypedNotStepped(t *testing.T) {
 	ed.name.Set("Local")
 	ed.field("port").text.Set("abc")
 	tt.Frame()
-	if !tt.HasText(bridge.Tr("connection.form.numberInvalid")) {
+	if !tt.HasText(locales.ConnectionFormNumberInvalid()) {
 		t.Fatalf("missing the number error: %q", tt.Texts())
 	}
 	ed.save()
@@ -63,7 +63,7 @@ func TestEditorNumberFieldsAreTypedNotStepped(t *testing.T) {
 
 	ed.field("port").text.Set("3306")
 	tt.Frame()
-	if tt.HasText(bridge.Tr("connection.form.numberInvalid")) {
+	if tt.HasText(locales.ConnectionFormNumberInvalid()) {
 		t.Fatalf("the number error outlived the fix: %q", tt.Texts())
 	}
 }
@@ -94,19 +94,19 @@ func TestEditorClearsStoredPassword(t *testing.T) {
 	ed := newConnectionEditor(a, "", &profile)
 	tt := ui.NewTester(ed.view, 760, 640)
 
-	if !tt.HasText(bridge.Tr("connection.form.passwordKeepHint")) {
+	if !tt.HasText(locales.ConnectionFormPasswordKeepHint()) {
 		t.Fatalf("missing password hint: %q", tt.Texts())
 	}
-	if err := tt.Click(bridge.Tr("connection.form.passwordClear")); err != nil {
+	if err := tt.Click(locales.ConnectionFormPasswordClear()); err != nil {
 		t.Fatal(err)
 	}
 	if d := ed.draft(); !d.ClearPassword {
 		t.Fatal("clear flag not set on the draft")
 	}
-	if !tt.HasText(bridge.Tr("connection.form.passwordWillClear")) {
+	if !tt.HasText(locales.ConnectionFormPasswordWillClear()) {
 		t.Fatalf("missing clearing hint: %q", tt.Texts())
 	}
-	if err := tt.Click(bridge.Tr("connection.form.passwordClearUndo")); err != nil {
+	if err := tt.Click(locales.ConnectionFormPasswordClearUndo()); err != nil {
 		t.Fatal(err)
 	}
 	if d := ed.draft(); d.ClearPassword {
@@ -173,7 +173,7 @@ func TestEditorClearsTestResultOnEdit(t *testing.T) {
 	ed := newConnectionEditor(a, "mysql", nil)
 	tt := ui.NewTester(ed.view, 720, 600)
 	ed.testState.Set(testOK)
-	ed.testMessage.Set(bridge.Tr("connection.form.testSuccess"))
+	ed.testMessage.Set(locales.ConnectionFormTestSuccess())
 	tt.Frame()
 	ed.name.Set("edited")
 	tt.Frame()

@@ -11,8 +11,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"catdb/bridge"
 	"catdb/internal/dbdriver"
+	"catdb/locales"
 )
 
 var (
@@ -50,7 +50,7 @@ func (a *App) workspace() {
 				ui.For(a.visibleTabs, func(t *workspaceTab) string { return t.id }, a.tabItem)
 			})
 			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
-				Label(bridge.Tr("menu.newQuery")).Tooltip(bridge.Tr("menu.newQuery")).
+				Label(locales.MenuNewQuery()).Tooltip(locales.MenuNewQuery()).
 				OnClick(a.newQueryForSelected).Children(func() {
 				ui.Icon(icons.plus).Style(s.Width(14), s.Height(14))
 			})
@@ -77,8 +77,8 @@ func (a *App) workspace() {
 
 func (a *App) emptyWorkspace() {
 	ui.Column().Style(emptyWork).Children(func() {
-		ui.Text(bridge.Tr("workspace.runHint")).Style(resultHint)
-		ui.PrimaryButton(bridge.Tr("menu.newQuery")).OnClick(a.newQueryForSelected)
+		ui.Text(locales.WorkspaceRunHint()).Style(resultHint)
+		ui.PrimaryButton(locales.MenuNewQuery()).OnClick(a.newQueryForSelected)
 	})
 }
 
@@ -87,17 +87,17 @@ func (a *App) tabItem(t *workspaceTab) {
 	row := ui.Row().Style(tabBase, s.When(active, tabActive)).
 		Role(ui.RoleTab).Focusable().Label(func() string { return t.title.Get() }).
 		ContextMenu(func(m *ui.Menu) {
-			m.Item(bridge.Tr("tab.close")).OnClick(func() { a.requestCloseTab(t) })
+			m.Item(locales.TabClose()).OnClick(func() { a.requestCloseTab(t) })
 			m.Separator()
-			m.Item(bridge.Tr("tab.moveLeft")).Disabled(!a.canMoveTab(t, -1)).
+			m.Item(locales.TabMoveLeft()).Disabled(!a.canMoveTab(t, -1)).
 				OnClick(func() { a.moveTab(t, -1) })
-			m.Item(bridge.Tr("tab.moveRight")).Disabled(!a.canMoveTab(t, 1)).
+			m.Item(locales.TabMoveRight()).Disabled(!a.canMoveTab(t, 1)).
 				OnClick(func() { a.moveTab(t, 1) })
 			m.Separator()
-			m.Item(bridge.Tr("tab.closeOthers")).OnClick(func() { a.closeOtherTabs(t) })
-			m.Item(bridge.Tr("tab.closeLeft")).OnClick(func() { a.closeTabsLeft(t) })
-			m.Item(bridge.Tr("tab.closeRight")).OnClick(func() { a.closeTabsRight(t) })
-			m.Item(bridge.Tr("tab.closeAll")).OnClick(a.closeAllTabs)
+			m.Item(locales.TabCloseOthers()).OnClick(func() { a.closeOtherTabs(t) })
+			m.Item(locales.TabCloseLeft()).OnClick(func() { a.closeTabsLeft(t) })
+			m.Item(locales.TabCloseRight()).OnClick(func() { a.closeTabsRight(t) })
+			m.Item(locales.TabCloseAll()).OnClick(a.closeAllTabs)
 		}).
 		OnPointer(func(e ui.PointerEvent) {
 			// Middle-click closes, as a browser's tabs do.
@@ -121,7 +121,7 @@ func (a *App) tabItem(t *workspaceTab) {
 			ui.Box().Style(dirtyDot)
 		}, func() {})
 		ui.Box().Style(tabClose).Role(ui.RoleButton).Focusable().
-			Label(bridge.Tr("common.close")).Tooltip(bridge.Tr("common.close")).
+			Label(locales.CommonClose()).Tooltip(locales.CommonClose()).
 			OnClick(func() { a.requestCloseTab(t) }).Children(func() {
 			ui.Icon(icons.close).Style(s.Width(11), s.Height(11))
 		})
@@ -151,22 +151,22 @@ func (a *App) queryToolbar(t *workspaceTab) {
 	running := func() bool { return t.status.Get() == int(queryRunning) }
 	caps := a.driverCaps(t.connID)
 	ui.Row().Style(queryBar).Children(func() {
-		a.viewButtonWhen(bridge.Tr("workspace.run"), running, func() { a.runQuery(t, false) })
-		a.viewButtonWhen(bridge.Tr("workspace.runSelection"), func() bool {
+		a.viewButtonWhen(locales.WorkspaceRun(), running, func() { a.runQuery(t, false) })
+		a.viewButtonWhen(locales.WorkspaceRunSelection(), func() bool {
 			return running() || t.state.SelectedText() == ""
 		}, func() { a.runQuery(t, true) })
 		ui.Show(func() bool { return running() || t.fetching.Get() }, func() {
 			ui.Box().Style(viewBtn).OnClick(func() { a.cancelQueryWork(t) }).Children(func() {
-				ui.Text(bridge.Tr("workspace.cancel")).Style(s.NoWrap(true))
+				ui.Text(locales.WorkspaceCancel()).Style(s.NoWrap(true))
 			})
 		}, func() {})
 		if caps.ExplainPlan {
-			a.viewButtonWhen(bridge.Tr("menu.explain"), running, func() { a.explainQuery(t) })
+			a.viewButtonWhen(locales.MenuExplain(), running, func() { a.explainQuery(t) })
 		}
-		a.viewButtonWhen(bridge.Tr("workspace.format"), running, func() { a.formatQuery(t) })
+		a.viewButtonWhen(locales.WorkspaceFormat(), running, func() { a.formatQuery(t) })
 		ui.Select(t.nsPick, func() []string { return a.namespaceOptions(t) }).
 			Style(s.Width(150), s.Height(22), fs(11)).
-			Label(bridge.Tr("workspace.namespace")).
+			Label(locales.WorkspaceNamespace()).
 			Disabled(func() bool { return t.txOn.Get() || running() }).
 			OnChange(func() { a.pickNamespace(t) })
 		ui.Show(func() bool {
@@ -174,25 +174,25 @@ func (a *App) queryToolbar(t *workspaceTab) {
 		}, func() {
 			ui.Select(t.nsSchemaPick, func() []string { return a.schemaOptions(t) }).
 				Style(s.Width(130), s.Height(22), fs(11)).
-				Label(bridge.Tr("workspace.schema")).
+				Label(locales.WorkspaceSchema()).
 				Disabled(func() bool { return t.txOn.Get() || running() }).
 				OnChange(func() { a.pickNamespaceSchema(t) })
 		}, func() {})
-		a.viewButtonWhen(bridge.Tr("workspace.saveSql"), running, func() {
+		a.viewButtonWhen(locales.WorkspaceSaveSql(), running, func() {
 			if t.savedID != "" {
 				a.saveQueryAs(t, t.savedName)
 				return
 			}
 			a.saveSQL.Set(t)
 		})
-		a.viewButtonWhen(bridge.Tr("export.button"), running, func() { a.openQueryExport(t) })
+		a.viewButtonWhen(locales.ExportButton(), running, func() { a.openQueryExport(t) })
 		if caps.Transactions {
 			ui.Show(func() bool { return t.txOn.Get() }, func() {
-				ui.Text(bridge.Tr("workspace.txActive")).Style(viewStatus)
-				a.viewButtonWhen(bridge.Tr("workspace.commit"), running, func() { a.commitTransaction(t) })
-				a.viewButtonWhen(bridge.Tr("workspace.rollback"), running, func() { a.rollbackTransaction(t) })
+				ui.Text(locales.WorkspaceTxActive()).Style(viewStatus)
+				a.viewButtonWhen(locales.WorkspaceCommit(), running, func() { a.commitTransaction(t) })
+				a.viewButtonWhen(locales.WorkspaceRollback(), running, func() { a.rollbackTransaction(t) })
 			}, func() {
-				a.viewButtonWhen(bridge.Tr("workspace.manualTx"), running, func() { a.beginTransaction(t) })
+				a.viewButtonWhen(locales.WorkspaceManualTx(), running, func() { a.beginTransaction(t) })
 			})
 		}
 		ui.Box().Style(s.Grow(1))
@@ -244,25 +244,25 @@ func queryStatusText(t *workspaceTab) string {
 	}
 	switch queryStatus(t.status.Get()) {
 	case queryRunning:
-		return bridge.Tr("workspace.running")
+		return locales.WorkspaceRunning()
 	case queryCanceled:
-		return bridge.Tr("workspace.canceled")
+		return locales.WorkspaceCanceled()
 	case queryError:
 		return t.message.Get()
 	case queryDone:
 		if !t.isResult.Get() {
-			return tr("workspace.affectedCount", "n", fmt.Sprint(t.affected.Get())) +
-				" · " + tr("workspace.elapsed", "ms", fmt.Sprint(t.elapsed.Get()))
+			return locales.WorkspaceAffectedCount(fmt.Sprint(t.affected.Get())) +
+				" · " + locales.WorkspaceElapsed(fmt.Sprint(t.elapsed.Get()))
 		}
-		text := tr("workspace.rowsCount", "n", fmt.Sprint(t.total.Get()))
+		text := locales.WorkspaceRowsCount(fmt.Sprint(t.total.Get()))
 		if t.truncated.Get() {
-			text = tr("workspace.rowsLimited", "n", fmt.Sprint(t.total.Get()))
+			text = locales.WorkspaceRowsLimited(fmt.Sprint(t.total.Get()))
 		} else if exact := t.exactTotal.Get(); exact >= 0 {
-			text = tr("workspace.rowsOf", "n", fmt.Sprint(t.total.Get()), "total", fmt.Sprint(exact))
+			text = locales.WorkspaceRowsOf(fmt.Sprint(t.total.Get()), fmt.Sprint(exact))
 		} else if t.more.Get() {
-			text = tr("workspace.rowsPartial", "n", fmt.Sprint(t.total.Get()))
+			text = locales.WorkspaceRowsPartial(fmt.Sprint(t.total.Get()))
 		}
-		return text + " · " + tr("workspace.elapsed", "ms", fmt.Sprint(t.elapsed.Get()))
+		return text + " · " + locales.WorkspaceElapsed(fmt.Sprint(t.elapsed.Get()))
 	}
 	return ""
 }
@@ -277,7 +277,7 @@ func (a *App) resultPane(t *workspaceTab) {
 			ui.Show(func() bool { return status() == queryRunning }, func() {
 				ui.Column().Style(resultHintBox).Children(func() {
 					ui.Spinner().Style(s.Width(16), s.Height(16))
-					ui.Text(bridge.Tr("workspace.running")).Style(resultHint)
+					ui.Text(locales.WorkspaceRunning()).Style(resultHint)
 				})
 			}, func() {})
 			ui.Show(func() bool { return status() == queryError }, func() {
@@ -287,7 +287,7 @@ func (a *App) resultPane(t *workspaceTab) {
 			}, func() {})
 			ui.Show(func() bool { return status() == queryCanceled }, func() {
 				ui.Column().Style(resultHintBox).Children(func() {
-					ui.Text(bridge.Tr("workspace.canceled")).Style(resultHint)
+					ui.Text(locales.WorkspaceCanceled()).Style(resultHint)
 				})
 			}, func() {})
 			ui.Show(func() bool {
@@ -295,20 +295,20 @@ func (a *App) resultPane(t *workspaceTab) {
 			}, func() {
 				ui.Column().Style(resultHintBox, gap(4)).Children(func() {
 					ui.Text(func() string {
-						return tr("workspace.affectedCount", "n", fmt.Sprint(t.affected.Get()))
+						return locales.WorkspaceAffectedCount(fmt.Sprint(t.affected.Get()))
 					}).Style(resultHint)
 					ui.Show(func() bool { return t.insertID.Get() > 0 }, func() {
 						ui.Text(func() string {
-							return tr("workspace.lastInsertID", "n", fmt.Sprint(t.insertID.Get()))
+							return locales.WorkspaceLastInsertID(fmt.Sprint(t.insertID.Get()))
 						}).Style(resultHint)
 					}, func() {})
 					ui.Show(func() bool { return t.stmtCount.Get() > 1 }, func() {
 						ui.Text(func() string {
-							return tr("workspace.statementCount", "n", fmt.Sprint(t.stmtCount.Get()))
+							return locales.WorkspaceStatementCount(fmt.Sprint(t.stmtCount.Get()))
 						}).Style(resultHint)
 					}, func() {})
 					ui.Text(func() string {
-						return tr("workspace.elapsed", "ms", fmt.Sprint(t.elapsed.Get()))
+						return locales.WorkspaceElapsed(fmt.Sprint(t.elapsed.Get()))
 					}).Style(resultHint)
 				})
 			}, func() {})
@@ -319,23 +319,23 @@ func (a *App) resultPane(t *workspaceTab) {
 			}, func() {})
 			ui.Show(func() bool { return status() == queryIdle }, func() {
 				ui.Column().Style(resultHintBox).Children(func() {
-					ui.Text(bridge.Tr("workspace.runHint")).Style(resultHint)
+					ui.Text(locales.WorkspaceRunHint()).Style(resultHint)
 				})
 			}, func() {})
 		})
 		ui.Show(func() bool { return status() == queryDone && t.pendingResultCount() > 0 }, func() {
 			ui.Row().Style(resultFooter, s.NoShrink(true), s.Background(colorAccentSoft)).Children(func() {
 				ui.Text(func() string {
-					return tr("common.cellsChanged", "n", fmt.Sprint(t.pendingResultCount()))
+					return locales.CommonCellsChanged(fmt.Sprint(t.pendingResultCount()))
 				}).Style(viewStatus)
 				ui.Box().Style(s.Grow(1))
 				ui.Show(func() bool { return t.resultApplying.Get() }, func() {
 					ui.Spinner().Style(s.Width(12), s.Height(12))
 				}, func() {})
-				ui.Button(bridge.Tr("common.discard")).Style(s.Height(22), fs(11)).
+				ui.Button(locales.CommonDiscard()).Style(s.Height(22), fs(11)).
 					Disabled(func() bool { return t.resultApplying.Get() }).
 					OnClick(func() { a.revertResultCells(t) })
-				ui.PrimaryButton(bridge.Tr("common.save")).Style(s.Height(22), fs(11)).
+				ui.PrimaryButton(locales.CommonSave()).Style(s.Height(22), fs(11)).
 					Disabled(func() bool { return t.resultApplying.Get() }).
 					OnClick(func() { a.saveResultChanges(t) })
 			})
@@ -436,28 +436,28 @@ func (a *App) resultGrid(t *workspaceTab) {
 			if col-1 >= len(r.cells) || col-1 >= len(cols) {
 				return
 			}
-			m.Item(bridge.Tr("common.copy")).Shortcut(ui.Cmd, ui.KeyC).OnClick(func() {
+			m.Item(locales.CommonCopy()).Shortcut(ui.Cmd, ui.KeyC).OnClick(func() {
 				a.copyWithToast(t.resultSelectionText())
 			})
-			m.Item(bridge.Tr("table.copyRowsColumns")).OnClick(func() {
+			m.Item(locales.TableCopyRowsColumns()).OnClick(func() {
 				a.copyWithToast(t.resultSelectionWithHeader(true))
 			})
-			m.Item(bridge.Tr("table.copyRow")).OnClick(func() { a.copyResultRows(t, r.index, false) })
+			m.Item(locales.TableCopyRow()).OnClick(func() { a.copyResultRows(t, r.index, false) })
 			if t.picked.Len() > 1 {
-				m.Item(tr("table.copyRowsN", "n", strconv.Itoa(t.picked.Len()))).
+				m.Item(locales.TableCopyRowsN(strconv.Itoa(t.picked.Len()))).
 					OnClick(func() { a.copyResultRows(t, -1, false) })
 			}
 			m.Separator()
-			m.Item(bridge.Tr("table.viewValue")).OnClick(func() {
+			m.Item(locales.TableViewValue()).OnClick(func() {
 				a.openCellView(cols[col-1].Name, r.index+1, r.cells[col-1])
 			})
 			if t.canEditResult() && cols[col-1].LogicalType != dbdriver.TypeBytes {
 				cell := t.resultCellFor(r.index, col-1, r.cells[col-1], cols[col-1])
 				if cell.orig != nil && !cell.null.Peek() && !cell.dirty() {
-					m.Item(bridge.Tr("table.setNull")).OnClick(func() { a.setResultCellNull(t, cell) })
+					m.Item(locales.TableSetNull()).OnClick(func() { a.setResultCellNull(t, cell) })
 				}
 				if cell.dirty() {
-					m.Item(bridge.Tr("table.revertCell")).OnClick(func() {
+					m.Item(locales.TableRevertCell()).OnClick(func() {
 						cell.null.Set(false)
 						cell.text.Set(cell.origText)
 						t.pendingRev.Update(func(v int) int { return v + 1 })
@@ -465,11 +465,11 @@ func (a *App) resultGrid(t *workspaceTab) {
 				}
 			}
 			if t.canCopyResultInsert(r.index) {
-				m.Item(bridge.Tr("table.copyInsert")).OnClick(func() {
+				m.Item(locales.TableCopyInsert()).OnClick(func() {
 					a.copyWithToast(t.resultInsertSQL(r.index))
 				})
 				if t.canCopyResultUpdate(r.index) {
-					m.Item(bridge.Tr("table.copyUpdate")).OnClick(func() {
+					m.Item(locales.TableCopyUpdate()).OnClick(func() {
 						a.copyWithToast(t.resultUpdateSQL(r.index))
 					})
 				}
@@ -518,10 +518,10 @@ func (a *App) resultGrid(t *workspaceTab) {
 		}
 		id := "c" + fmt.Sprint(col-1)
 		a.pickResultColumn(t, id)
-		m.Item(bridge.Tr("table.copyColumnName")).OnClick(func() {
-			bridge.SetClipboardText(cols[col-1].Name)
+		m.Item(locales.TableCopyColumnName()).OnClick(func() {
+			ui.Current().Clipboard().SetText(cols[col-1].Name)
 		})
-		m.Item(bridge.Tr("table.copyColumnValues")).OnClick(func() {
+		m.Item(locales.TableCopyColumnValues()).OnClick(func() {
 			a.copyWithToast(t.resultColumnText(col-1, false))
 		})
 		m.Separator()
@@ -554,7 +554,7 @@ func alignResultColumn(t *workspaceTab, id, name string) {
 }
 
 func (a *App) resultFooter(t *workspaceTab) {
-	sizes := []string{"200", "500", "1000", bridge.Tr("resultFooter.allRows")}
+	sizes := []string{"200", "500", "1000", locales.ResultFooterAllRows()}
 	commitPage := func() {
 		n, err := strconv.Atoi(strings.TrimSpace(t.pageText.Peek()))
 		if err != nil || n < 1 {
@@ -567,7 +567,7 @@ func (a *App) resultFooter(t *workspaceTab) {
 		ui.Select(t.sizeName, sizes).Style(s.Width(80), s.Height(22), fs(11)).
 			OnChange(func() { a.resultSizeChanged(t) })
 		ui.Box().Style(iconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
-			Label(bridge.Tr("resultFooter.prevPage")).Tooltip(bridge.Tr("resultFooter.prevPage")).
+			Label(locales.ResultFooterPrevPage()).Tooltip(locales.ResultFooterPrevPage()).
 			Disabled(func() bool { return t.page.Get() <= 1 || t.pageSize.Get() == tableAllRows }).
 			OnClick(func() { a.goResultPage(t, t.page.Peek()-1) }).Children(func() {
 			ui.Icon(icons.chevronDown).Style(s.Width(12), s.Height(12), s.Rotate(90))
@@ -575,7 +575,7 @@ func (a *App) resultFooter(t *workspaceTab) {
 		page := ui.TextInput(t.pageText)
 		page.OnSubmit(commitPage)
 		page.OnFocusLeave(commitPage)
-		page.Label(bridge.Tr("table.pageLabel"))
+		page.Label(locales.TablePageLabel())
 		page.Style(s.Width(44), s.Height(22), fs(11), s.TextAlign(s.Center))
 		page.Disabled(func() bool { return t.pageSize.Get() == tableAllRows })
 		ui.Show(func() bool {
@@ -588,7 +588,7 @@ func (a *App) resultFooter(t *workspaceTab) {
 			}).Style(viewStatus)
 		}, func() {})
 		ui.Box().Style(iconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
-			Label(bridge.Tr("resultFooter.nextPage")).Tooltip(bridge.Tr("resultFooter.nextPage")).
+			Label(locales.ResultFooterNextPage()).Tooltip(locales.ResultFooterNextPage()).
 			Disabled(func() bool { return t.pageSize.Get() == tableAllRows || !t.hasNextResultPage() }).
 			OnClick(func() { a.goResultPage(t, t.page.Peek()+1) }).Children(func() {
 			ui.Icon(icons.chevronDown).Style(s.Width(12), s.Height(12), s.Rotate(270))
@@ -604,10 +604,10 @@ func (a *App) resultFooter(t *workspaceTab) {
 			ui.Box().Style(statusSep)
 		}, func() {})
 		ui.Show(func() bool { return t.exactTotal.Get() < 0 && t.lastSQL.Get() != "" }, func() {
-			a.viewButton(bridge.Tr("workspace.countRows"), func() { a.countResultRows(t) })
+			a.viewButton(locales.WorkspaceCountRows(), func() { a.countResultRows(t) })
 		}, func() {})
 		ui.Show(func() bool { return t.pageSize.Get() == tableAllRows && t.more.Get() }, func() {
-			ui.Button(bridge.Tr("workspace.loadMore")).Style(s.Height(22), fs(11)).
+			ui.Button(locales.WorkspaceLoadMore()).Style(s.Height(22), fs(11)).
 				Disabled(func() bool { return t.fetching.Get() }).
 				OnClick(func() { a.fetchMore(t) })
 		}, func() {})
@@ -649,11 +649,11 @@ func (a *App) tabDialogs() {
 		panel.Style(s.Width(400))
 		close := func() { a.bulkClose.Set(nil) }
 		ui.Column().Style(gap(12)).Children(func() {
-			ui.Text(bridge.Tr("tab.bulkCloseTitle")).Style(fs(15), s.FontWeight(s.Semibold))
-			ui.Text(tr("tab.bulkCloseBody", "n", strconv.Itoa(r.dirty))).Style(welcomeHint)
+			ui.Text(locales.TabBulkCloseTitle()).Style(fs(15), s.FontWeight(s.Semibold))
+			ui.Text(locales.TabBulkCloseBody(strconv.Itoa(r.dirty))).Style(welcomeHint)
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
-				ui.Button(bridge.Tr("tab.discardAndClose")).Style(s.TextColor(colorDanger)).
+				ui.Button(locales.CommonCancel()).OnClick(close)
+				ui.Button(locales.TabDiscardAndClose()).Style(s.TextColor(colorDanger)).
 					OnClick(func() { a.confirmBulkClose(r) })
 			})
 		})
@@ -663,15 +663,15 @@ func (a *App) tabDialogs() {
 		panel.Style(s.Width(400))
 		close := func() { a.closeTab.Set(nil) }
 		ui.Column().Style(gap(12)).Children(func() {
-			ui.Text(bridge.Tr("workspace.closeTitle")).Style(fs(15), s.FontWeight(s.Semibold))
-			ui.Text(tr("workspace.closeMessage", "name", t.title.Peek())).Style(welcomeHint)
+			ui.Text(locales.WorkspaceCloseTitle()).Style(fs(15), s.FontWeight(s.Semibold))
+			ui.Text(locales.WorkspaceCloseMessage(t.title.Peek())).Style(welcomeHint)
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
-				ui.Button(bridge.Tr("workspace.discard")).Style(s.TextColor(colorDanger)).OnClick(func() {
+				ui.Button(locales.CommonCancel()).OnClick(close)
+				ui.Button(locales.WorkspaceDiscard()).Style(s.TextColor(colorDanger)).OnClick(func() {
 					close()
 					a.closeTabNow(t)
 				})
-				ui.PrimaryButton(bridge.Tr("workspace.saveAndClose")).OnClick(func() {
+				ui.PrimaryButton(locales.WorkspaceSaveAndClose()).OnClick(func() {
 					close()
 					a.saveThenClose = t
 					if t.savedID != "" {
@@ -697,12 +697,12 @@ func (a *App) tabDialogs() {
 		}
 		save := func() { a.saveQueryAs(t, name.Peek()) }
 		ui.Column().Style(gap(12)).Children(func() {
-			ui.Text(bridge.Tr("workspace.saveTitle")).Style(fs(15), s.FontWeight(s.Semibold))
-			input := ui.TextInput(name).Placeholder(bridge.Tr("workspace.saveName")).OnSubmit(save).Label(bridge.Tr("workspace.saveName"))
+			ui.Text(locales.WorkspaceSaveTitle()).Style(fs(15), s.FontWeight(s.Semibold))
+			input := ui.TextInput(name).Placeholder(locales.WorkspaceSaveName()).OnSubmit(save).Label(locales.WorkspaceSaveName())
 			input.Focus()
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
-				ui.PrimaryButton(bridge.Tr("common.save")).Disabled(func() bool {
+				ui.Button(locales.CommonCancel()).OnClick(close)
+				ui.PrimaryButton(locales.CommonSave()).Disabled(func() bool {
 					return strings.TrimSpace(name.Get()) == ""
 				}).OnClick(save)
 			})
@@ -748,16 +748,16 @@ func (a *App) resultRowMenu(t *workspaceTab, m *ui.Menu) {
 	if n == 0 {
 		return
 	}
-	label := bridge.Tr("table.copyRow")
+	label := locales.TableCopyRow()
 	if n > 1 {
-		label = tr("table.copyRowsN", "n", strconv.Itoa(n))
+		label = locales.TableCopyRowsN(strconv.Itoa(n))
 	}
 	m.Item(label).OnClick(func() { a.copyResultRows(t, -1, false) })
-	m.Item(bridge.Tr("table.copyRowsColumns")).OnClick(func() { a.copyResultRows(t, -1, true) })
+	m.Item(locales.TableCopyRowsColumns()).OnClick(func() { a.copyResultRows(t, -1, true) })
 	if t.canCopyResultInsert(-1) {
-		m.Item(bridge.Tr("table.copyInsert")).OnClick(func() { a.copyWithToast(t.resultInsertSQL(-1)) })
+		m.Item(locales.TableCopyInsert()).OnClick(func() { a.copyWithToast(t.resultInsertSQL(-1)) })
 		if t.canCopyResultUpdate(-1) {
-			m.Item(bridge.Tr("table.copyUpdate")).OnClick(func() { a.copyWithToast(t.resultUpdateSQL(-1)) })
+			m.Item(locales.TableCopyUpdate()).OnClick(func() { a.copyWithToast(t.resultUpdateSQL(-1)) })
 		}
 	}
 }
@@ -884,7 +884,7 @@ func (a *App) copyGridSelection() {
 		}
 	}
 	if text != "" {
-		bridge.SetClipboardText(text)
+		ui.Current().Clipboard().SetText(text)
 	}
 }
 
@@ -892,8 +892,8 @@ func (a *App) copyGridSelection() {
 // opens it whole with a Copy button.
 func (a *App) lastSQLButton(t *workspaceTab) {
 	ui.Box().Style(viewBtn, s.Height(22), s.MaxWidth(340)).Role(ui.RoleButton).Focusable().
-		Label(bridge.Tr("workspace.viewSql")).Tooltip(func() string { return t.lastSQL.Get() }).
-		OnClick(func() { a.openCellView(bridge.Tr("workspace.lastSql"), 0, t.lastSQL.Peek()) }).
+		Label(locales.WorkspaceViewSql()).Tooltip(func() string { return t.lastSQL.Get() }).
+		OnClick(func() { a.openCellView(locales.WorkspaceLastSql(), 0, t.lastSQL.Peek()) }).
 		Children(func() {
 			ui.Text(func() string { return firstLine(t.lastSQL.Get()) }).Style(viewStatus, s.MaxWidth(320))
 		})

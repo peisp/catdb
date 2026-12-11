@@ -1,11 +1,15 @@
 package bridge
 
-import "sync"
+import (
+	"sync"
 
-// Theme preference plumbing. The user picks light / dark / system; the value
-// is persisted in app_settings["ui.theme"] and seeded here at startup
-// (InitTheme) so the window is drawn in the right appearance from the first
-// frame, then applied live when the user switches (ApplyTheme).
+	"github.com/egoist/mygo"
+)
+
+// Theme preference plumbing for the services: the user picks light / dark /
+// system, the value is persisted in app_settings["ui.theme"], and the app
+// seeds it with MyGo (mygo.Theme.SetSource) before the first window, then
+// applies it live when the user switches (ApplyTheme).
 const (
 	ThemeLight  = "light"
 	ThemeDark   = "dark"
@@ -13,34 +17,18 @@ const (
 )
 
 var (
-	themeMu      sync.RWMutex
-	currentTheme = ThemeSystem
 	themeApplier func(string)
 	themeApplyMu sync.RWMutex
 )
 
-func normalizeTheme(pref string) string {
+// NormalizeTheme maps a stored preference onto light, dark or system.
+func NormalizeTheme(pref string) string {
 	switch pref {
 	case ThemeLight, ThemeDark, ThemeSystem:
 		return pref
 	default:
 		return ThemeSystem
 	}
-}
-
-// InitTheme seeds the preference without touching the UI. Call once before the
-// first window is created.
-func InitTheme(pref string) {
-	themeMu.Lock()
-	currentTheme = normalizeTheme(pref)
-	themeMu.Unlock()
-}
-
-// CurrentTheme returns the active theme preference.
-func CurrentTheme() string {
-	themeMu.RLock()
-	defer themeMu.RUnlock()
-	return currentTheme
 }
 
 // SetThemeApplier registers the function that re-themes the open window. The
@@ -52,16 +40,16 @@ func SetThemeApplier(fn func(string)) {
 }
 
 // ApplyTheme switches the preference and re-applies it to the open window.
-// Safe from a service goroutine: the applier runs on the UI's main thread.
+// Safe from a service goroutine: MyGo and the applier run on the UI's main
+// thread.
 func ApplyTheme(pref string) {
-	themeMu.Lock()
-	currentTheme = normalizeTheme(pref)
-	themeMu.Unlock()
+	pref = NormalizeTheme(pref)
+	mygo.Theme.SetSource(mygo.ThemeSource(pref))
 	themeApplyMu.RLock()
 	fn := themeApplier
 	themeApplyMu.RUnlock()
 	if fn == nil {
 		return
 	}
-	Post(func() { fn(CurrentTheme()) })
+	Post(func() { fn(pref) })
 }

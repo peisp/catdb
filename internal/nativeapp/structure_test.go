@@ -6,9 +6,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
 	"catdb/internal/dbdriver"
 	"catdb/internal/services"
+	"catdb/locales"
 )
 
 func structureApp(t *testing.T) (*App, *fakeMetadata, *fakeQuery, *ui.Tester, *workspaceTab) {
@@ -156,38 +156,38 @@ func TestStructureAlterPlanAndApply(t *testing.T) {
 func TestStructureEditorUI(t *testing.T) {
 	_, _, _, tt, tab := structureApp(t)
 	_ = tab
-	if !tt.HasText(bridge.Tr("structure.editColumns")) {
+	if !tt.HasText(locales.StructureEditColumns()) {
 		t.Fatalf("missing edit button: %q", tt.Texts())
 	}
-	if err := tt.Click(bridge.Tr("structure.editColumns")); err != nil {
+	if err := tt.Click(locales.StructureEditColumns()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{bridge.Tr("structure.addColumn"), bridge.Tr("structure.applyPlan"), "varchar(64)"} {
+	for _, want := range []string{locales.StructureAddColumn(), locales.StructureApplyPlan(), "varchar(64)"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in structure editor: %q", want, tt.Texts())
 		}
 	}
-	if err := tt.Click(bridge.Tr("structure.indexes")); err != nil {
+	if err := tt.Click(locales.StructureIndexes()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText(bridge.Tr("structure.addIndex")) {
+	if !tt.HasText(locales.StructureAddIndex()) {
 		t.Fatalf("missing index tab: %q", tt.Texts())
 	}
-	if err := tt.Click(bridge.Tr("structure.foreignKeys")); err != nil {
+	if err := tt.Click(locales.StructureForeignKeys()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText(bridge.Tr("structure.addFK")) {
+	if !tt.HasText(locales.StructureAddFK()) {
 		t.Fatalf("missing foreign-key tab: %q", tt.Texts())
 	}
-	if err := tt.Click(bridge.Tr("structure.options")); err != nil {
+	if err := tt.Click(locales.StructureOptions()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{bridge.Tr("structure.engine"), bridge.Tr("structure.charset"),
-		bridge.Tr("structure.collation"), bridge.Tr("structure.tableComment")} {
+	for _, want := range []string{locales.StructureEngine(), locales.StructureCharset(),
+		locales.StructureCollation(), locales.StructureTableComment()} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in options tab: %q", want, tt.Texts())
 		}
@@ -250,8 +250,8 @@ func TestColumnEditorUsesTypeCatalog(t *testing.T) {
 	tt.Frame()
 	a.openColumnEditor(tst, 0)
 	tt.Frame()
-	for _, want := range []string{"String · VARCHAR", bridge.Tr("structure.params"),
-		bridge.Tr("structure.hasDefault")} {
+	for _, want := range []string{"String · VARCHAR", locales.StructureParams(),
+		locales.StructureHasDefault()} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in column editor: %q", want, tt.Texts())
 		}

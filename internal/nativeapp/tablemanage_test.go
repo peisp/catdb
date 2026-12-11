@@ -6,8 +6,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
 	"catdb/internal/services"
+	"catdb/locales"
 )
 
 func manageTableApp(t *testing.T) (*App, *fakeMetadata, *ui.Tester, *workspaceTab) {
@@ -40,7 +40,7 @@ func TestRenameTableDialogAndApply(t *testing.T) {
 	if req == nil {
 		t.Fatal("rename dialog did not open")
 	}
-	for _, want := range []string{bridge.Tr("table.renameTitle"), bridge.Tr("table.newName"), bridge.Tr("table.rename")} {
+	for _, want := range []string{locales.TableRenameTitle(), locales.TableNewName(), locales.TableRename()} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in rename dialog: %q", want, tt.Texts())
 		}
@@ -85,7 +85,7 @@ func TestDropTableDialogAndApply(t *testing.T) {
 	if a.tableDrop.Peek() == nil {
 		t.Fatal("drop dialog did not open")
 	}
-	for _, want := range []string{bridge.Tr("table.dropTitle"), bridge.Tr("table.drop")} {
+	for _, want := range []string{locales.TableDropTitle(), locales.TableDrop()} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in drop dialog: %q", want, tt.Texts())
 		}

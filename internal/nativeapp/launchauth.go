@@ -5,6 +5,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/bridge"
+	"catdb/locales"
 )
 
 // launchAuthRequest is one pending `-con` authentication prompt. The broker
@@ -70,21 +71,21 @@ func (a *App) launchAuthDialogs() {
 	ui.DialogFor(a.launchAuth, func(req *launchAuthRequest, panel ui.Element) {
 		panel.Style(s.Width(400))
 		ui.Column().Style(gap(10)).Children(func() {
-			ui.Text(tr("launchAuth.title", "name", req.Name)).Style(fs(15),
+			ui.Text(locales.LaunchAuthTitle(req.Name)).Style(fs(15),
 				s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
-			ui.Text(bridge.Tr("launchAuth.hint")).Style(welcomeHint)
+			ui.Text(locales.LaunchAuthHint()).Style(welcomeHint)
 			ui.Row().Style(gap(8)).Children(func() {
-				ui.Text(bridge.Tr("launchAuth.user")).Style(s.Width(80), fs(12),
+				ui.Text(locales.LaunchAuthUser()).Style(s.Width(80), fs(12),
 					s.TextColor(colorTextSecondary))
 				ui.Text(req.User).Style(fs(12), s.Font("monospace"), s.TextColor(colorTextPrimary))
 			})
 			ui.TextInput(req.passwd).Password(true).
 				OnSubmit(func() { a.resolveLaunchAuth(true) }).
-				Label(bridge.Tr("launchAuth.password")).
+				Label(locales.LaunchAuthPassword()).
 				Style(s.Width(s.Fill), s.Height(28), fs(12))
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(bridge.Tr("common.cancel")).OnClick(func() { a.resolveLaunchAuth(false) })
-				ui.PrimaryButton(bridge.Tr("launchAuth.connect")).OnClick(func() { a.resolveLaunchAuth(true) })
+				ui.Button(locales.CommonCancel()).OnClick(func() { a.resolveLaunchAuth(false) })
+				ui.PrimaryButton(locales.LaunchAuthConnect()).OnClick(func() { a.resolveLaunchAuth(true) })
 			})
 		})
 	})

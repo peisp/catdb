@@ -10,6 +10,7 @@ import (
 
 	"catdb/internal/dbdriver"
 	"catdb/internal/services"
+	"catdb/locales"
 )
 
 // resultCell is one cell of the query result being edited: the text typed and
@@ -224,7 +225,7 @@ func (a *App) saveResultChanges(t *workspaceTab) {
 		a.post(func() {
 			t.resultApplying.Set(false)
 			if firstErr != nil {
-				a.toastError(tr("common.saveFailed", "error", firstErr.Error()))
+				a.toastError(locales.CommonSaveFailed(firstErr.Error()))
 				return
 			}
 			// Update the loaded rows so the grid shows what was saved. The
@@ -243,7 +244,7 @@ func (a *App) saveResultChanges(t *workspaceTab) {
 			t.editKey.Set("")
 			t.pendingRev.Update(func(v int) int { return v + 1 })
 			t.shape.Update(func(v int) int { return v + 1 })
-			a.toast(tr("table.savedChanges", "n", strconv.Itoa(len(changes))))
+			a.toast(locales.TableSavedChanges(strconv.Itoa(len(changes))))
 		})
 	}()
 }

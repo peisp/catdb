@@ -126,7 +126,7 @@ func OpenURL(url string) error {
 }
 
 // Logf writes a diagnostic to stderr. Technical only; user-visible strings
-// belong in internal/i18n.
+// belong in the catalogs under locales/.
 func Logf(format string, args ...any) {
 	log.Printf(format, args...)
 }

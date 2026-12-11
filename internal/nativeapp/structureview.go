@@ -6,23 +6,23 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
 	"catdb/internal/core/schemadiff"
 	"catdb/internal/dbdriver"
+	"catdb/locales"
 )
 
 // structureEditor is the column draft: a table of columns with add/edit/delete,
 // previewed as ALTER statements before anything runs.
 func (a *App) structureEditor(t *tableState) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), pad(16), gap(10)).Children(func() {
-		hint := bridge.Tr("structure.editHint")
+		hint := locales.StructureEditHint()
 		if t.creating {
-			hint = bridge.Tr("structure.createHint")
+			hint = locales.StructureCreateHint()
 		}
 		ui.Text(hint).Style(welcomeHint)
 		seg := ui.Segmented(t.editTab,
-			bridge.Tr("structure.columns"), bridge.Tr("structure.indexes"),
-			bridge.Tr("structure.foreignKeys"), bridge.Tr("structure.options"))
+			locales.StructureColumns(), locales.StructureIndexes(),
+			locales.StructureForeignKeys(), locales.StructureOptions())
 		seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
 		for i := 0; i < 4; i++ {
 			seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
@@ -46,21 +46,21 @@ func (a *App) structureEditor(t *tableState) {
 func (a *App) structureColumnsTab(t *tableState) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), gap(8)).Children(func() {
 		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(bridge.Tr("structure.columns")).Style(sectionTitle)
+			ui.Text(locales.StructureColumns()).Style(sectionTitle)
 			ui.Box().Style(s.Grow(1))
-			a.viewButton(bridge.Tr("structure.addColumn"), func() { a.openColumnEditor(t, 0) })
+			a.viewButton(locales.StructureAddColumn(), func() { a.openColumnEditor(t, 0) })
 		})
 		ui.Show(func() bool { return len(t.draftCols.Get()) == 0 }, func() {
-			ui.Text(bridge.Tr("structure.empty")).Style(structEmpty)
+			ui.Text(locales.StructureEmpty()).Style(structEmpty)
 		}, func() {
 			ui.Table(t.draftCols, func(d draftColumn) int { return d.id }, []ui.TableColumn{
-				{Title: bridge.Tr("structure.name"), ID: "name", Width: 170, MinWidth: 80},
-				{Title: bridge.Tr("structure.type"), ID: "type", Width: 170, MinWidth: 90},
-				{Title: bridge.Tr("structure.nullable"), ID: "nullable", Width: 70},
-				{Title: bridge.Tr("structure.default"), ID: "default", Width: 130, MinWidth: 60},
-				{Title: bridge.Tr("structure.primaryKey"), ID: "pk", Width: 50},
-				{Title: bridge.Tr("structure.auto"), ID: "auto", Width: 70},
-				{Title: bridge.Tr("structure.comment"), ID: "comment", Width: 200, MinWidth: 80},
+				{Title: locales.StructureName(), ID: "name", Width: 170, MinWidth: 80},
+				{Title: locales.StructureType(), ID: "type", Width: 170, MinWidth: 90},
+				{Title: locales.StructureNullable(), ID: "nullable", Width: 70},
+				{Title: locales.StructureDefault(), ID: "default", Width: 130, MinWidth: 60},
+				{Title: locales.StructurePrimaryKey(), ID: "pk", Width: 50},
+				{Title: locales.StructureAuto(), ID: "auto", Width: 70},
+				{Title: locales.StructureComment(), ID: "comment", Width: 200, MinWidth: 80},
 				{Title: "", ID: "actions", Width: 106},
 			}, func(d draftColumn, col int) {
 				switch col {
@@ -84,13 +84,13 @@ func (a *App) structureColumnsTab(t *tableState) {
 					ui.Text(d.col.Comment).Style(gridCell)
 				case 7:
 					ui.Row().Style(gap(1), s.Align(s.Center)).Children(func() {
-						iconAction(icons.chevronDown, bridge.Tr("structure.moveUp"), 180,
+						iconAction(icons.chevronDown, locales.StructureMoveUp(), 180,
 							func() { a.moveDraftColumn(t, d.id, -1) })
-						iconAction(icons.chevronDown, bridge.Tr("structure.moveDown"), 0,
+						iconAction(icons.chevronDown, locales.StructureMoveDown(), 0,
 							func() { a.moveDraftColumn(t, d.id, 1) })
-						iconAction(icons.pencil, bridge.Tr("structure.editColumn"), 0,
+						iconAction(icons.pencil, locales.StructureEditColumn(), 0,
 							func() { a.openColumnEditor(t, d.id) })
-						iconAction(icons.trash, bridge.Tr("structure.deleteColumn"), 0,
+						iconAction(icons.trash, locales.StructureDeleteColumn(), 0,
 							func() { a.deleteDraftColumn(t, d.id) })
 					})
 				}
@@ -102,18 +102,18 @@ func (a *App) structureColumnsTab(t *tableState) {
 func (a *App) structureIndexesTab(t *tableState) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), gap(8)).Children(func() {
 		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(bridge.Tr("structure.indexes")).Style(sectionTitle)
+			ui.Text(locales.StructureIndexes()).Style(sectionTitle)
 			ui.Box().Style(s.Grow(1))
-			a.viewButton(bridge.Tr("structure.addIndex"), func() { a.openIndexEditor(t, 0) })
+			a.viewButton(locales.StructureAddIndex(), func() { a.openIndexEditor(t, 0) })
 		})
 		ui.Show(func() bool { return len(t.draftIdx.Get()) == 0 }, func() {
-			ui.Text(bridge.Tr("structure.empty")).Style(structEmpty)
+			ui.Text(locales.StructureEmpty()).Style(structEmpty)
 		}, func() {
 			ui.Table(t.draftIdx, func(d draftIndex) int { return d.id }, []ui.TableColumn{
-				{Title: bridge.Tr("structure.name"), ID: "name", Width: 200, MinWidth: 90},
-				{Title: bridge.Tr("structure.unique"), ID: "unique", Width: 70},
-				{Title: bridge.Tr("structure.type"), ID: "type", Width: 90},
-				{Title: bridge.Tr("structure.columnsHeader"), ID: "columns", Width: 300, MinWidth: 100},
+				{Title: locales.StructureName(), ID: "name", Width: 200, MinWidth: 90},
+				{Title: locales.StructureUnique(), ID: "unique", Width: 70},
+				{Title: locales.StructureType(), ID: "type", Width: 90},
+				{Title: locales.StructureColumnsHeader(), ID: "columns", Width: 300, MinWidth: 100},
 				{Title: "", ID: "actions", Width: 62},
 			}, func(d draftIndex, col int) {
 				switch col {
@@ -127,7 +127,7 @@ func (a *App) structureIndexesTab(t *tableState) {
 					ui.Text(indexColumns(dbdriver.IndexInfo{Columns: d.idx.Columns})).Style(gridCell)
 				case 4:
 					rowActions(func() { a.openIndexEditor(t, d.id) }, func() { a.deleteDraftIndex(t, d.id) },
-						bridge.Tr("structure.editIndex"), bridge.Tr("structure.deleteColumn"))
+						locales.StructureEditIndex(), locales.StructureDeleteColumn())
 				}
 			}).RowHeight(24).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
 		})
@@ -136,13 +136,13 @@ func (a *App) structureIndexesTab(t *tableState) {
 
 func (a *App) structureOptionsTab(t *tableState) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), gap(8)).Children(func() {
-		ui.Text(bridge.Tr("structure.options")).Style(sectionTitle)
-		ui.Text(bridge.Tr("structure.optionsHint")).Style(welcomeHint)
+		ui.Text(locales.StructureOptions()).Style(sectionTitle)
+		ui.Text(locales.StructureOptionsHint()).Style(welcomeHint)
 		ui.Column().Style(gap(8), s.MaxWidth(560)).Children(func() {
-			columnText(bridge.Tr("structure.engine"), t.optEngine, "InnoDB")
-			columnText(bridge.Tr("structure.charset"), t.optCharset, "utf8mb4")
-			columnText(bridge.Tr("structure.collation"), t.optCollate, "utf8mb4_0900_ai_ci")
-			columnText(bridge.Tr("structure.tableComment"), t.optComment, "")
+			columnText(locales.StructureEngine(), t.optEngine, "InnoDB")
+			columnText(locales.StructureCharset(), t.optCharset, "utf8mb4")
+			columnText(locales.StructureCollation(), t.optCollate, "utf8mb4_0900_ai_ci")
+			columnText(locales.StructureTableComment(), t.optComment, "")
 		})
 	})
 }
@@ -150,19 +150,19 @@ func (a *App) structureOptionsTab(t *tableState) {
 func (a *App) structureFKsTab(t *tableState) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), gap(8)).Children(func() {
 		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(bridge.Tr("structure.foreignKeys")).Style(sectionTitle)
+			ui.Text(locales.StructureForeignKeys()).Style(sectionTitle)
 			ui.Box().Style(s.Grow(1))
-			a.viewButton(bridge.Tr("structure.addFK"), func() { a.openFKEditor(t, 0) })
+			a.viewButton(locales.StructureAddFK(), func() { a.openFKEditor(t, 0) })
 		})
 		ui.Show(func() bool { return len(t.draftFKs.Get()) == 0 }, func() {
-			ui.Text(bridge.Tr("structure.empty")).Style(structEmpty)
+			ui.Text(locales.StructureEmpty()).Style(structEmpty)
 		}, func() {
 			ui.Table(t.draftFKs, func(d draftFK) int { return d.id }, []ui.TableColumn{
-				{Title: bridge.Tr("structure.name"), ID: "name", Width: 180, MinWidth: 80},
-				{Title: bridge.Tr("structure.columnsHeader"), ID: "columns", Width: 180, MinWidth: 80},
-				{Title: bridge.Tr("structure.references"), ID: "refs", Width: 220, MinWidth: 100},
-				{Title: bridge.Tr("structure.onUpdate"), ID: "onupdate", Width: 100},
-				{Title: bridge.Tr("structure.onDelete"), ID: "ondelete", Width: 100},
+				{Title: locales.StructureName(), ID: "name", Width: 180, MinWidth: 80},
+				{Title: locales.StructureColumnsHeader(), ID: "columns", Width: 180, MinWidth: 80},
+				{Title: locales.StructureReferences(), ID: "refs", Width: 220, MinWidth: 100},
+				{Title: locales.StructureOnUpdate(), ID: "onupdate", Width: 100},
+				{Title: locales.StructureOnDelete(), ID: "ondelete", Width: 100},
 				{Title: "", ID: "actions", Width: 62},
 			}, func(d draftFK, col int) {
 				switch col {
@@ -181,7 +181,7 @@ func (a *App) structureFKsTab(t *tableState) {
 					ui.Text(d.fk.OnDelete).Style(gridCell)
 				case 5:
 					rowActions(func() { a.openFKEditor(t, d.id) }, func() { a.deleteDraftFK(t, d.id) },
-						bridge.Tr("structure.editFK"), bridge.Tr("structure.deleteColumn"))
+						locales.StructureEditFK(), locales.StructureDeleteColumn())
 				}
 			}).RowHeight(24).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
 		})
@@ -217,11 +217,11 @@ func (a *App) structureDialogs() {
 				break
 			}
 		}
-		title := bridge.Tr("structure.addColumnTitle")
+		title := locales.StructureAddColumnTitle()
 		initName, initType, initDef, initComment := "", "", "", ""
 		initNullable, initPK, initAuto, initHasDefault := true, false, false, false
 		if cur != nil {
-			title = bridge.Tr("structure.editColumnTitle")
+			title = locales.StructureEditColumnTitle()
 			initName = cur.col.Name
 			initType = cur.col.NativeType
 			if cur.col.Default != nil {
@@ -253,14 +253,14 @@ func (a *App) structureDialogs() {
 			}
 			ui.Column().Style(gap(10)).Children(func() {
 				ui.Text(title).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
-				columnText(bridge.Tr("structure.name"), name, "")
-				columnText(bridge.Tr("structure.type"), typ, "varchar(64)")
+				columnText(locales.StructureName(), name, "")
+				columnText(locales.StructureType(), typ, "varchar(64)")
 				defaultField(def, hasDefault)
 				columnFlags(nullable, pk, auto, dialect, initBase, nil)
-				columnText(bridge.Tr("structure.comment"), comment, "")
+				columnText(locales.StructureComment(), comment, "")
 				ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
-					ui.Button(bridge.Tr("common.cancel")).OnClick(close)
-					ui.PrimaryButton(bridge.Tr("common.save")).Disabled(func() bool {
+					ui.Button(locales.CommonCancel()).OnClick(close)
+					ui.PrimaryButton(locales.CommonSave()).Disabled(func() bool {
 						return strings.TrimSpace(name.Get()) == "" || strings.TrimSpace(typ.Get()) == ""
 					}).OnClick(save)
 				})
@@ -300,9 +300,9 @@ func (a *App) structureDialogs() {
 		})
 		ui.Column().Style(gap(10)).Children(func() {
 			ui.Text(title).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
-			columnText(bridge.Tr("structure.name"), name, "")
+			columnText(locales.StructureName(), name, "")
 			ui.Row().Style(gap(10), s.Align(s.Center)).Children(func() {
-				ui.Text(bridge.Tr("structure.type")).Style(s.Width(118), fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
+				ui.Text(locales.StructureType()).Style(s.Width(118), fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
 				ui.Select(typePick, labels).Style(s.Grow(1), s.Height(26)).OnChange(func() {
 					format := columnTypeFormat(dialect, chosenBase())
 					if format.Kind == "none" {
@@ -314,7 +314,7 @@ func (a *App) structureDialogs() {
 				})
 			})
 			ui.Row().Style(gap(10), s.Align(s.Center)).Children(func() {
-				ui.Text(bridge.Tr("structure.params")).Style(s.Width(118), fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
+				ui.Text(locales.StructureParams()).Style(s.Width(118), fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
 				ui.TextInput(params).Placeholder(func() string {
 					return typeParamPlaceholder(columnTypeFormat(dialect, chosenBase()))
 				}).Style(s.Grow(1))
@@ -324,15 +324,15 @@ func (a *App) structureDialogs() {
 			}, func() {
 				ui.Row().Style(gap(10), s.Align(s.Center)).Children(func() {
 					ui.Text("").Style(s.Width(118))
-					ui.Checkbox(unsigned, bridge.Tr("structure.unsigned"))
+					ui.Checkbox(unsigned, locales.StructureUnsigned())
 				})
 			}, func() {})
 			defaultField(def, hasDefault)
 			columnFlags(nullable, pk, auto, dialect, initBase, typePick.Peek)
-			columnText(bridge.Tr("structure.comment"), comment, "")
+			columnText(locales.StructureComment(), comment, "")
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
-				ui.PrimaryButton(bridge.Tr("common.save")).Disabled(func() bool {
+				ui.Button(locales.CommonCancel()).OnClick(close)
+				ui.PrimaryButton(locales.CommonSave()).Disabled(func() bool {
 					if strings.TrimSpace(name.Get()) == "" {
 						return true
 					}
@@ -357,11 +357,11 @@ func (a *App) structureDialogs() {
 				break
 			}
 		}
-		title := bridge.Tr("structure.addIndex")
+		title := locales.StructureAddIndex()
 		initName, initType, initCols, initComment := "", "", "", ""
 		initUnique := false
 		if cur != nil {
-			title = bridge.Tr("structure.editIndex")
+			title = locales.StructureEditIndex()
 			initName, initType, initUnique = cur.idx.Name, cur.idx.Type, cur.idx.Unique
 			initComment = cur.idx.Comment
 			parts := make([]string, 0, len(cur.idx.Columns))
@@ -385,14 +385,14 @@ func (a *App) structureDialogs() {
 		}
 		ui.Column().Style(gap(10)).Children(func() {
 			ui.Text(title).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
-			columnText(bridge.Tr("structure.name"), name, "")
-			columnText(bridge.Tr("structure.columnsHeader"), cols, "col_a, col_b DESC")
-			columnText(bridge.Tr("structure.type"), typ, "BTREE")
-			columnText(bridge.Tr("structure.comment"), comment, "")
-			ui.Checkbox(unique, bridge.Tr("structure.unique"))
+			columnText(locales.StructureName(), name, "")
+			columnText(locales.StructureColumnsHeader(), cols, "col_a, col_b DESC")
+			columnText(locales.StructureType(), typ, "BTREE")
+			columnText(locales.StructureComment(), comment, "")
+			ui.Checkbox(unique, locales.StructureUnique())
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
-				ui.PrimaryButton(bridge.Tr("common.save")).Disabled(func() bool {
+				ui.Button(locales.CommonCancel()).OnClick(close)
+				ui.PrimaryButton(locales.CommonSave()).Disabled(func() bool {
 					return strings.TrimSpace(name.Get()) == "" || strings.TrimSpace(cols.Get()) == ""
 				}).OnClick(save)
 			})
@@ -413,18 +413,18 @@ func (a *App) structureDialogs() {
 				break
 			}
 		}
-		title := bridge.Tr("structure.addFK")
+		title := locales.StructureAddFK()
 		initName, initCols, initRefSchema, initRefTable, initRefCols := "", "", tableNamespace(t), "", ""
 		initUpdate, initDelete := "", ""
 		if cur != nil {
-			title = bridge.Tr("structure.editFK")
+			title = locales.StructureEditFK()
 			initName, initRefTable = cur.fk.Name, cur.fk.ReferencedTable
 			initRefSchema = cur.fk.ReferencedSchema
 			initCols = strings.Join(cur.fk.Columns, ", ")
 			initRefCols = strings.Join(cur.fk.ReferencedColumns, ", ")
 			initUpdate, initDelete = cur.fk.OnUpdate, cur.fk.OnDelete
 		}
-		actions := []string{bridge.Tr("structure.onActionNone"), "RESTRICT", "CASCADE", "SET NULL", "NO ACTION", "SET DEFAULT"}
+		actions := []string{locales.StructureOnActionNone(), "RESTRICT", "CASCADE", "SET NULL", "NO ACTION", "SET DEFAULT"}
 		actionLabel := func(v string) string {
 			if v == "" {
 				return actions[0]
@@ -451,16 +451,16 @@ func (a *App) structureDialogs() {
 		}
 		ui.Column().Style(gap(10)).Children(func() {
 			ui.Text(title).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
-			columnText(bridge.Tr("structure.name"), name, "")
-			columnText(bridge.Tr("structure.columnsHeader"), cols, "col_a, col_b")
-			columnText(bridge.Tr("structure.referencedSchema"), refSchema, tableNamespace(t))
-			columnText(bridge.Tr("structure.referencedTable"), refTable, "other_table")
-			columnText(bridge.Tr("structure.referencedColumns"), refCols, "id")
-			columnSelect(bridge.Tr("structure.onUpdate"), onUpdate, actions)
-			columnSelect(bridge.Tr("structure.onDelete"), onDelete, actions)
+			columnText(locales.StructureName(), name, "")
+			columnText(locales.StructureColumnsHeader(), cols, "col_a, col_b")
+			columnText(locales.StructureReferencedSchema(), refSchema, tableNamespace(t))
+			columnText(locales.StructureReferencedTable(), refTable, "other_table")
+			columnText(locales.StructureReferencedColumns(), refCols, "id")
+			columnSelect(locales.StructureOnUpdate(), onUpdate, actions)
+			columnSelect(locales.StructureOnDelete(), onDelete, actions)
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
-				ui.PrimaryButton(bridge.Tr("common.save")).Disabled(func() bool {
+				ui.Button(locales.CommonCancel()).OnClick(close)
+				ui.PrimaryButton(locales.CommonSave()).Disabled(func() bool {
 					return strings.TrimSpace(name.Get()) == "" || strings.TrimSpace(cols.Get()) == "" ||
 						strings.TrimSpace(refTable.Get()) == "" || strings.TrimSpace(refCols.Get()) == ""
 				}).OnClick(save)
@@ -475,17 +475,17 @@ func (a *App) structureDialogs() {
 		}
 		panel.Style(s.Width(660))
 		close := func() { a.alterPreview.Set(nil) }
-		title := bridge.Tr("structure.planTitle")
+		title := locales.StructurePlanTitle()
 		if st.title != "" {
 			title = st.title
 		}
 		section := ui.NewSignal(0)
 		labels := []string{
-			bridge.Tr("structure.all"),
-			bridge.Tr("structure.columns"),
-			bridge.Tr("structure.indexes"),
-			bridge.Tr("structure.foreignKeys"),
-			bridge.Tr("structure.options"),
+			locales.StructureAll(),
+			locales.StructureColumns(),
+			locales.StructureIndexes(),
+			locales.StructureForeignKeys(),
+			locales.StructureOptions(),
 		}
 		sqlText := func() string {
 			if st.create {
@@ -496,7 +496,7 @@ func (a *App) structureDialogs() {
 		sqlSig := ui.NewSignal(sqlText())
 		ui.Column().Style(gap(10)).Children(func() {
 			ui.Text(title).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
-			ui.Text(bridge.Tr("structure.planHint")).Style(welcomeHint)
+			ui.Text(locales.StructurePlanHint()).Style(welcomeHint)
 			if !st.create {
 				seg := ui.Segmented(section, labels...)
 				seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
@@ -512,17 +512,17 @@ func (a *App) structureDialogs() {
 				ui.Show(func() bool { return t.altering.Get() }, func() {
 					ui.Spinner().Style(s.Width(12), s.Height(12))
 				}, func() {})
-				ui.Button(bridge.Tr("common.copy")).OnClick(func() {
-					bridge.SetClipboardText(sqlSig.Peek())
-					a.toast(bridge.Tr("structure.copied"))
+				ui.Button(locales.CommonCopy()).OnClick(func() {
+					ui.Current().Clipboard().SetText(sqlSig.Peek())
+					a.toast(locales.StructureCopied())
 				})
 				ui.Box().Style(s.Grow(1))
-				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
-				applyLabel := bridge.Tr("structure.apply")
+				ui.Button(locales.CommonCancel()).OnClick(close)
+				applyLabel := locales.StructureApply()
 				if st.create {
-					applyLabel = bridge.Tr("structure.create")
+					applyLabel = locales.StructureCreate()
 				} else if section.Peek() != 0 {
-					applyLabel = tr("structure.applySection", "section", labels[section.Peek()])
+					applyLabel = locales.StructureApplySection(labels[section.Peek()])
 				}
 				ui.PrimaryButton(applyLabel).Disabled(func() bool {
 					return t.altering.Get() || strings.TrimSpace(sqlSig.Get()) == ""
@@ -616,9 +616,9 @@ func typeParamPlaceholder(f dbdriver.UITypeFormat) string {
 // empty value means DEFAULT ”, unchecked means no DEFAULT clause.
 func defaultField(def *ui.Signal[string], hasDefault *ui.Signal[bool]) {
 	ui.Row().Style(gap(10), s.Align(s.Center)).Children(func() {
-		ui.Text(bridge.Tr("structure.default")).Style(s.Width(118), fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
-		ui.Checkbox(hasDefault, bridge.Tr("structure.hasDefault"))
-		ui.TextInput(def).Placeholder(bridge.Tr("structure.defaultValueHint")).
+		ui.Text(locales.StructureDefault()).Style(s.Width(118), fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
+		ui.Checkbox(hasDefault, locales.StructureHasDefault())
+		ui.TextInput(def).Placeholder(locales.StructureDefaultValueHint()).
 			Disabled(func() bool { return !hasDefault.Get() }).Style(s.Grow(1))
 	})
 }
@@ -627,10 +627,10 @@ func defaultField(def *ui.Signal[string], hasDefault *ui.Signal[bool]) {
 // driver's rules.
 func columnFlags(nullable, pk, auto *ui.Signal[bool], dialect dbdriver.UIDialect, base string, pick func() string) {
 	ui.Row().Style(gap(14), s.Align(s.Center)).Children(func() {
-		ui.Checkbox(nullable, bridge.Tr("structure.nullable")).Disabled(func() bool {
+		ui.Checkbox(nullable, locales.StructureNullable()).Disabled(func() bool {
 			return pk.Get() && dialect.PrimaryKeyForcesNotNull
 		})
-		ui.Checkbox(pk, bridge.Tr("structure.primaryKey"))
+		ui.Checkbox(pk, locales.StructurePrimaryKey())
 		if dialect.AutoIncrement.Supported {
 			ui.Show(func() bool {
 				if pick != nil {
@@ -638,7 +638,7 @@ func columnFlags(nullable, pk, auto *ui.Signal[bool], dialect dbdriver.UIDialect
 				}
 				return autoTypeAllowed(dialect, base)
 			}, func() {
-				ui.Checkbox(auto, bridge.Tr("structure.auto"))
+				ui.Checkbox(auto, locales.StructureAuto())
 			}, func() {})
 		}
 	})

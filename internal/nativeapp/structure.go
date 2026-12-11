@@ -5,10 +5,10 @@ import (
 	"strconv"
 	"strings"
 
-	"catdb/bridge"
 	"catdb/internal/core/schemadiff"
 	"catdb/internal/dbdriver"
 	"catdb/internal/services"
+	"catdb/locales"
 )
 
 // draftColumn is one editable column of the structure draft; id keeps its
@@ -332,11 +332,11 @@ func (a *App) previewStructureEdit(t *tableState) {
 		a.post(func() {
 			t.planning.Set(false)
 			if err != nil {
-				a.toastError(tr("structure.planFailed", "error", err.Error()))
+				a.toastError(locales.StructurePlanFailed(err.Error()))
 				return
 			}
 			if len(plan.All) == 0 {
-				a.toast(bridge.Tr("structure.planEmpty"))
+				a.toast(locales.StructurePlanEmpty())
 				return
 			}
 			a.alterPreview.Set(&alterPreviewState{tab: t.tab, statements: plan.All, plan: plan})
@@ -352,7 +352,7 @@ func (a *App) previewCreateTable(t *tableState) {
 	}
 	name := strings.TrimSpace(t.name.Peek())
 	if name == "" {
-		a.toast(bridge.Tr("structure.needName"))
+		a.toast(locales.StructureNeedName())
 		return
 	}
 	draft := draftTable(t.draftCols.Peek(), t.draftIdx.Peek(), t.draftFKs.Peek(),
@@ -366,16 +366,16 @@ func (a *App) previewCreateTable(t *tableState) {
 		a.post(func() {
 			t.planning.Set(false)
 			if err != nil {
-				a.toastError(tr("structure.createFailed", "error", err.Error()))
+				a.toastError(locales.StructureCreateFailed(err.Error()))
 				return
 			}
 			if strings.TrimSpace(sqlText) == "" {
-				a.toast(bridge.Tr("structure.needColumns"))
+				a.toast(locales.StructureNeedColumns())
 				return
 			}
 			a.alterPreview.Set(&alterPreviewState{
 				tab: t.tab, statements: []string{sqlText}, create: true,
-				title: bridge.Tr("structure.createTitle"),
+				title: locales.StructureCreateTitle(),
 			})
 		})
 	}()
@@ -394,7 +394,7 @@ func (a *App) applyAlterPreview(st *alterPreviewState, section string) {
 		stmts = alterSectionStatements(st.plan, section)
 	}
 	if len(stmts) == 0 {
-		a.toast(bridge.Tr("structure.planEmpty"))
+		a.toast(locales.StructurePlanEmpty())
 		return
 	}
 	if !st.create && section != "all" {
@@ -428,7 +428,7 @@ func (a *App) applyAlterPreview(st *alterPreviewState, section string) {
 			t.altering.Set(false)
 			if st.create {
 				if firstErr != nil {
-					a.toastError(tr("structure.createFailed", "error", firstErr.Error()))
+					a.toastError(locales.StructureCreateFailed(firstErr.Error()))
 					return
 				}
 				name := strings.TrimSpace(t.name.Peek())
@@ -436,16 +436,15 @@ func (a *App) applyAlterPreview(st *alterPreviewState, section string) {
 				a.closeTabNow(t.tab)
 				a.reloadTableScope(db, schema)
 				a.openTableTabAt(connID, db, schema, name, false)
-				a.toast(tr("structure.tableCreated", "name", name))
+				a.toast(locales.StructureTableCreated(name))
 				return
 			}
 			if firstErr != nil {
 				t.resumeDraft = nil
-				a.toastError(tr("structure.applyFailed", "n", strconv.Itoa(executed),
-					"total", strconv.Itoa(len(stmts)), "error", firstErr.Error()))
+				a.toastError(locales.StructureApplyFailed(strconv.Itoa(executed), strconv.Itoa(len(stmts)), firstErr.Error()))
 				return
 			}
-			a.toast(tr("structure.applied", "n", strconv.Itoa(executed)))
+			a.toast(locales.StructureApplied(strconv.Itoa(executed)))
 			t.editingCols.Set(false)
 			a.reloadStructure(t)
 			a.loadTableData(t)

@@ -7,9 +7,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
 	"catdb/internal/dbdriver"
 	"catdb/internal/services"
+	"catdb/locales"
 )
 
 func tableCopyApp(t *testing.T) (*App, *ui.Tester, *tableState) {
@@ -79,15 +79,15 @@ func TestTableRowHeaderContextMenu(t *testing.T) {
 	}
 	menu := tt.Menu()
 	for _, want := range []string{
-		bridge.Tr("table.copyRow"),
-		bridge.Tr("table.copyRowsColumns"),
-		bridge.Tr("table.deleteRow"),
+		locales.TableCopyRow(),
+		locales.TableCopyRowsColumns(),
+		locales.TableDeleteRow(),
 	} {
 		if !slices.Contains(menu, want) {
 			t.Fatalf("row menu %q lacks %q", menu, want)
 		}
 	}
-	if err := tt.ChooseMenuItem(bridge.Tr("table.copyRow")); err != nil {
+	if err := tt.ChooseMenuItem(locales.TableCopyRow()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -146,7 +146,7 @@ func TestTableRowNumberHeaderMenuChoosesEveryRow(t *testing.T) {
 	if !table.block.Peek().All {
 		t.Fatalf("the row-number header chose block %+v, want every column", table.block.Peek())
 	}
-	if !slices.Contains(tt.Menu(), tr("table.copyRowsN", "n", "2")) {
+	if !slices.Contains(tt.Menu(), locales.TableCopyRowsN("2")) {
 		t.Fatalf("row-number menu %q lacks the rows copy", tt.Menu())
 	}
 }
@@ -168,7 +168,7 @@ func TestTableCellRightClickChoosesItsCell(t *testing.T) {
 	if got := table.block.Peek().Cursor; got != "c1" {
 		t.Fatalf("the right-click left the block on %q, want c1", got)
 	}
-	if !slices.Contains(tt.Menu(), bridge.Tr("common.copy")) {
+	if !slices.Contains(tt.Menu(), locales.CommonCopy()) {
 		t.Fatalf("cell menu %q lacks Copy", tt.Menu())
 	}
 }
@@ -185,13 +185,13 @@ func TestTableHeaderRightClickPicksColumn(t *testing.T) {
 	if got := table.picked.Len(); got != 0 {
 		t.Fatalf("the header chose %d rows, want none", got)
 	}
-	if !slices.Contains(tt.Menu(), bridge.Tr("table.copyColumnValues")) {
+	if !slices.Contains(tt.Menu(), locales.TableCopyColumnValues()) {
 		t.Fatalf("header menu %q lacks the column values", tt.Menu())
 	}
-	if err := tt.ChooseMenuItem(bridge.Tr("table.copyColumnValues")); err != nil {
+	if err := tt.ChooseMenuItem(locales.TableCopyColumnValues()); err != nil {
 		t.Fatal(err)
 	}
-	if got := table.copySelectionLabel(); got != bridge.Tr("table.copyColumn") {
+	if got := table.copySelectionLabel(); got != locales.TableCopyColumn() {
 		t.Fatalf("copy button = %q, want the column", got)
 	}
 
@@ -232,7 +232,7 @@ func TestTableCopyReadsPendingAndShownColumns(t *testing.T) {
 	if got, want := table.selectionText(), "1\tAda Lovelace\n2\tBob"; got != want {
 		t.Fatalf("block copy = %q, want %q", got, want)
 	}
-	if got := table.copySelectionLabel(); got != bridge.Tr("table.copySelection") {
+	if got := table.copySelectionLabel(); got != locales.TableCopySelection() {
 		t.Fatalf("copy button = %q, want the selection", got)
 	}
 
@@ -244,7 +244,7 @@ func TestTableCopyReadsPendingAndShownColumns(t *testing.T) {
 	if got, want := table.selectionTextWithHeader(true), "id\tname\n1\tAda Lovelace\n2\tBob"; got != want {
 		t.Fatalf("rows copy with names = %q, want %q", got, want)
 	}
-	if got := table.copySelectionLabel(); got != tr("table.copyRowsN", "n", "2") {
+	if got := table.copySelectionLabel(); got != locales.TableCopyRowsN("2") {
 		t.Fatalf("copy button = %q, want the rows", got)
 	}
 
@@ -264,13 +264,13 @@ func TestTableCopyButtonNamesTheSelection(t *testing.T) {
 	}
 	tt.ClickAt(rect.Center())
 	tt.Frame()
-	if !tt.HasText(bridge.Tr("table.copySelection")) {
+	if !tt.HasText(locales.TableCopySelection()) {
 		t.Fatalf("no selection copy button: %q", tt.Texts())
 	}
 
 	tt.ClickAt(ui.Point{X: 240, Y: rect.Y + rect.H/2})
 	tt.Frame()
-	if !tt.HasText(tr("table.copyRowsN", "n", "1")) {
+	if !tt.HasText(locales.TableCopyRowsN("1")) {
 		t.Fatalf("no rows copy button: %q", tt.Texts())
 	}
 
@@ -281,7 +281,7 @@ func TestTableCopyButtonNamesTheSelection(t *testing.T) {
 	if got := table.colPick.Peek(); got != "c1" {
 		t.Fatalf("the header picked %q, want c1", got)
 	}
-	if !tt.HasText(bridge.Tr("table.copyColumn")) {
+	if !tt.HasText(locales.TableCopyColumn()) {
 		t.Fatalf("no column copy button: %q", tt.Texts())
 	}
 }
@@ -345,7 +345,7 @@ func TestResultCopyFollowsRowOrder(t *testing.T) {
 	if got := tab.colPick.Peek(); got != "c1" {
 		t.Fatalf("right-click picked %q, want c1", got)
 	}
-	if !slices.Contains(tt.Menu(), bridge.Tr("table.copyColumnValues")) {
+	if !slices.Contains(tt.Menu(), locales.TableCopyColumnValues()) {
 		t.Fatalf("header menu %q lacks the column values", tt.Menu())
 	}
 
@@ -356,7 +356,7 @@ func TestResultCopyFollowsRowOrder(t *testing.T) {
 	if got := len(tab.picked.PeekKeys()); got != 3 {
 		t.Fatalf("the row-number header chose %d rows, want 3", got)
 	}
-	if !slices.Contains(tt.Menu(), tr("table.copyRowsN", "n", "3")) {
+	if !slices.Contains(tt.Menu(), locales.TableCopyRowsN("3")) {
 		t.Fatalf("row-number menu %q lacks the rows copy", tt.Menu())
 	}
 }

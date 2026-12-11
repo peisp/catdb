@@ -5,6 +5,7 @@ import (
 	"github.com/egoist/mygo/plugins/updater"
 
 	"catdb/bridge"
+	"catdb/locales"
 )
 
 // repoURL is the project's home, opened from Help → Documentation.
@@ -22,7 +23,7 @@ func (a *App) buildMenu() {
 			{Role: mygo.RoleAbout},
 			updater.MenuItem(),
 			mygo.Separator(),
-			{Label: bridge.Tr("menu.settings"), Accelerator: "CmdOrCtrl+,", Click: click(a.openSettings)},
+			{Label: locales.MenuSettings(), Accelerator: "CmdOrCtrl+,", Click: click(a.openSettings)},
 			mygo.Separator(),
 			{Role: mygo.RoleHide},
 			{Role: mygo.RoleHideOthers},
@@ -30,43 +31,43 @@ func (a *App) buildMenu() {
 			mygo.Separator(),
 			{Role: mygo.RoleQuit},
 		}},
-		{Label: bridge.Tr("menu.file"), Submenu: []*mygo.MenuItem{
-			{Label: bridge.Tr("menu.newConnection"), Accelerator: "CmdOrCtrl+N", Click: click(func() {
+		{Label: locales.MenuFile(), Submenu: []*mygo.MenuItem{
+			{Label: locales.MenuNewConnection(), Accelerator: "CmdOrCtrl+N", Click: click(func() {
 				a.openConnectionEditor("", "")
 			})},
-			{Label: bridge.Tr("menu.newQuery"), Accelerator: "CmdOrCtrl+T", Click: click(a.newQueryForSelected)},
+			{Label: locales.MenuNewQuery(), Accelerator: "CmdOrCtrl+T", Click: click(a.newQueryForSelected)},
 			mygo.Separator(),
-			{Label: bridge.Tr("menu.saveSql"), Accelerator: "CmdOrCtrl+S", Click: click(a.saveActiveQuery)},
-			{Label: bridge.Tr("menu.closeTab"), Accelerator: "CmdOrCtrl+W", Click: click(func() {
+			{Label: locales.MenuSaveSql(), Accelerator: "CmdOrCtrl+S", Click: click(a.saveActiveQuery)},
+			{Label: locales.MenuCloseTab(), Accelerator: "CmdOrCtrl+W", Click: click(func() {
 				a.requestCloseTab(a.activeTab())
 			})},
 		}},
 		{Role: mygo.RoleEditMenu},
-		{Label: bridge.Tr("menu.query"), Submenu: []*mygo.MenuItem{
-			{Label: bridge.Tr("menu.run"), Accelerator: "CmdOrCtrl+Enter", Click: click(func() {
+		{Label: locales.MenuQuery(), Submenu: []*mygo.MenuItem{
+			{Label: locales.MenuRun(), Accelerator: "CmdOrCtrl+Enter", Click: click(func() {
 				a.runActiveQuery(true)
 			})},
-			{Label: bridge.Tr("menu.runAll"), Accelerator: "CmdOrCtrl+Shift+Enter", Click: click(func() {
+			{Label: locales.MenuRunAll(), Accelerator: "CmdOrCtrl+Shift+Enter", Click: click(func() {
 				a.runActiveQuery(false)
 			})},
 			mygo.Separator(),
-			{Label: bridge.Tr("menu.explain"), Accelerator: "CmdOrCtrl+E", Click: click(func() { a.explainQuery(a.activeTab()) })},
-			{Label: bridge.Tr("workspace.format"), Click: click(func() { a.formatQuery(a.activeTab()) })},
-			{Label: bridge.Tr("menu.cancel"), Accelerator: "CmdOrCtrl+.", Click: click(a.cancelActiveQuery)},
+			{Label: locales.MenuExplain(), Accelerator: "CmdOrCtrl+E", Click: click(func() { a.explainQuery(a.activeTab()) })},
+			{Label: locales.WorkspaceFormat(), Click: click(func() { a.formatQuery(a.activeTab()) })},
+			{Label: locales.MenuCancel(), Accelerator: "CmdOrCtrl+.", Click: click(a.cancelActiveQuery)},
 		}},
-		{Label: bridge.Tr("menu.view"), Submenu: []*mygo.MenuItem{
-			{Label: bridge.Tr("menu.toggleSidebar"), Accelerator: "CmdOrCtrl+\\", Click: click(a.toggleSidebar)},
+		{Label: locales.MenuView(), Submenu: []*mygo.MenuItem{
+			{Label: locales.MenuToggleSidebar(), Accelerator: "CmdOrCtrl+\\", Click: click(a.toggleSidebar)},
 			mygo.Separator(),
 			{Role: mygo.RoleToggleFullScreen},
 		}},
-		{Label: bridge.Tr("menu.window"), Submenu: []*mygo.MenuItem{
+		{Label: locales.MenuWindow(), Submenu: []*mygo.MenuItem{
 			{Role: mygo.RoleMinimize},
 			{Role: mygo.RoleZoom},
 			mygo.Separator(),
-			{Role: mygo.RoleClose, Label: bridge.Tr("menu.closeWindow"), Accelerator: "CmdOrCtrl+Shift+W"},
+			{Role: mygo.RoleClose, Label: locales.MenuCloseWindow(), Accelerator: "CmdOrCtrl+Shift+W"},
 		}},
-		{Label: bridge.Tr("menu.help"), Submenu: []*mygo.MenuItem{
-			{Label: bridge.Tr("menu.documentation"), Click: click(func() {
+		{Label: locales.MenuHelp(), Submenu: []*mygo.MenuItem{
+			{Label: locales.MenuDocumentation(), Click: click(func() {
 				if err := bridge.OpenURL(repoURL); err != nil {
 					bridge.Logf("nativeapp: open documentation: %v", err)
 				}

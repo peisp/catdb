@@ -7,6 +7,7 @@ import (
 
 	"catdb/bridge"
 	"catdb/internal/storage"
+	"catdb/locales"
 )
 
 func TestMainWindowRendersConnections(t *testing.T) {
@@ -89,11 +90,9 @@ func TestWelcomeWithoutConnections(t *testing.T) {
 }
 
 func TestThemeButtonCyclesPreference(t *testing.T) {
-	bridge.InitTheme(bridge.ThemeLight)
-	t.Cleanup(func() { bridge.InitTheme(bridge.ThemeSystem) })
-
 	settings := &fakeSettings{}
 	a := New(Deps{Connections: &fakeConnections{}, Settings: settings})
+	a.themePref.Set(bridge.ThemeLight)
 	tt := ui.NewTester(a.view, 1200, 760)
 
 	if err := tt.Click("Light"); err != nil {
@@ -121,5 +120,29 @@ func TestClickingConnectionFocusesItsRow(t *testing.T) {
 	}
 	if tt.Focused("Local MySQL") {
 		t.Fatal("hiding the sidebar should take focus from the row")
+	}
+}
+
+// TestLocaleSwitchSaysMessagesAgain checks that the window's texts follow the
+// app's language in place: the catalogs' messages are said again as it
+// changes, so no window has to be rebuilt for a language switch.
+func TestLocaleSwitchSaysMessagesAgain(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{})
+	tt := ui.NewTester(a.view, 1200, 760)
+
+	en := locales.SidebarTitle()
+	zh := locales.In("zh-CN").SidebarTitle()
+	if en == zh {
+		t.Fatalf("the Chinese title is the English one (%q): the catalog is not in the test binary", en)
+	}
+	if !tt.HasText(en) {
+		t.Fatalf("missing %q in %q", en, tt.Texts())
+	}
+
+	tt.SetLocale("zh-CN")
+	defer tt.SetLocale("")
+
+	if !tt.HasText(zh) {
+		t.Fatalf("after switching: missing %q in %q", zh, tt.Texts())
 	}
 }

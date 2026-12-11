@@ -8,8 +8,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
 	"catdb/internal/dbdriver"
+	"catdb/locales"
 )
 
 // The data grids (query results, table data and a database's table
@@ -177,10 +177,10 @@ func gridSortControl(sort gridSort, id, column string) {
 var gridSortRank = s.Of(fs(9), s.FontWeight(s.Semibold), s.TextColor(colorAccent))
 
 func gridSortArrow(sort gridSort, id, column string, desc bool) {
-	sortLabel := tr("table.sortAscBy", "column", column)
+	sortLabel := locales.TableSortAscBy(column)
 	rotate := float32(180)
 	if desc {
-		sortLabel = tr("table.sortDescBy", "column", column)
+		sortLabel = locales.TableSortDescBy(column)
 		rotate = 0
 	}
 	active := func() bool {
@@ -197,13 +197,13 @@ func gridSortArrow(sort gridSort, id, column string, desc bool) {
 	}
 	label := func() string {
 		if active() {
-			return bridge.Tr("table.clearSort")
+			return locales.TableClearSort()
 		}
 		return sortLabel
 	}
 	tooltip := func() string {
 		if !active() && sort.extend {
-			return label() + "\n" + bridge.Tr("table.sortExtendHint")
+			return label() + "\n" + locales.TableSortExtendHint()
 		}
 		return label()
 	}
@@ -231,10 +231,10 @@ func gridSortArrow(sort gridSort, id, column string, desc bool) {
 // ascending or descending, and clear the order when it has one. p is the
 // column's place in the sort at the time the menu opens, 0 when it has none.
 func gridSortMenu(m *ui.Menu, id string, p int, desc bool, sort gridSort) {
-	m.Item(bridge.Tr("table.sortAsc")).Checked(p > 0 && !desc).OnClick(func() { sort.choose(id, false, false) })
-	m.Item(bridge.Tr("table.sortDesc")).Checked(p > 0 && desc).OnClick(func() { sort.choose(id, true, false) })
+	m.Item(locales.TableSortAsc()).Checked(p > 0 && !desc).OnClick(func() { sort.choose(id, false, false) })
+	m.Item(locales.TableSortDesc()).Checked(p > 0 && desc).OnClick(func() { sort.choose(id, true, false) })
 	if p > 0 {
-		m.Item(bridge.Tr("table.clearSort")).OnClick(func() { sort.clear() })
+		m.Item(locales.TableClearSort()).OnClick(func() { sort.clear() })
 	}
 }
 
@@ -318,14 +318,14 @@ func gridHeaderAlignMenu(m *ui.Menu, aligns map[string]s.Alignment, id string, c
 	if !custom {
 		current = gridColumnAlign(c)
 	}
-	m.Submenu(bridge.Tr("table.align"), func(m *ui.Menu) {
+	m.Submenu(locales.TableAlign(), func(m *ui.Menu) {
 		if custom {
-			m.Item(bridge.Tr("table.alignDefault")).OnClick(func() { choose("") })
+			m.Item(locales.TableAlignDefault()).OnClick(func() { choose("") })
 			m.Separator()
 		}
-		m.Item(bridge.Tr("table.alignStart")).Radio(current == s.Start).OnClick(func() { choose("start") })
-		m.Item(bridge.Tr("table.alignCenter")).Radio(current == s.Center).OnClick(func() { choose("center") })
-		m.Item(bridge.Tr("table.alignEnd")).Radio(current == s.End).OnClick(func() { choose("end") })
+		m.Item(locales.TableAlignStart()).Radio(current == s.Start).OnClick(func() { choose("start") })
+		m.Item(locales.TableAlignCenter()).Radio(current == s.Center).OnClick(func() { choose("center") })
+		m.Item(locales.TableAlignEnd()).Radio(current == s.End).OnClick(func() { choose("end") })
 	})
 }
 

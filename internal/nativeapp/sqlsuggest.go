@@ -9,7 +9,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
+	"catdb/locales"
 )
 
 // The filter bar's WHERE and ORDER BY inputs complete the table's columns
@@ -298,7 +298,7 @@ func sqlSeparator(r rune) bool {
 // sqlSuggestionKind names what a suggestion is, beside it.
 func sqlSuggestionKind(kind int) string {
 	if kind == suggColumn {
-		return bridge.Tr("table.suggestColumn")
+		return locales.TableSuggestColumn()
 	}
-	return bridge.Tr("table.suggestKeyword")
+	return locales.TableSuggestKeyword()
 }

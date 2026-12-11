@@ -58,10 +58,7 @@ func (s *SettingsService) SetLocale(ctx context.Context, locale string) error {
 	if err := s.store.SetSetting(ctx, settingsKeyLocale, locale); err != nil {
 		return err
 	}
-	bridge.SetMenuLocale(locale)
-	// Broadcast so every window's WebView switches locale at runtime, even the
-	// ones that didn't trigger the change (e.g. the settings child window).
-	bridge.Emit("app:locale-changed", map[string]any{"locale": locale})
+	bridge.SetLocale(locale)
 	return nil
 }
 

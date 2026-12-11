@@ -7,7 +7,6 @@ import (
 	"slices"
 	"sort"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -18,6 +17,7 @@ import (
 	"catdb/internal/dbdriver"
 	"catdb/internal/services"
 	"catdb/internal/storage"
+	"catdb/locales"
 )
 
 // Deps are the services the main window talks to.
@@ -101,7 +101,6 @@ type App struct {
 
 	pendingLaunch     *services.LaunchOutcome
 	workspaceRestored bool
-	rebuilding        bool
 }
 
 // groupEdit is the group named in the group dialog: ID empty for a new one.
@@ -129,7 +128,7 @@ func New(deps Deps) *App {
 		m:             newModel(),
 		collapsed:     ui.NewSignal(false),
 		sidebarWidth:  ui.NewSignal[float32](defaultSidebar),
-		themePref:     ui.NewSignal(bridge.CurrentTheme()),
+		themePref:     ui.NewSignal(string(mygo.Theme.Source())),
 		agentOpen:     ui.NewSignal(false),
 		agentWidth:    ui.NewSignal[float32](380),
 		bulkClose:     ui.NewSignal[*bulkCloseRequest](nil),
@@ -170,7 +169,7 @@ func New(deps Deps) *App {
 func (a *App) Start() {
 	// The appearance before the first window: MyGo paints it, and every
 	// window after follows it.
-	a.applyTheme(bridge.CurrentTheme())
+	a.applyTheme(string(mygo.Theme.Source()))
 	a.loadDrivers()
 	a.updatesReady = true
 	a.watchUpdates()
@@ -184,7 +183,6 @@ func (a *App) Start() {
 
 	a.openMainWindow()
 	a.subscribeLaunchAuth()
-	a.subscribeLocale()
 }
 
 // openMainWindow creates the shell window and installs its callbacks. It is
@@ -236,40 +234,6 @@ func (a *App) openMainWindow() *mygo.Window {
 	return w
 }
 
-// subscribeLocale rebuilds the windows in the new language: native views are
-// built once, so their copy cannot follow a locale signal in place.
-func (a *App) subscribeLocale() {
-	bridge.Subscribe("app:locale-changed", func(any) { a.rebuildForLocale() })
-}
-
-// rebuildForLocale recreates the main window, and the settings window when it
-// is open, so every label is built in the new locale. Query tabs, signals and
-// the agent panel live on the app, not the window, and survive.
-func (a *App) rebuildForLocale() {
-	if a.win == nil || a.rebuilding {
-		return
-	}
-	a.rebuilding = true
-	defer func() { a.rebuilding = false }()
-
-	section := -1
-	if a.settings != nil {
-		section = a.settings.section.Peek()
-		old := a.settings
-		a.settings = nil
-		old.win.Close()
-	}
-
-	old := a.win
-	a.openMainWindow()
-	if old != nil && old != a.win {
-		old.Close()
-	}
-	if section >= 0 {
-		a.openSettingsAt(section)
-	}
-}
-
 // fetch reads one consistent snapshot off the UI thread.
 func (a *App) fetch(ctx context.Context) ([]storage.ConnectionProfile, []storage.Group, []string, error) {
 	conns, err := a.deps.Connections.ListConnections(ctx)
@@ -288,16 +252,6 @@ func (a *App) post(fn func()) {
 	if c := a.ctx; c != nil {
 		c.Post(fn)
 	}
-}
-
-// tr translates key and fills {name} placeholders, for the few native
-// messages that name a value.
-func tr(key string, pairs ...string) string {
-	msg := bridge.Tr(key)
-	for i := 0; i+1 < len(pairs); i += 2 {
-		msg = strings.ReplaceAll(msg, "{"+pairs[i]+"}", pairs[i+1])
-	}
-	return msg
 }
 
 func (a *App) toast(message string) {
@@ -324,7 +278,7 @@ func (a *App) toastSuccess(message string) {
 
 // pending says that a not-yet-ported feature was used.
 func (a *App) pending() {
-	a.toast(bridge.Tr("migration.pending"))
+	a.toast(locales.MigrationPending())
 }
 
 // refresh reloads the connection list, e.g. after the connection editor saves.
@@ -400,7 +354,7 @@ func (a *App) connectSelected() {
 			a.m.connecting.Set(false)
 			if err != nil {
 				a.m.connErr.Set(err.Error())
-				a.toastError(tr("detail.failed", "error", err.Error()))
+				a.toastError(locales.DetailFailed(err.Error()))
 				return
 			}
 			a.m.live.Add(conn.ID)
@@ -408,7 +362,7 @@ func (a *App) connectSelected() {
 			if info.Version != "" || info.User != "" {
 				a.m.server.Set(&info)
 			}
-			a.toastSuccess(bridge.Tr("detail.connected"))
+			a.toastSuccess(locales.DetailConnected())
 		})
 	}()
 }
@@ -427,13 +381,13 @@ func (a *App) disconnectSelected() {
 			a.m.connecting.Set(false)
 			if err != nil {
 				a.m.connErr.Set(err.Error())
-				a.toastError(tr("detail.failed", "error", err.Error()))
+				a.toastError(locales.DetailFailed(err.Error()))
 				return
 			}
 			a.m.live.Delete(conn.ID)
 			a.m.server.Set(nil)
 			a.clearTree()
-			a.toastSuccess(bridge.Tr("detail.disconnected"))
+			a.toastSuccess(locales.DetailDisconnected())
 		})
 	}()
 }
@@ -463,7 +417,7 @@ func (a *App) cycleTheme() {
 		bridge.ThemeLight:  bridge.ThemeDark,
 		bridge.ThemeDark:   bridge.ThemeSystem,
 		bridge.ThemeSystem: bridge.ThemeLight,
-	}[bridge.CurrentTheme()]
+	}[a.themePref.Peek()]
 	if err := a.deps.Settings.SetTheme(context.Background(), next); err != nil {
 		log.Printf("nativeapp: set theme: %v", err)
 		a.toastError(err.Error())
@@ -481,12 +435,12 @@ func (a *App) onClose(e *mygo.CloseEvent) {
 	// Snapshot the open query tabs before the close guard so quitting loses
 	// nothing that was on screen.
 	a.saveWorkspace()
-	if a.rebuilding || bridge.DirtyTabs() == 0 || bridge.ConsumeCloseOverride() {
+	if bridge.DirtyTabs() == 0 || bridge.ConsumeCloseOverride() {
 		return
 	}
 	e.PreventDefault()
 	go func() {
-		if !bridge.Question(bridge.Tr("appShell.closeGuard.title"), tr("appShell.closeGuard.message", "n", strconv.Itoa(bridge.DirtyTabs()))) {
+		if !bridge.Question(locales.AppShellCloseGuardTitle(), locales.AppShellCloseGuardMessage(strconv.Itoa(bridge.DirtyTabs()))) {
 			return
 		}
 		bridge.AllowNextClose()
@@ -555,7 +509,7 @@ func (a *App) onConnectionSaved(saved storage.ConnectionProfile) {
 	sort.SliceStable(conns, func(i, j int) bool { return conns[i].Name < conns[j].Name })
 	a.m.conns.Set(conns)
 	a.selectConn(saved.ID)
-	a.toast(bridge.Tr("common.saved"))
+	a.toast(locales.CommonSaved())
 	a.refresh()
 }
 
@@ -576,7 +530,7 @@ func (a *App) HandleLaunch(out services.LaunchOutcome) {
 			if name == "" {
 				name = e.Slug
 			}
-			a.toastError(tr("launch.failed", "name", name, "error", e.Detail))
+			a.toastError(locales.LaunchFailed(name, e.Detail))
 		}
 		a.pendingLaunch = &out
 		a.refresh()

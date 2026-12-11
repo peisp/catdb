@@ -3,6 +3,7 @@ package nativeapp
 import (
 	"context"
 	"log"
+	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
@@ -10,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/bridge"
+	"catdb/locales"
 )
 
 var (
@@ -37,8 +39,8 @@ type settingsWindow struct {
 func newSettingsWindow(a *App) *settingsWindow {
 	sw := &settingsWindow{
 		app:       a,
-		themeIdx:  ui.NewSignal(themeIndex(bridge.CurrentTheme())),
-		localeIdx: ui.NewSignal(localeIndex(string(bridge.CurrentLocale()))),
+		themeIdx:  ui.NewSignal(themeIndex(string(mygo.Theme.Source()))),
+		localeIdx: ui.NewSignal(localeIndex(bridge.CurrentLocale())),
 		section:   ui.NewSignal(0),
 		status:    ui.NewSignal(""),
 	}
@@ -76,7 +78,7 @@ func themePrefOf(idx int) string {
 }
 
 func localeIndex(locale string) int {
-	if locale == "zh-CN" {
+	if strings.HasPrefix(locale, "zh") {
 		return 1
 	}
 	return 0
@@ -104,7 +106,7 @@ func (a *App) openSettings() {
 
 func (sw *settingsWindow) open() {
 	sw.win = mygo.NewWindow(mygo.WindowOptions{
-		Title:     bridge.Tr("settings.title"),
+		Title:     locales.SettingsTitle(),
 		Width:     520,
 		Height:    620,
 		MinWidth:  460,
@@ -129,10 +131,10 @@ func (sw *settingsWindow) view() {
 
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(pad(16, 20, 8, 20), gap(12)).Children(func() {
-			ui.Text(bridge.Tr("settings.title")).Style(fs(18), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+			ui.Text(locales.SettingsTitle()).Style(fs(18), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 			seg := ui.Segmented(sw.section,
-				bridge.Tr("settings.tab.general"), "AI",
-				bridge.Tr("settings.tab.updates"), bridge.Tr("settings.tab.about"))
+				locales.SettingsTabGeneral(), "AI",
+				locales.SettingsTabUpdates(), locales.SettingsTabAbout())
 			seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
 			for i := 0; i < 4; i++ {
 				seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
@@ -154,9 +156,9 @@ func (sw *settingsWindow) view() {
 // generalCards is appearance and language.
 func (sw *settingsWindow) generalCards() {
 	ui.Column().Style(settingsCard).Children(func() {
-		ui.Text(bridge.Tr("settings.appearance")).Style(settingsTitle)
+		ui.Text(locales.SettingsAppearance()).Style(settingsTitle)
 		seg := ui.Segmented(sw.themeIdx,
-			bridge.Tr("settings.theme.light"), bridge.Tr("settings.theme.dark"), bridge.Tr("settings.theme.system"))
+			locales.SettingsThemeLight(), locales.SettingsThemeDark(), locales.SettingsThemeSystem())
 		seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
 		for i := 0; i < 3; i++ {
 			seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
@@ -170,7 +172,7 @@ func (sw *settingsWindow) generalCards() {
 		})
 	})
 	ui.Column().Style(settingsCard).Children(func() {
-		ui.Text(bridge.Tr("settings.language")).Style(settingsTitle)
+		ui.Text(locales.SettingsLanguage()).Style(settingsTitle)
 		seg := ui.Segmented(sw.localeIdx, "English", "中文（简体）")
 		seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
 		for i := 0; i < 2; i++ {
@@ -186,7 +188,7 @@ func (sw *settingsWindow) generalCards() {
 				log.Printf("settings: set locale: %v", err)
 				return
 			}
-			sw.status.Set(bridge.Tr("settings.languageHint"))
+			sw.status.Set(locales.SettingsLanguageHint())
 		})
 		ui.Text(func() string { return sw.status.Get() }).Style(settingsHint)
 	})
@@ -195,10 +197,10 @@ func (sw *settingsWindow) generalCards() {
 // updatesCards checks for updates.
 func (sw *settingsWindow) updatesCards() {
 	ui.Column().Style(settingsCard).Children(func() {
-		ui.Text(bridge.Tr("settings.updates")).Style(settingsTitle)
-		ui.Text(bridge.Tr("settings.updatesHint")).Style(settingsHint)
+		ui.Text(locales.SettingsUpdates()).Style(settingsTitle)
+		ui.Text(locales.SettingsUpdatesHint()).Style(settingsHint)
 		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button(bridge.Tr("settings.checkUpdates")).OnClick(func() {
+			ui.Button(locales.SettingsCheckUpdates()).OnClick(func() {
 				if sw.app.updatesReady {
 					updater.CheckForUpdates()
 				}
@@ -212,8 +214,8 @@ func (sw *settingsWindow) updatesCards() {
 		if sw.app.updatesReady {
 			auto := ui.NewSignal(updater.AutomaticChecks())
 			ui.Watch(auto.Get, func(on, _ bool) { updater.SetAutomaticChecks(on) })
-			ui.Checkbox(auto, bridge.Tr("settings.automaticChecks")).Style(fs(12))
-			ui.Text(bridge.Tr("settings.automaticChecksHint")).Style(settingsHint)
+			ui.Checkbox(auto, locales.SettingsAutomaticChecks()).Style(fs(12))
+			ui.Text(locales.SettingsAutomaticChecksHint()).Style(settingsHint)
 		}
 	})
 }
@@ -221,7 +223,7 @@ func (sw *settingsWindow) updatesCards() {
 // aboutCards is the version and the repository link.
 func (sw *settingsWindow) aboutCards() {
 	ui.Column().Style(settingsCard).Children(func() {
-		ui.Text(bridge.Tr("settings.about")).Style(settingsTitle)
+		ui.Text(locales.SettingsAbout()).Style(settingsTitle)
 		version := mygo.App.Version()
 		if version == "" {
 			version = "dev"

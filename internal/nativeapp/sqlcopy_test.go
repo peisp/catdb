@@ -7,9 +7,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
 	"catdb/internal/dbdriver"
 	"catdb/internal/services"
+	"catdb/locales"
 )
 
 func TestTableCopyAsSQL(t *testing.T) {
@@ -82,7 +82,7 @@ func TestTableCopyAsSQLUsesTheUniqueKeyWithoutAPrimaryKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !slices.Contains(tt.Menu(), bridge.Tr("table.copyUpdate")) {
+	if !slices.Contains(tt.Menu(), locales.TableCopyUpdate()) {
 		t.Fatalf("menu %q lacks UPDATE", tt.Menu())
 	}
 }
@@ -148,10 +148,10 @@ func TestTableCopyAsSQLNeedsAKeyForUpdate(t *testing.T) {
 	}
 	tt.Frame()
 	menu := tt.Menu()
-	if !slices.Contains(menu, bridge.Tr("table.copyInsert")) {
+	if !slices.Contains(menu, locales.TableCopyInsert()) {
 		t.Fatalf("menu %q lacks INSERT", menu)
 	}
-	if slices.Contains(menu, bridge.Tr("table.copyUpdate")) {
+	if slices.Contains(menu, locales.TableCopyUpdate()) {
 		t.Fatalf("menu %q offers UPDATE without a key", menu)
 	}
 }
@@ -167,12 +167,12 @@ func TestTableCopyAsSQLMenu(t *testing.T) {
 	}
 	tt.Frame()
 	menu := tt.Menu()
-	for _, want := range []string{bridge.Tr("table.copyInsert"), bridge.Tr("table.copyUpdate")} {
+	for _, want := range []string{locales.TableCopyInsert(), locales.TableCopyUpdate()} {
 		if !slices.Contains(menu, want) {
 			t.Fatalf("menu %q lacks %q", menu, want)
 		}
 	}
-	if err := tt.ChooseMenuItem(bridge.Tr("table.copyUpdate")); err != nil {
+	if err := tt.ChooseMenuItem(locales.TableCopyUpdate()); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -5,8 +5,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
 	"catdb/internal/storage"
+	"catdb/locales"
 )
 
 type fakeLaunchAuth struct {
@@ -42,7 +42,7 @@ func TestLaunchAuthPromptsAndSubmits(t *testing.T) {
 	if req == nil {
 		t.Fatal("password dialog did not open")
 	}
-	for _, want := range []string{"Local MySQL", "root", bridge.Tr("launchAuth.password")} {
+	for _, want := range []string{"Local MySQL", "root", locales.LaunchAuthPassword()} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in launch auth dialog: %q", want, tt.Texts())
 		}

@@ -12,8 +12,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
 	"catdb/internal/dbdriver"
+	"catdb/locales"
 )
 
 // tablesState is a database's table overview tab.
@@ -65,7 +65,7 @@ func (a *App) newTablesTab(connID, db, schema string) *workspaceTab {
 		kind:   tabTables,
 		id:     "tab-" + strconv.Itoa(a.tabSeq),
 		connID: connID,
-		title:  ui.NewSignal(name + " · " + bridge.Tr("tables.title")),
+		title:  ui.NewSignal(name + " · " + locales.TablesTitle()),
 		tables: ts,
 	}
 	a.tabs.Set(append(append([]*workspaceTab(nil), a.tabs.Peek()...), tab))
@@ -229,28 +229,28 @@ func (a *App) tablesPane(tab *workspaceTab) {
 	})
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(queryBar).Children(func() {
-			a.viewButton(bridge.Tr("tables.newTable"), func() {
+			a.viewButton(locales.TablesNewTable(), func() {
 				a.newCreateTableTab(t.connID, t.db, t.schema)
 			})
 			ui.Show(func() bool { return t.chosen.Get() != "" }, func() {
-				a.viewButton(bridge.Tr("ctx.open"), func() {
+				a.viewButton(locales.CtxOpen(), func() {
 					a.openTableTabAt(t.connID, t.db, t.schema, t.chosen.Peek(), false)
 				})
-				a.viewButton(bridge.Tr("structure.edit"), func() {
+				a.viewButton(locales.StructureEdit(), func() {
 					a.openTableStructure(t.connID, t.db, t.schema, t.chosen.Peek())
 				})
-				a.viewButton(bridge.Tr("table.rename"), func() {
+				a.viewButton(locales.TableRename(), func() {
 					a.askRenameTableAt(t.connID, t.db, t.schema, t.chosen.Peek())
 				})
-				a.viewButton(bridge.Tr("table.truncate"), func() {
+				a.viewButton(locales.TableTruncate(), func() {
 					a.askTruncateTableAt(t.connID, t.db, t.schema, t.chosen.Peek())
 				})
-				a.viewButton(bridge.Tr("table.drop"), func() {
+				a.viewButton(locales.TableDrop(), func() {
 					a.askDropTableAt(t.connID, t.db, t.schema, t.chosen.Peek())
 				})
 			}, func() {})
 			ui.Box().Style(viewBtn).Role(ui.RoleButton).Focusable().
-				Label(bridge.Tr("structure.ddl")).Tooltip(bridge.Tr("structure.ddl")).
+				Label(locales.StructureDdl()).Tooltip(locales.StructureDdl()).
 				Disabled(func() bool { return t.chosen.Get() == "" }).
 				Style(s.Background(func() s.Color {
 					if t.ddlOpen.Get() {
@@ -262,7 +262,7 @@ func (a *App) tablesPane(tab *workspaceTab) {
 				ui.Text("DDL").Style(s.NoWrap(true))
 			})
 			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
-				Label(bridge.Tr("objectTree.refreshTree")).Tooltip(bridge.Tr("objectTree.refreshTree")).
+				Label(locales.ObjectTreeRefreshTree()).Tooltip(locales.ObjectTreeRefreshTree()).
 				Disabled(func() bool { return t.loading.Get() }).
 				OnClick(func() { a.loadTables(t) }).Children(func() {
 				ui.Icon(icons.refresh).Style(s.Width(14), s.Height(14))
@@ -271,18 +271,18 @@ func (a *App) tablesPane(tab *workspaceTab) {
 			ui.Text(func() string {
 				n := len(t.filteredTables())
 				if n == 1 {
-					return bridge.Tr("tables.countOne")
+					return locales.TablesCountOne()
 				}
-				return tr("tables.count", "n", strconv.Itoa(n))
+				return locales.TablesCount(strconv.Itoa(n))
 			}).Style(viewStatus)
 		})
 		ui.Row().Style(filterBar).Children(func() {
-			ui.Text(bridge.Tr("tables.filterLabel")).Style(filterLabel)
-			ui.TextInput(t.filter).Placeholder(bridge.Tr("tables.filter")).
-				Label(bridge.Tr("tables.filter")).Style(s.Grow(1), s.Height(24), fs(12))
+			ui.Text(locales.TablesFilterLabel()).Style(filterLabel)
+			ui.TextInput(t.filter).Placeholder(locales.TablesFilter()).
+				Label(locales.TablesFilter()).Style(s.Grow(1), s.Height(24), fs(12))
 			ui.Box().Style(iconButton, s.Width(18), s.Height(18), s.Radius(3)).
 				Role(ui.RoleButton).Focusable().
-				Label(bridge.Tr("tables.clearFilter")).Tooltip(bridge.Tr("tables.clearFilter")).
+				Label(locales.TablesClearFilter()).Tooltip(locales.TablesClearFilter()).
 				Disabled(func() bool { return t.filter.Get() == "" }).
 				OnClick(func() { t.filter.Set("") }).Children(func() {
 				ui.Icon(icons.close).Style(s.Width(9), s.Height(9))
@@ -293,20 +293,20 @@ func (a *App) tablesPane(tab *workspaceTab) {
 				ui.Show(func() bool { return t.loading.Get() }, func() {
 					ui.Column().Style(resultHintBox).Children(func() {
 						ui.Spinner().Style(s.Width(16), s.Height(16))
-						ui.Text(bridge.Tr("objectTree.loading")).Style(resultHint)
+						ui.Text(locales.ObjectTreeLoading()).Style(resultHint)
 					})
 				}, func() {})
 				ui.Show(func() bool { return !t.loading.Get() && t.err.Get() != "" }, func() {
 					ui.Column().Style(resultHintBox).Children(func() {
-						ui.Text(func() string { return tr("tables.failed", "error", t.err.Get()) }).Style(resultError).Selectable()
-						ui.Button(bridge.Tr("sidebar.retry")).OnClick(func() { a.loadTables(t) })
+						ui.Text(func() string { return locales.TablesFailed(t.err.Get()) }).Style(resultError).Selectable()
+						ui.Button(locales.SidebarRetry()).OnClick(func() { a.loadTables(t) })
 					})
 				}, func() {})
 				ui.Show(func() bool {
 					return !t.loading.Get() && t.err.Get() == "" && len(t.filteredTables()) == 0
 				}, func() {
 					ui.Column().Style(resultHintBox).Children(func() {
-						ui.Text(bridge.Tr("tables.empty")).Style(resultHint)
+						ui.Text(locales.TablesEmpty()).Style(resultHint)
 					})
 				}, func() {})
 				ui.Show(func() bool {
@@ -372,21 +372,21 @@ type overviewRow struct {
 func (a *App) tablesGrid(t *tablesState) {
 	cols := []gridColumn{
 		{Table: ui.TableColumn{ID: "name", Width: 220, MinWidth: 100, Align: s.Start},
-			Meta: dbdriver.ColumnMeta{Name: bridge.Tr("tables.name"), NativeType: "varchar", LogicalType: dbdriver.TypeString}},
+			Meta: dbdriver.ColumnMeta{Name: locales.TablesName(), NativeType: "varchar", LogicalType: dbdriver.TypeString}},
 		{Table: ui.TableColumn{ID: "engine", Width: 100, Align: s.Start},
-			Meta: dbdriver.ColumnMeta{Name: bridge.Tr("tables.engine"), NativeType: "varchar", LogicalType: dbdriver.TypeString}},
+			Meta: dbdriver.ColumnMeta{Name: locales.TablesEngine(), NativeType: "varchar", LogicalType: dbdriver.TypeString}},
 		{Table: ui.TableColumn{ID: "collation", Width: 150, MinWidth: 80, Align: s.Start},
-			Meta: dbdriver.ColumnMeta{Name: bridge.Tr("structure.collation"), NativeType: "varchar", LogicalType: dbdriver.TypeString}},
+			Meta: dbdriver.ColumnMeta{Name: locales.StructureCollation(), NativeType: "varchar", LogicalType: dbdriver.TypeString}},
 		{Table: ui.TableColumn{ID: "rows", Width: 90, Align: s.End},
-			Meta: dbdriver.ColumnMeta{Name: bridge.Tr("tables.rows"), NativeType: "bigint", LogicalType: dbdriver.TypeBigInt}},
+			Meta: dbdriver.ColumnMeta{Name: locales.TablesRows(), NativeType: "bigint", LogicalType: dbdriver.TypeBigInt}},
 		{Table: ui.TableColumn{ID: "size", Width: 110, Align: s.End},
-			Meta: dbdriver.ColumnMeta{Name: bridge.Tr("tables.size"), NativeType: "bigint", LogicalType: dbdriver.TypeBigInt}},
+			Meta: dbdriver.ColumnMeta{Name: locales.TablesSize(), NativeType: "bigint", LogicalType: dbdriver.TypeBigInt}},
 		{Table: ui.TableColumn{ID: "comment", Width: 240, MinWidth: 80, Align: s.Start},
-			Meta: dbdriver.ColumnMeta{Name: bridge.Tr("tables.comment"), NativeType: "text", LogicalType: dbdriver.TypeText}},
+			Meta: dbdriver.ColumnMeta{Name: locales.TablesComment(), NativeType: "text", LogicalType: dbdriver.TypeText}},
 		{Table: ui.TableColumn{ID: "created", Width: 160, MinWidth: 80, Align: s.Start},
-			Meta: dbdriver.ColumnMeta{Name: bridge.Tr("tables.created"), NativeType: "datetime", LogicalType: dbdriver.TypeDateTime}},
+			Meta: dbdriver.ColumnMeta{Name: locales.TablesCreated(), NativeType: "datetime", LogicalType: dbdriver.TypeDateTime}},
 		{Table: ui.TableColumn{ID: "updated", Width: 160, MinWidth: 80, Align: s.Start},
-			Meta: dbdriver.ColumnMeta{Name: bridge.Tr("tables.updated"), NativeType: "datetime", LogicalType: dbdriver.TypeDateTime}},
+			Meta: dbdriver.ColumnMeta{Name: locales.TablesUpdated(), NativeType: "datetime", LogicalType: dbdriver.TypeDateTime}},
 	}
 	sortState := gridSort{
 		order: func(id string) (int, bool) {
@@ -452,24 +452,24 @@ func (a *App) tablesGrid(t *tablesState) {
 			a.openTableTabAt(t.connID, t.db, t.schema, r.info.Name, false)
 		}).
 		CellMenu(func(m *ui.Menu, r overviewRow, col int) {
-			m.Item(bridge.Tr("ctx.open")).OnClick(func() {
+			m.Item(locales.CtxOpen()).OnClick(func() {
 				a.openTableTabAt(t.connID, t.db, t.schema, r.info.Name, false)
 			})
-			m.Item(bridge.Tr("structure.edit")).OnClick(func() {
+			m.Item(locales.StructureEdit()).OnClick(func() {
 				a.openTableStructure(t.connID, t.db, t.schema, r.info.Name)
 			})
 			m.Separator()
-			m.Item(bridge.Tr("table.rename")).OnClick(func() {
+			m.Item(locales.TableRename()).OnClick(func() {
 				a.askRenameTableAt(t.connID, t.db, t.schema, r.info.Name)
 			})
-			m.Item(bridge.Tr("table.truncate")).OnClick(func() {
+			m.Item(locales.TableTruncate()).OnClick(func() {
 				a.askTruncateTableAt(t.connID, t.db, t.schema, r.info.Name)
 			})
-			m.Item(bridge.Tr("table.drop")).Danger().OnClick(func() {
+			m.Item(locales.TableDrop()).Danger().OnClick(func() {
 				a.askDropTableAt(t.connID, t.db, t.schema, r.info.Name)
 			})
 			m.Separator()
-			m.Item(bridge.Tr("ctx.tree.copyName")).OnClick(func() { bridge.SetClipboardText(r.info.Name) })
+			m.Item(locales.CtxTreeCopyName()).OnClick(func() { ui.Current().Clipboard().SetText(r.info.Name) })
 		}).
 		Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
 }

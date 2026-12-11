@@ -5,8 +5,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
 	"catdb/internal/storage"
+	"catdb/locales"
 )
 
 func TestConnectionMenuDeletes(t *testing.T) {
@@ -17,10 +17,10 @@ func TestConnectionMenuDeletes(t *testing.T) {
 	if err := tt.RightClick("Local MySQL"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem(bridge.Tr("ctx.conn.delete")); err != nil {
+	if err := tt.ChooseMenuItem(locales.CtxConnDelete()); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click(bridge.Tr("common.delete")); err != nil {
+	if err := tt.Click(locales.CommonDelete()); err != nil {
 		t.Fatal(err)
 	}
 	if len(fake.deleted) != 1 || fake.deleted[0] != "1" {
@@ -39,11 +39,11 @@ func TestGroupMenuCreatesGroup(t *testing.T) {
 	if err := tt.RightClick("Work"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem(bridge.Tr("ctx.sidebar.newGroup")); err != nil {
+	if err := tt.ChooseMenuItem(locales.CtxSidebarNewGroup()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("Staging")
-	if err := tt.Click(bridge.Tr("common.save")); err != nil {
+	if err := tt.Click(locales.CommonSave()); err != nil {
 		t.Fatal(err)
 	}
 	if len(fake.savedGrp) != 1 || fake.savedGrp[0].Name != "Staging" {

@@ -6,10 +6,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
 	"catdb/internal/dbdriver"
 	"catdb/internal/services"
 	"catdb/internal/storage"
+	"catdb/locales"
 )
 
 func dataToolApp(t *testing.T) (*App, *ui.Tester) {
@@ -30,8 +30,8 @@ func TestDataToolDialogOpens(t *testing.T) {
 	a, tt := dataToolApp(t)
 	a.openDataTool(toolDataSync)
 	tt.Frame()
-	for _, want := range []string{bridge.Tr("tools.title"), bridge.Tr("tools.dataSync"),
-		bridge.Tr("tools.source"), bridge.Tr("tools.target"), bridge.Tr("tools.compare"), bridge.Tr("tools.apply")} {
+	for _, want := range []string{locales.ToolsTitle(), locales.ToolsDataSync(),
+		locales.ToolsSource(), locales.ToolsTarget(), locales.ToolsCompare(), locales.ToolsApply()} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in data tools dialog: %q", want, tt.Texts())
 		}
@@ -188,7 +188,7 @@ func TestDataToolCancel(t *testing.T) {
 	if ctx.Err() == nil {
 		t.Fatal("stop did not cancel the context")
 	}
-	if got := st.status.Peek(); got != bridge.Tr("tools.canceled") {
+	if got := st.status.Peek(); got != locales.ToolsCanceled() {
 		t.Fatalf("status = %q", got)
 	}
 }

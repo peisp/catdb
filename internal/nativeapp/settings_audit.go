@@ -14,6 +14,7 @@ import (
 	"catdb/internal/llmconfig"
 	"catdb/internal/services"
 	"catdb/internal/storage"
+	"catdb/locales"
 )
 
 const auditPageSize = 50
@@ -21,7 +22,7 @@ const auditPageSize = 50
 // --- audit log ---------------------------------------------------------------
 
 func (ai *settingsAI) auditAllLabel() string {
-	return bridge.Tr("agent.settings.audit.filterAllConns")
+	return locales.AgentSettingsAuditFilterAllConns()
 }
 
 // auditConnLabels lists the connection filter's choices: "all" plus the saved
@@ -86,7 +87,7 @@ func (ai *settingsAI) loadAudit(page int) {
 		ai.sw.post(func() {
 			ai.auditLoading.Set(false)
 			if err != nil {
-				ai.auditStatus.Set(tr("agent.settings.audit.loadFailed", "error", err.Error()))
+				ai.auditStatus.Set(locales.AgentSettingsAuditLoadFailed(err.Error()))
 				return
 			}
 			ai.auditEntries.Set(res.Entries)
@@ -103,25 +104,25 @@ func (ai *settingsAI) exportAudit(format string) {
 		return
 	}
 	ext := format
-	path, err := bridge.SaveFileSimple(bridge.Tr("agent.settings.audit.export"),
+	path, err := bridge.SaveFileSimple(locales.AgentSettingsAuditExport(),
 		"agent-audit."+ext, []bridge.SimpleFilter{{DisplayName: strings.ToUpper(ext) + " files", Pattern: "*." + ext}})
 	if err != nil {
-		ai.auditStatus.Set(tr("agent.settings.audit.exportFailed", "error", err.Error()))
+		ai.auditStatus.Set(locales.AgentSettingsAuditExportFailed(err.Error()))
 		return
 	}
 	if path == "" {
 		return
 	}
 	q := ai.auditQuery(0)
-	ai.auditStatus.Set(bridge.Tr("common.saving"))
+	ai.auditStatus.Set(locales.CommonSaving())
 	go func() {
 		res, err := svc.ExportAudit(context.Background(), q, format, path)
 		ai.sw.post(func() {
 			if err != nil {
-				ai.auditStatus.Set(tr("agent.settings.audit.exportFailed", "error", err.Error()))
+				ai.auditStatus.Set(locales.AgentSettingsAuditExportFailed(err.Error()))
 				return
 			}
-			ai.auditStatus.Set(tr("agent.settings.audit.exported", "n", strconv.Itoa(res.Rows)))
+			ai.auditStatus.Set(locales.AgentSettingsAuditExported(strconv.Itoa(res.Rows)))
 		})
 	}()
 }
@@ -147,11 +148,11 @@ func (ai *settingsAI) clearAudit() {
 		err := svc.SetAgentSettings(context.Background(), next)
 		ai.sw.post(func() {
 			if err != nil {
-				ai.auditStatus.Set(tr("agent.settings.audit.clearFailed", "error", err.Error()))
+				ai.auditStatus.Set(locales.AgentSettingsAuditClearFailed(err.Error()))
 				return
 			}
 			ai.runtime = next
-			ai.auditStatus.Set(bridge.Tr("agent.settings.audit.cleared"))
+			ai.auditStatus.Set(locales.AgentSettingsAuditCleared())
 			ai.loadAudit(0)
 		})
 	}()
@@ -198,39 +199,39 @@ func auditCell(e storage.AgentAuditEntry, col int) string {
 // auditSection draws the audit table and its filters/export/retention row.
 func (ai *settingsAI) auditSection() {
 	ui.Column().Style(settingsCard).Children(func() {
-		ui.Text(bridge.Tr("agent.settings.audit.title")).Style(settingsTitle)
-		ui.Text(bridge.Tr("agent.settings.audit.hint")).Style(settingsHint)
+		ui.Text(locales.AgentSettingsAuditTitle()).Style(settingsTitle)
+		ui.Text(locales.AgentSettingsAuditHint()).Style(settingsHint)
 
 		ui.Row().Style(gap(6), s.Align(s.Center)).Children(func() {
 			ui.Select(ai.auditPick, func() []string { return ai.auditConnLabels() }).
 				Style(s.Width(180), s.Height(24), fs(11)).
-				Label(bridge.Tr("agent.settings.audit.filterAllConns")).
+				Label(locales.AgentSettingsAuditFilterAllConns()).
 				OnChange(ai.pickAuditConn)
-			ui.Button(bridge.Tr("agent.settings.audit.refresh")).Style(s.Height(24), fs(11)).
+			ui.Button(locales.AgentSettingsAuditRefresh()).Style(s.Height(24), fs(11)).
 				OnClick(func() { ai.loadAudit(ai.auditPage) })
-			ui.Button(bridge.Tr("agent.settings.audit.exportJson")).Style(s.Height(24), fs(11)).
+			ui.Button(locales.AgentSettingsAuditExportJson()).Style(s.Height(24), fs(11)).
 				OnClick(func() { ai.exportAudit("json") })
-			ui.Button(bridge.Tr("agent.settings.audit.exportCsv")).Style(s.Height(24), fs(11)).
+			ui.Button(locales.AgentSettingsAuditExportCsv()).Style(s.Height(24), fs(11)).
 				OnClick(func() { ai.exportAudit("csv") })
 		})
 
 		ui.Show(func() bool {
 			return len(ai.auditEntries.Get()) == 0 && !ai.auditLoading.Get()
 		}, func() {
-			ui.Text(bridge.Tr("agent.settings.audit.empty")).Style(settingsHint)
+			ui.Text(locales.AgentSettingsAuditEmpty()).Style(settingsHint)
 		}, func() {})
 
 		ui.Box().Style(s.Height(300), s.Width(s.Fill), s.NoShrink(true),
 			s.BorderWidth(1), s.BorderColor(colorSeparator), s.Radius(6)).Children(func() {
 			ui.Table(ai.auditEntries, func(e storage.AgentAuditEntry) string { return e.ID },
 				[]ui.TableColumn{
-					{Title: bridge.Tr("agent.settings.audit.colTime"), Width: 120},
-					{Title: bridge.Tr("agent.settings.audit.colConn"), Width: 110},
-					{Title: bridge.Tr("agent.settings.audit.colClass"), Width: 70},
-					{Title: bridge.Tr("agent.settings.audit.colSql"), Width: 240},
-					{Title: bridge.Tr("agent.settings.audit.colStatus"), Width: 90},
-					{Title: bridge.Tr("agent.settings.audit.colRows"), Width: 70, Align: s.End},
-					{Title: bridge.Tr("agent.settings.audit.colDuration"), Width: 90, Align: s.End},
+					{Title: locales.AgentSettingsAuditColTime(), Width: 120},
+					{Title: locales.AgentSettingsAuditColConn(), Width: 110},
+					{Title: locales.AgentSettingsAuditColClass(), Width: 70},
+					{Title: locales.AgentSettingsAuditColSql(), Width: 240},
+					{Title: locales.AgentSettingsAuditColStatus(), Width: 90},
+					{Title: locales.AgentSettingsAuditColRows(), Width: 70, Align: s.End},
+					{Title: locales.AgentSettingsAuditColDuration(), Width: 90, Align: s.End},
 				},
 				func(e storage.AgentAuditEntry, col int) {
 					text := auditCell(e, col)
@@ -244,19 +245,19 @@ func (ai *settingsAI) auditSection() {
 		})
 
 		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button(bridge.Tr("agent.settings.audit.prev")).Style(s.Height(22), fs(11)).
+			ui.Button(locales.AgentSettingsAuditPrev()).Style(s.Height(22), fs(11)).
 				Disabled(func() bool { return ai.auditPage == 0 }).
 				OnClick(func() { ai.loadAudit(ai.auditPage - 1) })
 			ui.Text(func() string {
-				return tr("agent.settings.audit.page", "n", strconv.Itoa(ai.auditPage+1))
+				return locales.AgentSettingsAuditPage(strconv.Itoa(ai.auditPage + 1))
 			}).Style(settingsHint)
-			ui.Button(bridge.Tr("agent.settings.audit.next")).Style(s.Height(22), fs(11)).
+			ui.Button(locales.AgentSettingsAuditNext()).Style(s.Height(22), fs(11)).
 				Disabled(func() bool { return !ai.auditHasMore.Get() }).
 				OnClick(func() { ai.loadAudit(ai.auditPage + 1) })
 			ui.Box().Style(s.Grow(1))
-			ui.Text(bridge.Tr("agent.settings.audit.keepDays")).Style(settingsHint)
+			ui.Text(locales.AgentSettingsAuditKeepDays()).Style(settingsHint)
 			ui.TextInput(ai.retention).Style(s.Width(46), s.Height(22), fs(11))
-			ui.Button(bridge.Tr("agent.settings.audit.clear")).Style(s.Height(22), fs(11)).
+			ui.Button(locales.AgentSettingsAuditClear()).Style(s.Height(22), fs(11)).
 				OnClick(func() { ai.clearAt.Set(true) })
 		})
 		ui.Text(func() string { return ai.auditStatus.Get() }).Style(settingsHint)
@@ -264,12 +265,12 @@ func (ai *settingsAI) auditSection() {
 
 	ui.DialogFor(ai.clearAt, func(bool, ui.Element) {
 		ui.Column().Style(s.Width(420), gap(10)).Children(func() {
-			ui.Text(bridge.Tr("agent.settings.audit.clearConfirmTitle")).Style(fs(15),
+			ui.Text(locales.AgentSettingsAuditClearConfirmTitle()).Style(fs(15),
 				s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
-			ui.Text(tr("agent.settings.audit.clearConfirm", "days", ai.retention.Peek())).Style(welcomeHint)
+			ui.Text(locales.AgentSettingsAuditClearConfirm(ai.retention.Peek())).Style(welcomeHint)
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(bridge.Tr("common.cancel")).OnClick(func() { ai.clearAt.Set(false) })
-				ui.Button(bridge.Tr("agent.settings.audit.clear")).Style(s.TextColor(colorDanger)).
+				ui.Button(locales.CommonCancel()).OnClick(func() { ai.clearAt.Set(false) })
+				ui.Button(locales.AgentSettingsAuditClear()).Style(s.TextColor(colorDanger)).
 					OnClick(ai.clearAudit)
 			})
 		})
@@ -356,16 +357,16 @@ func (ai *settingsAI) savePricing() {
 			CacheReadPer1M: priceValue(r.cache),
 		}
 	}
-	ai.status.Set(bridge.Tr("common.saving"))
+	ai.status.Set(locales.CommonSaving())
 	go func() {
 		err := svc.SetAgentSettings(context.Background(), next)
 		ai.sw.post(func() {
 			if err != nil {
-				ai.status.Set(tr("settings.ai.saveFailed", "error", err.Error()))
+				ai.status.Set(locales.SettingsAiSaveFailed(err.Error()))
 				return
 			}
 			ai.runtime = next
-			ai.status.Set(bridge.Tr("agent.settings.pricing.saved"))
+			ai.status.Set(locales.AgentSettingsPricingSaved())
 		})
 	}()
 }
@@ -373,24 +374,24 @@ func (ai *settingsAI) savePricing() {
 // pricingSection draws the per-model price table used for cost estimates.
 func (ai *settingsAI) pricingSection() {
 	ui.Column().Style(settingsCard).Children(func() {
-		ui.Text(bridge.Tr("agent.settings.pricing.title")).Style(settingsTitle)
-		ui.Text(bridge.Tr("agent.settings.pricing.hint")).Style(settingsHint)
+		ui.Text(locales.AgentSettingsPricingTitle()).Style(settingsTitle)
+		ui.Text(locales.AgentSettingsPricingHint()).Style(settingsHint)
 		ui.Row().Style(gap(6), s.Align(s.Center)).Children(func() {
-			ui.Text(bridge.Tr("agent.settings.pricing.model")).Style(priceCol)
-			ui.Text(bridge.Tr("agent.settings.pricing.input")).Style(priceNum)
-			ui.Text(bridge.Tr("agent.settings.pricing.output")).Style(priceNum)
-			ui.Text(bridge.Tr("agent.settings.pricing.cacheRead")).Style(priceNum)
-			ui.Text(bridge.Tr("agent.settings.pricing.perMillion")).Style(settingsHint)
+			ui.Text(locales.AgentSettingsPricingModel()).Style(priceCol)
+			ui.Text(locales.AgentSettingsPricingInput()).Style(priceNum)
+			ui.Text(locales.AgentSettingsPricingOutput()).Style(priceNum)
+			ui.Text(locales.AgentSettingsPricingCacheRead()).Style(priceNum)
+			ui.Text(locales.AgentSettingsPricingPerMillion()).Style(settingsHint)
 		})
 		ui.For(ai.pricing, func(r *pricingRow) string { return r.key }, func(r *pricingRow) {
 			ui.Row().Style(gap(6), s.Align(s.Center)).Children(func() {
-				ui.TextInput(r.model).Placeholder(bridge.Tr("agent.settings.pricing.modelPlaceholder")).
+				ui.TextInput(r.model).Placeholder(locales.AgentSettingsPricingModelPlaceholder()).
 					Style(priceCol, s.Height(24), fs(11))
 				ui.TextInput(r.input).Style(priceNum, s.Height(24), fs(11))
 				ui.TextInput(r.output).Style(priceNum, s.Height(24), fs(11))
 				ui.TextInput(r.cache).Style(priceNum, s.Height(24), fs(11))
 				ui.Box().Style(iconButton, s.Width(20), s.Height(20)).Role(ui.RoleButton).Focusable().
-					Label(bridge.Tr("agent.settings.pricing.remove")).
+					Label(locales.AgentSettingsPricingRemove()).
 					OnClick(func() { ai.removePricingRow(r) }).Children(func() {
 					ui.Icon(icons.close).Style(s.Width(10), s.Height(10))
 				})
@@ -398,12 +399,12 @@ func (ai *settingsAI) pricingSection() {
 		})
 		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Show(func() bool { return len(ai.pricing.Get()) == 0 }, func() {
-				ui.Text(bridge.Tr("agent.settings.pricing.empty")).Style(settingsHint)
+				ui.Text(locales.AgentSettingsPricingEmpty()).Style(settingsHint)
 			}, func() {})
 			ui.Box().Style(s.Grow(1))
-			ui.Button(bridge.Tr("agent.settings.pricing.addRow")).Style(s.Height(24), fs(11)).
+			ui.Button(locales.AgentSettingsPricingAddRow()).Style(s.Height(24), fs(11)).
 				OnClick(ai.addPricingRow)
-			ui.Button(bridge.Tr("common.save")).Style(s.Height(24), fs(11)).
+			ui.Button(locales.CommonSave()).Style(s.Height(24), fs(11)).
 				OnClick(ai.savePricing)
 		})
 	})

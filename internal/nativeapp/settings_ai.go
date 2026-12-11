@@ -9,11 +9,11 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
 	"catdb/internal/llm"
 	"catdb/internal/llmconfig"
 	"catdb/internal/services"
 	"catdb/internal/storage"
+	"catdb/locales"
 )
 
 // settingsAI is the settings window's AI section: provider instances, their
@@ -140,7 +140,7 @@ func (sw *settingsWindow) loadAI() {
 		runtime, _ := svc.GetAgentSettings(ctx)
 		sw.post(func() {
 			if err != nil {
-				ai.status.Set(tr("settings.ai.loadFailed", "error", err.Error()))
+				ai.status.Set(locales.SettingsAiLoadFailed(err.Error()))
 				return
 			}
 			ai.runtime = runtime
@@ -262,7 +262,7 @@ func (ai *settingsAI) saveProvider() {
 	name := strings.TrimSpace(ai.name.Peek())
 	model := strings.TrimSpace(ai.model.Peek())
 	if name == "" || model == "" {
-		ai.status.Set(bridge.Tr("settings.ai.required"))
+		ai.status.Set(locales.SettingsAiRequired())
 		return
 	}
 	typ := llmconfig.TypeAnthropic
@@ -284,7 +284,7 @@ func (ai *settingsAI) saveProvider() {
 		BaseURL: strings.TrimSpace(ai.base.Peek()), DefaultModel: model, Models: models,
 	}
 	key := strings.TrimSpace(ai.key.Peek())
-	ai.status.Set(bridge.Tr("common.saving"))
+	ai.status.Set(locales.CommonSaving())
 	go func() {
 		saved, err := svc.SaveProvider(context.Background(), p)
 		if err == nil && key != "" {
@@ -292,11 +292,11 @@ func (ai *settingsAI) saveProvider() {
 		}
 		ai.sw.post(func() {
 			if err != nil {
-				ai.status.Set(tr("settings.ai.saveFailed", "error", err.Error()))
+				ai.status.Set(locales.SettingsAiSaveFailed(err.Error()))
 				return
 			}
 			ai.key.Set("")
-			ai.status.Set(bridge.Tr("agent.providerSaved"))
+			ai.status.Set(locales.AgentProviderSaved())
 			ai.preferID = saved.ID
 			ai.sw.reloadAI()
 		})
@@ -309,19 +309,19 @@ func (ai *settingsAI) testProvider() {
 		return
 	}
 	if ai.currentID == "" {
-		ai.status.Set(bridge.Tr("agent.saveFirst"))
+		ai.status.Set(locales.AgentSaveFirst())
 		return
 	}
 	id, model := ai.currentID, strings.TrimSpace(ai.model.Peek())
-	ai.status.Set(bridge.Tr("agent.testing"))
+	ai.status.Set(locales.AgentTesting())
 	go func() {
 		err := svc.TestProvider(context.Background(), id, model)
 		ai.sw.post(func() {
 			if err != nil {
-				ai.status.Set(tr("agent.testFailed", "error", err.Error()))
+				ai.status.Set(locales.AgentTestFailed(err.Error()))
 				return
 			}
-			ai.status.Set(bridge.Tr("agent.testOK"))
+			ai.status.Set(locales.AgentTestOK())
 		})
 	}()
 }
@@ -333,15 +333,15 @@ func (ai *settingsAI) deleteProvider() {
 	}
 	id := ai.currentID
 	ai.deleteAt.Set(false)
-	ai.status.Set(bridge.Tr("common.saving"))
+	ai.status.Set(locales.CommonSaving())
 	go func() {
 		err := svc.DeleteProvider(context.Background(), id)
 		ai.sw.post(func() {
 			if err != nil {
-				ai.status.Set(tr("settings.ai.deleteFailed", "error", err.Error()))
+				ai.status.Set(locales.SettingsAiDeleteFailed(err.Error()))
 				return
 			}
-			ai.status.Set(bridge.Tr("settings.ai.deleted"))
+			ai.status.Set(locales.SettingsAiDeleted())
 			ai.sw.reloadAI()
 		})
 	}()
@@ -385,10 +385,10 @@ func (ai *settingsAI) saveDefaults() {
 		err := svc.SetDefaults(context.Background(), id, model)
 		ai.sw.post(func() {
 			if err != nil {
-				ai.status.Set(tr("settings.ai.saveFailed", "error", err.Error()))
+				ai.status.Set(locales.SettingsAiSaveFailed(err.Error()))
 				return
 			}
-			ai.status.Set(bridge.Tr("settings.ai.defaultsSaved"))
+			ai.status.Set(locales.SettingsAiDefaultsSaved())
 		})
 	}()
 }
@@ -428,11 +428,11 @@ func (ai *settingsAI) saveLimits() {
 		err := svc.SetAgentSettings(context.Background(), next)
 		ai.sw.post(func() {
 			if err != nil {
-				ai.status.Set(tr("settings.ai.saveFailed", "error", err.Error()))
+				ai.status.Set(locales.SettingsAiSaveFailed(err.Error()))
 				return
 			}
 			ai.runtime = next
-			ai.status.Set(bridge.Tr("settings.ai.limitsSaved"))
+			ai.status.Set(locales.SettingsAiLimitsSaved())
 		})
 	}()
 }
@@ -440,21 +440,21 @@ func (ai *settingsAI) saveLimits() {
 // section draws the AI cards. It is called from the settings window's view.
 func (ai *settingsAI) section() {
 	ui.Column().Style(settingsCard).Children(func() {
-		ui.Text(bridge.Tr("settings.ai.providers")).Style(settingsTitle)
-		ui.Text(bridge.Tr("settings.ai.providersHint")).Style(settingsHint)
+		ui.Text(locales.SettingsAiProviders()).Style(settingsTitle)
+		ui.Text(locales.SettingsAiProvidersHint()).Style(settingsHint)
 
 		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Select(ai.pick, func() []string { return ai.labels.Get() }).
 				Style(s.Grow(1)).
 				OnChange(ai.selectProvider)
-			ui.Button(bridge.Tr("settings.ai.new")).Style(s.Height(24), fs(11)).
+			ui.Button(locales.SettingsAiNew()).Style(s.Height(24), fs(11)).
 				OnClick(ai.newProvider)
-			ui.Button(bridge.Tr("settings.ai.delete")).Style(s.Height(24), fs(11)).
+			ui.Button(locales.SettingsAiDelete()).Style(s.Height(24), fs(11)).
 				Disabled(func() bool { return ai.currentID == "" }).
 				OnClick(func() { ai.deleting = ai.name.Peek(); ai.deleteAt.Set(true) })
 		})
 
-		aiRow(bridge.Tr("agent.providerType"), func() {
+		aiRow(locales.AgentProviderType(), func() {
 			seg := ui.Segmented(ai.typeIdx, "Anthropic", "OpenAI-compatible")
 			seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator), s.Grow(1))
 			for i := 0; i < 2; i++ {
@@ -462,50 +462,50 @@ func (ai *settingsAI) section() {
 					s.BorderWidth(1), s.BorderColor(colorSeparator)))
 			}
 		})
-		aiRow(bridge.Tr("agent.providerName"), func() {
+		aiRow(locales.AgentProviderName(), func() {
 			ui.TextInput(ai.name).Style(s.Grow(1), s.Height(24), fs(12))
 		})
-		aiRow(bridge.Tr("agent.providerBase"), func() {
+		aiRow(locales.AgentProviderBase(), func() {
 			ui.TextInput(ai.base).Placeholder("https://api.openai.com/v1").
 				Style(s.Grow(1), s.Height(24), fs(12))
 		})
-		aiRow(bridge.Tr("agent.providerModel"), func() {
+		aiRow(locales.AgentProviderModel(), func() {
 			ui.TextInput(ai.model).Style(s.Grow(1), s.Height(24), fs(12))
 			ui.Show(func() bool { return ai.fetching.Get() }, func() {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
 			}, func() {})
-			ui.Button(bridge.Tr("settings.ai.fetchModels")).Style(s.Height(24), fs(11)).
+			ui.Button(locales.SettingsAiFetchModels()).Style(s.Height(24), fs(11)).
 				Disabled(func() bool { return ai.fetching.Get() }).
 				OnClick(ai.fetchModels)
 		})
 		ui.Show(func() bool { return len(ai.models.Get()) > 0 }, func() {
-			aiRow(bridge.Tr("settings.ai.models"), func() {
+			aiRow(locales.SettingsAiModels(), func() {
 				ui.Select(ai.model, func() []string { return modelIDs(ai.models.Get()) }).
 					Style(s.Grow(1), s.Height(24), fs(12))
 				ui.Text(func() string { return modelSummary(ai.models.Get(), ai.model.Get()) }).
 					Style(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true))
 			})
 		}, func() {})
-		aiRow(bridge.Tr("agent.providerKey"), func() {
-			ui.TextInput(ai.key).Password(true).Placeholder(bridge.Tr("agent.providerKeyHint")).
+		aiRow(locales.AgentProviderKey(), func() {
+			ui.TextInput(ai.key).Password(true).Placeholder(locales.AgentProviderKeyHint()).
 				Style(s.Grow(1), s.Height(24), fs(12))
 		})
 		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string {
 				if ai.hasKey.Get() {
-					return bridge.Tr("agent.providerSavedKey")
+					return locales.AgentProviderSavedKey()
 				}
 				return ""
 			}).Style(agentKeyHint)
 			ui.Box().Style(s.Grow(1))
-			ui.Button(bridge.Tr("agent.test")).Style(s.Height(24), fs(11)).OnClick(ai.testProvider)
-			ui.PrimaryButton(bridge.Tr("agent.save")).Style(s.Height(24), fs(11)).OnClick(ai.saveProvider)
+			ui.Button(locales.AgentTest()).Style(s.Height(24), fs(11)).OnClick(ai.testProvider)
+			ui.PrimaryButton(locales.AgentSave()).Style(s.Height(24), fs(11)).OnClick(ai.saveProvider)
 		})
 	})
 
 	ui.Column().Style(settingsCard).Children(func() {
-		ui.Text(bridge.Tr("settings.ai.defaults")).Style(settingsTitle)
-		ui.Text(bridge.Tr("settings.ai.defaultsHint")).Style(settingsHint)
+		ui.Text(locales.SettingsAiDefaults()).Style(settingsTitle)
+		ui.Text(locales.SettingsAiDefaultsHint()).Style(settingsHint)
 		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Select(ai.defaultPick, func() []string { return ai.labels.Get() }).
 				Style(s.Grow(1)).
@@ -516,42 +516,42 @@ func (ai *settingsAI) section() {
 						}
 					}
 				})
-			ui.TextInput(ai.defaultModel).Placeholder(bridge.Tr("agent.providerModel")).
+			ui.TextInput(ai.defaultModel).Placeholder(locales.AgentProviderModel()).
 				Style(s.Width(180), s.Height(24), fs(12))
-			ui.Button(bridge.Tr("common.save")).Style(s.Height(24), fs(11)).OnClick(ai.saveDefaults)
+			ui.Button(locales.CommonSave()).Style(s.Height(24), fs(11)).OnClick(ai.saveDefaults)
 		})
 	})
 
 	ui.Column().Style(settingsCard).Children(func() {
-		ui.Text(bridge.Tr("settings.ai.limits")).Style(settingsTitle)
-		ui.Text(bridge.Tr("settings.ai.limitsHint")).Style(settingsHint)
+		ui.Text(locales.SettingsAiLimits()).Style(settingsTitle)
+		ui.Text(locales.SettingsAiLimitsHint()).Style(settingsHint)
 		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
-			ui.Switch(ai.privacy, bridge.Tr("settings.ai.privacy")).Style(s.Grow(1))
+			ui.Switch(ai.privacy, locales.SettingsAiPrivacy()).Style(s.Grow(1))
 		})
-		ui.Text(bridge.Tr("settings.ai.privacyHint")).Style(settingsHint)
-		aiRow(bridge.Tr("settings.ai.maxIterations"), func() {
+		ui.Text(locales.SettingsAiPrivacyHint()).Style(settingsHint)
+		aiRow(locales.SettingsAiMaxIterations(), func() {
 			ui.TextInput(ai.maxIter).Style(s.Width(90), s.Height(24), fs(12))
 		})
-		aiRow(bridge.Tr("settings.ai.stmtTimeout"), func() {
+		aiRow(locales.SettingsAiStmtTimeout(), func() {
 			ui.TextInput(ai.stmtTimeout).Style(s.Width(90), s.Height(24), fs(12))
 		})
-		aiRow(bridge.Tr("settings.ai.txTimeout"), func() {
+		aiRow(locales.SettingsAiTxTimeout(), func() {
 			ui.TextInput(ai.txTimeout).Style(s.Width(90), s.Height(24), fs(12))
 		})
-		aiRow(bridge.Tr("settings.ai.resultRows"), func() {
+		aiRow(locales.SettingsAiResultRows(), func() {
 			ui.TextInput(ai.resultRows).Style(s.Width(90), s.Height(24), fs(12))
 		})
-		aiRow(bridge.Tr("settings.ai.tokenBudget"), func() {
+		aiRow(locales.SettingsAiTokenBudget(), func() {
 			ui.TextInput(ai.tokenBudget).Style(s.Width(90), s.Height(24), fs(12))
 		})
 		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
-			ui.Switch(ai.compactAuto, bridge.Tr("settings.ai.compactAuto")).Style(s.Grow(1))
+			ui.Switch(ai.compactAuto, locales.SettingsAiCompactAuto()).Style(s.Grow(1))
 			ui.TextInput(ai.compactThreshold).Placeholder("0.70").
 				Style(s.Width(70), s.Height(24), fs(12))
 		})
 		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string { return ai.status.Get() }).Style(settingsHint, s.Grow(1))
-			ui.Button(bridge.Tr("common.save")).Style(s.Height(24), fs(11)).OnClick(ai.saveLimits)
+			ui.Button(locales.CommonSave()).Style(s.Height(24), fs(11)).OnClick(ai.saveLimits)
 		})
 	})
 
@@ -560,12 +560,12 @@ func (ai *settingsAI) section() {
 
 	ui.DialogFor(ai.deleteAt, func(bool, ui.Element) {
 		ui.Column().Style(s.Width(380), gap(10)).Children(func() {
-			ui.Text(bridge.Tr("settings.ai.deleteTitle")).Style(fs(15), s.FontWeight(s.Semibold),
+			ui.Text(locales.SettingsAiDeleteTitle()).Style(fs(15), s.FontWeight(s.Semibold),
 				s.TextColor(colorTextPrimary))
-			ui.Text(tr("settings.ai.deleteConfirm", "name", ai.deleting)).Style(welcomeHint)
+			ui.Text(locales.SettingsAiDeleteConfirm(ai.deleting)).Style(welcomeHint)
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(bridge.Tr("common.cancel")).OnClick(func() { ai.deleteAt.Set(false) })
-				ui.Button(bridge.Tr("common.delete")).Style(s.TextColor(colorDanger)).OnClick(ai.deleteProvider)
+				ui.Button(locales.CommonCancel()).OnClick(func() { ai.deleteAt.Set(false) })
+				ui.Button(locales.CommonDelete()).Style(s.TextColor(colorDanger)).OnClick(ai.deleteProvider)
 			})
 		})
 	})
@@ -600,20 +600,20 @@ func (ai *settingsAI) fetchModels() {
 		BaseURL: strings.TrimSpace(ai.base.Peek()), Key: ai.key.Peek(),
 	}
 	ai.fetching.Set(true)
-	ai.status.Set(bridge.Tr("settings.ai.fetchingModels"))
+	ai.status.Set(locales.SettingsAiFetchingModels())
 	go func() {
 		models, err := svc.FetchProviderModels(context.Background(), req)
 		ai.sw.post(func() {
 			ai.fetching.Set(false)
 			if err != nil {
-				ai.status.Set(tr("settings.ai.fetchModelsFailed", "error", err.Error()))
+				ai.status.Set(locales.SettingsAiFetchModelsFailed(err.Error()))
 				return
 			}
 			ai.models.Set(models)
 			if _, ok := modelByID(models, ai.model.Peek()); !ok && len(models) > 0 {
 				ai.model.Set(models[0].ID)
 			}
-			ai.status.Set(tr("settings.ai.modelsFetched", "n", strconv.Itoa(len(models))))
+			ai.status.Set(locales.SettingsAiModelsFetched(strconv.Itoa(len(models))))
 		})
 	}()
 }
@@ -645,10 +645,10 @@ func modelSummary(models []llm.ModelInfo, id string) string {
 	}
 	parts := make([]string, 0, 2)
 	if m.ContextWindow > 0 {
-		parts = append(parts, tr("settings.ai.contextWindow", "n", humanTokens(m.ContextWindow)))
+		parts = append(parts, locales.SettingsAiContextWindow(humanTokens(m.ContextWindow)))
 	}
 	if m.SupportsTools {
-		parts = append(parts, bridge.Tr("settings.ai.supportsTools"))
+		parts = append(parts, locales.SettingsAiSupportsTools())
 	}
 	return strings.Join(parts, " · ")
 }

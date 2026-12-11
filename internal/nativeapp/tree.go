@@ -10,9 +10,9 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
 	"catdb/internal/dbdriver"
 	"catdb/internal/storage"
+	"catdb/locales"
 )
 
 type treeKind uint8
@@ -287,12 +287,12 @@ func groupNodes(db, schema string, views bool) []*treeNode {
 		return &treeNode{key: key, kind: kind, label: label, db: db, schema: schema, count: ui.NewSignal(0)}
 	}
 	out := []*treeNode{
-		newGroup("grp:tb:"+scope, treeTables, bridge.Tr("objectTree.tables")),
+		newGroup("grp:tb:"+scope, treeTables, locales.ObjectTreeTables()),
 	}
 	if views {
-		out = append(out, newGroup("grp:vw:"+scope, treeViews, bridge.Tr("objectTree.views")))
+		out = append(out, newGroup("grp:vw:"+scope, treeViews, locales.ObjectTreeViews()))
 	}
-	out = append(out, newGroup("grp:q:"+scope, treeQueries, bridge.Tr("objectTree.queries")))
+	out = append(out, newGroup("grp:q:"+scope, treeQueries, locales.ObjectTreeQueries()))
 	return out
 }
 
@@ -396,14 +396,14 @@ func (a *App) loadNode(n *treeNode) {
 			delete(t.loadingKeys, n.key)
 			if err != nil {
 				// A failed branch must not blank the whole tree.
-				a.toastError(tr("objectTree.loadFailed", "error", err.Error()))
+				a.toastError(locales.ObjectTreeLoadFailed(err.Error()))
 				return
 			}
 			if n.count != nil {
 				n.count.Set(len(kids))
 			}
 			if len(kids) == 0 {
-				kids = []*treeNode{{key: "empty:" + n.key, kind: treeEmpty, label: bridge.Tr("objectTree.empty")}}
+				kids = []*treeNode{{key: "empty:" + n.key, kind: treeEmpty, label: locales.ObjectTreeEmpty()}}
 			}
 			n.kids = kids
 			n.loaded = true
@@ -453,80 +453,80 @@ func (a *App) treeMenu(n *treeNode) func(*ui.Menu) {
 		}
 		switch n.kind {
 		case treeTable:
-			m.Item(bridge.Tr("ctx.tree.openData")).OnClick(func() { a.openTableTab(n) })
-			m.Item(bridge.Tr("ctx.tree.previewQuery")).OnClick(func() { a.openPreviewQuery(n) })
-			m.Item(bridge.Tr("structure.edit")).OnClick(func() {
+			m.Item(locales.CtxTreeOpenData()).OnClick(func() { a.openTableTab(n) })
+			m.Item(locales.CtxTreePreviewQuery()).OnClick(func() { a.openPreviewQuery(n) })
+			m.Item(locales.StructureEdit()).OnClick(func() {
 				a.openTableStructure(a.tree.connID, n.db, n.schema, n.table)
 			})
-			m.Item(bridge.Tr("ctx.tree.refreshCols")).OnClick(func() { a.refreshTreeColumns(n) })
+			m.Item(locales.CtxTreeRefreshCols()).OnClick(func() { a.refreshTreeColumns(n) })
 			m.Separator()
-			m.Item(bridge.Tr("ctx.tree.renameTable")).OnClick(func() {
+			m.Item(locales.CtxTreeRenameTable()).OnClick(func() {
 				if t := a.tableTabState(a.tree.connID, n.db, n.schema, n.table); t != nil {
 					a.askRenameTable(t)
 				}
 			})
-			m.Item(bridge.Tr("ctx.tree.truncateTable")).OnClick(func() {
+			m.Item(locales.CtxTreeTruncateTable()).OnClick(func() {
 				a.askTruncateTableAt(a.tree.connID, n.db, n.schema, n.table)
 			})
-			m.Item(bridge.Tr("ctx.tree.dropTable")).Danger().OnClick(func() {
+			m.Item(locales.CtxTreeDropTable()).Danger().OnClick(func() {
 				if t := a.tableTabState(a.tree.connID, n.db, n.schema, n.table); t != nil {
 					a.askDropTable(t)
 				}
 			})
 			m.Separator()
-			m.Item(bridge.Tr("ctx.tree.copyName")).OnClick(func() {
-				bridge.SetClipboardText(n.label)
+			m.Item(locales.CtxTreeCopyName()).OnClick(func() {
+				ui.Current().Clipboard().SetText(n.label)
 			})
 		case treeView:
-			m.Item(bridge.Tr("ctx.tree.openData")).OnClick(func() { a.openTableTab(n) })
-			m.Item(bridge.Tr("ctx.tree.previewQuery")).OnClick(func() { a.openPreviewQuery(n) })
-			m.Item(bridge.Tr("ctx.tree.refreshCols")).OnClick(func() { a.refreshTreeColumns(n) })
+			m.Item(locales.CtxTreeOpenData()).OnClick(func() { a.openTableTab(n) })
+			m.Item(locales.CtxTreePreviewQuery()).OnClick(func() { a.openPreviewQuery(n) })
+			m.Item(locales.CtxTreeRefreshCols()).OnClick(func() { a.refreshTreeColumns(n) })
 			m.Separator()
-			m.Item(bridge.Tr("ctx.tree.copyName")).OnClick(func() {
-				bridge.SetClipboardText(n.label)
+			m.Item(locales.CtxTreeCopyName()).OnClick(func() {
+				ui.Current().Clipboard().SetText(n.label)
 			})
 		case treeColumn:
-			m.Item(bridge.Tr("ctx.tree.copyName")).OnClick(func() { bridge.SetClipboardText(n.label) })
-			m.Item(bridge.Tr("structure.type")).Disabled(true).Subtitle(n.column.NativeType)
+			m.Item(locales.CtxTreeCopyName()).OnClick(func() { ui.Current().Clipboard().SetText(n.label) })
+			m.Item(locales.StructureType()).Disabled(true).Subtitle(n.column.NativeType)
 		case treeQuery:
-			m.Item(bridge.Tr("ctx.open")).OnClick(func() { a.openSavedQuery(n) })
+			m.Item(locales.CtxOpen()).OnClick(func() { a.openSavedQuery(n) })
 			m.Separator()
-			m.Item(bridge.Tr("ctx.rename")).OnClick(func() { a.savedRename.Set(n) })
-			m.Item(bridge.Tr("ctx.delete")).Danger().OnClick(func() { a.savedDelete.Set(n) })
+			m.Item(locales.CtxRename()).OnClick(func() { a.savedRename.Set(n) })
+			m.Item(locales.CtxDelete()).Danger().OnClick(func() { a.savedDelete.Set(n) })
 			m.Separator()
-			m.Item(bridge.Tr("ctx.tree.copyName")).OnClick(func() {
-				bridge.SetClipboardText(n.label)
+			m.Item(locales.CtxTreeCopyName()).OnClick(func() {
+				ui.Current().Clipboard().SetText(n.label)
 			})
 		case treeEmpty:
 			return
 		default:
 			if n.kind == treeDatabase && a.drivers[a.tree.driver].Capabilities.DatabaseEditor && a.tree.connID != "" {
-				m.Item(bridge.Tr("ctx.tree.newDatabase")).OnClick(func() { a.askNewDatabase(a.tree.connID) })
-				m.Item(bridge.Tr("ctx.tree.editDatabase")).OnClick(func() { a.askEditDatabase(a.tree.connID, n.db) })
+				m.Item(locales.CtxTreeNewDatabase()).OnClick(func() { a.askNewDatabase(a.tree.connID) })
+				m.Item(locales.CtxTreeEditDatabase()).OnClick(func() { a.askEditDatabase(a.tree.connID, n.db) })
 				m.Separator()
 			}
 			if n.kind == treeDatabase || n.kind == treeSchema {
-				m.Item(bridge.Tr("ctx.tree.newTable")).OnClick(func() { a.openCreateTableTab(n) })
-				m.Item(bridge.Tr("ctx.tree.newQuery")).OnClick(func() { a.newQueryAt(a.tree.connID, n.db, n.schema) })
-				m.Item(bridge.Tr("ctx.tree.tablesOverview")).OnClick(func() { a.openTablesTab(n) })
+				m.Item(locales.CtxTreeNewTable()).OnClick(func() { a.openCreateTableTab(n) })
+				m.Item(locales.CtxTreeNewQuery()).OnClick(func() { a.newQueryAt(a.tree.connID, n.db, n.schema) })
+				m.Item(locales.CtxTreeTablesOverview()).OnClick(func() { a.openTablesTab(n) })
 				m.Separator()
 			}
 			if n.kind == treeTables {
-				m.Item(bridge.Tr("ctx.tree.newTable")).OnClick(func() {
+				m.Item(locales.CtxTreeNewTable()).OnClick(func() {
 					a.newCreateTableTab(a.tree.connID, n.db, n.schema)
 				})
 				m.Separator()
 			}
 			if n.kind == treeQueries {
-				m.Item(bridge.Tr("ctx.tree.newQuery")).OnClick(func() {
+				m.Item(locales.CtxTreeNewQuery()).OnClick(func() {
 					a.newQueryAt(a.tree.connID, n.db, n.schema)
 				})
 				m.Separator()
 			}
-			m.Item(bridge.Tr("ctx.tree.refresh")).OnClick(func() { a.reloadNode(n) })
+			m.Item(locales.CtxTreeRefresh()).OnClick(func() { a.reloadNode(n) })
 			if n.kind == treeTables || n.kind == treeViews || n.kind == treeQueries {
 				m.Separator()
-				m.Item(bridge.Tr("ctx.tree.refreshTree")).OnClick(a.refreshTree)
+				m.Item(locales.CtxTreeRefreshTree()).OnClick(a.refreshTree)
 			}
 		}
 	}
@@ -573,12 +573,12 @@ func (a *App) objectTree() {
 	t := a.tree
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical)).Children(func() {
 		ui.Row().Style(treeHeaderStyle).Children(func() {
-			ui.Text(bridge.Tr("objectTree.title")).Style(sidebarTitle)
+			ui.Text(locales.ObjectTreeTitle()).Style(sidebarTitle)
 			ui.Box().Style(s.Grow(1))
 			ui.Show(func() bool { return len(t.roots.Get()) > 0 }, func() {
 				ui.Box().Style(iconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
-					Label(bridge.Tr("objectTree.filterDatabases")).
-					Tooltip(bridge.Tr("objectTree.filterDatabases")).
+					Label(locales.ObjectTreeFilterDatabases()).
+					Tooltip(locales.ObjectTreeFilterDatabases()).
 					OnClick(func() { t.dbFilterOpen.Set(true) }).Children(func() {
 					ui.Icon(icons.database).Style(s.Width(13), s.Height(13))
 				})
@@ -587,7 +587,7 @@ func (a *App) objectTree() {
 				return t.connID != "" && a.drivers[t.driver].Capabilities.DatabaseEditor
 			}, func() {
 				ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
-					Label(bridge.Tr("objectTree.newDatabase")).Tooltip(bridge.Tr("objectTree.newDatabase")).
+					Label(locales.ObjectTreeNewDatabase()).Tooltip(locales.ObjectTreeNewDatabase()).
 					OnClick(func() { a.askNewDatabase(t.connID) }).Children(func() {
 					ui.Icon(icons.plus).Style(s.Width(13), s.Height(13))
 				})
@@ -595,7 +595,7 @@ func (a *App) objectTree() {
 			ui.Box().Style(iconButton, s.When(func() bool { return t.filterOpen.Get() },
 				s.Background(colorHoverFill), s.TextColor(colorTextPrimary))).
 				Role(ui.RoleButton).Focusable().
-				Label(bridge.Tr("objectTree.filter")).Tooltip(bridge.Tr("objectTree.filter")).
+				Label(locales.ObjectTreeFilter()).Tooltip(locales.ObjectTreeFilter()).
 				OnClick(func() {
 					open := t.filterOpen.Peek()
 					if open {
@@ -606,7 +606,7 @@ func (a *App) objectTree() {
 				ui.Icon(icons.search).Style(s.Width(13), s.Height(13))
 			})
 			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
-				Label(bridge.Tr("objectTree.refreshTree")).Tooltip(bridge.Tr("objectTree.refreshTree")).
+				Label(locales.ObjectTreeRefreshTree()).Tooltip(locales.ObjectTreeRefreshTree()).
 				Disabled(func() bool { return t.loading.Get() }).
 				OnClick(a.refreshTree).Children(func() {
 				ui.Icon(icons.refresh).Style(s.Width(14), s.Height(14))
@@ -616,8 +616,8 @@ func (a *App) objectTree() {
 		ui.Show(func() bool { return t.filterOpen.Get() }, func() {
 			ui.Row().Style(pad(0, 10, 6, 10)).Children(func() {
 				ui.TextInput(t.filter).
-					Placeholder(bridge.Tr("objectTree.filterPlaceholder")).
-					Label(bridge.Tr("objectTree.filterPlaceholder")).
+					Placeholder(locales.ObjectTreeFilterPlaceholder()).
+					Label(locales.ObjectTreeFilterPlaceholder()).
 					Style(s.Grow(1), s.Height(22), fs(11))
 			})
 		}, func() {})
@@ -625,21 +625,21 @@ func (a *App) objectTree() {
 		ui.Show(func() bool { return t.loading.Get() }, func() {
 			ui.Row().Style(pad(8, 10), gap(6), s.Align(s.Center)).Children(func() {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
-				ui.Text(bridge.Tr("objectTree.loading")).Style(groupEmpty)
+				ui.Text(locales.ObjectTreeLoading()).Style(groupEmpty)
 			})
 		}, func() {
 			ui.Show(func() bool { return t.err.Get() != "" }, func() {
 				ui.Column().Style(pad(8, 10), gap(6)).Children(func() {
 					ui.Text(func() string {
-						return tr("objectTree.loadFailed", "error", t.err.Get())
+						return locales.ObjectTreeLoadFailed(t.err.Get())
 					}).Style(fs(11), s.TextColor(colorDanger), s.LineHeight(1.35))
-					ui.Button(bridge.Tr("sidebar.retry")).Style(s.Height(22), fs(11)).OnClick(a.refreshTree)
+					ui.Button(locales.SidebarRetry()).Style(s.Height(22), fs(11)).OnClick(a.refreshTree)
 				})
 			}, func() {
 				ui.Show(func() bool {
 					return t.loadedRoots.Get() && len(t.roots.Get()) == 0
 				}, func() {
-					ui.Text(bridge.Tr("objectTree.empty")).Style(pad(8, 10), fs(11), s.TextColor(colorTextTertiary))
+					ui.Text(locales.ObjectTreeEmpty()).Style(pad(8, 10), fs(11), s.TextColor(colorTextTertiary))
 				}, func() {
 					// A single click on a database (schema-less drivers) or a
 					// schema opens its tables overview, as the old tree did;
@@ -669,7 +669,7 @@ func (a *App) objectTree() {
 					ui.Show(func() bool {
 						return t.filter.Get() != "" && len(t.visibleRoots()) == 0
 					}, func() {
-						ui.Text(bridge.Tr("objectTree.noMatches")).Style(pad(8, 10), fs(11),
+						ui.Text(locales.ObjectTreeNoMatches()).Style(pad(8, 10), fs(11),
 							s.TextColor(colorTextTertiary))
 					}, func() {})
 					ui.Tree(func() []*treeNode { return t.visibleRoots() },
@@ -679,7 +679,7 @@ func (a *App) objectTree() {
 					).Select(t.sel).Expanded(t.open).RowHeight(24).
 						OnActivate(a.activateTree).
 						RowLabel(func(n *treeNode) string { return n.label }).
-						Label(bridge.Tr("objectTree.title")).
+						Label(locales.ObjectTreeTitle()).
 						Style(s.Grow(1))
 				})
 			})
@@ -818,10 +818,10 @@ func (a *App) treeDBFilterDialogs() {
 			return out
 		}
 		ui.Column().Style(gap(10)).Children(func() {
-			ui.Text(bridge.Tr("objectTree.filterDatabases")).Style(fs(15), s.FontWeight(s.Semibold),
+			ui.Text(locales.ObjectTreeFilterDatabases()).Style(fs(15), s.FontWeight(s.Semibold),
 				s.TextColor(colorTextPrimary))
-			ui.TextInput(search).Placeholder(bridge.Tr("objectTree.filterPlaceholder")).
-				Label(bridge.Tr("objectTree.filterDatabases")).Style(s.Width(s.Fill))
+			ui.TextInput(search).Placeholder(locales.ObjectTreeFilterPlaceholder()).
+				Label(locales.ObjectTreeFilterDatabases()).Style(s.Width(s.Fill))
 			ui.ScrollView().Style(s.MaxHeight(280)).Children(func() {
 				ui.Column().Style(gap(2)).Children(func() {
 					ui.For(visible, func(db string) string { return db }, func(db string) {
@@ -832,19 +832,19 @@ func (a *App) treeDBFilterDialogs() {
 				})
 			})
 			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
-				ui.Button(bridge.Tr("objectTree.selectAll")).Style(s.Height(22), fs(11)).OnClick(func() {
+				ui.Button(locales.ObjectTreeSelectAll()).Style(s.Height(22), fs(11)).OnClick(func() {
 					for _, sig := range selected {
 						sig.Set(true)
 					}
 				})
-				ui.Button(bridge.Tr("objectTree.selectNone")).Style(s.Height(22), fs(11)).OnClick(func() {
+				ui.Button(locales.ObjectTreeSelectNone()).Style(s.Height(22), fs(11)).OnClick(func() {
 					for _, sig := range selected {
 						sig.Set(false)
 					}
 				})
 				ui.Box().Style(s.Grow(1))
-				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
-				ui.PrimaryButton(bridge.Tr("common.apply")).OnClick(apply)
+				ui.Button(locales.CommonCancel()).OnClick(close)
+				ui.PrimaryButton(locales.CommonApply()).OnClick(apply)
 			})
 		})
 	})

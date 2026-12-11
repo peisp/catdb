@@ -13,10 +13,10 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
 	"catdb/internal/dbdriver"
 	"catdb/internal/services"
 	"catdb/internal/storage"
+	"catdb/locales"
 )
 
 // The connection editor: a native window with the driver rail, the
@@ -137,7 +137,7 @@ func newConnectionEditor(a *App, driver string, profile *storage.ConnectionProfi
 		ed.group.Set(ed.groupNameByID(profile.GroupID))
 		driver = profile.Driver
 	} else {
-		ed.group.Set(bridge.Tr("connection.form.ungrouped"))
+		ed.group.Set(locales.ConnectionFormUngrouped())
 		ed.envLabel.Set(envLabel(""))
 	}
 	if driver == "" {
@@ -320,7 +320,7 @@ func (ed *connectionEditor) groupNameByID(id string) string {
 			return g.Name
 		}
 	}
-	return bridge.Tr("connection.form.ungrouped")
+	return locales.ConnectionFormUngrouped()
 }
 
 func (ed *connectionEditor) field(key string) *editorField {
@@ -359,13 +359,13 @@ func (ed *connectionEditor) numberError(f *editorField) string {
 	s := strings.TrimSpace(f.text.Get())
 	if s == "" {
 		if f.def.Required {
-			return bridge.Tr("connection.form.numberRequired")
+			return locales.ConnectionFormNumberRequired()
 		}
 		return ""
 	}
 	n, err := strconv.Atoi(s)
 	if err != nil || n < 0 || n > 1<<30 {
-		return bridge.Tr("connection.form.numberInvalid")
+		return locales.ConnectionFormNumberInvalid()
 	}
 	return ""
 }
@@ -462,7 +462,7 @@ func (ed *connectionEditor) fieldString(f *editorField) string {
 
 func (ed *connectionEditor) groupID() string {
 	name := ed.group.Peek()
-	if name == "" || name == bridge.Tr("connection.form.ungrouped") {
+	if name == "" || name == locales.ConnectionFormUngrouped() {
 		return ""
 	}
 	for _, g := range ed.groups {
@@ -511,7 +511,7 @@ func (ed *connectionEditor) test() {
 	ctx, cancel := context.WithCancel(context.Background())
 	ed.cancelTest = cancel
 	ed.testState.Set(testRunning)
-	ed.testMessage.Set(bridge.Tr("connection.form.testing"))
+	ed.testMessage.Set(locales.ConnectionFormTesting())
 	ed.testMs.Set(0)
 	d := ed.draft()
 	go func() {
@@ -525,13 +525,13 @@ func (ed *connectionEditor) test() {
 			switch {
 			case canceled:
 				ed.testState.Set(testCanceled)
-				ed.testMessage.Set(bridge.Tr("connection.form.testCanceled"))
+				ed.testMessage.Set(locales.ConnectionFormTestCanceled())
 			case err != nil:
 				ed.testState.Set(testFailed)
 				ed.testMessage.Set(err.Error())
 			default:
 				ed.testState.Set(testOK)
-				ed.testMessage.Set(bridge.Tr("connection.form.testSuccess"))
+				ed.testMessage.Set(locales.ConnectionFormTestSuccess())
 			}
 		})
 	}()
@@ -549,12 +549,12 @@ func (ed *connectionEditor) save() {
 		return
 	}
 	if strings.TrimSpace(ed.name.Peek()) == "" {
-		ed.nameError.Set(bridge.Tr("connection.form.nameRequired"))
+		ed.nameError.Set(locales.ConnectionFormNameRequired())
 		return
 	}
 	ed.nameError.Set("")
 	if ed.driverName == "" {
-		ed.toast(bridge.Tr("connection.form.driverRequired"))
+		ed.toast(locales.ConnectionFormDriverRequired())
 		return
 	}
 	// Numeric fields say below themselves what is wrong; saving waits for
@@ -602,9 +602,9 @@ func (ed *connectionEditor) matches(driver, id string) bool {
 
 // open creates the native child window. Called on the main thread.
 func (ed *connectionEditor) open() {
-	title := bridge.Tr("window.newConnection")
+	title := locales.WindowNewConnection()
 	if ed.profile != nil {
-		title = bridge.Tr("window.editConnection")
+		title = locales.WindowEditConnection()
 		if ed.profile.Name != "" {
 			title += " — " + ed.profile.Name
 		}
@@ -699,9 +699,9 @@ func (ed *connectionEditor) driverRail(bar ui.Reader[ui.TitleBar]) {
 		ui.Box().Style(s.Dynamic(func() s.Attr {
 			return s.Of(s.Height(bar.Get().Bottom+8), s.NoShrink(true))
 		})).DragWindow()
-		ui.Text(bridge.Tr("connection.form.driverType")).Style(railLabel)
+		ui.Text(locales.ConnectionFormDriverType()).Style(railLabel)
 		if len(ed.drivers) == 0 {
-			ui.Text(bridge.Tr("connection.form.noDrivers")).Style(editorHint)
+			ui.Text(locales.ConnectionFormNoDrivers()).Style(editorHint)
 			return
 		}
 		sorted := append([]services.DriverInfo(nil), ed.drivers...)
@@ -715,7 +715,7 @@ func (ed *connectionEditor) driverRail(bar ui.Reader[ui.TitleBar]) {
 		}
 		sort.SliceStable(sorted, func(i, j int) bool { return rank(sorted[i].Name) < rank(sorted[j].Name) })
 		ui.Column().Style(gap(2)).Role(ui.RoleRadioGroup).
-			Label(bridge.Tr("connection.form.driverType")).Children(func() {
+			Label(locales.ConnectionFormDriverType()).Children(func() {
 			for _, d := range sorted {
 				name := d.Name
 				locked := ed.profile != nil && name != ed.targetDriver
@@ -752,18 +752,18 @@ func (ed *connectionEditor) driverRail(bar ui.Reader[ui.TitleBar]) {
 }
 
 func (ed *connectionEditor) headerForm() {
-	groupNames := []string{bridge.Tr("connection.form.ungrouped")}
+	groupNames := []string{locales.ConnectionFormUngrouped()}
 	for _, g := range ed.groups {
 		groupNames = append(groupNames, g.Name)
 	}
 	ui.Form(func() {
-		ui.Field(bridge.Tr("connection.form.name")+" *", func() {
+		ui.Field(locales.ConnectionFormName()+" *", func() {
 			ui.TextInput(ed.name).Placeholder("My Database").Focus()
 		}).Error(ed.nameError)
-		ui.Field(bridge.Tr("connection.form.group"), func() {
+		ui.Field(locales.ConnectionFormGroup(), func() {
 			ui.Select(ed.group, groupNames)
 		})
-		ui.Field(bridge.Tr("connection.form.environment"), func() {
+		ui.Field(locales.ConnectionFormEnvironment(), func() {
 			ui.Select(ed.envLabel, ed.envLabels)
 		})
 	})
@@ -772,7 +772,7 @@ func (ed *connectionEditor) headerForm() {
 func (ed *connectionEditor) fieldsArea() {
 	if len(ed.groupKeys) == 0 {
 		ui.Column().Style(s.Grow(1), pad(20)).Children(func() {
-			ui.Text(bridge.Tr("connection.form.noDrivers")).Style(editorHint)
+			ui.Text(locales.ConnectionFormNoDrivers()).Style(editorHint)
 		})
 		return
 	}
@@ -786,7 +786,7 @@ func (ed *connectionEditor) fieldsArea() {
 	if len(labels) > 1 {
 		ui.Tabs(ed.groupIdx, labels...).
 			Style(editorTabs).
-			Label(bridge.Tr("connection.form.sections"))
+			Label(locales.ConnectionFormSections())
 	}
 	panels := make([]func(), len(ed.groupKeys))
 	for i, key := range ed.groupKeys {
@@ -853,15 +853,15 @@ func (ed *connectionEditor) secretField(f *editorField) {
 		ui.Row().Style(gap(4), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string {
 				if f.cleared.Get() {
-					return bridge.Tr("connection.form.passwordWillClear")
+					return locales.ConnectionFormPasswordWillClear()
 				}
-				return bridge.Tr("connection.form.passwordKeepHint")
+				return locales.ConnectionFormPasswordKeepHint()
 			}).Style(editorHint)
 			ui.Button(func() string {
 				if f.cleared.Get() {
-					return bridge.Tr("connection.form.passwordClearUndo")
+					return locales.ConnectionFormPasswordClearUndo()
 				}
-				return bridge.Tr("connection.form.passwordClear")
+				return locales.ConnectionFormPasswordClear()
 			}).Style(linkButton).OnClick(func() {
 				f.cleared.Set(!f.cleared.Peek())
 				if f.cleared.Peek() {
@@ -881,19 +881,19 @@ func (ed *connectionEditor) actionBar() {
 			// Testing is secondary: it stays at the leading edge, away from
 			// the dialog's own Cancel and Save.
 			ui.Show(func() bool { return ed.testState.Get() == testRunning }, func() {
-				ui.Button(bridge.Tr("connection.form.cancelTest")).OnClick(ed.cancelRunningTest)
+				ui.Button(locales.ConnectionFormCancelTest()).OnClick(ed.cancelRunningTest)
 			}, func() {
-				ui.Button(bridge.Tr("connection.form.testConn")).Disabled(func() bool {
+				ui.Button(locales.ConnectionFormTestConn()).Disabled(func() bool {
 					return ed.saving.Get()
 				}).OnClick(ed.test)
 			})
 			ui.Box().Style(s.Grow(1))
-			ui.Button(bridge.Tr("common.cancel")).OnClick(ed.close)
+			ui.Button(locales.CommonCancel()).OnClick(ed.close)
 			ui.PrimaryButton(func() string {
 				if ed.saving.Get() {
-					return bridge.Tr("common.save") + "…"
+					return locales.CommonSave() + "…"
 				}
-				return bridge.Tr("common.save")
+				return locales.CommonSave()
 			}).Disabled(func() bool { return ed.saving.Get() }).OnClick(ed.save)
 		})
 	})
@@ -902,7 +902,7 @@ func (ed *connectionEditor) actionBar() {
 func (ed *connectionEditor) testStatusRow() {
 	ui.Row().Style(editorStatus).Children(func() {
 		ui.Show(func() bool { return ed.testState.Get() == testRunning }, func() {
-			ui.Spinner().Label(bridge.Tr("connection.form.testing")).Style(s.Width(12), s.Height(12))
+			ui.Spinner().Label(locales.ConnectionFormTesting()).Style(s.Width(12), s.Height(12))
 		}, func() {
 			ui.Box().Style(statusDot, s.Background(func() s.Color {
 				switch ed.testState.Get() {
@@ -929,7 +929,7 @@ func (ed *connectionEditor) testStatusRow() {
 		}, func() {})
 		ui.Box().Style(s.Grow(1))
 		ui.Show(func() bool { return ed.testState.Get() != testRunning }, func() {
-			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().Label(bridge.Tr("common.close")).
+			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().Label(locales.CommonClose()).
 				OnClick(func() {
 					ed.testState.Set(testIdle)
 					ed.testMessage.Set("")
@@ -967,7 +967,7 @@ func underscoreKey(key string) string { return strings.ReplaceAll(key, ".", "_")
 // trOr translates key, falling back to fallback when the catalog has no entry
 // (driver-provided English labels stay usable for future drivers).
 func trOr(key, fallback string) string {
-	if v := bridge.Tr(key); v != key {
+	if v := locales.Say(key, nil); v != key {
 		return v
 	}
 	return fallback

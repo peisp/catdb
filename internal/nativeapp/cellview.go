@@ -6,7 +6,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
+	"catdb/locales"
 )
 
 // cellViewReq is one value a dialog shows whole, as the grids clip long
@@ -31,18 +31,18 @@ func (a *App) cellViewDialogs() {
 			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(req.Column).Style(fs(15), s.FontWeight(s.Semibold), s.NoWrap(true))
 				if req.Row > 0 {
-					ui.Text(tr("workspace.cellRow", "n", strconv.Itoa(req.Row))).Style(fs(11), s.TextColor(colorTextSecondary))
+					ui.Text(locales.WorkspaceCellRow(strconv.Itoa(req.Row))).Style(fs(11), s.TextColor(colorTextSecondary))
 				}
 			})
 			ui.ScrollView().Style(s.MaxHeight(320), s.MinHeight(48), s.Width(s.Fill)).Children(func() {
 				ui.Text(req.Value).Style(fs(12), s.Font("monospace"), s.LineHeight(1.5)).Selectable()
 			})
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(bridge.Tr("common.copy")).OnClick(func() {
-					bridge.SetClipboardText(req.Value)
+				ui.Button(locales.CommonCopy()).OnClick(func() {
+					ui.Current().Clipboard().SetText(req.Value)
 					close()
 				})
-				ui.PrimaryButton(bridge.Tr("common.close")).OnClick(close)
+				ui.PrimaryButton(locales.CommonClose()).OnClick(close)
 			})
 		})
 	})
@@ -104,18 +104,18 @@ func (a *App) cellEditDialogs() {
 		ui.Column().Style(gap(12)).Children(func() {
 			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(req.column).Style(fs(15), s.FontWeight(s.Semibold), s.NoWrap(true))
-				ui.Text(tr("workspace.cellRow", "n", strconv.Itoa(req.row))).Style(fs(11), s.TextColor(colorTextSecondary))
+				ui.Text(locales.WorkspaceCellRow(strconv.Itoa(req.row))).Style(fs(11), s.TextColor(colorTextSecondary))
 			})
-			area := ui.TextArea(draft).Lines(8, 16).Label(bridge.Tr("table.editValue"))
+			area := ui.TextArea(draft).Lines(8, 16).Label(locales.TableEditValue())
 			area.Style(s.Width(s.Fill), s.MinHeight(180), s.Font("monospace"), fs(12))
 			area.Focus()
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
-				ui.Button(bridge.Tr("table.setNull")).OnClick(func() {
+				ui.Button(locales.CommonCancel()).OnClick(close)
+				ui.Button(locales.TableSetNull()).OnClick(func() {
 					a.setCellNull(t, req.cell)
 					close()
 				})
-				ui.PrimaryButton(bridge.Tr("common.save")).OnClick(save)
+				ui.PrimaryButton(locales.CommonSave()).OnClick(save)
 			})
 		})
 	})

@@ -6,8 +6,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
 	"catdb/internal/services"
+	"catdb/locales"
 )
 
 func TestExportTable(t *testing.T) {
@@ -86,12 +86,12 @@ func TestExportDialogOpens(t *testing.T) {
 	a, _, tt, tab := loadTable(t, editableBrowse())
 	a.openTableExport(tab)
 	tt.Frame()
-	for _, want := range []string{bridge.Tr("export.title"), "CSV", "Excel", "JSON", "SQL"} {
+	for _, want := range []string{locales.ExportTitle(), "CSV", "Excel", "JSON", "SQL"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in export dialog: %q", want, tt.Texts())
 		}
 	}
-	if err := tt.Click(bridge.Tr("common.cancel")); err != nil {
+	if err := tt.Click(locales.CommonCancel()); err != nil {
 		t.Fatal(err)
 	}
 	if a.exportReq.Peek() != nil {
@@ -103,12 +103,12 @@ func TestImportDialogOpens(t *testing.T) {
 	a, _, tt, tab := loadTable(t, editableBrowse())
 	a.importReq.Set(tab)
 	tt.Frame()
-	for _, want := range []string{bridge.Tr("import.title"), bridge.Tr("import.choose"), bridge.Tr("import.hasHeader")} {
+	for _, want := range []string{locales.ImportTitle(), locales.ImportChoose(), locales.ImportHasHeader()} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in import dialog: %q", want, tt.Texts())
 		}
 	}
-	if err := tt.Click(bridge.Tr("common.cancel")); err != nil {
+	if err := tt.Click(locales.CommonCancel()); err != nil {
 		t.Fatal(err)
 	}
 	if a.importReq.Peek() != nil {

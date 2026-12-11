@@ -6,12 +6,12 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
 	"catdb/internal/dbdriver"
 	"catdb/internal/llm"
 	"catdb/internal/llmconfig"
 	"catdb/internal/services"
 	"catdb/internal/storage"
+	"catdb/locales"
 )
 
 // connectionsService is the slice of *services.ConnectionService the shell
@@ -235,14 +235,14 @@ func (m *model) lookup(id string) (storage.ConnectionProfile, bool) {
 // groupName returns the group's display name, or the ungrouped label.
 func (m *model) groupName(id string) string {
 	if id == "" {
-		return bridge.Tr("sidebar.ungrouped")
+		return locales.SidebarUngrouped()
 	}
 	for _, g := range m.groups.Peek() {
 		if g.ID == id {
 			return g.Name
 		}
 	}
-	return bridge.Tr("sidebar.ungrouped")
+	return locales.SidebarUngrouped()
 }
 
 type rowKind uint8
@@ -289,7 +289,7 @@ func (m *model) rows() []sidebarRow {
 			rows = append(rows, sidebarRow{kind: rowConn, key: "c:" + c.ID, conn: c})
 		}
 	}
-	add(bridge.Tr("sidebar.ungrouped"), "", ungrouped)
+	add(locales.SidebarUngrouped(), "", ungrouped)
 	for _, g := range groups {
 		add(g.Name, g.ID, byGroup[g.ID])
 	}

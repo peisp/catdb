@@ -4,7 +4,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
+	"catdb/locales"
 )
 
 // tableDialogs are the table browser's dialogs: insert row.
@@ -23,8 +23,8 @@ func (a *App) tableDialogs() {
 		}
 
 		ui.Column().Style(gap(12)).Children(func() {
-			ui.Text(bridge.Tr("table.addRowTitle")).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
-			ui.Text(bridge.Tr("table.addRowHint")).Style(welcomeHint)
+			ui.Text(locales.TableAddRowTitle()).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+			ui.Text(locales.TableAddRowHint()).Style(welcomeHint)
 
 			ui.ScrollView().Style(s.MaxHeight(420)).Children(func() {
 				ui.Column().Style(gap(8), s.PaddingRight(space(8))).Children(func() {
@@ -36,7 +36,7 @@ func (a *App) tableDialogs() {
 								ui.Text(c.NativeType).Style(fieldTypeStyle)
 							})
 							ui.TextInput(drafts[i]).
-								Placeholder(bridge.Tr("table.insertPlaceholder")).
+								Placeholder(locales.TableInsertPlaceholder()).
 								Style(s.Grow(1))
 						})
 					}
@@ -48,8 +48,8 @@ func (a *App) tableDialogs() {
 					ui.Spinner().Style(s.Width(12), s.Height(12))
 				}, func() {})
 				ui.Box().Style(s.Grow(1))
-				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
-				ui.PrimaryButton(bridge.Tr("table.insert")).Disabled(func() bool {
+				ui.Button(locales.CommonCancel()).OnClick(close)
+				ui.PrimaryButton(locales.TableInsert()).Disabled(func() bool {
 					return t.inserting.Get()
 				}).OnClick(func() { a.insertTableRow(tab, drafts) })
 			})
@@ -60,14 +60,14 @@ func (a *App) tableDialogs() {
 		panel.Style(s.Width(420))
 		close := func() { a.tableRename.Set(nil) }
 		ui.Column().Style(gap(10)).Children(func() {
-			ui.Text(bridge.Tr("table.renameTitle")).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
-			ui.Text(tr("table.renameHint", "name", req.table)).Style(welcomeHint)
+			ui.Text(locales.TableRenameTitle()).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+			ui.Text(locales.TableRenameHint(req.table)).Style(welcomeHint)
 			ui.TextInput(req.name).OnSubmit(func() { a.renameTable(req) }).
-				Label(bridge.Tr("table.newName")).
+				Label(locales.TableNewName()).
 				Style(s.Width(s.Fill), s.Height(30), fs(13))
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
-				ui.PrimaryButton(bridge.Tr("table.rename")).OnClick(func() { a.renameTable(req) })
+				ui.Button(locales.CommonCancel()).OnClick(close)
+				ui.PrimaryButton(locales.TableRename()).OnClick(func() { a.renameTable(req) })
 			})
 		})
 	})
@@ -76,11 +76,11 @@ func (a *App) tableDialogs() {
 		panel.Style(s.Width(460))
 		close := func() { a.tableTrunc.Set(nil) }
 		ui.Column().Style(gap(10)).Children(func() {
-			ui.Text(bridge.Tr("table.truncateTitle")).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
-			ui.Text(tr("table.truncateMessage", "name", req.table)).Style(welcomeHint)
+			ui.Text(locales.TableTruncateTitle()).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+			ui.Text(locales.TableTruncateMessage(req.table)).Style(welcomeHint)
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
-				ui.PrimaryButton(bridge.Tr("table.truncate")).OnClick(func() { a.truncateTable(req) })
+				ui.Button(locales.CommonCancel()).OnClick(close)
+				ui.PrimaryButton(locales.TableTruncate()).OnClick(func() { a.truncateTable(req) })
 			})
 		})
 	})
@@ -89,11 +89,11 @@ func (a *App) tableDialogs() {
 		panel.Style(s.Width(460))
 		close := func() { a.tableDrop.Set(nil) }
 		ui.Column().Style(gap(10)).Children(func() {
-			ui.Text(bridge.Tr("table.dropTitle")).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
-			ui.Text(tr("table.dropMessage", "name", req.table)).Style(welcomeHint)
+			ui.Text(locales.TableDropTitle()).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+			ui.Text(locales.TableDropMessage(req.table)).Style(welcomeHint)
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
-				ui.Button(bridge.Tr("table.drop")).Style(s.TextColor(colorDanger)).OnClick(func() { a.dropTable(req) })
+				ui.Button(locales.CommonCancel()).OnClick(close)
+				ui.Button(locales.TableDrop()).Style(s.TextColor(colorDanger)).OnClick(func() { a.dropTable(req) })
 			})
 		})
 	})

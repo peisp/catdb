@@ -15,9 +15,9 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
 	"catdb/internal/dbdriver"
 	"catdb/internal/services"
+	"catdb/locales"
 )
 
 // tableAllRows is the page-size sentinel for "no LIMIT".
@@ -292,7 +292,7 @@ func (a *App) newCreateTableTab(connID, db, schema string) *workspaceTab {
 	ts.editingCols.Set(true)
 	ts.structLoaded.Set(true)
 	ts.structure.Set(&services.TableSummary{})
-	title := bridge.Tr("structure.newTable")
+	title := locales.StructureNewTable()
 	scope := db
 	if scope == "" {
 		scope = schema
@@ -384,7 +384,7 @@ func (a *App) renameTable(req *tableRenameRequest) {
 		_, err := meta.RenameTable(context.Background(), req.connID, req.db, req.schema, req.table, name)
 		a.post(func() {
 			if err != nil {
-				a.toastError(tr("table.renameFailed", "error", err.Error()))
+				a.toastError(locales.TableRenameFailed(err.Error()))
 				return
 			}
 			if req.tab != nil {
@@ -395,7 +395,7 @@ func (a *App) renameTable(req *tableRenameRequest) {
 			if req.open {
 				a.openTableTabAt(req.connID, req.db, req.schema, name, false)
 			}
-			a.toast(tr("table.renamed", "name", name))
+			a.toast(locales.TableRenamed(name))
 		})
 	}()
 }
@@ -435,7 +435,7 @@ func (a *App) dropTable(req *tableDropRequest) {
 		_, err := meta.DropTable(context.Background(), req.connID, req.db, req.schema, req.table)
 		a.post(func() {
 			if err != nil {
-				a.toastError(tr("table.dropFailed", "error", err.Error()))
+				a.toastError(locales.TableDropFailed(err.Error()))
 				return
 			}
 			if req.tab != nil {
@@ -443,7 +443,7 @@ func (a *App) dropTable(req *tableDropRequest) {
 			}
 			a.reloadTableScope(req.db, req.schema)
 			a.reloadTableTabs(req.connID, req.db, req.schema)
-			a.toast(tr("table.dropped", "name", req.table))
+			a.toast(locales.TableDropped(req.table))
 		})
 	}()
 }
@@ -484,13 +484,13 @@ func (a *App) truncateTable(req *tableTruncateRequest) {
 		_, err := meta.TruncateTable(context.Background(), req.connID, req.db, req.schema, req.table)
 		a.post(func() {
 			if err != nil {
-				a.toastError(tr("table.truncateFailed", "error", err.Error()))
+				a.toastError(locales.TableTruncateFailed(err.Error()))
 				return
 			}
 			if t := a.tableTabState(req.connID, req.db, req.schema, req.table); t != nil {
 				a.reloadTableData(t)
 			}
-			a.toast(tr("table.truncated", "name", req.table))
+			a.toast(locales.TableTruncated(req.table))
 		})
 	}()
 }
@@ -656,7 +656,7 @@ func (a *App) tableSizeChanged(t *tableState) {
 		return
 	}
 	size := 200
-	if label := t.sizeName.Peek(); label == bridge.Tr("resultFooter.allRows") {
+	if label := t.sizeName.Peek(); label == locales.ResultFooterAllRows() {
 		size = tableAllRows
 	} else if n, err := strconv.Atoi(label); err == nil && n > 0 {
 		size = n
@@ -682,7 +682,7 @@ func (a *App) countTableRows(t *tableState) {
 		a.post(func() {
 			t.counting.Set(false)
 			if err != nil {
-				a.toastError(tr("resultFooter.countFailed", "error", err.Error()))
+				a.toastError(locales.ResultFooterCountFailed(err.Error()))
 				return
 			}
 			t.total.Set(n)
@@ -918,12 +918,12 @@ func (a *App) saveTableChanges(t *tableState) {
 		a.post(func() {
 			t.applying.Set(false)
 			if firstErr != nil {
-				a.toastError(tr("common.saveFailed", "error", firstErr.Error()))
+				a.toastError(locales.CommonSaveFailed(firstErr.Error()))
 				a.loadTableData(t)
 				return
 			}
 			t.dml.Set(lastSQL)
-			a.toast(tr("table.savedChanges", "n", strconv.Itoa(saved)))
+			a.toast(locales.TableSavedChanges(strconv.Itoa(saved)))
 			t.total.Set(-1)
 			a.loadTableData(t)
 		})
@@ -1100,7 +1100,7 @@ func longTextType(t dbdriver.LogicalType) bool {
 // at the chosen cell. Rows and columns stop at the loaded data and read-only
 // cells are left alone.
 func (a *App) pasteTableCells(t *tableState) {
-	a.pasteTableText(t, bridge.ClipboardText())
+	a.pasteTableText(t, ui.Current().Clipboard().Text())
 }
 
 // pasteTableText is pasteTableCells with the text at hand, for tests.
@@ -1123,7 +1123,7 @@ func (a *App) pasteTableText(t *tableState, text string) {
 		startCol = gridColumnIndex(t.colPick.Peek())
 	}
 	if startRow < 0 || startCol < 0 {
-		a.toast(bridge.Tr("table.pasteNoCell"))
+		a.toast(locales.TablePasteNoCell())
 		return
 	}
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
@@ -1163,7 +1163,7 @@ func (a *App) pasteTableText(t *tableState, text string) {
 	}
 	t.editKey.Set("")
 	t.pendingRev.Update(func(v int) int { return v + 1 })
-	a.toast(tr("table.pasted", "n", strconv.Itoa(pasted)))
+	a.toast(locales.TablePasted(strconv.Itoa(pasted)))
 }
 
 // setCellNull queues an explicit NULL for the chosen cells: the cell the
@@ -1219,7 +1219,7 @@ func (a *App) setCellNull(t *tableState, cell *tableCell) {
 		t.pendingRev.Update(func(v int) int { return v + 1 })
 	}
 	if skipped {
-		a.toast(bridge.Tr("table.pkCannotBeNull"))
+		a.toast(locales.TablePkCannotBeNull())
 	}
 }
 
@@ -1261,11 +1261,11 @@ func (a *App) insertTableRow(tab *workspaceTab, drafts []*ui.Signal[string]) {
 		a.post(func() {
 			t.inserting.Set(false)
 			if err != nil {
-				a.toastError(tr("table.insertFailed", "error", err.Error()))
+				a.toastError(locales.TableInsertFailed(err.Error()))
 				return
 			}
 			a.addRow.Set(nil)
-			a.toast(bridge.Tr("table.rowInserted"))
+			a.toast(locales.TableRowInserted())
 			t.total.Set(-1)
 			a.loadTableData(t)
 		})
@@ -1515,8 +1515,8 @@ func (a *App) copyTableRows(t *tableState, row int, withHeader bool) {
 	if text == "" {
 		return
 	}
-	bridge.SetClipboardText(text)
-	a.toast(tr("table.copiedRows", "n", strconv.Itoa(len(t.rowSelectionRows(row)))))
+	ui.Current().Clipboard().SetText(text)
+	a.toast(locales.TableCopiedRows(strconv.Itoa(len(t.rowSelectionRows(row)))))
 }
 
 // toggleTableRowDelete marks a row for deletion, or undoes the mark.
@@ -1547,7 +1547,7 @@ func (a *App) deleteRowsLabel(t *tableState) string {
 	t.pendingRev.Get()
 	rows := t.pickedRows()
 	if len(rows) == 0 {
-		return bridge.Tr("table.deleteRow")
+		return locales.TableDeleteRow()
 	}
 	allDeleted := true
 	for _, row := range rows {
@@ -1558,14 +1558,14 @@ func (a *App) deleteRowsLabel(t *tableState) string {
 	}
 	if len(rows) == 1 {
 		if allDeleted {
-			return bridge.Tr("table.undoDelete")
+			return locales.TableUndoDelete()
 		}
-		return bridge.Tr("table.deleteRow")
+		return locales.TableDeleteRow()
 	}
 	if allDeleted {
-		return tr("table.undoDeleteN", "n", strconv.Itoa(len(rows)))
+		return locales.TableUndoDeleteN(strconv.Itoa(len(rows)))
 	}
-	return tr("table.deleteRowsN", "n", strconv.Itoa(len(rows)))
+	return locales.TableDeleteRowsN(strconv.Itoa(len(rows)))
 }
 
 // sortColumns maps the headers' sorts to the columns of the table, in
@@ -1630,7 +1630,7 @@ func (a *App) tableSetAndLoad(t *tableState, prev, next []ui.SortOrder) {
 		return
 	}
 	if t.pendingCount() > 0 {
-		a.toast(bridge.Tr("table.sortPending"))
+		a.toast(locales.TableSortPending())
 		return
 	}
 	t.setTableSorts(next)
@@ -1772,10 +1772,10 @@ func (a *App) applyTableFilterEntry(t *tableState, e tableFilterEntry) {
 func filterEntryLabel(e tableFilterEntry) string {
 	parts := make([]string, 0, 2)
 	if e.Where != "" {
-		parts = append(parts, bridge.Tr("table.filterWhereKeyword")+" "+e.Where)
+		parts = append(parts, locales.TableFilterWhereKeyword()+" "+e.Where)
 	}
 	if e.Order != "" {
-		parts = append(parts, bridge.Tr("table.filterOrderKeyword")+" "+e.Order)
+		parts = append(parts, locales.TableFilterOrderKeyword()+" "+e.Order)
 	}
 	label := strings.Join(parts, "  ")
 	if rs := []rune(label); len(rs) > 72 {

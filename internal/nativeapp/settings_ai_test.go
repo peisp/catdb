@@ -6,11 +6,11 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"catdb/bridge"
 	"catdb/internal/llm"
 	"catdb/internal/llmconfig"
 	"catdb/internal/services"
 	"catdb/internal/storage"
+	"catdb/locales"
 )
 
 func settingsAIApp(t *testing.T) (*App, *fakeAgentSettings, *settingsWindow, *ui.Tester) {
@@ -56,8 +56,8 @@ func settingsAIAppWith(t *testing.T, f *fakeAgentSettings) (*App, *fakeAgentSett
 
 func TestSettingsAIListsProviders(t *testing.T) {
 	_, _, sw, tt := settingsAIApp(t)
-	for _, want := range []string{bridge.Tr("settings.ai.providers"), "DeepSeek · OpenAI",
-		bridge.Tr("settings.ai.limits"), bridge.Tr("settings.ai.privacy")} {
+	for _, want := range []string{locales.SettingsAiProviders(), "DeepSeek · OpenAI",
+		locales.SettingsAiLimits(), locales.SettingsAiPrivacy()} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in settings: %q", want, tt.Texts())
 		}
@@ -188,7 +188,7 @@ func TestSettingsAuditListAndPaging(t *testing.T) {
 	if len(entries) != 1 || entries[0].ID != "a1" {
 		t.Fatalf("audit entries = %+v", entries)
 	}
-	if !tt.HasText("Agent Audit") || !tt.HasText(bridge.Tr("agent.settings.audit.colSql")) {
+	if !tt.HasText("Agent Audit") || !tt.HasText(locales.AgentSettingsAuditColSql()) {
 		t.Fatalf("audit section not rendered: %q", tt.Texts())
 	}
 	if !ai.auditHasMore.Peek() {

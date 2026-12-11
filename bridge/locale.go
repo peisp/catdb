@@ -3,60 +3,58 @@ package bridge
 import (
 	"sync"
 
-	"catdb/internal/i18n"
+	"github.com/egoist/mygo"
 )
 
-// Native strings (window titles, menus, context menus) are built in the
-// current UI locale. It is read from app_settings at startup (InitLocale) and
-// updated live when the user picks a language (SetMenuLocale).
+// The app shows one language, from the catalogs in the locales directory: the
+// one stored in app_settings, else the user's. MyGo shows it in its own menus,
+// controls and dialogs, and the catalogs say their messages in it.
 var (
 	localeMu      sync.RWMutex
-	currentLocale = i18n.Default
+	currentLocale string
 	rebuildMenu   func()
 	rebuildMu     sync.RWMutex
 )
 
-// InitLocale sets the locale used by native strings without rebuilding
-// anything. Call once before the first menu is built.
-func InitLocale(locale string) {
+// InitLocale makes the app show the language of tag, or the user's languages
+// when it is "". Call once before the first menu is built.
+func InitLocale(tag string) {
 	localeMu.Lock()
-	currentLocale = i18n.Normalize(locale)
+	currentLocale = tag
 	localeMu.Unlock()
+	mygo.App.SetLocale(tag)
 }
 
-// CurrentLocale returns the locale native strings are rendered in.
-func CurrentLocale() i18n.Locale {
+// CurrentLocale returns the language the app shows, as "en-US" or "zh-CN",
+// and "" while it follows the user's languages.
+func CurrentLocale() string {
 	localeMu.RLock()
 	defer localeMu.RUnlock()
 	return currentLocale
 }
 
-// Tr translates a native-UI key in the current locale.
-func Tr(key string) string {
-	return i18n.T(CurrentLocale(), key)
-}
-
 // SetMenuRebuilder registers the function that rebuilds the application menu
-// in the current locale.
+// in the current language.
 func SetMenuRebuilder(fn func()) {
 	rebuildMu.Lock()
 	rebuildMenu = fn
 	rebuildMu.Unlock()
 }
 
-// SetMenuLocale switches the native locale and rebuilds the application menu
-// in place. Safe from a service goroutine: the rebuild runs on the UI's main
-// thread.
-func SetMenuLocale(locale string) {
+// SetLocale switches the app's language at once and rebuilds the application
+// menu in place; the windows rebuild too, as a view builds its texts once.
+// Safe from a service goroutine: the rebuild runs on the UI's main thread.
+func SetLocale(tag string) {
 	localeMu.Lock()
-	currentLocale = i18n.Normalize(locale)
+	currentLocale = tag
 	localeMu.Unlock()
+
+	mygo.App.SetLocale(tag)
 
 	rebuildMu.RLock()
 	fn := rebuildMenu
 	rebuildMu.RUnlock()
-	if fn == nil {
-		return
+	if fn != nil {
+		Post(fn)
 	}
-	Post(fn)
 }
