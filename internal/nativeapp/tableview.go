@@ -831,7 +831,7 @@ func (a *App) tableDDLPanel(t *tableState) {
 // overview: header with Copy, Refresh and Close, then loading/error/SQL.
 func (a *App) ddlSidePanel(ddl *ui.Signal[string], loading *ui.Signal[bool], errText *ui.Signal[string], refresh, close func()) {
 	ui.Column().Style(s.Width(340), s.MinWidth(240), s.MaxWidth(560), s.Height(s.Fill),
-		s.Background(colorContent), s.BorderWidth(0, 1, 0, 0), s.BorderColor(colorSeparator)).Children(func() {
+		s.Background(colorContent), s.BorderWidth(0, 0, 0, 1), s.BorderColor(colorSeparator)).Children(func() {
 		ui.Row().Style(pad(6, 10), gap(6), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0),
 			s.BorderColor(colorSeparator)).Children(func() {
 			ui.Text(bridge.Tr("structure.ddl")).Style(sectionTitle)

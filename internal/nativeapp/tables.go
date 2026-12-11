@@ -360,27 +360,38 @@ func (a *App) tablesGrid(t *tablesState) {
 	}
 	ui.Table(func() []dbdriver.TableInfo { return t.sortedTables() },
 		func(r dbdriver.TableInfo) string { return r.Name }, cols, func(r dbdriver.TableInfo, col int) {
-			switch col {
-			case 0:
-				ui.Text(r.Name).Style(gridCell)
-			case 1:
-				ui.Text(r.Options["engine"]).Style(gridCell)
-			case 2:
-				ui.Text(r.Options["collation"]).Style(gridCell)
-			case 3:
-				ui.Text(strconv.FormatInt(r.Rows, 10)).Style(gridCell)
-			case 4:
-				ui.Text(formatBytes(r.DataLength)).Style(gridCell)
-			case 5:
-				ui.Text(r.Comment).Style(gridCell)
-			case 6:
-				ui.Text(r.CreateTime).Style(gridCell)
-			case 7:
-				ui.Text(r.UpdateTime).Style(gridCell)
+			align := s.Start
+			if col == 3 || col == 4 {
+				align = s.End
 			}
+			frame := ui.Box().Style(gridCellFrame(align))
+			frame.Children(func() {
+				switch col {
+				case 0:
+					ui.Text(r.Name).Style(gridCell)
+				case 1:
+					ui.Text(r.Options["engine"]).Style(gridCell)
+				case 2:
+					ui.Text(r.Options["collation"]).Style(gridCell)
+				case 3:
+					ui.Text(strconv.FormatInt(r.Rows, 10)).Style(gridCell)
+				case 4:
+					ui.Text(formatBytes(r.DataLength)).Style(gridCell)
+				case 5:
+					ui.Text(r.Comment).Style(gridCell)
+				case 6:
+					ui.Text(r.CreateTime).Style(gridCell)
+				case 7:
+					ui.Text(r.UpdateTime).Style(gridCell)
+				}
+			})
 		}).RowHeight(24).
 		Sort(t.sort).
 		Select(t.chosen).
+		CellsStyle(ui.CellsStyle{
+			Row:    colorSelectionRow,
+			Stripe: gridStripe,
+		}).
 		OnActivate(func(r dbdriver.TableInfo) {
 			a.openTableTabAt(t.connID, t.db, t.schema, r.Name, false)
 		}).
