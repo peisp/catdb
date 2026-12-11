@@ -116,7 +116,9 @@ func (sw *settingsWindow) open() {
 		Content:  ui.View(sw.view),
 	})
 	sw.win.OnClosed(func() {
-		sw.app.settings = nil
+		if sw.app.settings == sw {
+			sw.app.settings = nil
+		}
 	})
 }
 

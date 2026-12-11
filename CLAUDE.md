@@ -99,7 +99,7 @@ plugins/
 ### Go 原生层
 - 目录在 `internal/i18n`（纯 Go、locale 无关、en 基线 + zh，`T(loc,key)` 带回退）。新增条目两个 locale 都加，key 与 nativeapp/bridge 的菜单、侧栏、状态栏构建处对应。
 - `bridge.Tr(key)` 按当前 locale 译；启动时 `bridge.InitLocale(stored)` 再建菜单/视图。
-- 切换：`SettingsService.SetLocale` 持久化后调 `bridge.SetMenuLocale`，它经 `bridge.Post` 在主线程重建应用菜单。**native 视图在窗口打开时创建一次，已渲染的文案不会自动回译**：运行时切语言后需要重建窗口或把文案改成读 locale 信号的绑定（后续里程碑处理）。
+- 切换：`SettingsService.SetLocale` 持久化后调 `bridge.SetMenuLocale` 重建应用菜单，并发出 `app:locale-changed`；`nativeapp` 收到后**重建主窗口与已打开的设置窗口**（界面在窗口打开时构建一次，无法原地回译），查询 Tab、信号、Agent 面板等状态挂在 App 上因此保留。未重建的连接编辑器等子窗口在再次打开前仍显示旧语言。
 - **Go 侧不要塞本地化文案**：用户可见的错误/状态从 service 返回**稳定 slug**（如 `fetch-failed`），前端映射 `error.*`；纯技术/日志错误保持英文。
 - **驱动 `ConnectionSchema` 保持 locale 无关**：`Group` 用稳定 key（`general/advanced/ssl/ssh`），`Label`/`Help` 是英文基线；前端按字段 key 翻译并**回退驱动英文**（未来驱动无 i18n 条目也能显示）。
 

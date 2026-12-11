@@ -95,6 +95,7 @@ type App struct {
 
 	pendingLaunch     *services.LaunchOutcome
 	workspaceRestored bool
+	rebuilding        bool
 }
 
 // groupEdit is the group named in the group dialog: ID empty for a new one.
@@ -170,6 +171,14 @@ func (a *App) Start() {
 		a.m.set(conns, groups, live)
 	}
 
+	a.openMainWindow()
+	a.subscribeLaunchAuth()
+	a.subscribeLocale()
+}
+
+// openMainWindow creates the shell window and installs its callbacks. It is
+// called again when a language change rebuilds the window in place.
+func (a *App) openMainWindow() *mygo.Window {
 	// The translucent sidebar material is macOS-only: Windows draws the
 	// sidebar's own surface instead.
 	vibrancy := mygo.VibrancyNone
@@ -177,7 +186,7 @@ func (a *App) Start() {
 		vibrancy = mygo.VibrancySidebar
 	}
 
-	a.win = mygo.NewWindow(mygo.WindowOptions{
+	w := mygo.NewWindow(mygo.WindowOptions{
 		Title:     "catdb",
 		Width:     windowWidth,
 		Height:    windowHeight,
@@ -196,19 +205,58 @@ func (a *App) Start() {
 		AutoHideMenuBar: runtime.GOOS != "darwin",
 		Content:         ui.View(a.view),
 	})
+	a.win = w
 
-	bridge.SetMainWindow(a.win)
+	bridge.SetMainWindow(w)
 	bridge.SetThemeApplier(a.applyTheme)
 	bridge.SetMenuRebuilder(a.buildMenu)
 	a.buildMenu()
 
-	a.win.OnClose(a.onClose)
-	a.win.OnShow(func() { a.post(a.restoreWorkspaceOnce) })
-	a.subscribeLaunchAuth()
-	a.win.OnClosed(func() {
-		bridge.ClearMainWindow()
-		mygo.App.Quit()
+	w.OnClose(a.onClose)
+	w.OnShow(func() { a.post(a.restoreWorkspaceOnce) })
+	// A window replaced by a language rebuild closes after the new one is
+	// installed: only the current window ends the app.
+	w.OnClosed(func() {
+		if a.win == w {
+			bridge.ClearMainWindow()
+			mygo.App.Quit()
+		}
 	})
+	return w
+}
+
+// subscribeLocale rebuilds the windows in the new language: native views are
+// built once, so their copy cannot follow a locale signal in place.
+func (a *App) subscribeLocale() {
+	bridge.Subscribe("app:locale-changed", func(any) { a.rebuildForLocale() })
+}
+
+// rebuildForLocale recreates the main window, and the settings window when it
+// is open, so every label is built in the new locale. Query tabs, signals and
+// the agent panel live on the app, not the window, and survive.
+func (a *App) rebuildForLocale() {
+	if a.win == nil || a.rebuilding {
+		return
+	}
+	a.rebuilding = true
+	defer func() { a.rebuilding = false }()
+
+	section := -1
+	if a.settings != nil {
+		section = a.settings.section.Peek()
+		old := a.settings
+		a.settings = nil
+		old.win.Close()
+	}
+
+	old := a.win
+	a.openMainWindow()
+	if old != nil && old != a.win {
+		old.Close()
+	}
+	if section >= 0 {
+		a.openSettingsAt(section)
+	}
 }
 
 // fetch reads one consistent snapshot off the UI thread.
@@ -422,7 +470,7 @@ func (a *App) onClose(e *mygo.CloseEvent) {
 	// Snapshot the open query tabs before the close guard so quitting loses
 	// nothing that was on screen.
 	a.saveWorkspace()
-	if bridge.DirtyTabs() == 0 || bridge.ConsumeCloseOverride() {
+	if a.rebuilding || bridge.DirtyTabs() == 0 || bridge.ConsumeCloseOverride() {
 		return
 	}
 	e.PreventDefault()
