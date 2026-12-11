@@ -1,6 +1,7 @@
 package nativeapp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -46,11 +47,27 @@ type agentMsgView struct {
 	text     string
 	thinking string
 	tools    []string
+	args     string
 	result   string
+	isError  bool
+	callID   string
 	table    *agentResult
 	notice   string
 	count    int
 	mentions []string
+}
+
+// agentToolStep is one tool call as it runs, and once it ends: its name,
+// arguments, summary and result, so the transcript shows what the model did.
+type agentToolStep struct {
+	id      string
+	name    string
+	summary string
+	args    string
+	result  string
+	isError bool
+	running bool
+	table   *agentResult
 }
 
 // agentEdit is the user message being rewritten; sending runs EditResend.
@@ -99,8 +116,9 @@ type agentContent struct {
 	Text      string `json:"text"`
 	Thinking  string `json:"thinking"`
 	ToolCalls []struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
+		ID   string          `json:"id"`
+		Name string          `json:"name"`
+		Args json.RawMessage `json:"args"`
 	} `json:"toolCalls"`
 	Result *struct {
 		CallID  string `json:"callId"`
@@ -133,6 +151,8 @@ type agentPanel struct {
 	messages    *ui.Signal[[]agentMsgView]
 	cards       *ui.Signal[[]agentCard]
 	cardReasons map[string]*ui.Signal[string]
+	toolSteps   *ui.Signal[[]agentToolStep]
+	toolOpen    map[string]*ui.Signal[bool]
 	txStmts     *ui.Signal[[]agentTxStmt]
 	txOpen      *ui.Signal[bool]
 	txBusy      *ui.Signal[bool]
@@ -242,6 +262,9 @@ func newAgentPanel(a *App, connID, connName string) *agentPanel {
 		cards: ui.NewSignalFunc[[]agentCard](nil, func(a, b []agentCard) bool {
 			return reflect.DeepEqual(a, b)
 		}),
+		toolSteps: ui.NewSignalFunc[[]agentToolStep](nil, func(a, b []agentToolStep) bool {
+			return reflect.DeepEqual(a, b)
+		}),
 		txStmts: ui.NewSignalFunc[[]agentTxStmt](nil, func(a, b []agentTxStmt) bool {
 			return reflect.DeepEqual(a, b)
 		}),
@@ -317,6 +340,7 @@ func (w *agentPanel) view() {
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Background(colorContent)).Children(func() {
 			ui.Column().Style(agentBody).Children(func() {
 				ui.For(w.messages, func(m agentMsgView) string { return m.id }, w.messageRow)
+				ui.For(w.toolSteps, func(st agentToolStep) string { return st.id }, w.toolStepRow)
 				ui.For(w.results, func(r agentResult) string { return r.id }, w.resultRow)
 				w.liveRow()
 				w.bottom = ui.Box()
@@ -541,14 +565,22 @@ func (w *agentPanel) messageRow(m agentMsgView) {
 				ui.Text(m.text).Style(agentText).Selectable()
 			}
 		}
-		for _, name := range m.tools {
-			ui.Text("→ " + name).Style(agentMono)
-		}
-		if m.result != "" {
-			ui.Text(truncateText(m.result, 6000)).Style(agentMono).Selectable()
-		}
-		if m.table != nil {
-			w.resultTable(*m.table)
+		if m.role == "tool" && (m.result != "" || len(m.tools) > 0) {
+			name := ""
+			if len(m.tools) > 0 {
+				name = m.tools[0]
+			}
+			w.toolCard("hist-"+m.id, name, firstLine(m.result), m.args, m.result, m.isError, false, m.table)
+		} else {
+			for _, name := range m.tools {
+				ui.Text("→ " + name).Style(agentMono)
+			}
+			if m.result != "" {
+				ui.Text(truncateText(m.result, 6000)).Style(agentMono).Selectable()
+			}
+			if m.table != nil {
+				w.resultTable(*m.table)
+			}
 		}
 		if len(m.mentions) > 0 {
 			ui.Row().Style(gap(4), s.Wrap(true)).Children(func() {
@@ -1201,14 +1233,32 @@ func (w *agentPanel) loadMessages() {
 		w.status.Set(err.Error())
 		return
 	}
+	calls := map[string]toolCallInfo{}
+	for _, m := range msgs {
+		var c agentContent
+		if json.Unmarshal([]byte(m.Content), &c) != nil {
+			continue
+		}
+		for _, call := range c.ToolCalls {
+			calls[call.ID] = toolCallInfo{name: call.Name, args: string(call.Args)}
+		}
+	}
 	views := make([]agentMsgView, 0, len(msgs))
 	for _, m := range msgs {
-		views = append(views, parseAgentMessage(m))
+		v := parseAgentMessage(m)
+		if v.role == "tool" {
+			if info, ok := calls[v.callID]; ok {
+				v.tools = []string{info.name}
+				v.args = info.args
+			}
+		}
+		views = append(views, v)
 	}
 	w.messages.Set(views)
 	// Persisted tables now render inline with their tool message; drop the
 	// live-only copies so a finished run does not show them twice.
 	w.results.Set(nil)
+	w.toolSteps.Set(nil)
 	w.scrollBottom()
 }
 
@@ -1239,6 +1289,8 @@ func parseAgentMessage(m storage.AgentMessage) agentMsgView {
 	}
 	if c.Result != nil {
 		v.result = c.Result.Content
+		v.callID = c.Result.CallID
+		v.isError = c.Result.IsError
 		if t := c.Result.Table; t != nil && len(t.Columns) > 0 {
 			v.table = &agentResult{
 				id: "hist-" + v.id, callID: c.Result.CallID,
@@ -1390,6 +1442,7 @@ func (w *agentPanel) send() {
 	w.editMsg.Set(nil)
 	w.mentions.Set(nil)
 	w.errBar.Set("")
+	w.toolSteps.Set(nil)
 	w.running.Set(true)
 	w.live.Set("")
 	w.thinking.Set("")
@@ -1656,9 +1709,37 @@ func (w *agentPanel) subscribe() {
 		}
 	})
 	on("agent:tool", func(m map[string]any) {
+		call := strOf(m["callId"])
 		if strOf(m["phase"]) == "start" {
 			w.status.Set(tr("agent.runningTool", "name", strOf(m["name"])))
+			w.toolSteps.Set(append(w.toolSteps.Peek(), agentToolStep{
+				id: call, name: strOf(m["name"]), running: true,
+			}))
+			w.scrollBottom()
+			return
 		}
+		errFlag, _ := m["isError"].(bool)
+		steps := append([]agentToolStep(nil), w.toolSteps.Peek()...)
+		found := false
+		for i := range steps {
+			if steps[i].id != call {
+				continue
+			}
+			steps[i].summary = strOf(m["summary"])
+			steps[i].args = strOf(m["args"])
+			steps[i].result = strOf(m["result"])
+			steps[i].isError = errFlag
+			steps[i].running = false
+			found = true
+		}
+		if !found {
+			steps = append(steps, agentToolStep{
+				id: call, name: strOf(m["name"]), summary: strOf(m["summary"]),
+				args: strOf(m["args"]), result: strOf(m["result"]), isError: errFlag,
+			})
+		}
+		w.toolSteps.Set(steps)
+		w.scrollBottom()
 	})
 	on("agent:approval", func(m map[string]any) {
 		offered, _ := m["autoOffered"].(bool)
@@ -2230,4 +2311,102 @@ func agentMarkdownText(src string) string {
 		lines[i] = line + "  "
 	}
 	return strings.Join(lines, "\n")
+}
+
+// toolCallInfo is an assistant message's tool call, joined to its result
+// when history loads so the tool row can name the call and show its args.
+type toolCallInfo struct {
+	name string
+	args string
+}
+
+// toolStepRow draws a tool call made during this turn.
+func (w *agentPanel) toolStepRow(st agentToolStep) {
+	w.toolCard(st.id, st.name, st.summary, st.args, st.result, st.isError, st.running, st.table)
+}
+
+// toolOpenFor is a tool card's expanded state, kept across renders.
+func (w *agentPanel) toolOpenFor(id string) *ui.Signal[bool] {
+	if w.toolOpen == nil {
+		w.toolOpen = map[string]*ui.Signal[bool]{}
+	}
+	if sig, ok := w.toolOpen[id]; ok {
+		return sig
+	}
+	sig := ui.NewSignal(false)
+	w.toolOpen[id] = sig
+	return sig
+}
+
+// toolCard is one tool call: its name and summary while it runs, and its
+// arguments, result and result table when expanded. An error tints it.
+func (w *agentPanel) toolCard(id, name, summary, args, result string, isError, running bool, table *agentResult) {
+	open := w.toolOpenFor(id)
+	style := agentCardStyle
+	if isError {
+		style = s.Of(agentCardStyle, s.BorderColor(colorDanger))
+	}
+	ui.Column().Style(style).Children(func() {
+		ui.Row().Style(gap(6), s.Align(s.Center)).Role(ui.RoleButton).Focusable().
+			Label(name).OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
+			if running {
+				ui.Spinner().Style(s.Width(10), s.Height(10))
+			} else {
+				ui.Icon(icons.chevronDown).Style(s.Width(10), s.Height(10), s.Rotate(func() float32 {
+					if open.Get() {
+						return 0
+					}
+					return -90
+				}))
+			}
+			ui.Text(name).Style(agentCardTitle)
+			if summary != "" {
+				ui.Text(summary).Style(fs(11), s.TextColor(colorTextSecondary), s.NoWrap(true), s.MaxLines(1))
+			}
+			ui.Box().Style(s.Grow(1))
+			if name == "run_sql" {
+				if sql := toolSQL(args); sql != "" {
+					ui.Box().Style(iconButton, s.Width(20), s.Height(20), s.Radius(4)).Role(ui.RoleButton).Focusable().
+						Label(bridge.Tr("agent.tool.copySql")).Tooltip(bridge.Tr("agent.tool.copySql")).
+						OnClick(func() {
+							bridge.SetClipboardText(sql)
+							w.app.toast(bridge.Tr("common.copied"))
+						}).Children(func() {
+						ui.Icon(icons.copy).Style(s.Width(11), s.Height(11))
+					})
+				}
+			}
+		})
+		ui.Show(func() bool { return open.Get() }, func() {
+			if args != "" {
+				ui.Text(prettyJSON(args)).Style(agentMono).Selectable()
+			}
+			if result != "" {
+				ui.Text(truncateText(result, 6000)).Style(agentMono).Selectable()
+			}
+			if table != nil {
+				w.resultTable(*table)
+			}
+		}, func() {})
+	})
+}
+
+// toolSQL reads the sql argument of a run_sql call.
+func toolSQL(args string) string {
+	var v struct {
+		SQL string `json:"sql"`
+	}
+	if json.Unmarshal([]byte(args), &v) == nil {
+		return v.SQL
+	}
+	return ""
+}
+
+// prettyJSON indents args for reading, leaving unparsable text as it came.
+func prettyJSON(raw string) string {
+	var out bytes.Buffer
+	if json.Indent(&out, []byte(raw), "", "  ") != nil {
+		return raw
+	}
+	return out.String()
 }

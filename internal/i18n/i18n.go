@@ -192,6 +192,7 @@ var messages = map[Locale]map[string]string{
 		"common.close":      "Close",
 		"common.delete":     "Delete",
 		"common.saved":      "Saved",
+		"common.copied":     "Copied",
 
 		"connection.form.driverType":                     "Type",
 		"connection.form.sections":                       "Connection settings",
@@ -530,6 +531,7 @@ var messages = map[Locale]map[string]string{
 		"agent.failed":                            "Agent error: {error}",
 		"agent.usage":                             "Tokens in {i} / out {o}",
 		"agent.compacted":                         "Earlier context compacted",
+		"agent.tool.copySql":                      "Copy SQL",
 		"agent.sql.insert":                        "Insert into Editor",
 		"agent.sql.newTab":                        "New Query Tab",
 		"agent.sql.inserted":                      "Inserted into the editor",
@@ -950,6 +952,7 @@ var messages = map[Locale]map[string]string{
 		"common.close":      "关闭",
 		"common.delete":     "删除",
 		"common.saved":      "已保存",
+		"common.copied":     "已复制",
 
 		"connection.form.driverType":                     "类型",
 		"connection.form.sections":                       "连接设置",
@@ -1288,6 +1291,7 @@ var messages = map[Locale]map[string]string{
 		"agent.failed":                            "Agent 出错：{error}",
 		"agent.usage":                             "输入 {i} / 输出 {o}",
 		"agent.compacted":                         "已压缩早期上下文",
+		"agent.tool.copySql":                      "复制 SQL",
 		"agent.sql.insert":                        "插入编辑器",
 		"agent.sql.newTab":                        "新建查询标签",
 		"agent.sql.inserted":                      "已插入编辑器",

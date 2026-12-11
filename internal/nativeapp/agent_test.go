@@ -534,3 +534,37 @@ func TestAgentTxBarBlocksSending(t *testing.T) {
 		t.Fatalf("commit = %+v", fa.tx)
 	}
 }
+
+func TestAgentToolStepCard(t *testing.T) {
+	_, _, w, tt := agentTestWindow(t)
+	w.toolSteps.Set([]agentToolStep{{
+		id: "t1", name: "run_sql", summary: "1 row",
+		args: `{"sql":"SELECT 1"}`, result: "ok",
+	}})
+	tt.Frame()
+	if !tt.HasText("run_sql") || !tt.HasText("1 row") {
+		t.Fatalf("missing tool card: %q", tt.Texts())
+	}
+	if err := tt.Click("run_sql"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("SELECT 1") || !tt.HasText("ok") {
+		t.Fatalf("tool details missing: %q", tt.Texts())
+	}
+}
+
+func TestAgentHistoryToolCard(t *testing.T) {
+	_, fa, w, tt := agentTestWindow(t)
+	fa.messages["s1"] = []storage.AgentMessage{
+		{ID: "m1", SessionID: "s1", Seq: 1, Role: "assistant",
+			Content: `{"toolCalls":[{"id":"c1","name":"run_sql","args":{"sql":"SELECT 1"}}]}`},
+		{ID: "m2", SessionID: "s1", Seq: 2, Role: "tool",
+			Content: `{"result":{"callId":"c1","content":"1 row affected","isError":false}}`},
+	}
+	w.loadMessages()
+	tt.Frame()
+	if !tt.HasText("run_sql") || !tt.HasText("1 row affected") {
+		t.Fatalf("history tool card missing: %q", tt.Texts())
+	}
+}
