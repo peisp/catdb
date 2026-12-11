@@ -9,6 +9,9 @@ bin
 # Claude Code local settings (user-specific)
 .claude/settings.local.json
 
+# Local build cache used when the sandbox blocks the shared Go cache
+.cache/
+
 # MyGo native dev cache and build output
 .mygo/
 build/
