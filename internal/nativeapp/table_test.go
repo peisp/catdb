@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1492,4 +1493,28 @@ func TestTableClearFilterFields(t *testing.T) {
 		}
 	}
 	t.Fatalf("where=%q seen=%q", tab.table.where.Peek(), meta.whereSeen)
+}
+
+func TestTableColumnsPanel(t *testing.T) {
+	_, tt, table := tableCopyApp(t)
+	table.columnsOpen.Set(true)
+	tt.Frame()
+	for _, want := range []string{bridge.Tr("table.columns"), "Filter columns", "id", "name", "PK"} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing %q in column panel: %q", want, tt.Texts())
+		}
+	}
+	check := table.colChecks["c1"]
+	if check == nil || !check.Peek() {
+		t.Fatalf("column check = %+v", table.colChecks)
+	}
+	check.Set(false)
+	tt.Frame()
+	if !slices.Contains(table.hidden.Peek(), "c1") {
+		t.Fatalf("unchecking did not hide the column: %+v", table.hidden.Peek())
+	}
+	table.colSearch.Set("note")
+	if got := table.filteredColumnOrder(); len(got) != 1 || got[0] != 2 {
+		t.Fatalf("filtered columns = %+v", got)
+	}
 }

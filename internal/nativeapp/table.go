@@ -86,6 +86,9 @@ type tableState struct {
 	hidden      *ui.Signal[[]string]
 	aligns      *ui.Signal[map[string]s.Alignment]
 	colPick     *ui.Signal[string]
+	columnsOpen *ui.Signal[bool]
+	colSearch   *ui.Signal[string]
+	colChecks   map[string]*ui.Signal[bool]
 	layoutKey   string
 	savedLayout gridLayout
 
@@ -183,6 +186,8 @@ func newTableState(connID, db, schema, table string, isView bool) *tableState {
 		hidden:        ui.NewSignalFunc[[]string](nil, equalSlices[string]),
 		aligns:        ui.NewSignalFunc[map[string]s.Alignment](nil, equalAligns),
 		colPick:       ui.NewSignal(""),
+		columnsOpen:   ui.NewSignal(false),
+		colSearch:     ui.NewSignal(""),
 		gridRev:       ui.NewSignal(0),
 		pendingRev:    ui.NewSignal(0),
 		editKey:       ui.NewSignal(""),

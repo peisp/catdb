@@ -124,32 +124,19 @@ func (a *App) tableViewBar(t *tableState) {
 			ui.Show(func() bool { return t.pendingCount() > 0 }, func() {
 				a.viewButton(bridge.Tr("table.discard"), func() { a.reloadTableData(t) })
 			}, func() {})
-			ui.Box().Style(viewBtn).Role(ui.RoleButton).Focusable().
+			columns := ui.Box().Style(viewBtn).Role(ui.RoleButton).Focusable().
 				Label(bridge.Tr("table.columns")).Tooltip(bridge.Tr("table.columns")).
-				Menu(func(m *ui.Menu) {
-					br := t.browse.Peek()
-					if br == nil {
-						return
-					}
-					hidden := t.hidden.Peek()
-					for i, c := range br.Columns {
-						id := "c" + strconv.Itoa(i)
-						m.Item(c.Name).Checked(!slices.Contains(hidden, id)).
-							OnClick(func() { a.toggleTableColumn(t, id) })
-					}
-					if len(hidden) > 0 {
-						m.Separator()
-						m.Item(bridge.Tr("table.showAllColumns")).OnClick(func() { a.showAllTableColumns(t) })
-					}
-					lay := t.layout.Peek()
-					if len(hidden) > 0 || len(t.aligns.Peek()) > 0 || len(lay.Order) > 0 || len(lay.Widths) > 0 {
-						m.Separator()
-						m.Item(bridge.Tr("table.resetColumns")).OnClick(func() { a.resetTableLayout(t) })
-					}
+				OnClick(func() {
+					a.ensureStructure(t)
+					t.columnsOpen.Set(!t.columnsOpen.Peek())
 				}).Children(func() {
 				ui.Text(bridge.Tr("table.columns")).Style(s.NoWrap(true))
 				ui.Icon(icons.chevronDown).Style(s.Width(10), s.Height(10), s.TextColor(colorTextSecondary))
 			})
+			ui.Popover(columns, t.columnsOpen, func(panel ui.Element) {
+				panel.Style(s.Width(340), s.MaxHeight(420))
+				a.tableColumnsPanel(t, panel)
+			}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 4})
 			ui.Box().Style(viewBtn).Role(ui.RoleButton).Focusable().
 				Label(bridge.Tr("structure.ddl")).Tooltip(bridge.Tr("structure.ddl")).
 				Style(s.Background(func() s.Color {
@@ -1215,4 +1202,144 @@ func (a *App) tableMenuChoose(t *tableState, row, col, di int) {
 	id := "c" + strconv.Itoa(di)
 	t.block.Set(ui.ColumnRange{Cursor: id, Anchor: id})
 	t.colPick.Set("")
+}
+
+// tableColumnsPanel lists the columns with visibility and comments, and a
+// filter, in a popover under the toolbar's Columns button.
+func (a *App) tableColumnsPanel(t *tableState, panel ui.Element) {
+	br := t.browse.Peek()
+	if br == nil {
+		return
+	}
+	ui.Column().Style(gap(8), pad(4)).Children(func() {
+		ui.Row().Style(gap(6), s.Align(s.Center)).Children(func() {
+			ui.Text(bridge.Tr("table.columns")).Style(sectionTitle)
+			ui.Box().Style(s.Grow(1))
+			ui.Button(bridge.Tr("table.showAllColumns")).Style(s.Height(20), fs(10)).
+				OnClick(func() {
+					a.showAllTableColumns(t)
+					for _, sig := range t.colChecks {
+						sig.Set(true)
+					}
+				})
+		})
+		ui.TextInput(t.colSearch).Placeholder(bridge.Tr("table.filterColumns")).
+			Label(bridge.Tr("table.filterColumns")).Style(s.Width(s.Fill), s.Height(24), fs(11))
+		ui.ScrollView().Style(s.MaxHeight(300)).Children(func() {
+			ui.Column().Style(gap(1)).Children(func() {
+				ui.For(func() []int { return t.filteredColumnOrder() }, func(ci int) string {
+					return "c" + strconv.Itoa(ci)
+				}, func(ci int) {
+					a.tableColumnRow(t, ci)
+				})
+			})
+		})
+		if len(t.hidden.Peek()) > 0 || len(t.aligns.Peek()) > 0 {
+			ui.Button(bridge.Tr("table.resetColumns")).Style(s.Height(20), fs(10)).
+				OnClick(func() {
+					a.resetTableLayout(t)
+					for _, sig := range t.colChecks {
+						sig.Set(true)
+					}
+				})
+		}
+	})
+}
+
+// tableColumnRow is one column in the panel: visible, name, type and comment.
+func (a *App) tableColumnRow(t *tableState, ci int) {
+	br := t.browse.Peek()
+	if br == nil || ci < 0 || ci >= len(br.Columns) {
+		return
+	}
+	c := br.Columns[ci]
+	id := "c" + strconv.Itoa(ci)
+	hidden := slices.Contains(t.hidden.Peek(), id)
+	sig := a.columnCheck(t, id, !hidden)
+	ui.Watch(sig.Get, func(on, _ bool) {
+		if on == slices.Contains(t.hidden.Peek(), id) {
+			a.toggleTableColumn(t, id)
+		}
+	})
+	ui.Row().Style(pad(2, 2), gap(6), s.Align(s.Center), s.Radius(4),
+		s.Hover(s.Background(colorHoverFill))).Children(func() {
+		ui.Checkbox(sig, "")
+		ui.Column().Style(gap(0), s.Grow(1), s.MinWidth(0)).Children(func() {
+			ui.Row().Style(gap(4), s.Align(s.Center)).Children(func() {
+				ui.Text(c.Name).Style(fs(12), s.TextColor(colorTextPrimary), s.NoWrap(true))
+				if c.IsPrimaryKey {
+					ui.Text("PK").Style(treeBadge)
+				}
+			})
+			ui.Show(func() bool { return a.columnComment(t, c.Name) != "" }, func() {
+				ui.Text(func() string { return a.columnComment(t, c.Name) }).Style(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true))
+			}, func() {})
+		})
+		ui.Text(c.NativeType).Style(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true))
+	})
+}
+
+// columnCheck is a column's visibility flag, kept across renders.
+func (a *App) columnCheck(t *tableState, id string, visible bool) *ui.Signal[bool] {
+	if t.colChecks == nil {
+		t.colChecks = map[string]*ui.Signal[bool]{}
+	}
+	if sig, ok := t.colChecks[id]; ok {
+		return sig
+	}
+	sig := ui.NewSignal(visible)
+	t.colChecks[id] = sig
+	return sig
+}
+
+// filteredColumnOrder lists column data indexes in layout order, including
+// hidden ones, narrowed by the panel's filter.
+func (t *tableState) filteredColumnOrder() []int {
+	br := t.browse.Peek()
+	if br == nil {
+		return nil
+	}
+	order := make([]int, 0, len(br.Columns))
+	seen := make(map[int]bool, len(br.Columns))
+	add := func(ci int) {
+		if ci < 0 || ci >= len(br.Columns) || seen[ci] {
+			return
+		}
+		seen[ci] = true
+		order = append(order, ci)
+	}
+	for _, id := range t.layout.Peek().Order {
+		add(gridColumnIndex(id))
+	}
+	for ci := range br.Columns {
+		add(ci)
+	}
+	q := strings.ToLower(strings.TrimSpace(t.colSearch.Get()))
+	if q == "" {
+		return order
+	}
+	out := make([]int, 0, len(order))
+	for _, ci := range order {
+		c := br.Columns[ci]
+		if strings.Contains(strings.ToLower(c.Name), q) ||
+			strings.Contains(strings.ToLower(c.NativeType), q) {
+			out = append(out, ci)
+		}
+	}
+	return out
+}
+
+// columnComment returns a column's comment when the structure summary is
+// loaded.
+func (a *App) columnComment(t *tableState, name string) string {
+	sum := t.structure.Get()
+	if sum == nil {
+		return ""
+	}
+	for _, c := range sum.Columns {
+		if c.Name == name {
+			return c.Comment
+		}
+	}
+	return ""
 }
