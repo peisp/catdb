@@ -147,6 +147,7 @@ type agentPanel struct {
 	names       *ui.Signal[[]string]
 	sessionName *ui.Signal[string]
 	currentID   *ui.Signal[string]
+	draft       *ui.Signal[bool]
 	mode        *ui.Signal[int]
 	messages    *ui.Signal[[]agentMsgView]
 	cards       *ui.Signal[[]agentCard]
@@ -262,6 +263,7 @@ func newAgentPanel(a *App, connID, connName string) *agentPanel {
 		}),
 		sessionName: ui.NewSignal(""),
 		currentID:   ui.NewSignal(""),
+		draft:       ui.NewSignal(false),
 		mode:        ui.NewSignal(0),
 		messages: ui.NewSignalFunc[[]agentMsgView](nil, func(a, b []agentMsgView) bool {
 			return reflect.DeepEqual(a, b)
@@ -479,20 +481,19 @@ func (w *agentPanel) setupCard() {
 
 func (w *agentPanel) sessionBar() {
 	ui.Row().Style(agentBar).Children(func() {
-		ui.Show(func() bool { return len(w.sessions.Get()) == 0 }, func() {
+		ui.Show(func() bool { return w.draft.Get() }, func() {
+			ui.Text(bridge.Tr("agent.newChat")).Style(fs(12), s.TextColor(colorTextPrimary), s.Grow(1))
+			w.historyButton()
+			ui.Button(bridge.Tr("agent.newChat")).Style(s.Height(24), fs(11)).OnClick(w.newSession)
+		}, func() {})
+		ui.Show(func() bool { return !w.draft.Get() && len(w.sessions.Get()) == 0 }, func() {
 			ui.Text(bridge.Tr("agent.noSessions")).Style(welcomeHint)
 			ui.Box().Style(s.Grow(1))
 			ui.Button(bridge.Tr("agent.newChat")).Style(s.Height(24), fs(11)).OnClick(w.newSession)
-		}, func() {
+		}, func() {})
+		ui.Show(func() bool { return !w.draft.Get() && len(w.sessions.Get()) > 0 }, func() {
 			ui.Select(w.sessionName, w.names).Style(s.Grow(1), s.MinWidth(80)).OnChange(w.selectSession)
-			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
-				Label(bridge.Tr("agent.historyTitle")).Tooltip(bridge.Tr("agent.historyTitle")).
-				OnClick(func() {
-					w.historyQuery.Set("")
-					w.historyOpen.Set(true)
-				}).Children(func() {
-				ui.Icon(icons.history).Style(s.Width(13), s.Height(13))
-			})
+			w.historyButton()
 			ui.MenuButton("⋯", func(m *ui.Menu) {
 				sess := w.currentSession()
 				if sess == nil {
@@ -520,7 +521,19 @@ func (w *agentPanel) sessionBar() {
 				m.Item(bridge.Tr("agent.clearAll")).Danger().OnClick(func() { w.clearAll.Set(true) })
 			}).Style(s.Width(26), s.Height(24), fs(14))
 			ui.Button(bridge.Tr("agent.newChat")).Style(s.Height(24), fs(11)).OnClick(w.newSession)
-		})
+		}, func() {})
+	})
+}
+
+// historyButton opens the chat history sheet.
+func (w *agentPanel) historyButton() {
+	ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
+		Label(bridge.Tr("agent.historyTitle")).Tooltip(bridge.Tr("agent.historyTitle")).
+		OnClick(func() {
+			w.historyQuery.Set("")
+			w.historyOpen.Set(true)
+		}).Children(func() {
+		ui.Icon(icons.history).Style(s.Width(13), s.Height(13))
 	})
 }
 
@@ -954,6 +967,7 @@ func (w *agentPanel) loadSessions(selectID string) {
 	}
 	w.currentID.Set(target)
 	if target != "" {
+		w.draft.Set(false)
 		w.sessionName.Set(w.labelOf(target))
 		for _, sess := range sessions {
 			if sess.ID == target {
@@ -1255,6 +1269,7 @@ func (w *agentPanel) selectSession() {
 	for i, sess := range w.sessions.Peek() {
 		names := w.names.Peek()
 		if i < len(names) && names[i] == label {
+			w.draft.Set(false)
 			w.currentID.Set(sess.ID)
 			w.editMsg.Set(nil)
 			w.errBar.Set("")
@@ -1492,13 +1507,22 @@ func (w *agentPanel) send() {
 		w.status.Set(bridge.Tr("agent.needProvider"))
 		return
 	}
-	if w.currentID.Peek() == "" {
-		w.newSession()
-		if w.currentID.Peek() == "" {
+	sess := w.currentID.Peek()
+	if sess == "" {
+		mode := "ask"
+		if w.mode.Peek() == 1 {
+			mode = "agent"
+		}
+		created, err := w.app.deps.Agent.CreateSession(context.Background(), w.connID, mode)
+		if err != nil {
+			w.errBar.Set(err.Error())
 			return
 		}
+		sess = created.ID
+		w.draft.Set(false)
+		w.loadSessions(sess)
+		w.sessionName.Set(w.labelOf(sess))
 	}
-	sess := w.currentID.Peek()
 	mentions := append([]string(nil), w.mentions.Peek()...)
 	edit := w.editMsg.Peek()
 	// A new turn starts with a clean card area: decided approvals stay
@@ -1645,31 +1669,27 @@ func (w *agentPanel) removeCard(id string) {
 }
 
 func (w *agentPanel) newSession() {
-	if w.app.deps.Agent == nil {
-		return
-	}
-	mode := "ask"
-	if w.mode.Peek() == 1 {
-		mode = "agent"
-	}
-	sess, err := w.app.deps.Agent.CreateSession(context.Background(), w.connID, mode)
-	if err != nil {
-		w.status.Set(err.Error())
-		return
-	}
-	w.loadSessions(sess.ID)
-	w.sessionName.Set(w.labelOf(sess.ID))
+	// A new chat is a draft: nothing is stored until the first message, so
+	// history does not fill with empty sessions.
+	w.draft.Set(true)
+	w.currentID.Set("")
+	w.sessionName.Set(bridge.Tr("agent.newChat"))
 	w.editMsg.Set(nil)
 	w.messages.Set(nil)
 	w.live.Set("")
 	w.thinking.Set("")
+	w.turnHint.Set("")
+	w.errBar.Set("")
+	w.toolSteps.Set(nil)
 	w.watermarkOK.Set(false)
 	w.watermark.Set(0)
+	w.tokens.Set("")
+	w.baseIn, w.baseOut, w.turnIn, w.turnOut = 0, 0, 0, 0
 	w.cards.Set(nil)
+	w.cardReasons = nil
 	w.txStmts.Set(nil)
 	w.results.Set(nil)
 	w.updateModelName()
-	w.initScope()
 	w.updateScopeLabel()
 	w.loadMentionTables()
 }

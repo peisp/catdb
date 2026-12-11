@@ -611,3 +611,32 @@ func TestAgentLoadSumsHistoryTokens(t *testing.T) {
 		t.Fatalf("usage = %q, want %q", got, want)
 	}
 }
+
+func TestAgentDraftSessionSavedOnFirstSend(t *testing.T) {
+	_, fa, w, tt := agentTestWindow(t)
+	before := len(fa.sessions)
+	w.newSession()
+	if !w.draft.Peek() || w.currentID.Peek() != "" {
+		t.Fatalf("draft = %v id = %q", w.draft.Peek(), w.currentID.Peek())
+	}
+	if len(fa.sessions) != before {
+		t.Fatalf("new chat persisted early: %+v", fa.sessions)
+	}
+	w.ready.Set(true)
+	w.setupOpen.Set(false)
+	w.composer.Set("hello")
+	w.send()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(fa.sent) > 0 && !w.running.Peek() {
+			break
+		}
+	}
+	if w.currentID.Peek() == "" || w.draft.Peek() {
+		t.Fatalf("session not created on send: id=%q draft=%v", w.currentID.Peek(), w.draft.Peek())
+	}
+	if len(fa.sessions) != before+1 {
+		t.Fatalf("sessions = %d, want %d", len(fa.sessions), before+1)
+	}
+}
