@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -1054,12 +1055,24 @@ func (a *App) namespaceOptions(t *workspaceTab) []string {
 		seen[db] = true
 		out = append(out, db)
 	}
-	for _, db := range t.nsOptions.Peek() {
-		add(db)
+	// The object tree's database filter narrows this picker too. The tab's
+	// current database stays when the filter hides it, so an open query keeps
+	// a valid selection.
+	var only []string
+	if a.tree != nil && a.tree.connID == t.connID {
+		only = a.tree.onlyDBs.Get()
+	}
+	keep := func(db string) bool {
+		return len(only) == 0 || db == t.db || slices.Contains(only, db)
+	}
+	for _, db := range t.nsOptions.Get() {
+		if keep(db) {
+			add(db)
+		}
 	}
 	if a.tree != nil && a.tree.connID == t.connID {
-		for _, n := range a.tree.roots.Peek() {
-			if n.kind == treeDatabase {
+		for _, n := range a.tree.roots.Get() {
+			if n.kind == treeDatabase && keep(n.db) {
 				add(n.db)
 			}
 		}

@@ -806,7 +806,6 @@ func (a *App) treeDBFilterDialogs() {
 		ui.Column().Style(gap(10)).Children(func() {
 			ui.Text(bridge.Tr("objectTree.filterDatabases")).Style(fs(15), s.FontWeight(s.Semibold),
 				s.TextColor(colorTextPrimary))
-			ui.Text(bridge.Tr("objectTree.filterDatabasesHint")).Style(welcomeHint)
 			ui.TextInput(search).Placeholder(bridge.Tr("objectTree.filterPlaceholder")).
 				Label(bridge.Tr("objectTree.filterDatabases")).Style(s.Width(s.Fill))
 			ui.ScrollView().Style(s.MaxHeight(280)).Children(func() {

@@ -2,6 +2,7 @@ package nativeapp
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -971,5 +972,24 @@ func TestBulkCloseCleanTabsImmediately(t *testing.T) {
 	a.closeAllTabs()
 	if len(a.tabs.Peek()) != 0 {
 		t.Fatalf("tabs = %d", len(a.tabs.Peek()))
+	}
+}
+
+func TestQueryNamespaceFollowsTreeDatabaseFilter(t *testing.T) {
+	a := liveApp(t)
+	a.tree.reset("1", "mysql")
+	a.tree.roots.Set(a.buildRoots([]string{"db", "other", "third"}))
+	a.tree.onlyDBs.Set([]string{"other"})
+
+	plain := a.newQueryTab("1", "SELECT 1", "", "", "", "", "")
+	opts := a.namespaceOptions(plain)
+	if !slices.Contains(opts, "other") || slices.Contains(opts, "db") || slices.Contains(opts, "third") {
+		t.Fatalf("filtered namespace options = %+v", opts)
+	}
+
+	current := a.newQueryTab("1", "SELECT 1", "", "db", "", "", "")
+	opts = a.namespaceOptions(current)
+	if !slices.Contains(opts, "other") || !slices.Contains(opts, "db") || slices.Contains(opts, "third") {
+		t.Fatalf("current database should stay selectable: %+v", opts)
 	}
 }

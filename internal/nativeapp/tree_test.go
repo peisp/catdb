@@ -201,3 +201,19 @@ func TestTreeDatabaseFilterLoads(t *testing.T) {
 		t.Fatalf("saved filter = %+v", got)
 	}
 }
+
+func TestTreeDatabaseFilterDialogApplyLabel(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{conns: []storage.ConnectionProfile{testConn("1", "Local", "")}, live: []string{"1"}})
+	a.selectConn("1")
+	a.tree.reset("1", "mysql")
+	a.tree.roots.Set(a.buildRoots([]string{"app", "zoo"}))
+	tt := ui.NewTester(a.view, 1200, 760)
+	a.tree.dbFilterOpen.Set(true)
+	tt.Frame()
+	if !tt.HasText(bridge.Tr("common.apply")) || tt.HasText("common.apply") {
+		t.Fatalf("apply label missing: %q", tt.Texts())
+	}
+	if tt.HasText(bridge.Tr("objectTree.filterDatabasesHint")) {
+		t.Fatalf("filter hint should be gone: %q", tt.Texts())
+	}
+}
