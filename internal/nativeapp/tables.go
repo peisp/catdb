@@ -27,6 +27,11 @@ type tablesState struct {
 	filter  *ui.Signal[string]
 	chosen  *ui.Signal[string]
 	sort    *ui.Signal[ui.SortOrder]
+
+	ddlOpen    *ui.Signal[bool]
+	ddl        *ui.Signal[string]
+	ddlLoading *ui.Signal[bool]
+	ddlErr     *ui.Signal[string]
 }
 
 func (a *App) newTablesTab(connID, db, schema string) *workspaceTab {
@@ -38,11 +43,15 @@ func (a *App) newTablesTab(connID, db, schema string) *workspaceTab {
 		rows: ui.NewSignalFunc[[]dbdriver.TableInfo](nil, func(a, b []dbdriver.TableInfo) bool {
 			return reflect.DeepEqual(a, b)
 		}),
-		loading: ui.NewSignal(false),
-		err:     ui.NewSignal(""),
-		filter:  ui.NewSignal(""),
-		chosen:  ui.NewSignal(""),
-		sort:    ui.NewSignal(ui.SortOrder{}),
+		loading:    ui.NewSignal(false),
+		err:        ui.NewSignal(""),
+		filter:     ui.NewSignal(""),
+		chosen:     ui.NewSignal(""),
+		sort:       ui.NewSignal(ui.SortOrder{}),
+		ddlOpen:    ui.NewSignal(false),
+		ddl:        ui.NewSignal(""),
+		ddlLoading: ui.NewSignal(false),
+		ddlErr:     ui.NewSignal(""),
 	}
 	name := db
 	if name == "" {
@@ -192,10 +201,19 @@ func (a *App) tablesPane(tab *workspaceTab) {
 		return
 	}
 	ui.Watch(t.filter.Get, func(_, _ string) { t.clearHiddenChoice() })
+	ui.Watch(t.chosen.Get, func(name, _ string) {
+		if name == "" {
+			t.ddlOpen.Set(false)
+			t.ddl.Set("")
+			t.ddlErr.Set("")
+			return
+		}
+		if t.ddlOpen.Peek() {
+			a.loadTablesDDL(t)
+		}
+	})
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(queryBar).Children(func() {
-			ui.TextInput(t.filter).Placeholder(bridge.Tr("tables.filter")).
-				Style(s.Width(260), s.Height(24), fs(12))
 			a.viewButton(bridge.Tr("tables.newTable"), func() {
 				a.newCreateTableTab(t.connID, t.db, t.schema)
 			})
@@ -216,6 +234,18 @@ func (a *App) tablesPane(tab *workspaceTab) {
 					a.askDropTableAt(t.connID, t.db, t.schema, t.chosen.Peek())
 				})
 			}, func() {})
+			ui.Box().Style(viewBtn).Role(ui.RoleButton).Focusable().
+				Label(bridge.Tr("structure.ddl")).Tooltip(bridge.Tr("structure.ddl")).
+				Disabled(func() bool { return t.chosen.Get() == "" }).
+				Style(s.Background(func() s.Color {
+					if t.ddlOpen.Get() {
+						return colorAccentSoft
+					}
+					return s.Transparent
+				})).
+				OnClick(func() { a.toggleTablesDDL(t) }).Children(func() {
+				ui.Text("DDL").Style(s.NoWrap(true))
+			})
 			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
 				Label(bridge.Tr("objectTree.refreshTree")).Tooltip(bridge.Tr("objectTree.refreshTree")).
 				Disabled(func() bool { return t.loading.Get() }).
@@ -231,33 +261,90 @@ func (a *App) tablesPane(tab *workspaceTab) {
 				return tr("tables.count", "n", strconv.Itoa(n))
 			}).Style(viewStatus)
 		})
-		ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-			ui.Show(func() bool { return t.loading.Get() }, func() {
-				ui.Column().Style(resultHintBox).Children(func() {
-					ui.Spinner().Style(s.Width(16), s.Height(16))
-					ui.Text(bridge.Tr("objectTree.loading")).Style(resultHint)
-				})
-			}, func() {})
-			ui.Show(func() bool { return !t.loading.Get() && t.err.Get() != "" }, func() {
-				ui.Column().Style(resultHintBox).Children(func() {
-					ui.Text(func() string { return tr("tables.failed", "error", t.err.Get()) }).Style(resultError).Selectable()
-					ui.Button(bridge.Tr("sidebar.retry")).OnClick(func() { a.loadTables(t) })
-				})
-			}, func() {})
-			ui.Show(func() bool {
-				return !t.loading.Get() && t.err.Get() == "" && len(t.filteredTables()) == 0
-			}, func() {
-				ui.Column().Style(resultHintBox).Children(func() {
-					ui.Text(bridge.Tr("tables.empty")).Style(resultHint)
-				})
-			}, func() {})
-			ui.Show(func() bool {
-				return !t.loading.Get() && t.err.Get() == "" && len(t.filteredTables()) > 0
-			}, func() {
-				a.tablesGrid(t)
+		ui.Row().Style(filterBar).Children(func() {
+			ui.Text(bridge.Tr("tables.filterLabel")).Style(filterLabel)
+			ui.TextInput(t.filter).Placeholder(bridge.Tr("tables.filter")).
+				Label(bridge.Tr("tables.filter")).Style(s.Grow(1), s.Height(24), fs(12))
+			ui.Box().Style(iconButton, s.Width(18), s.Height(18), s.Radius(3)).
+				Role(ui.RoleButton).Focusable().
+				Label(bridge.Tr("tables.clearFilter")).Tooltip(bridge.Tr("tables.clearFilter")).
+				Disabled(func() bool { return t.filter.Get() == "" }).
+				OnClick(func() { t.filter.Set("") }).Children(func() {
+				ui.Icon(icons.close).Style(s.Width(9), s.Height(9))
+			})
+		})
+		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
+			ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+				ui.Show(func() bool { return t.loading.Get() }, func() {
+					ui.Column().Style(resultHintBox).Children(func() {
+						ui.Spinner().Style(s.Width(16), s.Height(16))
+						ui.Text(bridge.Tr("objectTree.loading")).Style(resultHint)
+					})
+				}, func() {})
+				ui.Show(func() bool { return !t.loading.Get() && t.err.Get() != "" }, func() {
+					ui.Column().Style(resultHintBox).Children(func() {
+						ui.Text(func() string { return tr("tables.failed", "error", t.err.Get()) }).Style(resultError).Selectable()
+						ui.Button(bridge.Tr("sidebar.retry")).OnClick(func() { a.loadTables(t) })
+					})
+				}, func() {})
+				ui.Show(func() bool {
+					return !t.loading.Get() && t.err.Get() == "" && len(t.filteredTables()) == 0
+				}, func() {
+					ui.Column().Style(resultHintBox).Children(func() {
+						ui.Text(bridge.Tr("tables.empty")).Style(resultHint)
+					})
+				}, func() {})
+				ui.Show(func() bool {
+					return !t.loading.Get() && t.err.Get() == "" && len(t.filteredTables()) > 0
+				}, func() {
+					a.tablesGrid(t)
+				}, func() {})
+			})
+			ui.Show(func() bool { return t.ddlOpen.Get() && t.chosen.Get() != "" }, func() {
+				a.ddlSidePanel(t.ddl, t.ddlLoading, t.ddlErr, func() { a.loadTablesDDL(t) },
+					func() { t.ddlOpen.Set(false) })
 			}, func() {})
 		})
 	})
+}
+
+// toggleTablesDDL opens or closes the DDL panel for the chosen table.
+func (a *App) toggleTablesDDL(t *tablesState) {
+	if t == nil || t.chosen.Peek() == "" {
+		return
+	}
+	if t.ddlOpen.Peek() {
+		t.ddlOpen.Set(false)
+		return
+	}
+	t.ddlOpen.Set(true)
+	a.loadTablesDDL(t)
+}
+
+// loadTablesDDL reads the chosen table's CREATE statement.
+func (a *App) loadTablesDDL(t *tablesState) {
+	if t == nil || a.deps.Metadata == nil || t.chosen.Peek() == "" {
+		return
+	}
+	name := t.chosen.Peek()
+	meta, connID, db, schema := a.deps.Metadata, t.connID, t.db, t.schema
+	t.ddlLoading.Set(true)
+	t.ddlErr.Set("")
+	go func() {
+		ddl, err := meta.GetCreateTable(context.Background(), connID, db, schema, name)
+		a.post(func() {
+			if t.chosen.Peek() != name {
+				return
+			}
+			t.ddlLoading.Set(false)
+			if err != nil {
+				t.ddlErr.Set(err.Error())
+				t.ddl.Set("")
+				return
+			}
+			t.ddl.Set(ddl)
+		})
+	}()
 }
 
 func (a *App) tablesGrid(t *tablesState) {

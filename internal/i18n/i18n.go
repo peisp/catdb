@@ -753,6 +753,8 @@ var messages = map[Locale]map[string]string{
 		"table.setNull":                           "Set NULL",
 
 		"tables.title":             "Tables",
+		"tables.filterLabel":       "Filter",
+		"tables.clearFilter":       "Clear filter",
 		"tables.filter":            "Filter tables…",
 		"tables.name":              "Name",
 		"tables.engine":            "Engine",
@@ -1573,6 +1575,8 @@ var messages = map[Locale]map[string]string{
 		"table.setNull":                           "设为 NULL",
 
 		"tables.title":             "表",
+		"tables.filterLabel":       "筛选",
+		"tables.clearFilter":       "清除筛选",
 		"tables.filter":            "筛选表…",
 		"tables.name":              "名称",
 		"tables.engine":            "引擎",

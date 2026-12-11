@@ -1540,3 +1540,42 @@ func TestTabMovesToTheNextEditableCell(t *testing.T) {
 		t.Fatalf("back edit key = %q", table.editKey.Peek())
 	}
 }
+
+func TestTablesOverviewDDLPanel(t *testing.T) {
+	a, _, _ := tableApp(t, services.BrowseResult{})
+	meta := a.deps.Metadata.(*fakeMetadata)
+	meta.tables = map[string][]dbdriver.TableInfo{
+		scopeKey("db", ""): {{Name: "users"}},
+	}
+	meta.ddl = "CREATE TABLE `users` (`id` int NOT NULL)"
+	a.selectConn("1")
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.openTablesTab(&treeNode{kind: treeDatabase, db: "db"})
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if !tab.tables.loading.Peek() && len(tab.tables.rows.Peek()) == 1 {
+			break
+		}
+	}
+	tt.Frame()
+	if !tt.HasText(bridge.Tr("tables.filterLabel")) {
+		t.Fatalf("filter bar missing: %q", tt.Texts())
+	}
+	tab.tables.chosen.Set("users")
+	tt.Frame()
+	if err := tt.Click("DDL"); err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if tab.tables.ddl.Peek() != "" {
+			break
+		}
+	}
+	tt.Frame()
+	if !tab.tables.ddlOpen.Peek() || !tt.HasText("CREATE TABLE `users` (`id` int NOT NULL)") {
+		t.Fatalf("DDL panel missing: open=%v texts=%q", tab.tables.ddlOpen.Peek(), tt.Texts())
+	}
+}

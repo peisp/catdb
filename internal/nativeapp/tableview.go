@@ -823,6 +823,13 @@ func (a *App) tableFooter(t *tableState) {
 // tableDDLPanel shows the table's CREATE statement beside the data, with Copy
 // and Refresh.
 func (a *App) tableDDLPanel(t *tableState) {
+	a.ddlSidePanel(t.ddl, t.structLoading, t.ddlErr, func() { a.reloadStructure(t) },
+		func() { t.ddlOpen.Set(false) })
+}
+
+// ddlSidePanel is the DDL side panel shared by table data and the tables
+// overview: header with Copy, Refresh and Close, then loading/error/SQL.
+func (a *App) ddlSidePanel(ddl *ui.Signal[string], loading *ui.Signal[bool], errText *ui.Signal[string], refresh, close func()) {
 	ui.Column().Style(s.Width(340), s.MinWidth(240), s.MaxWidth(560), s.Height(s.Fill),
 		s.Background(colorContent), s.BorderWidth(0, 1, 0, 0), s.BorderColor(colorSeparator)).Children(func() {
 		ui.Row().Style(pad(6, 10), gap(6), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0),
@@ -831,43 +838,43 @@ func (a *App) tableDDLPanel(t *tableState) {
 			ui.Box().Style(s.Grow(1))
 			ui.Box().Style(iconButton, s.Width(20), s.Height(20), s.Radius(4)).Role(ui.RoleButton).Focusable().
 				Label(bridge.Tr("structure.copyDdl")).Tooltip(bridge.Tr("structure.copyDdl")).
-				Disabled(func() bool { return strings.TrimSpace(t.ddl.Get()) == "" }).
+				Disabled(func() bool { return strings.TrimSpace(ddl.Get()) == "" }).
 				OnClick(func() {
-					bridge.SetClipboardText(t.ddl.Peek())
+					bridge.SetClipboardText(ddl.Peek())
 					a.toast(bridge.Tr("structure.copied"))
 				}).Children(func() {
 				ui.Icon(icons.copy).Style(s.Width(11), s.Height(11))
 			})
 			ui.Box().Style(iconButton, s.Width(20), s.Height(20), s.Radius(4)).Role(ui.RoleButton).Focusable().
 				Label(bridge.Tr("objectTree.refreshTree")).Tooltip(bridge.Tr("objectTree.refreshTree")).
-				Disabled(func() bool { return t.structLoading.Get() }).
-				OnClick(func() { a.reloadStructure(t) }).Children(func() {
+				Disabled(func() bool { return loading.Get() }).
+				OnClick(refresh).Children(func() {
 				ui.Icon(icons.refresh).Style(s.Width(12), s.Height(12))
 			})
 			ui.Box().Style(iconButton, s.Width(20), s.Height(20), s.Radius(4)).Role(ui.RoleButton).Focusable().
 				Label(bridge.Tr("common.close")).Tooltip(bridge.Tr("common.close")).
-				OnClick(func() { t.ddlOpen.Set(false) }).Children(func() {
+				OnClick(close).Children(func() {
 				ui.Icon(icons.close).Style(s.Width(10), s.Height(10))
 			})
 		})
-		ui.Show(func() bool { return t.structLoading.Get() }, func() {
+		ui.Show(func() bool { return loading.Get() }, func() {
 			ui.Column().Style(resultHintBox).Children(func() {
 				ui.Spinner().Style(s.Width(14), s.Height(14))
 			})
 		}, func() {})
 		ui.Show(func() bool {
-			return !t.structLoading.Get() && t.ddlErr.Get() != ""
+			return !loading.Get() && errText.Get() != ""
 		}, func() {
 			ui.Column().Style(pad(10, 12)).Children(func() {
-				ui.Text(func() string { return tr("structure.ddlFailed", "error", t.ddlErr.Get()) }).
+				ui.Text(func() string { return tr("structure.ddlFailed", "error", errText.Get()) }).
 					Style(resultError).Selectable()
 			})
 		}, func() {})
 		ui.Show(func() bool {
-			return !t.structLoading.Get() && t.ddlErr.Get() == "" && t.ddl.Get() != ""
+			return !loading.Get() && errText.Get() == "" && ddl.Get() != ""
 		}, func() {
 			ui.ScrollView().Style(s.Grow(1)).Children(func() {
-				ui.Text(func() string { return t.ddl.Get() }).Style(ddlText, pad(10, 12)).Selectable()
+				ui.Text(func() string { return ddl.Get() }).Style(ddlText, pad(10, 12)).Selectable()
 			})
 		}, func() {})
 	})
