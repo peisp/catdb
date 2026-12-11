@@ -17,7 +17,10 @@ import (
 var (
 	filterBar = s.Of(s.Height(34), s.NoShrink(true), pad(0, 8), gap(6), s.Align(s.Center),
 		s.Background(colorContent), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorSeparator))
-	filterLabel    = s.Of(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true))
+	filterLabel = s.Of(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true))
+	// The WHERE / ORDER BY inputs are SQL, in the monospace the filter bar
+	// used before the native UI, as the cells they filter.
+	filterInput    = s.Of(s.Grow(1), s.Height(24), fs(12), s.Font("monospace"))
 	filterErrorBar = s.Of(pad(4, 8), gap(6), s.NoShrink(true), s.Align(s.Center),
 		s.Background(colorDanger.Alpha(0.10)))
 	filterErrorText = s.Of(fs(11), s.TextColor(colorDanger))
@@ -220,7 +223,7 @@ func (a *App) tableDataPane(t *tableState) {
 				Placeholder(locales.TableFilterWhereHint()).
 				OnSubmit(func() { a.tableApplyFilter(t) }).
 				Label(locales.TableFilterWhere()).
-				Style(s.Grow(1), s.Height(24), fs(12))
+				Style(filterInput)
 			ui.Box().Style(iconButton, s.Width(18), s.Height(18), s.Radius(3)).Role(ui.RoleButton).Focusable().
 				Label(locales.TableClearWhere()).Tooltip(locales.TableClearWhere()).
 				Disabled(func() bool { return t.where.Get() == "" || t.pendingCount() > 0 || t.loading.Get() }).
@@ -235,7 +238,7 @@ func (a *App) tableDataPane(t *tableState) {
 				Placeholder(locales.TableFilterOrderHint()).
 				OnSubmit(func() { a.tableApplyFilter(t) }).
 				Label(locales.TableFilterOrder()).
-				Style(s.Grow(1), s.Height(24), fs(12))
+				Style(filterInput)
 			ui.Box().Style(iconButton, s.Width(18), s.Height(18), s.Radius(3)).Role(ui.RoleButton).Focusable().
 				Label(locales.TableClearOrder()).Tooltip(locales.TableClearOrder()).
 				Disabled(func() bool { return t.orderBy.Get() == "" || t.pendingCount() > 0 || t.loading.Get() }).
