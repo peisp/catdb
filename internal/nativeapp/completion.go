@@ -102,11 +102,38 @@ func (a *App) loadCompletionTables(t *workspaceTab) {
 	}()
 }
 
-// completionItems builds the candidates for sql at offset: keywords always,
-// tables from the cached list, and a qualified table's cached columns.
+// completionItems builds the candidates for sql at offset: keywords and the
+// dialect's functions, tables from the cached list, the columns of the tables
+// the statement names, and a qualified table's cached columns.
 func (a *App) completionItems(t *workspaceTab, sql string, offset int) []editor.Completion {
 	items := sqlCompletionItems()
+	seen := make(map[string]bool, len(items))
+	for _, it := range items {
+		seen[it.Label] = true
+	}
+	ui := a.uiDialect(t.connID)
+	for _, kw := range ui.Keywords {
+		if !seen[kw] {
+			seen[kw] = true
+			items = append(items, editor.Completion{Label: kw, Kind: editor.CompletionKeyword})
+		}
+	}
+	for _, fn := range ui.Functions {
+		if seen[fn.Name] {
+			continue
+		}
+		seen[fn.Name] = true
+		detail := fn.Category
+		if fn.Info != "" {
+			detail = fn.Info
+		}
+		items = append(items, editor.Completion{Label: fn.Name, Kind: editor.CompletionFunction, Detail: detail})
+	}
 	for _, name := range t.completionTables {
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
 		items = append(items, editor.Completion{Label: name, Kind: editor.CompletionType})
 	}
 	if qualifier := qualifierBefore(sql, offset); qualifier != "" {
@@ -115,8 +142,37 @@ func (a *App) completionItems(t *workspaceTab, sql string, offset int) []editor.
 				items = append(items, editor.Completion{Label: c, Kind: editor.CompletionField, Detail: table})
 			}
 		}
+		return items
+	}
+	for _, table := range referencedTables(sql, offset) {
+		for _, c := range t.completionCols[table] {
+			if seen[c] {
+				continue
+			}
+			seen[c] = true
+			items = append(items, editor.Completion{Label: c, Kind: editor.CompletionField, Detail: table})
+		}
 	}
 	return items
+}
+
+// referencedTables lists the tables the statement names in FROM / JOIN before
+// caret, in order and without duplicates.
+func referencedTables(sql string, caret int) []string {
+	if caret > len(sql) {
+		caret = len(sql)
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, m := range fromAliasRe.FindAllStringSubmatch(sql[:caret], -1) {
+		name := m[1]
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	return out
 }
 
 // qualifiedTableFor returns the table a `qualifier.` at offset refers to.
@@ -133,6 +189,11 @@ func qualifiedTableFor(sql string, offset int) string {
 func (a *App) complete(t *workspaceTab, r editor.CompletionRequest) {
 	sql := t.buffer.String()
 	if table := qualifiedTableFor(sql, r.Offset); table != "" {
+		if _, ok := t.completionCols[table]; !ok {
+			a.loadCompletionColumns(t, table, r)
+		}
+	}
+	for _, table := range referencedTables(sql, r.Offset) {
 		if _, ok := t.completionCols[table]; !ok {
 			a.loadCompletionColumns(t, table, r)
 		}

@@ -80,3 +80,39 @@ func TestQualifierBefore(t *testing.T) {
 		t.Fatalf("qualifier = %q", got)
 	}
 }
+
+func TestCompletionUnqualifiedColumnsAndDialect(t *testing.T) {
+	a := liveApp(t)
+	tab := a.newQueryTab("1", "", "", "db", "", "", "")
+	tab.completionTables = []string{"users", "orders"}
+	tab.completionCols = map[string][]string{
+		"users":  {"id", "name"},
+		"orders": {"id", "total"},
+	}
+	driver := a.drivers["mysql"]
+	driver.UI.Keywords = []string{"AUTO_INCREMENT", "ON DUPLICATE KEY UPDATE"}
+	driver.UI.Functions = []dbdriver.UIFunction{{Name: "JSON_EXTRACT", Category: "json"}}
+	a.drivers["mysql"] = driver
+
+	sql := "SELECT  FROM users u JOIN orders o ON u.id = o.id"
+	labels := map[string]string{}
+	for _, it := range a.completionItems(tab, sql, len(sql)) {
+		labels[it.Label] = it.Detail
+	}
+	for _, want := range []string{"id", "name", "total", "JSON_EXTRACT", "AUTO_INCREMENT", "users"} {
+		if _, ok := labels[want]; !ok {
+			t.Fatalf("missing %q in %+v", want, labels)
+		}
+	}
+	if labels["id"] != "users" {
+		t.Fatalf("id detail = %q", labels["id"])
+	}
+}
+
+func TestReferencedTables(t *testing.T) {
+	sql := "SELECT * FROM users u JOIN orders o ON u.id = o.id JOIN users x ON x.id = o.id"
+	got := referencedTables(sql, len(sql))
+	if len(got) != 2 || got[0] != "users" || got[1] != "orders" {
+		t.Fatalf("referenced = %+v", got)
+	}
+}

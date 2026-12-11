@@ -844,3 +844,18 @@ func TestMoveTabs(t *testing.T) {
 		t.Fatal("neighbour checks are off")
 	}
 }
+
+func TestTabStripScrollsWithManyTabs(t *testing.T) {
+	a := liveApp(t)
+	for i := 0; i < 20; i++ {
+		a.newQueryTab("1", "SELECT 1", "", "", "", "", "")
+	}
+	tt := ui.NewTester(a.view, 900, 600)
+	tt.Frame()
+	if !tt.HasText("Query 20") {
+		t.Fatalf("later tabs missing: %q", tt.Texts())
+	}
+	if got := tt.Untracked(); len(got) > 0 {
+		t.Fatalf("signals read once: %v", got)
+	}
+}

@@ -43,8 +43,12 @@ var (
 func (a *App) workspace() {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(tabStrip).Children(func() {
-			ui.For(a.visibleTabs, func(t *workspaceTab) string { return t.id }, a.tabItem)
-			ui.Box().Style(s.Grow(1))
+			// The strip scrolls sideways when the tabs outgrow it, so later
+			// tabs stay reachable.
+			ui.Row().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Grow(1),
+				s.Height(s.Fill), s.MinWidth(0), s.Align(s.Stretch)).Children(func() {
+				ui.For(a.visibleTabs, func(t *workspaceTab) string { return t.id }, a.tabItem)
+			})
 			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
 				Label(bridge.Tr("menu.newQuery")).Tooltip(bridge.Tr("menu.newQuery")).
 				OnClick(a.newQueryForSelected).Children(func() {
