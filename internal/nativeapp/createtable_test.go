@@ -66,7 +66,7 @@ func TestCreateTablePreviewAndApply(t *testing.T) {
 		t.Fatalf("columns = %+v", draft.Columns)
 	}
 
-	a.applyAlterPreview(preview)
+	a.applyAlterPreview(preview, "all")
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)

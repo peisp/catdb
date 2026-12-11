@@ -48,8 +48,22 @@ type fkEditRequest struct {
 type alterPreviewState struct {
 	tab        *workspaceTab
 	statements []string
+	plan       services.AlterPlanResult
 	create     bool
 	title      string
+}
+
+// structureResume keeps the drafts a per-section ALTER must not lose when
+// the structure reloads; applied names the section to take fresh instead.
+type structureResume struct {
+	applied string
+	cols    []draftColumn
+	idx     []draftIndex
+	fks     []draftFK
+	engine  string
+	charset string
+	collate string
+	comment string
 }
 
 func (a *App) startStructureEdit(t *tableState) {
@@ -325,7 +339,7 @@ func (a *App) previewStructureEdit(t *tableState) {
 				a.toast(bridge.Tr("structure.planEmpty"))
 				return
 			}
-			a.alterPreview.Set(&alterPreviewState{tab: t.tab, statements: plan.All})
+			a.alterPreview.Set(&alterPreviewState{tab: t.tab, statements: plan.All, plan: plan})
 		})
 	}()
 }
@@ -367,7 +381,7 @@ func (a *App) previewCreateTable(t *tableState) {
 	}()
 }
 
-func (a *App) applyAlterPreview(st *alterPreviewState) {
+func (a *App) applyAlterPreview(st *alterPreviewState, section string) {
 	if st == nil || a.deps.Query == nil {
 		return
 	}
@@ -375,10 +389,22 @@ func (a *App) applyAlterPreview(st *alterPreviewState) {
 	if t == nil || t.altering.Peek() {
 		return
 	}
+	stmts := st.statements
+	if !st.create {
+		stmts = alterSectionStatements(st.plan, section)
+	}
+	if len(stmts) == 0 {
+		a.toast(bridge.Tr("structure.planEmpty"))
+		return
+	}
+	if !st.create && section != "all" {
+		resume := snapshotStructureDrafts(t)
+		resume.applied = section
+		t.resumeDraft = resume
+	}
 	a.alterPreview.Set(nil)
 	t.altering.Set(true)
 	connID := t.connID
-	stmts := st.statements
 	query := a.deps.Query
 	go func() {
 		executed := 0
@@ -414,13 +440,13 @@ func (a *App) applyAlterPreview(st *alterPreviewState) {
 				return
 			}
 			if firstErr != nil {
+				t.resumeDraft = nil
 				a.toast(tr("structure.applyFailed", "n", strconv.Itoa(executed),
 					"total", strconv.Itoa(len(stmts)), "error", firstErr.Error()))
-			} else {
-				a.toast(tr("structure.applied", "n", strconv.Itoa(executed)))
+				return
 			}
+			a.toast(tr("structure.applied", "n", strconv.Itoa(executed)))
 			t.editingCols.Set(false)
-			t.draftCols.Set(nil)
 			a.reloadStructure(t)
 			a.loadTableData(t)
 		})
@@ -584,4 +610,92 @@ func splitNames(raw string) []string {
 		}
 	}
 	return out
+}
+
+// alterSectionKeys are the preview's sections in execution order.
+var alterSectionKeys = []string{"all", "columns", "indexes", "fks", "options"}
+
+// alterSectionStatements returns the statements of one preview section.
+func alterSectionStatements(plan services.AlterPlanResult, section string) []string {
+	switch section {
+	case "columns":
+		return plan.Columns
+	case "indexes":
+		return plan.Indexes
+	case "fks":
+		return plan.ForeignKeys
+	case "options":
+		return plan.Options
+	}
+	return plan.All
+}
+
+// snapshotStructureDrafts records every draft before a reload, so the
+// sections the user did not apply keep their edits.
+func snapshotStructureDrafts(t *tableState) *structureResume {
+	return &structureResume{
+		cols:    append([]draftColumn(nil), t.draftCols.Peek()...),
+		idx:     append([]draftIndex(nil), t.draftIdx.Peek()...),
+		fks:     append([]draftFK(nil), t.draftFKs.Peek()...),
+		engine:  t.optEngine.Peek(),
+		charset: t.optCharset.Peek(),
+		collate: t.optCollate.Peek(),
+		comment: t.optComment.Peek(),
+	}
+}
+
+// restoreStructureResume puts back the drafts of the sections the user did
+// not apply, after startStructureEdit rebuilt all of them from the server.
+func (a *App) restoreStructureResume(t *tableState, resume *structureResume) {
+	if t == nil || resume == nil {
+		return
+	}
+	switch resume.applied {
+	case "columns":
+		t.draftIdx.Set(resume.idx)
+		t.draftFKs.Set(resume.fks)
+		t.optEngine.Set(resume.engine)
+		t.optCharset.Set(resume.charset)
+		t.optCollate.Set(resume.collate)
+		t.optComment.Set(resume.comment)
+	case "indexes":
+		t.draftCols.Set(resume.cols)
+		t.draftFKs.Set(resume.fks)
+		t.optEngine.Set(resume.engine)
+		t.optCharset.Set(resume.charset)
+		t.optCollate.Set(resume.collate)
+		t.optComment.Set(resume.comment)
+	case "fks":
+		t.draftCols.Set(resume.cols)
+		t.draftIdx.Set(resume.idx)
+		t.optEngine.Set(resume.engine)
+		t.optCharset.Set(resume.charset)
+		t.optCollate.Set(resume.collate)
+		t.optComment.Set(resume.comment)
+	case "options":
+		t.draftCols.Set(resume.cols)
+		t.draftIdx.Set(resume.idx)
+		t.draftFKs.Set(resume.fks)
+	}
+}
+
+// moveDraftColumn moves a column draft one place up or down, which changes
+// the column order in the generated DDL.
+func (a *App) moveDraftColumn(t *tableState, id, delta int) {
+	if t == nil || delta == 0 {
+		return
+	}
+	list := append([]draftColumn(nil), t.draftCols.Peek()...)
+	for i := range list {
+		if list[i].id != id {
+			continue
+		}
+		j := i + delta
+		if j < 0 || j >= len(list) {
+			return
+		}
+		list[i], list[j] = list[j], list[i]
+		t.draftCols.Set(list)
+		return
+	}
 }

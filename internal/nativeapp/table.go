@@ -116,6 +116,9 @@ type tableState struct {
 	// Structure editing: the column draft, its dialog, the generated ALTER
 	// statements and the applying state.
 	editingCols *ui.Signal[bool]
+	// resumeDraft holds the other sections' drafts while a section is
+	// applied and the structure reloads.
+	resumeDraft *structureResume
 	editTab     *ui.Signal[int]
 	draftCols   *ui.Signal[[]draftColumn]
 	draftIdx    *ui.Signal[[]draftIndex]
@@ -951,6 +954,12 @@ func (a *App) ensureStructure(t *tableState) {
 				t.ddlErr.Set("")
 			}
 			t.structLoaded.Set(true)
+			if resume := t.resumeDraft; resume != nil {
+				t.resumeDraft = nil
+				t.editingCols.Set(false)
+				a.startStructureEdit(t)
+				a.restoreStructureResume(t, resume)
+			}
 		})
 	}()
 }

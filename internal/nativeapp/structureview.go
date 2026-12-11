@@ -61,7 +61,7 @@ func (a *App) structureColumnsTab(t *tableState) {
 				{Title: bridge.Tr("structure.primaryKey"), ID: "pk", Width: 50},
 				{Title: bridge.Tr("structure.auto"), ID: "auto", Width: 70},
 				{Title: bridge.Tr("structure.comment"), ID: "comment", Width: 200, MinWidth: 80},
-				{Title: "", ID: "actions", Width: 62},
+				{Title: "", ID: "actions", Width: 106},
 			}, func(d draftColumn, col int) {
 				switch col {
 				case 0:
@@ -83,8 +83,16 @@ func (a *App) structureColumnsTab(t *tableState) {
 				case 6:
 					ui.Text(d.col.Comment).Style(gridCell)
 				case 7:
-					rowActions(func() { a.openColumnEditor(t, d.id) }, func() { a.deleteDraftColumn(t, d.id) },
-						bridge.Tr("structure.editColumn"), bridge.Tr("structure.deleteColumn"))
+					ui.Row().Style(gap(1), s.Align(s.Center)).Children(func() {
+						iconAction(icons.chevronDown, bridge.Tr("structure.moveUp"), 180,
+							func() { a.moveDraftColumn(t, d.id, -1) })
+						iconAction(icons.chevronDown, bridge.Tr("structure.moveDown"), 0,
+							func() { a.moveDraftColumn(t, d.id, 1) })
+						iconAction(icons.pencil, bridge.Tr("structure.editColumn"), 0,
+							func() { a.openColumnEditor(t, d.id) })
+						iconAction(icons.trash, bridge.Tr("structure.deleteColumn"), 0,
+							func() { a.deleteDraftColumn(t, d.id) })
+					})
 				}
 			}).RowHeight(24).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
 		})
@@ -465,39 +473,80 @@ func (a *App) structureDialogs() {
 		if t == nil {
 			return
 		}
-		panel.Style(s.Width(640))
-		parts := make([]string, 0, len(st.statements))
-		for _, stmt := range st.statements {
-			parts = append(parts, strings.TrimSuffix(strings.TrimSpace(stmt), ";"))
-		}
-		sqlText := strings.Join(parts, ";\n\n") + ";"
-		sig := ui.NewSignal(sqlText)
+		panel.Style(s.Width(660))
 		close := func() { a.alterPreview.Set(nil) }
-		ui.Column().Style(gap(10)).Children(func() {
-			title := bridge.Tr("structure.planTitle")
-			if st.title != "" {
-				title = st.title
+		title := bridge.Tr("structure.planTitle")
+		if st.title != "" {
+			title = st.title
+		}
+		section := ui.NewSignal(0)
+		labels := []string{
+			bridge.Tr("structure.all"),
+			bridge.Tr("structure.columns"),
+			bridge.Tr("structure.indexes"),
+			bridge.Tr("structure.foreignKeys"),
+			bridge.Tr("structure.options"),
+		}
+		sqlText := func() string {
+			if st.create {
+				return statementsText(st.statements)
 			}
+			return statementsText(alterSectionStatements(st.plan, alterSectionKeys[section.Get()]))
+		}
+		sqlSig := ui.NewSignal(sqlText())
+		ui.Column().Style(gap(10)).Children(func() {
 			ui.Text(title).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 			ui.Text(bridge.Tr("structure.planHint")).Style(welcomeHint)
-			ui.TextArea(sig).ReadOnly(true).Lines(8, 20).
+			if !st.create {
+				seg := ui.Segmented(section, labels...)
+				seg.Style(s.Background(colorHoverFill), s.BorderColor(colorSeparator))
+				for i := range labels {
+					seg.Choice(i).Style(s.Checked(s.Background(colorContent), s.TextColor(colorTextPrimary),
+						s.BorderWidth(1), s.BorderColor(colorSeparator)))
+				}
+				seg.OnChange(func() { sqlSig.Set(sqlText()) })
+			}
+			ui.TextArea(sqlSig).ReadOnly(true).Lines(8, 20).
 				Style(ddlText, s.Width(s.Fill), s.MinHeight(160), s.MaxHeight(340))
 			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 				ui.Show(func() bool { return t.altering.Get() }, func() {
 					ui.Spinner().Style(s.Width(12), s.Height(12))
 				}, func() {})
+				ui.Button(bridge.Tr("common.copy")).OnClick(func() {
+					bridge.SetClipboardText(sqlSig.Peek())
+					a.toast(bridge.Tr("structure.copied"))
+				})
 				ui.Box().Style(s.Grow(1))
 				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
 				applyLabel := bridge.Tr("structure.apply")
 				if st.create {
 					applyLabel = bridge.Tr("structure.create")
+				} else if section.Peek() != 0 {
+					applyLabel = tr("structure.applySection", "section", labels[section.Peek()])
 				}
 				ui.PrimaryButton(applyLabel).Disabled(func() bool {
-					return t.altering.Get()
-				}).OnClick(func() { a.applyAlterPreview(st) })
+					return t.altering.Get() || strings.TrimSpace(sqlSig.Get()) == ""
+				}).OnClick(func() {
+					a.applyAlterPreview(st, alterSectionKeys[section.Peek()])
+				})
 			})
 		})
 	})
+}
+
+// statementsText renders statements one per paragraph with a final semicolon.
+func statementsText(stmts []string) string {
+	parts := make([]string, 0, len(stmts))
+	for _, stmt := range stmts {
+		stmt = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(stmt), ";"))
+		if stmt != "" {
+			parts = append(parts, stmt)
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, ";\n\n") + ";"
 }
 
 func columnText(label string, value *ui.Signal[string], placeholder string) {
@@ -621,4 +670,12 @@ func tableNamespace(t *tableState) string {
 		return t.schema
 	}
 	return t.db
+}
+
+// iconAction is a small row action button with an icon.
+func iconAction(icon *ui.SVG, label string, rotate float32, fn func()) {
+	ui.Box().Style(iconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
+		Label(label).Tooltip(label).OnClick(fn).Children(func() {
+		ui.Icon(icon).Style(s.Width(12), s.Height(12), s.Rotate(rotate))
+	})
 }

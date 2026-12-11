@@ -137,7 +137,7 @@ func TestStructureAlterPlanAndApply(t *testing.T) {
 		t.Fatalf("orig options = %+v comment=%q", meta.alterReq.Orig.Options, meta.alterReq.OrigComment)
 	}
 
-	a.applyAlterPreview(preview)
+	a.applyAlterPreview(preview, "all")
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -256,4 +256,66 @@ func TestColumnEditorUsesTypeCatalog(t *testing.T) {
 			t.Fatalf("missing %q in column editor: %q", want, tt.Texts())
 		}
 	}
+}
+
+func TestAlterSectionKeepsOtherDrafts(t *testing.T) {
+	a, meta, _, tt, tab := structureApp(t)
+	tst := tab.table
+	a.startStructureEdit(tst)
+	tst.optComment.Set("new comment")
+	a.saveDraftIndex(&indexEditRequest{tab: tab, id: 0}, "idx_new", "BTREE", "name", "", false)
+	meta.alterPlan = services.AlterPlanResult{
+		Columns: []string{}, Indexes: []string{}, ForeignKeys: []string{},
+		Options: []string{"ALTER TABLE `t` COMMENT = 'new comment'"},
+		All:     []string{"ALTER TABLE `t` COMMENT = 'new comment'"},
+	}
+	a.previewStructureEdit(tst)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if a.alterPreview.Peek() != nil {
+			break
+		}
+	}
+	preview := a.alterPreview.Peek()
+	if preview == nil || len(preview.plan.Options) != 1 {
+		t.Fatalf("preview = %+v", preview)
+	}
+	a.applyAlterPreview(preview, "options")
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if tst.editingCols.Peek() && !tst.structLoading.Peek() {
+			break
+		}
+	}
+	if !tst.editingCols.Peek() {
+		t.Fatal("structure editing did not resume after a section apply")
+	}
+	found := false
+	for _, idx := range tst.draftIdx.Peek() {
+		if idx.idx.Name == "idx_new" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("unapplied index draft lost: %+v", tst.draftIdx.Peek())
+	}
+}
+
+func TestMoveDraftColumn(t *testing.T) {
+	a, _, _, _, tab := structureApp(t)
+	tst := tab.table
+	a.startStructureEdit(tst)
+	draft := tst.draftCols.Peek()
+	a.moveDraftColumn(tst, draft[0].id, 1)
+	if got := tst.draftCols.Peek(); got[0].col.Name != "name" || got[1].col.Name != "id" {
+		t.Fatalf("moved draft = %+v", got)
+	}
+	cur := tst.draftCols.Peek()
+	a.moveDraftColumn(tst, cur[1].id, -1)
+	if got := tst.draftCols.Peek(); got[0].col.Name != "id" {
+		t.Fatalf("moved back = %+v", got)
+	}
+	a.moveDraftColumn(tst, draft[0].id, -1)
 }
