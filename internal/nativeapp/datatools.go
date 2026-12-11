@@ -57,6 +57,8 @@ type dataToolState struct {
 
 	busy   *ui.Signal[bool]
 	status *ui.Signal[string]
+	cancel context.CancelFunc
+	unsubs []func()
 
 	transferRows *ui.Signal[[]transferRow]
 	objects      *ui.Signal[[]services.SchemaObjectDiff]
@@ -67,6 +69,8 @@ type dataToolState struct {
 func (a *App) dataToolDialogs() {
 	ui.DialogFor(a.dataTool, func(req *dataToolRequest, panel ui.Element) {
 		st := newDataToolState(a, req)
+		st.subscribe()
+		ui.OnCleanup(st.unsubscribe)
 		panel.Style(s.Width(780), s.MaxHeight(720))
 		st.view(panel)
 	})
@@ -141,7 +145,11 @@ func (st *dataToolState) view(panel ui.Element) {
 		if len(st.conns) == 0 {
 			ui.Text(bridge.Tr("tools.noConn")).Style(welcomeHint)
 			ui.Row().Style(s.Justify(s.End)).Children(func() {
-				ui.Button(bridge.Tr("common.close")).OnClick(func() { st.app.dataTool.Set(nil) })
+				ui.Button(bridge.Tr("common.close")).Disabled(func() bool { return st.busy.Get() }).
+					OnClick(func() { st.app.dataTool.Set(nil) })
+				ui.Show(func() bool { return st.busy.Get() }, func() {
+					ui.Button(bridge.Tr("common.cancel")).OnClick(st.stop)
+				}, func() {})
 			})
 			return
 		}
@@ -376,13 +384,18 @@ func (st *dataToolState) runTransfer() {
 		TargetConnID: tgt, TargetDB: tgtDB, Tables: tables,
 		CreateTable: st.createTable.Peek(), TransferMode: mode, BatchSize: 500,
 	}
-	st.busy.Set(true)
-	st.status.Set(bridge.Tr("tools.running"))
+	ctx := st.begin()
 	transfer := st.app.deps.Transfer
 	go func() {
-		res, err := transfer.StartTransfer(context.Background(), req)
+		res, err := transfer.StartTransfer(ctx, req)
+		canceled := ctx.Err() != nil
 		st.app.post(func() {
 			st.busy.Set(false)
+			st.cancel = nil
+			if canceled {
+				st.status.Set(bridge.Tr("tools.canceled"))
+				return
+			}
 			if err != nil {
 				st.status.Set(tr("tools.transferFailed", "error", err.Error()))
 				st.app.toast(st.status.Peek())
@@ -420,8 +433,7 @@ func (st *dataToolState) compare(mode int) {
 		return
 	}
 	tables := st.tableNames("")
-	st.busy.Set(true)
-	st.status.Set(bridge.Tr("tools.running"))
+	ctx := st.begin()
 	sync := st.app.deps.Sync
 	if mode == toolStructureSync {
 		req := services.SchemaCompareRequest{
@@ -429,9 +441,15 @@ func (st *dataToolState) compare(mode int) {
 			TargetConnID: tgt, TargetDB: tgtDB, Tables: tables,
 		}
 		go func() {
-			res, err := sync.CompareSchemas(context.Background(), req)
+			res, err := sync.CompareSchemas(ctx, req)
+			canceled := ctx.Err() != nil
 			st.app.post(func() {
 				st.busy.Set(false)
+				st.cancel = nil
+				if canceled {
+					st.status.Set(bridge.Tr("tools.canceled"))
+					return
+				}
 				if err != nil {
 					st.status.Set(tr("tools.compareFailed", "error", err.Error()))
 					st.app.toast(st.status.Peek())
@@ -449,9 +467,15 @@ func (st *dataToolState) compare(mode int) {
 		TargetConnID: tgt, TargetDB: tgtDB, Tables: tables, BatchSize: 500,
 	}
 	go func() {
-		res, err := sync.CompareData(context.Background(), req)
+		res, err := sync.CompareData(ctx, req)
+		canceled := ctx.Err() != nil
 		st.app.post(func() {
 			st.busy.Set(false)
+			st.cancel = nil
+			if canceled {
+				st.status.Set(bridge.Tr("tools.canceled"))
+				return
+			}
 			if err != nil {
 				st.status.Set(tr("tools.compareFailed", "error", err.Error()))
 				st.app.toast(st.status.Peek())
@@ -500,13 +524,18 @@ func (st *dataToolState) apply(mode int) {
 			return
 		}
 		req := services.SchemaSyncExecRequest{TargetConnID: tgt, TargetDB: tgtDB, Statements: statements}
-		st.busy.Set(true)
-		st.status.Set(bridge.Tr("tools.running"))
+		ctx := st.begin()
 		sync := st.app.deps.Sync
 		go func() {
-			res, err := sync.ExecuteSchemaSync(context.Background(), req)
+			res, err := sync.ExecuteSchemaSync(ctx, req)
+			canceled := ctx.Err() != nil
 			st.app.post(func() {
 				st.busy.Set(false)
+				st.cancel = nil
+				if canceled {
+					st.status.Set(bridge.Tr("tools.canceled"))
+					return
+				}
 				if err != nil {
 					st.status.Set(tr("tools.schemaFailed", "error", err.Error()))
 					st.app.toast(st.status.Peek())
@@ -540,13 +569,18 @@ func (st *dataToolState) apply(mode int) {
 		TargetConnID: tgt, TargetDB: tgtDB, Tables: tables,
 		AllowDelete: st.allowDelete.Peek(), BatchSize: 500,
 	}
-	st.busy.Set(true)
-	st.status.Set(bridge.Tr("tools.running"))
+	ctx := st.begin()
 	sync := st.app.deps.Sync
 	go func() {
-		res, err := sync.ExecuteDataSync(context.Background(), req)
+		res, err := sync.ExecuteDataSync(ctx, req)
+		canceled := ctx.Err() != nil
 		st.app.post(func() {
 			st.busy.Set(false)
+			st.cancel = nil
+			if canceled {
+				st.status.Set(bridge.Tr("tools.canceled"))
+				return
+			}
 			if err != nil {
 				st.status.Set(tr("tools.dataFailed", "error", err.Error()))
 				st.app.toast(st.status.Peek())
@@ -579,4 +613,73 @@ func (a *App) openDataTool(mode int) {
 		req.table = tab.table.table
 	}
 	a.dataTool.Set(req)
+}
+
+// subscribe follows the services' progress events while an operation runs.
+func (st *dataToolState) subscribe() {
+	on := func(name string, fn func(map[string]any)) {
+		st.unsubs = append(st.unsubs, bridge.Subscribe(name, func(data any) {
+			if m, ok := data.(map[string]any); ok && st.busy.Peek() {
+				fn(m)
+			}
+		}))
+	}
+	on("transfer:progress", func(m map[string]any) {
+		st.status.Set(tr("tools.transferProgress", "n", fmt.Sprint(int64Of(m["rows"]))))
+	})
+	on("sync:schema-progress", func(m map[string]any) {
+		if strOf(m["phase"]) == "object-start" {
+			st.status.Set(tr("tools.compareObject", "name", strOf(m["name"])))
+		}
+	})
+	on("sync:progress", func(m map[string]any) {
+		st.status.Set(tr("tools.syncProgress", "i", fmt.Sprint(int64Of(m["index"])+1),
+			"total", fmt.Sprint(int64Of(m["total"]))))
+	})
+	on("sync:data-progress", func(m map[string]any) {
+		switch strOf(m["phase"]) {
+		case "table-start", "progress":
+			st.status.Set(tr("tools.dataProgress", "table", strOf(m["table"])))
+		}
+	})
+}
+
+// unsubscribe stops following progress events.
+func (st *dataToolState) unsubscribe() {
+	for _, off := range st.unsubs {
+		off()
+	}
+	st.unsubs = nil
+}
+
+// stop cancels the running operation; its goroutine clears busy when it
+// returns.
+func (st *dataToolState) stop() {
+	if st.cancel != nil {
+		st.cancel()
+		st.cancel = nil
+	}
+	st.status.Set(bridge.Tr("tools.canceled"))
+}
+
+// begin starts an operation's context and marks the dialog busy.
+func (st *dataToolState) begin() context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	st.cancel = cancel
+	st.busy.Set(true)
+	st.status.Set(bridge.Tr("tools.running"))
+	return ctx
+}
+
+// end finishes an operation, keeping a cancellation's message.
+func (st *dataToolState) end(ctx context.Context, err error, setStatus func()) {
+	canceled := ctx.Err() != nil
+	st.busy.Set(false)
+	st.cancel = nil
+	if canceled {
+		st.status.Set(bridge.Tr("tools.canceled"))
+		return
+	}
+	_ = err
+	setStatus()
 }

@@ -170,3 +170,19 @@ func TestDataToolRejectsSameSourceAndTarget(t *testing.T) {
 		t.Fatal("another connection is a different endpoint")
 	}
 }
+
+func TestDataToolCancel(t *testing.T) {
+	a, _ := dataToolApp(t)
+	st := newDataToolState(a, &dataToolRequest{mode: toolTransfer, sourceConnID: "1", sourceDB: "db", table: "t"})
+	ctx := st.begin()
+	if !st.busy.Peek() || ctx.Err() != nil {
+		t.Fatal("begin did not start the operation")
+	}
+	st.stop()
+	if ctx.Err() == nil {
+		t.Fatal("stop did not cancel the context")
+	}
+	if got := st.status.Peek(); got != bridge.Tr("tools.canceled") {
+		t.Fatalf("status = %q", got)
+	}
+}
