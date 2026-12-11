@@ -859,3 +859,59 @@ func TestTabStripScrollsWithManyTabs(t *testing.T) {
 		t.Fatalf("signals read once: %v", got)
 	}
 }
+
+func TestResultInlineEditSavesByPrimaryKey(t *testing.T) {
+	a := liveApp(t)
+	meta := a.deps.Metadata.(*fakeMetadata)
+	meta.summary = services.TableSummary{Columns: []dbdriver.ColumnMeta{
+		{Name: "id", IsPrimaryKey: true},
+		{Name: "name"},
+	}}
+	edit := a.deps.Edit.(*fakeEdit)
+	tab := a.newQueryTab("1", "SELECT id, name FROM t", "Query 1", "db", "", "", "")
+	tt := ui.NewTester(a.view, 1200, 760)
+	a.applyRunResult(tab, services.QueryRunResult{
+		Columns:     []dbdriver.ColumnMeta{{Name: "id", NativeType: "INT"}, {Name: "name", NativeType: "VARCHAR"}},
+		Rows:        [][]any{{int64(1), "Ada"}},
+		RowsTotal:   1,
+		Done:        true,
+		IsResultSet: true,
+		EditTable:   &services.TableRef{DB: "db", Table: "t"},
+	})
+	tab.status.Set(int(queryDone))
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(tab.editPK) == 1 {
+			break
+		}
+	}
+	if !tab.canEditResult() {
+		t.Fatalf("editing not enabled: pk=%+v", tab.editPK)
+	}
+	cell := tab.resultCellFor(0, 1, "Ada", tab.columns.Peek()[1])
+	a.beginResultEdit(tab, cell)
+	tab.editDraft.Set("Ada Lovelace")
+	a.commitResultEdit(tab, cell)
+	if got := tab.pendingResultCount(); got != 1 {
+		t.Fatalf("pending = %d", got)
+	}
+	a.saveResultChanges(tab)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(edit.changes) > 0 && !tab.resultApplying.Peek() {
+			break
+		}
+	}
+	if len(edit.changes) != 1 {
+		t.Fatalf("changes = %+v", edit.changes)
+	}
+	ch := edit.changes[0]
+	if ch.Op != "update" || ch.Table != "t" || ch.PK["id"] != int64(1) || ch.Values["name"] != "Ada Lovelace" {
+		t.Fatalf("change = %+v", ch)
+	}
+	if got := tab.rows.Peek()[0].cells[1]; got != "Ada Lovelace" {
+		t.Fatalf("row not updated: %v", got)
+	}
+}

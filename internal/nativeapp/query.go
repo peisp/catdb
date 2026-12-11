@@ -106,9 +106,16 @@ type workspaceTab struct {
 	resultTable *ui.TableElement[queryRow, int]
 	dirtyRev    *ui.Signal[int]
 
-	handle      string
-	cancel      context.CancelFunc
-	fetchCancel context.CancelFunc
+	editTable      *services.TableRef
+	editPK         []string
+	editCells      map[string]*resultCell
+	editKey        *ui.Signal[string]
+	editDraft      *ui.Signal[string]
+	pendingRev     *ui.Signal[int]
+	resultApplying *ui.Signal[bool]
+	handle         string
+	cancel         context.CancelFunc
+	fetchCancel    context.CancelFunc
 
 	completionTables  []string
 	completionCols    map[string][]string
@@ -144,46 +151,50 @@ func (a *App) newQueryTab(connID, sql, title, db, schema, savedID, savedName str
 		title = tr("workspace.queryN", "n", strconv.Itoa(len(a.tabsForConn(connID))+1))
 	}
 	tab := &workspaceTab{
-		kind:       tabQuery,
-		id:         "tab-" + strconv.Itoa(a.tabSeq),
-		connID:     connID,
-		title:      ui.NewSignal(title),
-		db:         db,
-		schema:     schema,
-		buffer:     buf,
-		state:      st,
-		savedID:    savedID,
-		savedName:  savedName,
-		status:     ui.NewSignal(int(queryIdle)),
-		message:    ui.NewSignal(""),
-		elapsed:    ui.NewSignal(int64(0)),
-		lastSQL:    ui.NewSignal(""),
-		stmtCount:  ui.NewSignal(0),
-		insertID:   ui.NewSignal(int64(0)),
-		columns:    ui.NewSignalFunc[[]dbdriver.ColumnMeta](nil, func(a, b []dbdriver.ColumnMeta) bool { return reflect.DeepEqual(a, b) }),
-		rows:       ui.NewSignalFunc[[]queryRow](nil, func(x, y []queryRow) bool { return len(x) == len(y) }),
-		total:      ui.NewSignal(0),
-		page:       ui.NewSignal(1),
-		pageText:   ui.NewSignal("1"),
-		pageSize:   ui.NewSignal(500),
-		sizeName:   ui.NewSignal("500"),
-		exactTotal: ui.NewSignal(int64(-1)),
-		counting:   ui.NewSignal(false),
-		truncated:  ui.NewSignal(false),
-		more:       ui.NewSignal(false),
-		affected:   ui.NewSignal(int64(0)),
-		isResult:   ui.NewSignal(true),
-		fetching:   ui.NewSignal(false),
-		shape:      ui.NewSignal(0),
-		picked:     ui.NewSet[int](),
-		cells:      ui.NewSignal(ui.ColumnRange{}),
-		sort:       ui.NewSignal(ui.SortOrder{}),
-		aligns:     ui.NewSignalFunc[map[string]s.Alignment](nil, equalAligns),
-		layout:     ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
-		colPick:    ui.NewSignal(""),
-		dirtyRev:   ui.NewSignal(0),
-		txOn:       ui.NewSignal(false),
-		txBusy:     ui.NewSignal(false),
+		kind:           tabQuery,
+		id:             "tab-" + strconv.Itoa(a.tabSeq),
+		connID:         connID,
+		title:          ui.NewSignal(title),
+		db:             db,
+		schema:         schema,
+		buffer:         buf,
+		state:          st,
+		savedID:        savedID,
+		savedName:      savedName,
+		status:         ui.NewSignal(int(queryIdle)),
+		message:        ui.NewSignal(""),
+		elapsed:        ui.NewSignal(int64(0)),
+		lastSQL:        ui.NewSignal(""),
+		stmtCount:      ui.NewSignal(0),
+		insertID:       ui.NewSignal(int64(0)),
+		columns:        ui.NewSignalFunc[[]dbdriver.ColumnMeta](nil, func(a, b []dbdriver.ColumnMeta) bool { return reflect.DeepEqual(a, b) }),
+		rows:           ui.NewSignalFunc[[]queryRow](nil, func(x, y []queryRow) bool { return len(x) == len(y) }),
+		total:          ui.NewSignal(0),
+		page:           ui.NewSignal(1),
+		pageText:       ui.NewSignal("1"),
+		pageSize:       ui.NewSignal(500),
+		sizeName:       ui.NewSignal("500"),
+		exactTotal:     ui.NewSignal(int64(-1)),
+		counting:       ui.NewSignal(false),
+		truncated:      ui.NewSignal(false),
+		more:           ui.NewSignal(false),
+		affected:       ui.NewSignal(int64(0)),
+		isResult:       ui.NewSignal(true),
+		fetching:       ui.NewSignal(false),
+		shape:          ui.NewSignal(0),
+		picked:         ui.NewSet[int](),
+		cells:          ui.NewSignal(ui.ColumnRange{}),
+		sort:           ui.NewSignal(ui.SortOrder{}),
+		aligns:         ui.NewSignalFunc[map[string]s.Alignment](nil, equalAligns),
+		layout:         ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
+		colPick:        ui.NewSignal(""),
+		dirtyRev:       ui.NewSignal(0),
+		editKey:        ui.NewSignal(""),
+		editDraft:      ui.NewSignal(""),
+		pendingRev:     ui.NewSignal(0),
+		resultApplying: ui.NewSignal(false),
+		txOn:           ui.NewSignal(false),
+		txBusy:         ui.NewSignal(false),
 	}
 	tab.nsPick = ui.NewSignal(tab.db)
 	if tab.db == "" {
@@ -367,6 +378,11 @@ func (a *App) runQuery(t *workspaceTab, selectionOnly bool) {
 	t.elapsed.Set(0)
 	t.affected.Set(0)
 	t.isResult.Set(true)
+	t.editTable = nil
+	t.editPK = nil
+	t.editCells = nil
+	t.editKey.Set("")
+	t.pendingRev.Update(func(v int) int { return v + 1 })
 	t.columns.Set(nil)
 	t.rows.Set(nil)
 	t.total.Set(0)
@@ -440,6 +456,11 @@ func (a *App) explainQuery(t *workspaceTab) {
 	t.elapsed.Set(0)
 	t.affected.Set(0)
 	t.isResult.Set(true)
+	t.editTable = nil
+	t.editPK = nil
+	t.editCells = nil
+	t.editKey.Set("")
+	t.pendingRev.Update(func(v int) int { return v + 1 })
 	t.columns.Set(nil)
 	t.rows.Set(nil)
 	t.total.Set(0)
@@ -589,6 +610,11 @@ func (a *App) applyRunResult(t *workspaceTab, res services.QueryRunResult) {
 		t.isResult.Set(false)
 		t.affected.Set(affected)
 		t.insertID.Set(insertID)
+		t.editTable = nil
+		t.editPK = nil
+		t.editCells = nil
+		t.editKey.Set("")
+		t.pendingRev.Update(func(v int) int { return v + 1 })
 		t.columns.Set(nil)
 		t.rows.Set(nil)
 		t.total.Set(0)
@@ -600,6 +626,10 @@ func (a *App) applyRunResult(t *workspaceTab, res services.QueryRunResult) {
 	}
 	t.isResult.Set(true)
 	t.insertID.Set(0)
+	t.editTable = res.EditTable
+	t.editPK = nil
+	t.editCells = nil
+	t.editKey.Set("")
 	t.columns.Set(res.Columns)
 	t.rows.Set(rowsFrom(0, res.Rows))
 	t.total.Set(res.RowsTotal)
@@ -607,6 +637,9 @@ func (a *App) applyRunResult(t *workspaceTab, res services.QueryRunResult) {
 	t.handle = res.Handle
 	t.more.Set(!res.Done && res.Handle != "")
 	t.shape.Update(func(v int) int { return v + 1 })
+	if res.EditTable != nil {
+		a.loadResultEditKey(t)
+	}
 }
 
 func (a *App) fetchMore(t *workspaceTab) {

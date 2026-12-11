@@ -322,6 +322,23 @@ func (a *App) resultPane(t *workspaceTab) {
 				})
 			}, func() {})
 		})
+		ui.Show(func() bool { return status() == queryDone && t.pendingResultCount() > 0 }, func() {
+			ui.Row().Style(resultFooter, s.NoShrink(true), s.Background(colorAccentSoft)).Children(func() {
+				ui.Text(func() string {
+					return tr("common.cellsChanged", "n", fmt.Sprint(t.pendingResultCount()))
+				}).Style(viewStatus)
+				ui.Box().Style(s.Grow(1))
+				ui.Show(func() bool { return t.resultApplying.Get() }, func() {
+					ui.Spinner().Style(s.Width(12), s.Height(12))
+				}, func() {})
+				ui.Button(bridge.Tr("common.discard")).Style(s.Height(22), fs(11)).
+					Disabled(func() bool { return t.resultApplying.Get() }).
+					OnClick(func() { a.revertResultCells(t) })
+				ui.PrimaryButton(bridge.Tr("common.save")).Style(s.Height(22), fs(11)).
+					Disabled(func() bool { return t.resultApplying.Get() }).
+					OnClick(func() { a.saveResultChanges(t) })
+			})
+		}, func() {})
 		ui.Show(func() bool {
 			return status() == queryDone && t.isResult.Get()
 		}, func() {
@@ -365,6 +382,40 @@ func (a *App) resultGrid(t *workspaceTab) {
 				return
 			}
 			v := r.cells[idx]
+			if t.canEditResult() && cols[idx].LogicalType != dbdriver.TypeBytes {
+				cell := t.resultCellFor(r.index, idx, v, cols[idx])
+				key := resultCellKey(r.index, idx)
+				ui.Show(func() bool { return t.editKey.Get() == key }, func() {
+					input := ui.TextInput(t.editDraft)
+					input.OnSubmit(func() { a.commitResultEdit(t, cell) })
+					input.OnKey(func(e ui.KeyEvent) bool {
+						if e.Key == ui.KeyEscape {
+							t.editKey.Set("")
+							return true
+						}
+						return false
+					})
+					input.OnFocusLeave(func() {
+						if t.editKey.Peek() == key {
+							a.commitResultEdit(t, cell)
+						}
+					})
+					input.Style(gridEditInput, s.TextAlign(align))
+					input.Focus()
+					input.SetTextSelection(0, len([]rune(t.editDraft.Peek())))
+				}, func() {
+					ui.Text(func() string { return cell.text.Get() }).Style(gridCell, s.Grow(1), s.TextAlign(align),
+						s.Background(func() s.Color {
+							if cell.dirty() {
+								return colorAccentSoft
+							}
+							return s.Transparent
+						}),
+						s.Italic(func() bool { return cell.null.Get() || cell.orig == nil }),
+					)
+				})
+				return
+			}
 			if v == nil {
 				ui.Text("NULL").Style(gridNull)
 				return
@@ -406,11 +457,29 @@ func (a *App) resultGrid(t *workspaceTab) {
 			m.Item(bridge.Tr("table.viewValue")).OnClick(func() {
 				a.openCellView(cols[col-1].Name, r.index+1, r.cells[col-1])
 			})
+			if t.canEditResult() && cols[col-1].LogicalType != dbdriver.TypeBytes {
+				cell := t.resultCellFor(r.index, col-1, r.cells[col-1], cols[col-1])
+				if cell.orig != nil && !cell.null.Peek() && !cell.dirty() {
+					m.Item(bridge.Tr("table.setNull")).OnClick(func() { a.setResultCellNull(t, cell) })
+				}
+				if cell.dirty() {
+					m.Item(bridge.Tr("table.revertCell")).OnClick(func() {
+						cell.null.Set(false)
+						cell.text.Set(cell.origText)
+						t.pendingRev.Update(func(v int) int { return v + 1 })
+					})
+				}
+			}
 		}).
 		Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
 	table.OnActivate(func(r queryRow) {
 		ci := gridColumnIndex(t.cells.Peek().Cursor)
 		if ci < 0 || ci >= len(cols) || ci >= len(r.cells) {
+			return
+		}
+		if t.canEditResult() && cols[ci].LogicalType != dbdriver.TypeBytes {
+			cell := t.resultCellFor(r.index, ci, r.cells[ci], cols[ci])
+			a.beginResultEdit(t, cell)
 			return
 		}
 		a.openCellView(cols[ci].Name, r.index+1, r.cells[ci])
