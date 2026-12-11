@@ -2,6 +2,7 @@ package nativeapp
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -56,7 +57,7 @@ func (a *App) groupMenu(r sidebarRow) func(*ui.Menu) {
 		m.Item(bridge.Tr("ctx.sidebar.renameGroup")).OnClick(func() {
 			a.groupEdit.Set(&groupEdit{ID: group.ID, Name: group.Name})
 		})
-		m.Item(bridge.Tr("ctx.sidebar.deleteGroup")).Disabled(r.count > 0).OnClick(func() {
+		m.Item(bridge.Tr("ctx.sidebar.deleteGroup")).OnClick(func() {
 			g := group
 			a.groupDelete.Set(&g)
 		})
@@ -157,8 +158,21 @@ func (a *App) dialogs() {
 			close()
 			a.refresh()
 		}
+		count := 0
+		for _, c := range a.m.conns.Peek() {
+			if c.GroupID == g.ID {
+				count++
+			}
+		}
 		ui.Column().Style(gap(12)).Children(func() {
 			ui.Text(bridge.Tr("group.deleteTitle")).Style(fs(15), s.FontWeight(s.Semibold))
+			if count > 0 {
+				ui.Text(tr("group.deleteNotEmpty", "n", strconv.Itoa(count))).Style(welcomeHint)
+				ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+					ui.PrimaryButton(bridge.Tr("common.close")).OnClick(close)
+				})
+				return
+			}
 			ui.Text(tr("group.deleteConfirm", "name", g.Name)).Style(welcomeHint)
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(bridge.Tr("common.cancel")).OnClick(close)

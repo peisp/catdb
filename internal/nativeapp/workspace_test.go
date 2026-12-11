@@ -682,3 +682,49 @@ func TestResultGridKeepsColumnsWithoutRows(t *testing.T) {
 		t.Fatalf("row count missing: %q", tt.Texts())
 	}
 }
+
+func TestQueryNamespaceSchemas(t *testing.T) {
+	a := liveApp(t)
+	meta := a.deps.Metadata.(*fakeMetadata)
+	meta.dbs = []string{"db1", "db2"}
+	meta.schemas = map[string][]string{"db1": {"public", "sales"}}
+	driver := a.drivers["mysql"]
+	driver.Capabilities.Schemas = true
+	a.drivers["mysql"] = driver
+
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.newQueryTab("1", "SELECT 1", "", "", "", "", "")
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(tab.nsOptions.Peek()) == 2 {
+			break
+		}
+	}
+	if got := a.namespaceOptions(tab); len(got) != 3 || got[1] != "db1" {
+		t.Fatalf("database options = %+v", got)
+	}
+
+	tab.nsPick.Set("db1")
+	a.pickNamespace(tab)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(tab.nsSchemas.Peek()) == 2 {
+			break
+		}
+	}
+	if got := a.schemaOptions(tab); len(got) != 3 || got[2] != "sales" {
+		t.Fatalf("schema options = %+v", got)
+	}
+	tab.nsSchemaPick.Set("sales")
+	a.pickNamespaceSchema(tab)
+	if tab.schema != "sales" || tab.db != "db1" {
+		t.Fatalf("namespace = %q/%q", tab.db, tab.schema)
+	}
+	tab.nsSchemaPick.Set(bridge.Tr("workspace.defaultSchema"))
+	a.pickNamespaceSchema(tab)
+	if tab.schema != "" {
+		t.Fatalf("default schema = %q", tab.schema)
+	}
+}

@@ -153,6 +153,15 @@ func (a *App) queryToolbar(t *workspaceTab) {
 			Label(bridge.Tr("workspace.namespace")).
 			Disabled(func() bool { return t.txOn.Get() || running() }).
 			OnChange(func() { a.pickNamespace(t) })
+		ui.Show(func() bool {
+			return caps.Schemas && t.db != "" && len(t.nsSchemas.Get()) > 0
+		}, func() {
+			ui.Select(t.nsSchemaPick, func() []string { return a.schemaOptions(t) }).
+				Style(s.Width(130), s.Height(22), fs(11)).
+				Label(bridge.Tr("workspace.schema")).
+				Disabled(func() bool { return t.txOn.Get() || running() }).
+				OnChange(func() { a.pickNamespaceSchema(t) })
+		}, func() {})
 		a.viewButtonWhen(bridge.Tr("workspace.saveSql"), running, func() {
 			if t.savedID != "" {
 				a.saveQueryAs(t, t.savedName)

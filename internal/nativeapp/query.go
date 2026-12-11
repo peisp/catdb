@@ -52,6 +52,12 @@ type workspaceTab struct {
 	db     string
 	schema string
 	nsPick *ui.Signal[string]
+	// nsOptions is the connection's database list, loaded from metadata so a
+	// tab opened before the tree is ready still offers them; nsSchemas and
+	// nsSchemaPick are the selected database's schemas.
+	nsOptions    *ui.Signal[[]string]
+	nsSchemas    *ui.Signal[[]string]
+	nsSchemaPick *ui.Signal[string]
 
 	buffer *editor.Buffer
 	state  *editor.State
@@ -169,7 +175,12 @@ func (a *App) newQueryTab(connID, sql, title, db, schema, savedID, savedName str
 	if tab.db == "" {
 		tab.nsPick.Set(bridge.Tr("workspace.defaultDb"))
 	}
+	tab.nsOptions = ui.NewSignalFunc[[]string](nil, func(a, b []string) bool { return reflect.DeepEqual(a, b) })
+	tab.nsSchemas = ui.NewSignalFunc[[]string](nil, func(a, b []string) bool { return reflect.DeepEqual(a, b) })
+	tab.nsSchemaPick = ui.NewSignal(bridge.Tr("workspace.defaultSchema"))
 	a.installCompletion(tab)
+	a.loadNamespaceOptions(tab)
+	a.loadNamespaceSchemas(tab)
 	tabs := append(append([]*workspaceTab(nil), a.tabs.Peek()...), tab)
 	a.tabs.Set(tabs)
 	a.activateTab(tab.id)
@@ -944,19 +955,68 @@ func (a *App) deleteSavedQuery(n *treeNode) {
 func (a *App) namespaceOptions(t *workspaceTab) []string {
 	out := []string{bridge.Tr("workspace.defaultDb")}
 	seen := map[string]bool{"": true}
+	add := func(db string) {
+		if db == "" || seen[db] {
+			return
+		}
+		seen[db] = true
+		out = append(out, db)
+	}
+	for _, db := range t.nsOptions.Peek() {
+		add(db)
+	}
 	if a.tree != nil && a.tree.connID == t.connID {
 		for _, n := range a.tree.roots.Peek() {
-			if n.kind != treeDatabase || seen[n.db] {
-				continue
+			if n.kind == treeDatabase {
+				add(n.db)
 			}
-			seen[n.db] = true
-			out = append(out, n.db)
 		}
 	}
-	if t.db != "" && !seen[t.db] {
-		out = append(out, t.db)
-	}
+	add(t.db)
 	return out
+}
+
+// loadNamespaceOptions reads the connection's databases once, so the picker
+// does not depend on the object tree having loaded.
+func (a *App) loadNamespaceOptions(t *workspaceTab) {
+	if a.deps.Metadata == nil || t == nil || t.connID == "" {
+		return
+	}
+	meta, connID := a.deps.Metadata, t.connID
+	go func() {
+		dbs, err := meta.ListDatabases(context.Background(), connID)
+		if err != nil {
+			return
+		}
+		a.post(func() { t.nsOptions.Set(dbs) })
+	}()
+}
+
+// loadNamespaceSchemas reads the schemas of the tab's database for drivers
+// with a schema level; other drivers leave the second picker hidden.
+func (a *App) loadNamespaceSchemas(t *workspaceTab) {
+	if a.deps.Metadata == nil || t == nil || t.db == "" ||
+		!a.driverCaps(t.connID).Schemas {
+		if t != nil {
+			t.nsSchemas.Set(nil)
+			t.nsSchemaPick.Set(bridge.Tr("workspace.defaultSchema"))
+		}
+		return
+	}
+	meta, connID, db := a.deps.Metadata, t.connID, t.db
+	go func() {
+		schemas, err := meta.ListSchemas(context.Background(), connID, db)
+		if err != nil {
+			return
+		}
+		a.post(func() { t.nsSchemas.Set(schemas) })
+	}()
+}
+
+// schemaOptions is the schema picker's list, "default" first.
+func (a *App) schemaOptions(t *workspaceTab) []string {
+	out := []string{bridge.Tr("workspace.defaultSchema")}
+	return append(out, t.nsSchemas.Peek()...)
 }
 
 // pickNamespace applies the namespace the user picked; an empty database
@@ -965,9 +1025,25 @@ func (a *App) pickNamespace(t *workspaceTab) {
 	label := t.nsPick.Peek()
 	if label == bridge.Tr("workspace.defaultDb") {
 		t.db, t.schema = "", ""
-		return
+		t.nsSchemaPick.Set(bridge.Tr("workspace.defaultSchema"))
+		t.nsSchemas.Set(nil)
+	} else {
+		t.db, t.schema = label, ""
+		t.nsSchemaPick.Set(bridge.Tr("workspace.defaultSchema"))
+		a.loadNamespaceSchemas(t)
 	}
-	t.db, t.schema = label, ""
+	a.loadCompletionTables(t)
+}
+
+// pickNamespaceSchema applies the chosen schema of the tab's database.
+func (a *App) pickNamespaceSchema(t *workspaceTab) {
+	label := t.nsSchemaPick.Peek()
+	if label == bridge.Tr("workspace.defaultSchema") {
+		t.schema = ""
+	} else {
+		t.schema = label
+	}
+	a.loadCompletionTables(t)
 }
 
 // savedQueryDialogs renames and deletes saved queries opened from the tree.
@@ -1005,4 +1081,13 @@ func (a *App) savedQueryDialogs() {
 			})
 		})
 	})
+}
+
+// newQueryAt opens an empty query tab anchored to a database/schema, for the
+// object tree's New Query actions.
+func (a *App) newQueryAt(connID, db, schema string) {
+	if connID == "" {
+		return
+	}
+	a.newQueryTab(connID, "", "", db, schema, "", "")
 }

@@ -421,6 +421,9 @@ func (a *App) treeMenu(n *treeNode) func(*ui.Menu) {
 		case treeTable:
 			m.Item(bridge.Tr("ctx.tree.openData")).OnClick(func() { a.openTableTab(n) })
 			m.Item(bridge.Tr("ctx.tree.previewQuery")).OnClick(func() { a.openPreviewQuery(n) })
+			m.Item(bridge.Tr("structure.edit")).OnClick(func() {
+				a.openTableStructure(a.tree.connID, n.db, n.schema, n.table)
+			})
 			m.Separator()
 			m.Item(bridge.Tr("ctx.tree.renameTable")).OnClick(func() {
 				if t := a.tableTabState(a.tree.connID, n.db, n.schema, n.table); t != nil {
@@ -465,7 +468,20 @@ func (a *App) treeMenu(n *treeNode) func(*ui.Menu) {
 			}
 			if n.kind == treeDatabase || n.kind == treeSchema {
 				m.Item(bridge.Tr("ctx.tree.newTable")).OnClick(func() { a.openCreateTableTab(n) })
+				m.Item(bridge.Tr("ctx.tree.newQuery")).OnClick(func() { a.newQueryAt(a.tree.connID, n.db, n.schema) })
 				m.Item(bridge.Tr("ctx.tree.tablesOverview")).OnClick(func() { a.openTablesTab(n) })
+				m.Separator()
+			}
+			if n.kind == treeTables {
+				m.Item(bridge.Tr("ctx.tree.newTable")).OnClick(func() {
+					a.newCreateTableTab(a.tree.connID, n.db, n.schema)
+				})
+				m.Separator()
+			}
+			if n.kind == treeQueries {
+				m.Item(bridge.Tr("ctx.tree.newQuery")).OnClick(func() {
+					a.newQueryAt(a.tree.connID, n.db, n.schema)
+				})
 				m.Separator()
 			}
 			m.Item(bridge.Tr("ctx.tree.refresh")).OnClick(func() { a.reloadNode(n) })
