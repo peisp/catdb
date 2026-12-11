@@ -10,6 +10,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 
 	"catdb/bridge"
@@ -60,16 +61,25 @@ type agentEdit struct {
 }
 
 type agentCard struct {
-	id         string
-	kind       string // approval | plan
-	sql        string
-	class      string
-	verb       string
-	warning    string
-	explain    string
-	goal       string
-	statements []string
-	impact     string
+	id          string
+	kind        string // approval | plan
+	sql         string
+	class       string
+	verb        string
+	warning     string
+	explain     string
+	goal        string
+	statements  []string
+	impact      string
+	autoOffered bool
+	status      string // "" pending, approved, rejected
+	reason      string
+}
+
+// agentTxStmt is one statement awaiting commit, with the rows it touched.
+type agentTxStmt struct {
+	SQL  string `json:"sql"`
+	Rows int64  `json:"rows"`
 }
 
 type agentResult struct {
@@ -122,7 +132,10 @@ type agentPanel struct {
 	mode        *ui.Signal[int]
 	messages    *ui.Signal[[]agentMsgView]
 	cards       *ui.Signal[[]agentCard]
-	txStmts     *ui.Signal[[]string]
+	cardReasons map[string]*ui.Signal[string]
+	txStmts     *ui.Signal[[]agentTxStmt]
+	txOpen      *ui.Signal[bool]
+	txBusy      *ui.Signal[bool]
 	results     *ui.Signal[[]agentResult]
 	live        *ui.Signal[string]
 	thinking    *ui.Signal[string]
@@ -140,6 +153,7 @@ type agentPanel struct {
 	traceOpen   *ui.Signal[bool]
 	traceBody   *ui.Signal[string]
 	traceBusy   *ui.Signal[bool]
+	errBar      *ui.Signal[string]
 
 	setupOpen     *ui.Signal[bool]
 	ready         *ui.Signal[bool]
@@ -155,12 +169,14 @@ type agentPanel struct {
 	provModel *ui.Signal[string]
 	provKey   *ui.Signal[string]
 
-	rename    *ui.Signal[*storage.AgentSession]
-	remove    *ui.Signal[*storage.AgentSession]
-	clearAll  *ui.Signal[bool]
-	modelEdit *ui.Signal[*storage.AgentSession]
-	modelName *ui.Signal[string]
-	bottom    ui.Element
+	historyOpen  *ui.Signal[bool]
+	historyQuery *ui.Signal[string]
+	rename       *ui.Signal[*storage.AgentSession]
+	remove       *ui.Signal[*storage.AgentSession]
+	clearAll     *ui.Signal[bool]
+	modelEdit    *ui.Signal[*storage.AgentSession]
+	modelName    *ui.Signal[string]
+	bottom       ui.Element
 
 	unsub []func()
 }
@@ -212,25 +228,27 @@ func newAgentPanel(a *App, connID, connName string) *agentPanel {
 		app: a, connID: connID, connName: connName,
 		traceOn: a.deps.Traces != nil && a.deps.Traces.TraceEnabled(context.Background()),
 		sessions: ui.NewSignalFunc[[]storage.AgentSession](nil, func(a, b []storage.AgentSession) bool {
-			return len(a) == len(b)
+			return reflect.DeepEqual(a, b)
 		}),
 		names: ui.NewSignalFunc[[]string](nil, func(a, b []string) bool {
-			return len(a) == len(b)
+			return reflect.DeepEqual(a, b)
 		}),
 		sessionName: ui.NewSignal(""),
 		currentID:   ui.NewSignal(""),
 		mode:        ui.NewSignal(0),
 		messages: ui.NewSignalFunc[[]agentMsgView](nil, func(a, b []agentMsgView) bool {
-			return len(a) == len(b)
-		}),
-		cards: ui.NewSignalFunc[[]agentCard](nil, func(a, b []agentCard) bool {
-			return len(a) == len(b)
-		}),
-		txStmts: ui.NewSignalFunc[[]string](nil, func(a, b []string) bool {
 			return reflect.DeepEqual(a, b)
 		}),
+		cards: ui.NewSignalFunc[[]agentCard](nil, func(a, b []agentCard) bool {
+			return reflect.DeepEqual(a, b)
+		}),
+		txStmts: ui.NewSignalFunc[[]agentTxStmt](nil, func(a, b []agentTxStmt) bool {
+			return reflect.DeepEqual(a, b)
+		}),
+		txOpen: ui.NewSignal(false),
+		txBusy: ui.NewSignal(false),
 		results: ui.NewSignalFunc[[]agentResult](nil, func(a, b []agentResult) bool {
-			return len(a) == len(b)
+			return reflect.DeepEqual(a, b)
 		}),
 		live:     ui.NewSignal(""),
 		thinking: ui.NewSignal(""),
@@ -245,26 +263,38 @@ func newAgentPanel(a *App, connID, connName string) *agentPanel {
 		dbNames: ui.NewSignalFunc[[]string](nil, func(a, b []string) bool {
 			return reflect.DeepEqual(a, b)
 		}),
-		scopeLabel: ui.NewSignal(bridge.Tr("agent.scopeDefault")),
-		running:    ui.NewSignal(false),
-		status:     ui.NewSignal(""),
-		tokens:     ui.NewSignal(""),
-		traceOpen:  ui.NewSignal(false),
-		traceBody:  ui.NewSignal(""),
-		traceBusy:  ui.NewSignal(false),
-		setupOpen:  ui.NewSignal(false),
-		ready:      ui.NewSignal(false),
-		provType:   ui.NewSignal(0),
-		provName:   ui.NewSignal(""),
-		provBase:   ui.NewSignal(""),
-		provModel:  ui.NewSignal(""),
-		provKey:    ui.NewSignal(""),
-		rename:     ui.NewSignal[*storage.AgentSession](nil),
-		remove:     ui.NewSignal[*storage.AgentSession](nil),
-		clearAll:   ui.NewSignal(false),
-		modelEdit:  ui.NewSignal[*storage.AgentSession](nil),
-		modelName:  ui.NewSignal(""),
+		scopeLabel:   ui.NewSignal(bridge.Tr("agent.scopeDefault")),
+		running:      ui.NewSignal(false),
+		status:       ui.NewSignal(""),
+		tokens:       ui.NewSignal(""),
+		traceOpen:    ui.NewSignal(false),
+		traceBody:    ui.NewSignal(""),
+		traceBusy:    ui.NewSignal(false),
+		errBar:       ui.NewSignal(""),
+		setupOpen:    ui.NewSignal(false),
+		ready:        ui.NewSignal(false),
+		provType:     ui.NewSignal(0),
+		provName:     ui.NewSignal(""),
+		provBase:     ui.NewSignal(""),
+		provModel:    ui.NewSignal(""),
+		provKey:      ui.NewSignal(""),
+		historyOpen:  ui.NewSignal(false),
+		historyQuery: ui.NewSignal(""),
+		rename:       ui.NewSignal[*storage.AgentSession](nil),
+		remove:       ui.NewSignal[*storage.AgentSession](nil),
+		clearAll:     ui.NewSignal(false),
+		modelEdit:    ui.NewSignal[*storage.AgentSession](nil),
+		modelName:    ui.NewSignal(""),
 	}
+	// The app's markdown options are shared; the SQL block hook resolves the
+	// panel showing now, so a closed panel is not kept alive by it.
+	agentMarkdown.Code = map[string]func(*markdown.CodeBlockView){"sql": func(b *markdown.CodeBlockView) {
+		if p := a.agent; p != nil {
+			p.sqlBlock(b)
+			return
+		}
+		markdown.DefaultCodeBlock(b)
+	}}
 	w.loadProviders()
 	w.loadSessions("")
 	w.loadMessages()
@@ -298,6 +328,7 @@ func (w *agentPanel) view() {
 			})
 		})
 		w.cardsArea()
+		w.errorBar()
 		w.txBar()
 		w.composerBar()
 		w.statusBar()
@@ -415,6 +446,14 @@ func (w *agentPanel) sessionBar() {
 			ui.Button(bridge.Tr("agent.newChat")).Style(s.Height(24), fs(11)).OnClick(w.newSession)
 		}, func() {
 			ui.Select(w.sessionName, w.names).Style(s.Grow(1), s.MinWidth(80)).OnChange(w.selectSession)
+			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
+				Label(bridge.Tr("agent.historyTitle")).Tooltip(bridge.Tr("agent.historyTitle")).
+				OnClick(func() {
+					w.historyQuery.Set("")
+					w.historyOpen.Set(true)
+				}).Children(func() {
+				ui.Icon(icons.history).Style(s.Width(13), s.Height(13))
+			})
 			ui.MenuButton("⋯", func(m *ui.Menu) {
 				sess := w.currentSession()
 				if sess == nil {
@@ -497,7 +536,7 @@ func (w *agentPanel) messageRow(m agentMsgView) {
 		}
 		if m.text != "" {
 			if m.role == "assistant" {
-				markdown.View(m.text, &agentMarkdown)
+				markdown.View(agentMarkdownText(m.text), &agentMarkdown)
 			} else {
 				ui.Text(m.text).Style(agentText).Selectable()
 			}
@@ -539,7 +578,7 @@ func (w *agentPanel) liveRow() {
 			ui.Show(func() bool { return w.live.Get() == "" }, func() {
 				ui.Text(bridge.Tr("agent.thinking")).Style(agentText)
 			}, func() {
-				markdown.Stream(w.live, func() bool { return !w.running.Get() }, &agentMarkdown)
+				markdown.Stream(func() string { return agentMarkdownText(w.live.Get()) }, func() bool { return !w.running.Get() }, &agentMarkdown)
 			})
 		})
 	}, func() {})
@@ -556,7 +595,11 @@ func (w *agentPanel) cardsArea() {
 }
 
 func (w *agentPanel) cardRow(c agentCard) {
-	ui.Column().Style(agentCardStyle).Children(func() {
+	cardStyle := agentCardStyle
+	if c.warning != "" && c.status == "" {
+		cardStyle = s.Of(agentCardStyle, s.BorderColor(colorDanger))
+	}
+	ui.Column().Style(cardStyle).Children(func() {
 		if c.kind == "plan" {
 			ui.Text(bridge.Tr("agent.plan")).Style(agentCardTitle)
 			ui.Text(c.goal).Style(agentText).Selectable()
@@ -566,9 +609,13 @@ func (w *agentPanel) cardRow(c agentCard) {
 			if c.impact != "" {
 				ui.Text(c.impact).Style(fs(11), s.TextColor(colorTextSecondary))
 			}
+			if c.status != "" {
+				w.cardStatusLine(c)
+				return
+			}
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(bridge.Tr("agent.reject")).OnClick(func() { w.decide(c, false, "") })
-				ui.PrimaryButton(bridge.Tr("agent.approvePlan")).OnClick(func() { w.decide(c, true, "once") })
+				ui.Button(bridge.Tr("agent.reject")).OnClick(func() { w.decide(c, false, "", "") })
+				ui.PrimaryButton(bridge.Tr("agent.approvePlan")).OnClick(func() { w.decide(c, true, "once", "") })
 			})
 			return
 		}
@@ -576,28 +623,98 @@ func (w *agentPanel) cardRow(c agentCard) {
 		ui.Text(c.sql).Style(agentMono, s.TextColor(colorTextPrimary)).Selectable()
 		ui.Text(c.class+" · "+c.verb).Style(fs(11), s.TextColor(colorTextSecondary))
 		if c.warning != "" {
-			ui.Text(c.warning).Style(fs(11), s.TextColor(colorDanger), s.LineHeight(1.35))
+			text := c.warning
+			if c.warning == "no-where-clause" {
+				text = bridge.Tr("agent.warnNoWhere")
+			}
+			ui.Text(text).Style(fs(11), s.TextColor(colorDanger), s.LineHeight(1.35))
 		}
 		if c.explain != "" {
 			ui.Text(c.explain).Style(agentMono).Selectable()
 		}
+		if c.status != "" {
+			w.cardStatusLine(c)
+			return
+		}
+		reason := w.reasonFor(c.id)
+		ui.TextInput(reason).Placeholder(bridge.Tr("agent.reasonPlaceholder")).
+			Label(bridge.Tr("agent.reasonPlaceholder")).
+			Style(s.Width(s.Fill), s.Height(24), fs(11))
 		ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button(bridge.Tr("agent.reject")).OnClick(func() { w.decide(c, false, "") })
-			if c.verb != "" {
-				ui.Button(tr("agent.approveVerb", "verb", c.verb)).OnClick(func() { w.decide(c, true, "task-verb") })
+			ui.Button(bridge.Tr("agent.reject")).OnClick(func() {
+				w.decide(c, false, "", strings.TrimSpace(reason.Peek()))
+			})
+			if c.verb != "" && c.autoOffered {
+				ui.Button(tr("agent.approveVerb", "verb", c.verb)).OnClick(func() { w.decide(c, true, "task-verb", "") })
 			}
-			ui.PrimaryButton(bridge.Tr("agent.approveOnce")).OnClick(func() { w.decide(c, true, "once") })
+			ui.PrimaryButton(bridge.Tr("agent.approveOnce")).OnClick(func() { w.decide(c, true, "once", "") })
 		})
 	})
 }
 
+// cardStatusLine is the frozen result of a decision, kept in the timeline.
+func (w *agentPanel) cardStatusLine(c agentCard) {
+	text := bridge.Tr("agent.approved")
+	if c.status == "rejected" {
+		text = bridge.Tr("agent.rejected")
+		if c.reason != "" {
+			text = tr("agent.rejectedReason", "reason", c.reason)
+		}
+	}
+	ui.Text(text).Style(fs(11), s.TextColor(func() s.Color {
+		if c.status == "rejected" {
+			return colorDanger
+		}
+		return colorTextSecondary
+	}))
+}
+
 func (w *agentPanel) txBar() {
 	ui.Show(func() bool { return len(w.txStmts.Get()) > 0 }, func() {
-		ui.Row().Style(pad(8, 16), gap(8), s.Align(s.Center), s.Background(colorAccentSoft)).Children(func() {
-			ui.Text(func() string { return tr("agent.txPending", "n", fmt.Sprint(len(w.txStmts.Get()))) }).Style(agentText)
-			ui.Box().Style(s.Grow(1))
-			ui.Button(bridge.Tr("agent.rollback")).OnClick(func() { w.tx(false) })
-			ui.PrimaryButton(bridge.Tr("agent.commit")).OnClick(func() { w.tx(true) })
+		ui.Column().Style(s.Background(colorAccentSoft), s.BorderWidth(1, 0, 1, 0),
+			s.BorderColor(colorSeparator)).Children(func() {
+			var rows int64
+			for _, st := range w.txStmts.Peek() {
+				rows += st.Rows
+			}
+			ui.Row().Style(pad(8, 16), gap(8), s.Align(s.Center)).Children(func() {
+				ui.Box().Style(iconButton, s.Width(18), s.Height(18), s.Radius(4)).Role(ui.RoleButton).Focusable().
+					Label(bridge.Tr("agent.txDetails")).OnClick(func() { w.txOpen.Set(!w.txOpen.Peek()) }).
+					Children(func() {
+						ui.Icon(icons.chevronDown).Style(s.Width(10), s.Height(10), s.Dynamic(func() s.Attr {
+							if w.txOpen.Get() {
+								return s.Rotate(0)
+							}
+							return s.Rotate(-90)
+						}))
+					})
+				ui.Text(func() string {
+					return tr("agent.txPending", "n", fmt.Sprint(len(w.txStmts.Get())),
+						"rows", fmt.Sprint(rows))
+				}).Style(agentText)
+				ui.Box().Style(s.Grow(1))
+				ui.Show(func() bool { return w.txBusy.Get() }, func() {
+					ui.Spinner().Style(s.Width(12), s.Height(12))
+				}, func() {})
+				ui.Button(bridge.Tr("agent.rollback")).Disabled(func() bool { return w.txBusy.Get() }).
+					OnClick(func() { w.tx(false) })
+				ui.PrimaryButton(bridge.Tr("agent.commit")).Disabled(func() bool { return w.txBusy.Get() }).
+					OnClick(func() { w.tx(true) })
+			})
+			ui.Text(bridge.Tr("agent.txBlockHint")).Style(fs(10), s.TextColor(colorTextSecondary), pad(0, 16, 6, 16))
+			ui.Show(func() bool { return w.txOpen.Get() }, func() {
+				ui.ScrollView().Style(s.MaxHeight(150), pad(0, 16, 8, 16)).Children(func() {
+					ui.Column().Style(gap(4)).Children(func() {
+						ui.For(w.txStmts, func(st agentTxStmt) string { return st.SQL },
+							func(st agentTxStmt) {
+								ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+									ui.Text(st.SQL).Style(agentMono, s.Grow(1), s.MaxLines(2))
+									ui.Text(tr("agent.txRows", "n", fmt.Sprint(st.Rows))).Style(fs(10), s.TextColor(colorTextTertiary))
+								})
+							})
+					})
+				})
+			}, func() {})
 		})
 	}, func() {})
 }
@@ -626,7 +743,25 @@ func (w *agentPanel) composerBar() {
 			ui.For(w.mentions, func(name string) string { return name }, w.mentionTag)
 		})
 		ui.Row().Style(agentComposer).Children(func() {
-			ui.TextArea(w.composer).Lines(2, 5).OnSubmit(w.send).Style(s.Grow(1), s.MinHeight(56))
+			input := ui.TextArea(w.composer).Lines(2, 5).
+				Placeholder(bridge.Tr("agent.inputPlaceholder")).OnSubmit(w.send)
+			input.OnTextKey(func(k ui.TextKey) bool {
+				if k.Key == ui.KeyEscape && w.editMsg.Peek() != nil {
+					w.cancelEdit()
+					return true
+				}
+				if k.Key != ui.KeyEnter || k.Mods != 0 || input.Composing() {
+					return false
+				}
+				if w.running.Peek() || !w.ready.Peek() || strings.TrimSpace(w.composer.Peek()) == "" {
+					return false
+				}
+				w.send()
+				return true
+			})
+			input.ReadOnly(func() bool { return len(w.txStmts.Get()) > 0 })
+			input.Label(bridge.Tr("agent.messageInput"))
+			input.Style(s.Grow(1), s.MinHeight(56))
 			ui.Column().Style(gap(6), s.Justify(s.End)).Children(func() {
 				ui.PrimaryButton(func() string {
 					if w.editMsg.Get() != nil {
@@ -634,7 +769,8 @@ func (w *agentPanel) composerBar() {
 					}
 					return bridge.Tr("agent.send")
 				}).Disabled(func() bool {
-					return w.running.Get() || strings.TrimSpace(w.composer.Get()) == "" || !w.ready.Get()
+					return w.running.Get() || len(w.txStmts.Get()) > 0 ||
+						strings.TrimSpace(w.composer.Get()) == "" || !w.ready.Get()
 				}).OnClick(w.send)
 				ui.Show(func() bool { return w.running.Get() }, func() {
 					ui.Button(bridge.Tr("agent.cancel")).OnClick(w.cancel)
@@ -1034,6 +1170,7 @@ func (w *agentPanel) selectSession() {
 		if i < len(names) && names[i] == label {
 			w.currentID.Set(sess.ID)
 			w.editMsg.Set(nil)
+			w.errBar.Set("")
 			w.live.Set("")
 			w.thinking.Set("")
 			w.cards.Set(nil)
@@ -1222,6 +1359,10 @@ func (w *agentPanel) send() {
 	if w.running.Peek() || w.app.deps.Agent == nil {
 		return
 	}
+	if len(w.txStmts.Peek()) > 0 {
+		w.errBar.Set(bridge.Tr("agent.err.txPending"))
+		return
+	}
 	text := strings.TrimSpace(w.composer.Peek())
 	if text == "" {
 		return
@@ -1240,9 +1381,15 @@ func (w *agentPanel) send() {
 	sess := w.currentID.Peek()
 	mentions := append([]string(nil), w.mentions.Peek()...)
 	edit := w.editMsg.Peek()
+	// A new turn starts with a clean card area: decided approvals stay
+	// readable during their turn, then go.
+	if decided := w.decidedCards(); len(decided) > 0 {
+		w.cards.Set(decided)
+	}
 	w.composer.Set("")
 	w.editMsg.Set(nil)
 	w.mentions.Set(nil)
+	w.errBar.Set("")
 	w.running.Set(true)
 	w.live.Set("")
 	w.thinking.Set("")
@@ -1285,7 +1432,7 @@ func (w *agentPanel) cancel() {
 	w.status.Set(bridge.Tr("agent.canceled"))
 }
 
-func (w *agentPanel) decide(c agentCard, approve bool, scope string) {
+func (w *agentPanel) decide(c agentCard, approve bool, scope, reason string) {
 	if w.app.deps.Agent == nil {
 		return
 	}
@@ -1293,14 +1440,60 @@ func (w *agentPanel) decide(c agentCard, approve bool, scope string) {
 	if approve {
 		err = w.app.deps.Agent.Approve(context.Background(), c.id, scope)
 	} else {
-		err = w.app.deps.Agent.Reject(context.Background(), c.id, "")
+		err = w.app.deps.Agent.Reject(context.Background(), c.id, reason)
 	}
 	if err != nil {
-		w.status.Set(err.Error())
+		w.errBar.Set(err.Error())
 		return
 	}
-	w.removeCard(c.id)
+	status := "approved"
+	if !approve {
+		status = "rejected"
+	}
+	w.finishCard(c.id, status, reason)
 	w.status.Set(bridge.Tr("agent.ready"))
+}
+
+// finishCard freezes a decided card in place, so the turn keeps a record of
+// what was approved or rejected and why.
+func (w *agentPanel) finishCard(id, status, reason string) {
+	cards := append([]agentCard(nil), w.cards.Peek()...)
+	for i := range cards {
+		if cards[i].id == id {
+			cards[i].status = status
+			cards[i].reason = reason
+		}
+	}
+	w.cards.Set(cards)
+	delete(w.cardReasons, id)
+}
+
+// decidedCards removes the cards already approved or rejected.
+func (w *agentPanel) decidedCards() []agentCard {
+	cards := w.cards.Peek()
+	out := make([]agentCard, 0, len(cards))
+	for _, c := range cards {
+		if c.status == "" {
+			out = append(out, c)
+		}
+	}
+	if len(out) == len(cards) {
+		return cards
+	}
+	return out
+}
+
+// reasonFor is the rejection reason box of one card, kept across renders.
+func (w *agentPanel) reasonFor(id string) *ui.Signal[string] {
+	if w.cardReasons == nil {
+		w.cardReasons = map[string]*ui.Signal[string]{}
+	}
+	if sig, ok := w.cardReasons[id]; ok {
+		return sig
+	}
+	sig := ui.NewSignal("")
+	w.cardReasons[id] = sig
+	return sig
 }
 
 func (w *agentPanel) removeCard(id string) {
@@ -1343,22 +1536,31 @@ func (w *agentPanel) newSession() {
 }
 
 func (w *agentPanel) tx(commit bool) {
-	if w.app.deps.Agent == nil || w.currentID.Peek() == "" {
+	if w.app.deps.Agent == nil || w.currentID.Peek() == "" || w.txBusy.Peek() {
 		return
 	}
-	var err error
-	if commit {
-		err = w.app.deps.Agent.CommitTx(context.Background(), w.currentID.Peek())
-	} else {
-		err = w.app.deps.Agent.RollbackTx(context.Background(), w.currentID.Peek())
-	}
-	if err != nil {
-		w.status.Set(err.Error())
-		return
-	}
-	w.txStmts.Set(nil)
-	w.status.Set(bridge.Tr("agent.ready"))
-	w.loadMessages()
+	sess := w.currentID.Peek()
+	agent := w.app.deps.Agent
+	w.txBusy.Set(true)
+	go func() {
+		var err error
+		if commit {
+			err = agent.CommitTx(context.Background(), sess)
+		} else {
+			err = agent.RollbackTx(context.Background(), sess)
+		}
+		w.post(func() {
+			w.txBusy.Set(false)
+			if err != nil {
+				w.errBar.Set(err.Error())
+				return
+			}
+			w.txStmts.Set(nil)
+			w.txOpen.Set(false)
+			w.status.Set(bridge.Tr("agent.ready"))
+			w.loadMessages()
+		})
+	}()
 }
 
 func (w *agentPanel) saveProvider() {
@@ -1459,10 +1661,11 @@ func (w *agentPanel) subscribe() {
 		}
 	})
 	on("agent:approval", func(m map[string]any) {
+		offered, _ := m["autoOffered"].(bool)
 		w.cards.Set(append(w.cards.Peek(), agentCard{
 			id: strOf(m["approvalID"]), kind: "approval",
 			sql: strOf(m["sql"]), class: strOf(m["class"]), verb: strOf(m["verb"]),
-			warning: strOf(m["warning"]), explain: strOf(m["explain"]),
+			warning: strOf(m["warning"]), explain: strOf(m["explain"]), autoOffered: offered,
 		}))
 		w.status.Set(bridge.Tr("agent.approval"))
 	})
@@ -1485,11 +1688,8 @@ func (w *agentPanel) subscribe() {
 	})
 	on("agent:error", func(m map[string]any) {
 		w.running.Set(false)
-		detail := strOf(m["detail"])
-		if detail == "" {
-			detail = strOf(m["slug"])
-		}
-		w.status.Set(tr("agent.failed", "error", detail))
+		w.errBar.Set(agentErrorText(strOf(m["slug"]), strOf(m["detail"])))
+		w.status.Set(bridge.Tr("agent.ready"))
 	})
 	on("agent:result", func(m map[string]any) {
 		call := strOf(m["callId"])
@@ -1504,7 +1704,7 @@ func (w *agentPanel) subscribe() {
 		w.scrollBottom()
 	})
 	on("agent:tx-pending", func(m map[string]any) {
-		w.txStmts.Set(stringsOf(m["statements"]))
+		w.txStmts.Set(txStmtsOf(m["statements"]))
 	})
 	on("agent:compacted", func(m map[string]any) {
 		w.status.Set(bridge.Tr("agent.compacted"))
@@ -1570,6 +1770,42 @@ func stringsOf(v any) []string {
 	return out
 }
 
+// txStmtsOf reads the pending transaction's statements from an event.
+func txStmtsOf(v any) []agentTxStmt {
+	switch items := v.(type) {
+	case []agentTxStmt:
+		return items
+	case []any:
+		out := make([]agentTxStmt, 0, len(items))
+		for _, item := range items {
+			switch x := item.(type) {
+			case agentTxStmt:
+				out = append(out, x)
+			case map[string]any:
+				out = append(out, agentTxStmt{SQL: strOf(x["sql"]), Rows: int64Of(x["rows"])})
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+func int64Of(v any) int64 {
+	switch n := v.(type) {
+	case int:
+		return int64(n)
+	case int64:
+		return n
+	case float64:
+		return int64(n)
+	case string:
+		var out int64
+		fmt.Sscan(n, &out)
+		return out
+	}
+	return 0
+}
+
 var _ = services.AgentDefaults{}
 
 // currentSession is the selected session, or nil.
@@ -1623,6 +1859,90 @@ func (w *agentPanel) resultTable(r agentResult) {
 	})
 }
 
+// filteredSessions is the history list: newest first (as the service
+// returns them), narrowed by the search text. It reads signals, so the list
+// follows new chats and typing.
+func (w *agentPanel) filteredSessions() []storage.AgentSession {
+	sessions := w.sessions.Get()
+	q := strings.ToLower(strings.TrimSpace(w.historyQuery.Get()))
+	if q == "" {
+		return sessions
+	}
+	out := make([]storage.AgentSession, 0, len(sessions))
+	for _, sess := range sessions {
+		title := sess.Title
+		if title == "" {
+			title = bridge.Tr("agent.untitled")
+		}
+		if strings.Contains(strings.ToLower(title), q) {
+			out = append(out, sess)
+		}
+	}
+	return out
+}
+
+// historyRow is one chat in the history dialog: title, mode tag, and when it
+// was last used.
+func (w *agentPanel) historyRow(sess storage.AgentSession) {
+	active := func() bool { return w.currentID.Get() == sess.ID }
+	title := sess.Title
+	if title == "" {
+		title = bridge.Tr("agent.untitled")
+	}
+	row := ui.Row().Style(pad(6, 8), gap(6), s.Align(s.Center), s.Radius(5),
+		s.When(active, s.Background(colorAccentSoft))).
+		Role(ui.RoleButton).Focusable().Label(title).
+		OnClick(func() { w.chooseSession(sess.ID) }).
+		ContextMenu(func(m *ui.Menu) {
+			s := sess
+			m.Item(bridge.Tr("agent.rename")).OnClick(func() { w.rename.Set(&s) })
+			m.Item(bridge.Tr("agent.deleteSession")).Danger().OnClick(func() { w.remove.Set(&s) })
+		})
+	row.Children(func() {
+		ui.Column().Style(gap(1), s.Grow(1), s.MinWidth(0)).Children(func() {
+			ui.Text(title).Style(fs(12), s.TextColor(colorTextPrimary), s.NoWrap(true), s.MaxLines(1))
+			if sess.Mode == "agent" {
+				ui.Text(bridge.Tr("agent.mode.agent")).Style(fs(10), s.TextColor(colorTextTertiary))
+			}
+		})
+		if stamp := formatSessionTime(sess.UpdatedAt); stamp != "" {
+			ui.Text(stamp).Style(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true))
+		}
+	})
+}
+
+// chooseSession switches to a chat from the history dialog.
+func (w *agentPanel) chooseSession(id string) {
+	for i, sess := range w.sessions.Peek() {
+		if sess.ID != id {
+			continue
+		}
+		if names := w.names.Peek(); i < len(names) {
+			w.sessionName.Set(names[i])
+		}
+		w.selectSession()
+		w.historyOpen.Set(false)
+		return
+	}
+}
+
+// formatSessionTime stamps a chat's last update compactly: today's time,
+// this year's month and day, or the full date.
+func formatSessionTime(v time.Time) string {
+	if v.IsZero() {
+		return ""
+	}
+	t := v.Local()
+	now := time.Now()
+	if t.Year() == now.Year() && t.YearDay() == now.YearDay() {
+		return t.Format("15:04")
+	}
+	if t.Year() == now.Year() {
+		return t.Format("01-02 15:04")
+	}
+	return t.Format("2006-01-02")
+}
+
 // clearSessions deletes this connection's chats. Other connections keep
 // theirs: the panel shows one connection at a time, so its "clear all" must
 // not reach further.
@@ -1656,6 +1976,44 @@ func (w *agentPanel) clearSessions() {
 }
 
 func (w *agentPanel) sessionDialogs() {
+	ui.DialogFor(w.historyOpen, func(_ bool, panel ui.Element) {
+		panel.Style(s.Width(460))
+		ui.Column().Style(gap(10), s.Height(430)).Children(func() {
+			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(bridge.Tr("agent.historyTitle")).Style(fs(15), s.FontWeight(s.Semibold),
+					s.TextColor(colorTextPrimary))
+				ui.Box().Style(s.Grow(1))
+				ui.Button(bridge.Tr("agent.clearAll")).Style(s.Height(22), fs(11)).
+					Disabled(func() bool { return len(w.sessions.Get()) == 0 }).
+					OnClick(func() {
+						w.historyOpen.Set(false)
+						w.clearAll.Set(true)
+					})
+			})
+			input := ui.TextInput(w.historyQuery).Search().
+				Placeholder(bridge.Tr("agent.searchSessions")).
+				Label(bridge.Tr("agent.searchSessions"))
+			input.Style(s.Width(s.Fill)).Focus()
+			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+				ui.Column().Style(gap(2)).Children(func() {
+					ui.For(func() []storage.AgentSession { return w.filteredSessions() },
+						func(sess storage.AgentSession) string { return sess.ID }, w.historyRow)
+					ui.Show(func() bool { return len(w.filteredSessions()) == 0 }, func() {
+						ui.Text(func() string {
+							if strings.TrimSpace(w.historyQuery.Get()) != "" {
+								return bridge.Tr("agent.noMatches")
+							}
+							return bridge.Tr("agent.noSessions")
+						}).Style(welcomeHint)
+					}, func() {})
+				})
+			})
+			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+				ui.Button(bridge.Tr("common.close")).OnClick(func() { w.historyOpen.Set(false) })
+			})
+		})
+	})
+
 	ui.DialogFor(w.clearAll, func(bool, ui.Element) {
 		ui.Column().Style(s.Width(420), gap(10)).Children(func() {
 			ui.Text(bridge.Tr("agent.clearAllTitle")).Style(fs(15), s.FontWeight(s.Semibold),
@@ -1780,4 +2138,96 @@ func resultRowsOf(v any) [][]any {
 		return out
 	}
 	return nil
+}
+
+// agentErrorText turns an agent:* error slug into copy, keeping the raw
+// detail for unexpected failures.
+func agentErrorText(slug, detail string) string {
+	switch slug {
+	case "agent.env-readonly":
+		return bridge.Tr("agent.err.envReadonly")
+	case "agent.tx-pending-block":
+		return bridge.Tr("agent.err.txPending")
+	}
+	if detail != "" {
+		return tr("agent.failed", "error", detail)
+	}
+	if slug != "" {
+		return tr("agent.failed", "error", slug)
+	}
+	return bridge.Tr("agent.err.generic")
+}
+
+// errorBar keeps a failed turn visible above the composer until dismissed,
+// instead of letting the status line overwrite it.
+func (w *agentPanel) errorBar() {
+	ui.Show(func() bool { return w.errBar.Get() != "" }, func() {
+		ui.Row().Style(pad(6, 12), gap(8), s.Align(s.Center), s.Background(colorChrome),
+			s.BorderWidth(1, 0, 0, 0), s.BorderColor(colorSeparator)).Children(func() {
+			ui.Text(func() string { return w.errBar.Get() }).Style(fs(11), s.TextColor(colorDanger),
+				s.Grow(1), s.LineHeight(1.35), s.MaxLines(3)).Selectable()
+			ui.Box().Style(iconButton, s.Width(20), s.Height(20), s.Radius(4)).Role(ui.RoleButton).Focusable().
+				Label(bridge.Tr("common.close")).Tooltip(bridge.Tr("common.close")).
+				OnClick(func() { w.errBar.Set("") }).Children(func() {
+				ui.Icon(icons.close).Style(s.Width(10), s.Height(10))
+			})
+		})
+	}, func() {})
+}
+
+// sqlBlock shows a ```sql block with the default copy header plus the two
+// ways into the editor: insert at the cursor, or a new query tab.
+func (w *agentPanel) sqlBlock(b *markdown.CodeBlockView) {
+	ui.Column().Style(gap(4)).Children(func() {
+		markdown.DefaultCodeBlock(b)
+		ui.Row().Style(gap(6), s.Justify(s.End)).Children(func() {
+			ui.Button(bridge.Tr("agent.sql.insert")).Style(s.Height(20), fs(10)).
+				Disabled(func() bool { return b.Open() }).
+				OnClick(func() { w.insertAgentSQL(b.Code()) })
+			ui.Button(bridge.Tr("agent.sql.newTab")).Style(s.Height(20), fs(10)).
+				Disabled(func() bool { return b.Open() }).
+				OnClick(func() { w.openAgentSQL(b.Code()) })
+		})
+	})
+}
+
+// insertAgentSQL puts the block at the active query editor's cursor.
+func (w *agentPanel) insertAgentSQL(sql string) {
+	tab := w.app.activeTab()
+	if tab == nil || tab.kind != tabQuery || tab.buffer == nil {
+		w.app.toast(bridge.Tr("agent.sql.noEditor"))
+		return
+	}
+	pos := tab.state.Cursor()
+	tab.buffer.Edit(editor.Edit{Start: pos, End: pos, Text: sql})
+	w.app.toast(bridge.Tr("agent.sql.inserted"))
+}
+
+// openAgentSQL opens the block in a new query tab in the session's scope.
+func (w *agentPanel) openAgentSQL(sql string) {
+	db, schema := w.scope()
+	w.app.newQueryTab(w.connID, sql, bridge.Tr("agent.sql.tabTitle"), db, schema, "", "")
+}
+
+// agentMarkdownText keeps the single line breaks an assistant writes, as
+// the Vue panel's breaks:true did: a bare newline outside a code fence
+// becomes a hard break, so prose does not reflow into one paragraph.
+func agentMarkdownText(src string) string {
+	if !strings.Contains(src, "\n") {
+		return src
+	}
+	lines := strings.Split(src, "\n")
+	fenced := false
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			fenced = !fenced
+			continue
+		}
+		if fenced || trimmed == "" || strings.HasSuffix(line, "  ") || strings.HasSuffix(line, "\\") {
+			continue
+		}
+		lines[i] = line + "  "
+	}
+	return strings.Join(lines, "\n")
 }

@@ -1,6 +1,7 @@
 package nativeapp
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -26,6 +27,7 @@ func agentTestWindow(t *testing.T) (*App, *fakeAgent, *agentPanel, *ui.Tester) {
 		},
 	}
 	w := newAgentPanel(a, "1", "One")
+	a.agent = w
 	tt := ui.NewTester(w.view, 920, 740)
 	t.Cleanup(w.unsubscribe)
 	return a, fa, w, tt
@@ -93,8 +95,12 @@ func TestAgentApprovalCard(t *testing.T) {
 	if len(fa.approved) != 1 || fa.approved[0] != "a1:once" {
 		t.Fatalf("approved = %+v", fa.approved)
 	}
-	if len(w.cards.Peek()) != 0 {
-		t.Fatalf("card not removed: %+v", w.cards.Peek())
+	cards := w.cards.Peek()
+	if len(cards) != 1 || cards[0].status != "approved" {
+		t.Fatalf("card not frozen as approved: %+v", cards)
+	}
+	if !tt.HasText(bridge.Tr("agent.approved")) {
+		t.Fatalf("missing approved status: %q", tt.Texts())
 	}
 }
 
@@ -396,5 +402,135 @@ func TestAgentProdConnectionIsReadOnly(t *testing.T) {
 	tt := ui.NewTester(w.view, 920, 740)
 	if !tt.HasText(bridge.Tr("agent.env.readOnly")) {
 		t.Fatalf("missing read-only banner: %q", tt.Texts())
+	}
+}
+
+func TestAgentHistorySearches(t *testing.T) {
+	_, _, w, tt := agentTestWindow(t)
+	w.historyOpen.Set(true)
+	tt.Frame()
+	if !tt.HasText(bridge.Tr("agent.historyTitle")) || !tt.HasText("Chat") {
+		t.Fatalf("history dialog missing: %q", tt.Texts())
+	}
+	w.historyQuery.Set("nothing-matches")
+	tt.Frame()
+	if !tt.HasText(bridge.Tr("agent.noMatches")) {
+		t.Fatalf("missing no-match state: %q", tt.Texts())
+	}
+	w.historyQuery.Set("cha")
+	tt.Frame()
+	if got := w.filteredSessions(); len(got) != 1 || got[0].ID != "s1" {
+		t.Fatalf("filtered sessions = %+v", got)
+	}
+}
+
+func TestAgentEnterSends(t *testing.T) {
+	a, fa, w, tt := agentTestWindow(t)
+	_ = a
+	w.ready.Set(true)
+	w.setupOpen.Set(false)
+	tt.Frame()
+	if err := tt.Focus(bridge.Tr("agent.messageInput")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("hello")
+	tt.Key(0, ui.KeyEnter)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(fa.sent) > 0 && !w.running.Peek() {
+			break
+		}
+	}
+	if len(fa.sent) != 1 || fa.sent[0] != "hello" {
+		t.Fatalf("sent = %+v", fa.sent)
+	}
+	if got := w.composer.Peek(); got != "" {
+		t.Fatalf("composer = %q after sending", got)
+	}
+}
+
+func TestAgentSQLBlockActions(t *testing.T) {
+	a, _, w, tt := agentTestWindow(t)
+	tab := a.newQueryTab("1", "", "", "", "", "", "")
+	w.messages.Set([]agentMsgView{{id: "m9", role: "assistant", text: "```sql\nSELECT 1\n```"}})
+	tt.Frame()
+	if !tt.HasText(bridge.Tr("agent.sql.insert")) || !tt.HasText(bridge.Tr("agent.sql.newTab")) {
+		t.Fatalf("missing SQL block actions: %q", tt.Texts())
+	}
+	if err := tt.Click(bridge.Tr("agent.sql.insert")); err != nil {
+		t.Fatal(err)
+	}
+	if got := tab.buffer.String(); !strings.Contains(got, "SELECT 1") {
+		t.Fatalf("buffer = %q after insert", got)
+	}
+}
+
+func TestAgentMarkdownKeepsLineBreaks(t *testing.T) {
+	src := "line one\nline two\n\n```sql\nSELECT 1\nSELECT 2\n```\n"
+	got := agentMarkdownText(src)
+	if !strings.Contains(got, "line one  \nline two") {
+		t.Fatalf("single newline not kept: %q", got)
+	}
+	if strings.Contains(got, "SELECT 1  \n") {
+		t.Fatalf("code fence changed: %q", got)
+	}
+}
+
+func TestAgentApprovalCardFreezesDecision(t *testing.T) {
+	_, _, w, tt := agentTestWindow(t)
+	card := agentCard{id: "a1", kind: "approval", sql: "UPDATE t SET x = 1",
+		class: "update", verb: "update", warning: "no-where-clause", autoOffered: false}
+	w.cards.Set([]agentCard{card})
+	tt.Frame()
+	if !tt.HasText(bridge.Tr("agent.warnNoWhere")) {
+		t.Fatalf("warning not translated: %q", tt.Texts())
+	}
+	if tt.HasText(tr("agent.approveVerb", "verb", "update")) {
+		t.Fatal("auto-approve offered when the engine did not offer it")
+	}
+	w.decide(card, false, "", "too risky")
+	tt.Frame()
+	if got := w.cards.Peek(); len(got) != 1 || got[0].status != "rejected" || got[0].reason != "too risky" {
+		t.Fatalf("card = %+v", got)
+	}
+	if !tt.HasText(tr("agent.rejectedReason", "reason", "too risky")) {
+		t.Fatalf("missing frozen rejection: %q", tt.Texts())
+	}
+}
+
+func TestAgentTxBarBlocksSending(t *testing.T) {
+	_, fa, w, tt := agentTestWindow(t)
+	w.txStmts.Set([]agentTxStmt{{SQL: "UPDATE t SET x = 1", Rows: 3}})
+	tt.Frame()
+	want := tr("agent.txPending", "n", "1", "rows", "3")
+	if !tt.HasText(want) {
+		t.Fatalf("missing tx summary %q: %q", want, tt.Texts())
+	}
+	w.composer.Set("another")
+	w.send()
+	if got := w.errBar.Peek(); got != bridge.Tr("agent.err.txPending") {
+		t.Fatalf("send was not blocked: %q", got)
+	}
+	if len(fa.sent) != 0 {
+		t.Fatalf("sent while tx pending: %+v", fa.sent)
+	}
+	if err := tt.Click(bridge.Tr("agent.txDetails")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("UPDATE t SET x = 1") {
+		t.Fatalf("tx detail missing: %q", tt.Texts())
+	}
+	w.tx(true)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(fa.tx) > 0 && len(w.txStmts.Peek()) == 0 {
+			break
+		}
+	}
+	if len(fa.tx) != 1 || fa.tx[0] != "commit:s1" {
+		t.Fatalf("commit = %+v", fa.tx)
 	}
 }

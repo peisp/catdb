@@ -20,11 +20,12 @@
   数据库表总览 Tab（表列表、过滤、双击打开表、重命名 / 清空 / 删除表）；设置窗口（外观 / 语言 / 更新 / 关于 / AI Provider、默认模型、隐私与限额、审计日志、模型定价）；
   数据库编辑器（对象树新建 / 编辑数据库，驱动选项表单 + DDL 预览）；
   数据工具对话框（传输 / 结构同步 / 数据同步，源与目标可用当前表 Tab 预填）；
-  Agent 右侧面板（主窗口内，不新开窗口；会话重命名删除 / 流式 Markdown / 工具结果表（历史保留精简副本）/ 审批与计划 / 事务栏 / 会话模型 / 数据库范围 / @表引用 / 写入权限 / 消息编辑重发 / Trace 查看 / 压缩上下文 / Provider 配置，事件经 `agent:*`）。
+  Agent 右侧面板（主窗口内，不新开窗口；会话历史对话框（搜索 / 最后使用时间 / 重命名删除）/ 流式 Markdown（保留单换行、SQL 块可插入编辑器或新查询）/ Enter 发送 / 工具结果表（历史保留精简副本）/ 审批与计划 / 事务栏 / 会话模型 / 数据库范围 / @表引用 / 写入权限 / 消息编辑重发 / 错误条 / Trace 查看 / 压缩上下文 / Provider 配置，事件经 `agent:*`）。
 - `bridge/`：框架防腐层，取代已删除的 `wailsbridge/`：事件总线、对话框、剪贴板、主题、多语言、Windows 子窗口占位。
 - **系统能力（M7）**：MyGo `plugins/updater` 自动更新（About 下方菜单项）、单实例（`RequestSingleInstanceLock` + `OnSecondInstance`）、`-con` / DBeaver 命令行（`internal/cli` + `internal/launch`）、启动鉴权弹窗（`LaunchPasswordBroker` → `connection:password-request` → 原生密码对话框）。
 - **AI Agent（M10）**：`main.go` 装配 `agent.Engine`（`llmconfig.Resolve`）+ `AgentService` / `AgentSettingsService`；右侧面板消费 `agent:*` 事件并回写审批 / 计划 / 事务决策。
-- **未迁移**：Agent 会话搜索；DBeaver 的 `-newInstance`（评估结论：单实例 + 共享 SQLite/钥匙串下不实现，识别并警告）。
+- **未迁移**：DBeaver 的 `-newInstance`（评估结论：单实例 + 共享 SQLite/钥匙串下不实现，识别并警告）。
+- **适配记录**：旧 Vue 的全屏会话历史页不再照搬，改为原生 sheet（搜索 + 列表 + 右键重命名/删除）；清空只作用于当前连接，与原生面板“一次只显示一个连接”的模型一致。
 - 旧 `frontend/`（Vue）、`build/`（Wails 打包）、`wailsbridge/` 已删除；仓库只保留 Go 原生实现。**新增代码不要再写 Wails。**
 
 ## 技术栈（不要擅自替换）
