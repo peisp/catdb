@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"catdb/internal/dbdriver"
+	"catdb/internal/llm"
 	"catdb/internal/llmconfig"
 	"catdb/internal/services"
 	"catdb/internal/storage"
@@ -504,6 +505,8 @@ type fakeAgentSettings struct {
 	runtime      llmconfig.AgentSettings
 	runtimeSaved bool
 	err          error
+	models       []llm.ModelInfo
+	fetchErr     error
 	auditQueries []services.AuditQuery
 	auditPages   []services.AuditPage
 	exports      []string
@@ -580,6 +583,10 @@ func (f *fakeAgentSettings) ExportAudit(_ context.Context, q services.AuditQuery
 	f.auditQueries = append(f.auditQueries, q)
 	f.exports = append(f.exports, format+":"+path)
 	return services.AuditExportResult{Path: path, Rows: f.exportRows}, f.err
+}
+
+func (f *fakeAgentSettings) FetchProviderModels(context.Context, services.FetchModelsRequest) ([]llm.ModelInfo, error) {
+	return f.models, f.fetchErr
 }
 
 func (f *fakeAgentSettings) TestProvider(context.Context, string, string) error {

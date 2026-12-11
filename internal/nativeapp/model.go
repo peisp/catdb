@@ -104,6 +104,7 @@ type agentSettingsService interface {
 	GetDefaults(ctx context.Context) (services.AgentDefaults, error)
 	SetDefaults(ctx context.Context, providerID, model string) error
 	TestProvider(ctx context.Context, id, model string) error
+	FetchProviderModels(ctx context.Context, req services.FetchModelsRequest) ([]llm.ModelInfo, error)
 	GetAgentSettings(ctx context.Context) (llmconfig.AgentSettings, error)
 	SetAgentSettings(ctx context.Context, settings llmconfig.AgentSettings) error
 	ListAudit(ctx context.Context, q services.AuditQuery) (services.AuditPage, error)

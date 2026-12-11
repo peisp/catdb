@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/bridge"
+	"catdb/internal/llm"
 	"catdb/internal/llmconfig"
 	"catdb/internal/services"
 	"catdb/internal/storage"
@@ -301,5 +302,71 @@ func TestSettingsPricingRowsAndSave(t *testing.T) {
 	got := f.runtime.Pricing
 	if got["claude-x"].CacheReadPer1M != 0.5 || got["local"].InputPer1M != 1.5 {
 		t.Fatalf("pricing = %+v", got)
+	}
+}
+
+func TestSettingsAISaveKeepsModels(t *testing.T) {
+	f := &fakeAgentSettings{
+		providers: []llmconfig.ProviderConfig{{
+			ID: "p1", Name: "Claude", Type: llmconfig.TypeAnthropic,
+			DefaultModel: "claude-x",
+			Models:       []llm.ModelInfo{{ID: "claude-x", ContextWindow: 200000, SupportsTools: true}},
+		}},
+		defaults: services.AgentDefaults{ProviderID: "p1", Model: "claude-x"},
+		runtime:  llmconfig.DefaultSettings(),
+	}
+	_, f, sw, tt := settingsAIAppWith(t, f)
+	ai := sw.ai
+	ai.loadProvider(f.providers[0])
+	ai.model.Set("claude-y")
+	ai.saveProvider()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(f.saved) > 0 {
+			break
+		}
+	}
+	if len(f.saved) != 1 {
+		t.Fatalf("saved = %+v", f.saved)
+	}
+	models := f.saved[0].Models
+	if len(models) != 2 || models[0].ID != "claude-x" || models[0].ContextWindow != 200000 {
+		t.Fatalf("models lost: %+v", models)
+	}
+	if models[1].ID != "claude-y" {
+		t.Fatalf("new default model not added: %+v", models)
+	}
+}
+
+func TestSettingsAIFetchModels(t *testing.T) {
+	f := &fakeAgentSettings{
+		providers: []llmconfig.ProviderConfig{{ID: "p1", Name: "Claude", Type: llmconfig.TypeAnthropic, DefaultModel: "old"}},
+		defaults:  services.AgentDefaults{ProviderID: "p1", Model: "old"},
+		runtime:   llmconfig.DefaultSettings(),
+		models: []llm.ModelInfo{
+			{ID: "a", ContextWindow: 1000, SupportsTools: true},
+			{ID: "b"},
+		},
+	}
+	_, _, sw, tt := settingsAIAppWith(t, f)
+	ai := sw.ai
+	ai.loadProvider(f.providers[0])
+	ai.fetchModels()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(ai.models.Peek()) == 2 {
+			break
+		}
+	}
+	if got := modelIDs(ai.models.Peek()); len(got) != 2 || got[0] != "a" {
+		t.Fatalf("models = %+v", got)
+	}
+	if ai.model.Peek() != "a" {
+		t.Fatalf("default model = %q", ai.model.Peek())
+	}
+	if summary := modelSummary(ai.models.Peek(), "a"); summary == "" {
+		t.Fatal("model summary is empty")
 	}
 }

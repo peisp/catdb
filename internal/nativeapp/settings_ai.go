@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/bridge"
+	"catdb/internal/llm"
 	"catdb/internal/llmconfig"
 	"catdb/internal/services"
 	"catdb/internal/storage"
@@ -32,6 +33,8 @@ type settingsAI struct {
 	base     *ui.Signal[string]
 	model    *ui.Signal[string]
 	key      *ui.Signal[string]
+	models   *ui.Signal[[]llm.ModelInfo]
+	fetching *ui.Signal[bool]
 	typeIdx  *ui.Signal[int]
 	hasKey   *ui.Signal[bool]
 	status   *ui.Signal[string]
@@ -76,6 +79,8 @@ func newSettingsAI(a *App, sw *settingsWindow) *settingsAI {
 		base:             ui.NewSignal(""),
 		model:            ui.NewSignal(""),
 		key:              ui.NewSignal(""),
+		models:           ui.NewSignalFunc[[]llm.ModelInfo](nil, equalModelInfos),
+		fetching:         ui.NewSignal(false),
 		typeIdx:          ui.NewSignal(0),
 		hasKey:           ui.NewSignal(false),
 		status:           ui.NewSignal(""),
@@ -206,6 +211,7 @@ func (ai *settingsAI) loadProvider(p llmconfig.ProviderConfig) {
 	ai.name.Set(p.Name)
 	ai.base.Set(p.BaseURL)
 	ai.model.Set(p.DefaultModel)
+	ai.models.Set(append([]llm.ModelInfo(nil), p.Models...))
 	ai.key.Set("")
 	if p.Type == llmconfig.TypeOpenAICompat {
 		ai.typeIdx.Set(1)
@@ -242,6 +248,7 @@ func (ai *settingsAI) newProvider() {
 	ai.base.Set("")
 	ai.model.Set("")
 	ai.key.Set("")
+	ai.models.Set(nil)
 	ai.typeIdx.Set(0)
 	ai.hasKey.Set(false)
 	ai.status.Set("")
@@ -262,9 +269,19 @@ func (ai *settingsAI) saveProvider() {
 	if ai.typeIdx.Peek() == 1 {
 		typ = llmconfig.TypeOpenAICompat
 	}
+	models := append([]llm.ModelInfo(nil), ai.models.Peek()...)
+	found := false
+	for _, m := range models {
+		if m.ID == model {
+			found = true
+		}
+	}
+	if !found {
+		models = append(models, llm.ModelInfo{ID: model})
+	}
 	p := llmconfig.ProviderConfig{
 		ID: ai.currentID, Name: name, Type: typ,
-		BaseURL: strings.TrimSpace(ai.base.Peek()), DefaultModel: model,
+		BaseURL: strings.TrimSpace(ai.base.Peek()), DefaultModel: model, Models: models,
 	}
 	key := strings.TrimSpace(ai.key.Peek())
 	ai.status.Set(bridge.Tr("common.saving"))
@@ -454,7 +471,21 @@ func (ai *settingsAI) section() {
 		})
 		aiRow(bridge.Tr("agent.providerModel"), func() {
 			ui.TextInput(ai.model).Style(s.Grow(1), s.Height(24), fs(12))
+			ui.Show(func() bool { return ai.fetching.Get() }, func() {
+				ui.Spinner().Style(s.Width(12), s.Height(12))
+			}, func() {})
+			ui.Button(bridge.Tr("settings.ai.fetchModels")).Style(s.Height(24), fs(11)).
+				Disabled(func() bool { return ai.fetching.Get() }).
+				OnClick(ai.fetchModels)
 		})
+		ui.Show(func() bool { return len(ai.models.Get()) > 0 }, func() {
+			aiRow(bridge.Tr("settings.ai.models"), func() {
+				ui.Select(ai.model, func() []string { return modelIDs(ai.models.Get()) }).
+					Style(s.Grow(1), s.Height(24), fs(12))
+				ui.Text(func() string { return modelSummary(ai.models.Get(), ai.model.Get()) }).
+					Style(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true))
+			})
+		}, func() {})
 		aiRow(bridge.Tr("agent.providerKey"), func() {
 			ui.TextInput(ai.key).Password(true).Placeholder(bridge.Tr("agent.providerKeyHint")).
 				Style(s.Grow(1), s.Height(24), fs(12))
@@ -545,4 +576,78 @@ func aiRow(label string, build func()) {
 		ui.Text(label).Style(s.Width(110), fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
 		ui.Row().Style(s.Grow(1)).Children(build)
 	})
+}
+
+// equalModelInfos compares model lists for the signal.
+func equalModelInfos(a, b []llm.ModelInfo) bool {
+	return slices.Equal(a, b)
+}
+
+// fetchModels asks the provider's API for its model list using the form's
+// draft config and key, then offers those models for the default pick.
+func (ai *settingsAI) fetchModels() {
+	svc := ai.sw.app.deps.AgentSettings
+	if svc == nil || ai.fetching.Peek() {
+		return
+	}
+	typ := llmconfig.TypeAnthropic
+	if ai.typeIdx.Peek() == 1 {
+		typ = llmconfig.TypeOpenAICompat
+	}
+	req := services.FetchModelsRequest{
+		ID: ai.currentID, Type: typ,
+		BaseURL: strings.TrimSpace(ai.base.Peek()), Key: ai.key.Peek(),
+	}
+	ai.fetching.Set(true)
+	ai.status.Set(bridge.Tr("settings.ai.fetchingModels"))
+	go func() {
+		models, err := svc.FetchProviderModels(context.Background(), req)
+		ai.sw.post(func() {
+			ai.fetching.Set(false)
+			if err != nil {
+				ai.status.Set(tr("settings.ai.fetchModelsFailed", "error", err.Error()))
+				return
+			}
+			ai.models.Set(models)
+			if _, ok := modelByID(models, ai.model.Peek()); !ok && len(models) > 0 {
+				ai.model.Set(models[0].ID)
+			}
+			ai.status.Set(tr("settings.ai.modelsFetched", "n", strconv.Itoa(len(models))))
+		})
+	}()
+}
+
+// modelIDs is the model picker's option list.
+func modelIDs(models []llm.ModelInfo) []string {
+	out := make([]string, 0, len(models))
+	for _, m := range models {
+		out = append(out, m.ID)
+	}
+	return out
+}
+
+// modelByID finds a model's metadata.
+func modelByID(models []llm.ModelInfo, id string) (llm.ModelInfo, bool) {
+	for _, m := range models {
+		if m.ID == id {
+			return m, true
+		}
+	}
+	return llm.ModelInfo{}, false
+}
+
+// modelSummary describes the chosen model's context and tool support.
+func modelSummary(models []llm.ModelInfo, id string) string {
+	m, ok := modelByID(models, id)
+	if !ok {
+		return ""
+	}
+	parts := make([]string, 0, 2)
+	if m.ContextWindow > 0 {
+		parts = append(parts, tr("settings.ai.contextWindow", "n", humanTokens(m.ContextWindow)))
+	}
+	if m.SupportsTools {
+		parts = append(parts, bridge.Tr("settings.ai.supportsTools"))
+	}
+	return strings.Join(parts, " · ")
 }
