@@ -49,7 +49,14 @@ type dataToolState struct {
 
 	srcName, tgtName *ui.Signal[string]
 	srcDB, tgtDB     *ui.Signal[string]
+	srcDBs, tgtDBs   *ui.Signal[[]string]
 	tables           *ui.Signal[string]
+	tablePick        *ui.Signal[bool]
+	tableOpts        *ui.Signal[[]string]
+	tableChecks      map[string]*ui.Signal[bool]
+	tableSearch      *ui.Signal[string]
+	tableLoading     *ui.Signal[bool]
+	tableErr         *ui.Signal[string]
 	createTable      *ui.Signal[bool]
 	overwrite        *ui.Signal[bool]
 	allowDelete      *ui.Signal[bool]
@@ -116,17 +123,24 @@ func newDataToolState(a *App, req *dataToolRequest) *dataToolState {
 	}
 	st := &dataToolState{
 		app: a, req: req, conns: conns, names: names, mode: req.mode,
-		srcName:     ui.NewSignal(src),
-		tgtName:     ui.NewSignal(tgt),
-		srcDB:       ui.NewSignal(req.sourceDB),
-		tgtDB:       ui.NewSignal(req.sourceDB),
-		tables:      ui.NewSignal(tables),
-		createTable: ui.NewSignal(true),
-		overwrite:   ui.NewSignal(false),
-		allowDelete: ui.NewSignal(false),
-		destructive: ui.NewSignal(false),
-		busy:        ui.NewSignal(false),
-		status:      ui.NewSignal(""),
+		srcName:      ui.NewSignal(src),
+		tgtName:      ui.NewSignal(tgt),
+		srcDB:        ui.NewSignal(req.sourceDB),
+		tgtDB:        ui.NewSignal(req.sourceDB),
+		tables:       ui.NewSignal(tables),
+		srcDBs:       ui.NewSignalFunc[[]string](nil, equalSlices[string]),
+		tgtDBs:       ui.NewSignalFunc[[]string](nil, equalSlices[string]),
+		tablePick:    ui.NewSignal(false),
+		tableOpts:    ui.NewSignalFunc[[]string](nil, equalSlices[string]),
+		tableSearch:  ui.NewSignal(""),
+		tableLoading: ui.NewSignal(false),
+		tableErr:     ui.NewSignal(""),
+		createTable:  ui.NewSignal(true),
+		overwrite:    ui.NewSignal(false),
+		allowDelete:  ui.NewSignal(false),
+		destructive:  ui.NewSignal(false),
+		busy:         ui.NewSignal(false),
+		status:       ui.NewSignal(""),
 		transferRows: ui.NewSignalFunc[[]transferRow](nil, func(a, b []transferRow) bool {
 			return reflect.DeepEqual(a, b)
 		}),
@@ -172,13 +186,15 @@ func (st *dataToolState) view(panel ui.Element) {
 			ui.Text(bridge.Tr("tools.source")).Style(toolLabel)
 			ui.Select(st.srcName, st.names).Style(s.Width(230))
 			ui.Text(bridge.Tr("tools.database")).Style(toolLabel)
-			ui.TextInput(st.srcDB).Placeholder(bridge.Tr("tools.database")).Style(s.Grow(1))
+			ui.Combobox(st.srcDB, func() []string { return st.srcDBs.Get() }).
+				Placeholder(bridge.Tr("tools.database")).Style(s.Grow(1))
 		})
 		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(bridge.Tr("tools.target")).Style(toolLabel)
 			ui.Select(st.tgtName, st.names).Style(s.Width(230))
 			ui.Text(bridge.Tr("tools.database")).Style(toolLabel)
-			ui.TextInput(st.tgtDB).Placeholder(bridge.Tr("tools.database")).Style(s.Grow(1))
+			ui.Combobox(st.tgtDB, func() []string { return st.tgtDBs.Get() }).
+				Placeholder(bridge.Tr("tools.database")).Style(s.Grow(1))
 		})
 		ui.Show(func() bool { return st.sameEndpoint() }, func() {
 			ui.Text(bridge.Tr("tools.sameSourceTarget")).Style(fs(11), s.TextColor(colorDanger), s.LineHeight(1.35))
@@ -191,6 +207,8 @@ func (st *dataToolState) view(panel ui.Element) {
 				}
 				return bridge.Tr("tools.tablesHint")
 			}).Style(s.Grow(1))
+			ui.Button(bridge.Tr("tools.chooseTables")).Style(s.Height(24), fs(11)).
+				OnClick(st.openTablePicker)
 		})
 
 		ui.Show(func() bool { return mode.Get() == toolTransfer }, func() {
@@ -348,6 +366,145 @@ func (st *dataToolState) view(panel ui.Element) {
 			})
 		})
 	})
+	ui.Watch(st.srcName.Get, func(_, _ string) { st.loadDatabases(st.srcDBs, st.srcName.Peek()) })
+	ui.Watch(st.tgtName.Get, func(_, _ string) { st.loadDatabases(st.tgtDBs, st.tgtName.Peek()) })
+	st.loadDatabases(st.srcDBs, st.srcName.Peek())
+	st.loadDatabases(st.tgtDBs, st.tgtName.Peek())
+	st.tableDialog()
+}
+
+// loadDatabases fills a database combo for the chosen connection.
+func (st *dataToolState) loadDatabases(into *ui.Signal[[]string], connName string) {
+	connID := st.connID(connName)
+	if connID == "" || st.app.deps.Metadata == nil {
+		into.Set(nil)
+		return
+	}
+	meta := st.app.deps.Metadata
+	go func() {
+		dbs, err := meta.ListDatabases(context.Background(), connID)
+		if err != nil {
+			return
+		}
+		st.app.post(func() { into.Set(dbs) })
+	}()
+}
+
+// openTablePicker shows the source database's tables so the user can tick the
+// ones the tool works on.
+func (st *dataToolState) openTablePicker() {
+	if st.busy.Peek() {
+		return
+	}
+	st.tableSearch.Set("")
+	st.tablePick.Set(true)
+	st.loadTableChoices()
+}
+
+func (st *dataToolState) loadTableChoices() {
+	connID, db := st.connID(st.srcName.Peek()), strings.TrimSpace(st.srcDB.Peek())
+	if connID == "" || db == "" || st.app.deps.Metadata == nil {
+		st.tableErr.Set(bridge.Tr("tools.needDB"))
+		return
+	}
+	chosen := map[string]bool{}
+	for _, name := range st.tableNames("") {
+		chosen[name] = true
+	}
+	st.tableLoading.Set(true)
+	st.tableErr.Set("")
+	meta := st.app.deps.Metadata
+	go func() {
+		tables, err := meta.ListTables(context.Background(), connID, db, "")
+		st.app.post(func() {
+			st.tableLoading.Set(false)
+			if err != nil {
+				st.tableErr.Set(err.Error())
+				return
+			}
+			names := make([]string, 0, len(tables))
+			st.tableChecks = map[string]*ui.Signal[bool]{}
+			for _, t := range tables {
+				names = append(names, t.Name)
+				st.tableChecks[t.Name] = ui.NewSignal(chosen[t.Name])
+			}
+			st.tableOpts.Set(names)
+		})
+	}()
+}
+
+// tableDialog lets the user choose tables from the source database.
+func (st *dataToolState) tableDialog() {
+	ui.DialogFor(st.tablePick, func(_ bool, panel ui.Element) {
+		panel.Style(s.Width(440))
+		ui.Column().Style(gap(10)).Children(func() {
+			ui.Text(bridge.Tr("tools.tablePicker")).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+			ui.TextInput(st.tableSearch).Placeholder(bridge.Tr("tools.searchTables")).
+				Label(bridge.Tr("tools.searchTables")).Style(s.Width(s.Fill), s.Height(26))
+			ui.Show(func() bool { return st.tableLoading.Get() }, func() {
+				ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+					ui.Spinner().Style(s.Width(12), s.Height(12))
+					ui.Text(bridge.Tr("objectTree.loading")).Style(welcomeHint)
+				})
+			}, func() {})
+			ui.Show(func() bool { return st.tableErr.Get() != "" }, func() {
+				ui.Text(func() string { return st.tableErr.Get() }).Style(fs(11), s.TextColor(colorDanger))
+			}, func() {})
+			ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
+				ui.Column().Style(gap(1)).Children(func() {
+					ui.For(func() []string { return st.filteredTableChoices() }, func(name string) string { return name },
+						func(name string) {
+							sig := st.tableChecks[name]
+							if sig == nil {
+								return
+							}
+							ui.Row().Style(pad(3, 4), gap(6), s.Align(s.Center), s.Radius(4),
+								s.Hover(s.Background(colorHoverFill))).Children(func() {
+								ui.Checkbox(sig, name)
+							})
+						})
+				})
+			})
+			ui.Show(func() bool {
+				return !st.tableLoading.Get() && st.tableErr.Get() == "" && len(st.tableOpts.Get()) == 0
+			}, func() {
+				ui.Text(bridge.Tr("tools.noTables")).Style(welcomeHint)
+			}, func() {})
+			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+				ui.Button(bridge.Tr("objectTree.selectAll")).Style(s.Height(20), fs(10)).
+					OnClick(func() { st.checkAllTables(true) })
+				ui.Button(bridge.Tr("objectTree.selectNone")).Style(s.Height(20), fs(10)).
+					OnClick(func() { st.checkAllTables(false) })
+				ui.Box().Style(s.Grow(1))
+				ui.Button(bridge.Tr("common.cancel")).OnClick(func() { st.tablePick.Set(false) })
+				ui.PrimaryButton(bridge.Tr("common.apply")).OnClick(st.applyTableChoices)
+			})
+		})
+	})
+}
+
+// filteredTableChoices lists the loaded tables matching the search.
+func (st *dataToolState) filteredTableChoices() []string {
+	q := strings.ToLower(strings.TrimSpace(st.tableSearch.Get()))
+	names := st.tableOpts.Get()
+	if q == "" {
+		return names
+	}
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		if strings.Contains(strings.ToLower(name), q) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+func (st *dataToolState) checkAllTables(on bool) {
+	for _, name := range st.tableOpts.Peek() {
+		if sig := st.tableChecks[name]; sig != nil {
+			sig.Set(on)
+		}
+	}
 }
 
 var toolLabel = s.Of(s.Width(64), fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
@@ -810,4 +967,16 @@ func (st *dataToolState) checkedCount(mode int) (selected, total int) {
 func (st *dataToolState) resetSelections() {
 	st.objChecks = nil
 	st.diffChecks = nil
+}
+
+// applyTableChoices writes the checked tables into the tables field.
+func (st *dataToolState) applyTableChoices() {
+	var names []string
+	for _, name := range st.tableOpts.Peek() {
+		if sig := st.tableChecks[name]; sig != nil && sig.Peek() {
+			names = append(names, name)
+		}
+	}
+	st.tables.Set(strings.Join(names, ", "))
+	st.tablePick.Set(false)
 }

@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/bridge"
+	"catdb/internal/dbdriver"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 )
@@ -233,5 +234,45 @@ func TestDataToolSelectsChangedTables(t *testing.T) {
 	st.setDiffs(diffs)
 	if !st.diffChecked(diffs[0]) || st.diffChecked(diffs[1]) || st.diffChecked(diffs[2]) {
 		t.Fatalf("default diff selection = %+v", st.diffChecks)
+	}
+}
+
+func TestDataToolDatabaseAndTablePickers(t *testing.T) {
+	a, tt := dataToolApp(t)
+	meta := a.deps.Metadata.(*fakeMetadata)
+	meta.dbs = []string{"db", "db2"}
+	meta.tables = map[string][]dbdriver.TableInfo{"db": {{Name: "users"}, {Name: "orders"}}}
+	st := newDataToolState(a, &dataToolRequest{mode: toolTransfer, sourceConnID: "1", sourceDB: "db", table: "users"})
+
+	st.loadDatabases(st.srcDBs, st.names[0])
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(st.srcDBs.Peek()) == 2 {
+			break
+		}
+	}
+	if got := st.srcDBs.Peek(); len(got) != 2 || got[1] != "db2" {
+		t.Fatalf("databases = %+v", got)
+	}
+
+	st.openTablePicker()
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(st.tableOpts.Peek()) == 2 {
+			break
+		}
+	}
+	if !st.tableChecks["users"].Peek() || st.tableChecks["orders"].Peek() {
+		t.Fatalf("initial checks wrong")
+	}
+	st.checkAllTables(true)
+	st.applyTableChoices()
+	if got := st.tables.Peek(); got != "users, orders" {
+		t.Fatalf("tables = %q", got)
+	}
+	if st.tablePick.Peek() {
+		t.Fatal("picker did not close")
 	}
 }
