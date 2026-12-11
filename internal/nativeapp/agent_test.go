@@ -668,3 +668,37 @@ func TestAgentScopeSchema(t *testing.T) {
 		t.Fatalf("scope label = %q", got)
 	}
 }
+
+func TestAgentMentionExtraction(t *testing.T) {
+	mentions := extractMentions("join @users with @Orders and @unknown", []string{"users", "orders"}, []string{"orders"})
+	if len(mentions) != 2 || mentions[0] != "orders" || mentions[1] != "users" {
+		t.Fatalf("mentions = %+v", mentions)
+	}
+}
+
+func TestAgentMentionSuggest(t *testing.T) {
+	_, _, w, tt := agentTestWindow(t)
+	w.ready.Set(true)
+	w.setupOpen.Set(false)
+	tt.Frame()
+	w.menuTables.Set([]string{"users", "orders"})
+	tt.Frame()
+	if err := tt.Focus(bridge.Tr("agent.messageInput")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("@us")
+	tt.Frame()
+	if !tt.HasText("users") || w.composer.Peek() != "@us" {
+		t.Fatalf("suggest missing: composer=%q texts=%q", w.composer.Peek(), tt.Texts())
+	}
+	if err := tt.Click("users"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := w.composer.Peek(); got != "@users " {
+		t.Fatalf("composer = %q", got)
+	}
+	if !w.hasMention("users") {
+		t.Fatalf("mention chip missing: %+v", w.mentions.Peek())
+	}
+}

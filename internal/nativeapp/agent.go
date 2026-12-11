@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -143,48 +146,54 @@ type agentPanel struct {
 	connID   string
 	connName string
 
-	sessions    *ui.Signal[[]storage.AgentSession]
-	names       *ui.Signal[[]string]
-	sessionName *ui.Signal[string]
-	currentID   *ui.Signal[string]
-	draft       *ui.Signal[bool]
-	mode        *ui.Signal[int]
-	messages    *ui.Signal[[]agentMsgView]
-	cards       *ui.Signal[[]agentCard]
-	cardReasons map[string]*ui.Signal[string]
-	toolSteps   *ui.Signal[[]agentToolStep]
-	toolOpen    map[string]*ui.Signal[bool]
-	txStmts     *ui.Signal[[]agentTxStmt]
-	txOpen      *ui.Signal[bool]
-	txBusy      *ui.Signal[bool]
-	results     *ui.Signal[[]agentResult]
-	live        *ui.Signal[string]
-	thinking    *ui.Signal[string]
-	composer    *ui.Signal[string]
-	mentions    *ui.Signal[[]string]
-	editMsg     *ui.Signal[*agentEdit]
-	menuTables  *ui.Signal[[]string]
-	dbNames     *ui.Signal[[]string]
-	schemaNames *ui.Signal[[]string]
-	schemaDB    string
-	scopeLabel  *ui.Signal[string]
-	choicesOnce bool
-	running     *ui.Signal[bool]
-	status      *ui.Signal[string]
-	tokens      *ui.Signal[string]
-	watermark   *ui.Signal[float64]
-	watermarkOK *ui.Signal[bool]
-	turnHint    *ui.Signal[string]
-	pricing     map[string]llmconfig.ModelPricing
-	baseIn      int
-	baseOut     int
-	turnIn      int
-	turnOut     int
-	traceOn     bool
-	traceOpen   *ui.Signal[bool]
-	traceBody   *ui.Signal[string]
-	traceBusy   *ui.Signal[bool]
-	errBar      *ui.Signal[string]
+	sessions      *ui.Signal[[]storage.AgentSession]
+	names         *ui.Signal[[]string]
+	sessionName   *ui.Signal[string]
+	currentID     *ui.Signal[string]
+	draft         *ui.Signal[bool]
+	mode          *ui.Signal[int]
+	messages      *ui.Signal[[]agentMsgView]
+	cards         *ui.Signal[[]agentCard]
+	cardReasons   map[string]*ui.Signal[string]
+	toolSteps     *ui.Signal[[]agentToolStep]
+	toolOpen      map[string]*ui.Signal[bool]
+	txStmts       *ui.Signal[[]agentTxStmt]
+	txOpen        *ui.Signal[bool]
+	txBusy        *ui.Signal[bool]
+	results       *ui.Signal[[]agentResult]
+	live          *ui.Signal[string]
+	thinking      *ui.Signal[string]
+	composer      *ui.Signal[string]
+	mentions      *ui.Signal[[]string]
+	editMsg       *ui.Signal[*agentEdit]
+	menuTables    *ui.Signal[[]string]
+	atOpen        *ui.Signal[bool]
+	atOptions     *ui.Signal[[]string]
+	atIndex       *ui.Signal[int]
+	atStart       int
+	atEnd         int
+	composerInput *ui.TextAreaElement
+	dbNames       *ui.Signal[[]string]
+	schemaNames   *ui.Signal[[]string]
+	schemaDB      string
+	scopeLabel    *ui.Signal[string]
+	choicesOnce   bool
+	running       *ui.Signal[bool]
+	status        *ui.Signal[string]
+	tokens        *ui.Signal[string]
+	watermark     *ui.Signal[float64]
+	watermarkOK   *ui.Signal[bool]
+	turnHint      *ui.Signal[string]
+	pricing       map[string]llmconfig.ModelPricing
+	baseIn        int
+	baseOut       int
+	turnIn        int
+	turnOut       int
+	traceOn       bool
+	traceOpen     *ui.Signal[bool]
+	traceBody     *ui.Signal[string]
+	traceBusy     *ui.Signal[bool]
+	errBar        *ui.Signal[string]
 
 	setupOpen     *ui.Signal[bool]
 	ready         *ui.Signal[bool]
@@ -294,6 +303,9 @@ func newAgentPanel(a *App, connID, connName string) *agentPanel {
 		menuTables: ui.NewSignalFunc[[]string](nil, func(a, b []string) bool {
 			return reflect.DeepEqual(a, b)
 		}),
+		atOpen:    ui.NewSignal(false),
+		atOptions: ui.NewSignalFunc[[]string](nil, func(a, b []string) bool { return reflect.DeepEqual(a, b) }),
+		atIndex:   ui.NewSignal(0),
 		dbNames: ui.NewSignalFunc[[]string](nil, func(a, b []string) bool {
 			return reflect.DeepEqual(a, b)
 		}),
@@ -811,6 +823,23 @@ func (w *agentPanel) composerBar() {
 			input := ui.TextArea(w.composer).Lines(2, 5).
 				Placeholder(bridge.Tr("agent.inputPlaceholder")).OnSubmit(w.send)
 			input.OnTextKey(func(k ui.TextKey) bool {
+				if w.atOpen.Peek() {
+					switch k.Key {
+					case ui.KeyDown:
+						w.atIndex.Set((w.atIndex.Peek() + 1) % max(1, len(w.atOptions.Peek())))
+						return true
+					case ui.KeyUp:
+						n := max(1, len(w.atOptions.Peek()))
+						w.atIndex.Set((w.atIndex.Peek() - 1 + n) % n)
+						return true
+					case ui.KeyEnter, ui.KeyTab:
+						w.chooseMention(input)
+						return true
+					case ui.KeyEscape:
+						w.atOpen.Set(false)
+						return true
+					}
+				}
 				if k.Key == ui.KeyEscape && w.editMsg.Peek() != nil {
 					w.cancelEdit()
 					return true
@@ -827,6 +856,12 @@ func (w *agentPanel) composerBar() {
 			input.ReadOnly(func() bool { return len(w.txStmts.Get()) > 0 })
 			input.Label(bridge.Tr("agent.messageInput"))
 			input.Style(s.Grow(1), s.MinHeight(56))
+			w.composerInput = input
+			ui.Watch(w.composer.Get, func(_, _ string) { w.updateMentionSuggest(input) })
+			ui.Popover(input.Element, w.atOpen, func(panel ui.Element) {
+				panel.Style(s.Width(240), s.MaxHeight(220))
+				w.mentionSuggestPanel(input, panel)
+			}, ui.Placement{Side: ui.SideTop, Align: s.Start, Offset: 6})
 			ui.Column().Style(gap(6), s.Justify(s.End)).Children(func() {
 				ui.PrimaryButton(func() string {
 					if w.editMsg.Get() != nil {
@@ -1554,7 +1589,7 @@ func (w *agentPanel) send() {
 		w.loadSessions(sess)
 		w.sessionName.Set(w.labelOf(sess))
 	}
-	mentions := append([]string(nil), w.mentions.Peek()...)
+	mentions := extractMentions(text, w.menuTables.Peek(), w.mentions.Peek())
 	edit := w.editMsg.Peek()
 	// A new turn starts with a clean card area: decided approvals stay
 	// readable during their turn, then go.
@@ -2653,3 +2688,107 @@ func (w *agentPanel) loadAgentSchemas(db string) {
 		})
 	}()
 }
+
+// updateMentionSuggest shows the tables matching the @token the caret is in.
+func (w *agentPanel) updateMentionSuggest(input *ui.TextAreaElement) {
+	if w.atOpen == nil {
+		return
+	}
+	text := []rune(w.composer.Peek())
+	_, end := input.TextSelection()
+	if end <= 0 || end > len(text) {
+		end = len(text)
+	}
+	start := end
+	for start > 0 && !unicode.IsSpace(text[start-1]) && text[start-1] != '@' {
+		start--
+	}
+	if start == 0 || text[start-1] != '@' || (start > 1 && !unicode.IsSpace(text[start-2])) {
+		w.atOpen.Set(false)
+		return
+	}
+	token := strings.ToLower(string(text[start:end]))
+	if len([]rune(token)) > 40 {
+		w.atOpen.Set(false)
+		return
+	}
+	options := make([]string, 0, 8)
+	for _, name := range w.menuTables.Peek() {
+		if strings.Contains(strings.ToLower(name), token) {
+			options = append(options, name)
+			if len(options) == 8 {
+				break
+			}
+		}
+	}
+	w.atStart, w.atEnd = start-1, end
+	w.atIndex.Set(0)
+	w.atOptions.Set(options)
+	w.atOpen.Set(len(options) > 0)
+}
+
+// mentionSuggestPanel lists the matching tables under the composer.
+func (w *agentPanel) mentionSuggestPanel(input *ui.TextAreaElement, panel ui.Element) {
+	ui.Column().Style(gap(1)).Children(func() {
+		ui.For(func() []string { return w.atOptions.Get() }, func(name string) string { return name },
+			func(name string) {
+				idx := slices.Index(w.atOptions.Peek(), name)
+				ui.Row().Style(pad(3, 6), gap(4), s.Align(s.Center), s.Radius(4),
+					s.When(func() bool { return idx == w.atIndex.Get() }, s.Background(colorAccentSoft)),
+					s.Hover(s.Background(colorHoverFill))).
+					Role(ui.RoleButton).Focusable().Label(name).
+					OnClick(func() {
+						w.atIndex.Set(idx)
+						w.chooseMention(input)
+					}).Children(func() {
+					ui.Text("@"+name).Style(fs(12), s.TextColor(colorTextPrimary), s.NoWrap(true))
+				})
+			})
+	})
+}
+
+// chooseMention replaces the @token with the highlighted table and keeps it
+// as a mention chip too.
+func (w *agentPanel) chooseMention(input *ui.TextAreaElement) {
+	options := w.atOptions.Peek()
+	idx := w.atIndex.Peek()
+	if idx < 0 || idx >= len(options) {
+		w.atOpen.Set(false)
+		return
+	}
+	name := options[idx]
+	input.ReplaceText(w.atStart, w.atEnd, "@"+name+" ")
+	w.addMention(name)
+	w.atOpen.Set(false)
+	input.Focus()
+}
+
+// extractMentions finds @table tokens in text that name a known table, adds
+// the chips, and keeps at most eight.
+func extractMentions(text string, tables, chips []string) []string {
+	known := map[string]string{}
+	for _, name := range tables {
+		known[strings.ToLower(name)] = name
+	}
+	out := make([]string, 0, len(chips)+4)
+	seen := map[string]bool{}
+	add := func(name string) {
+		key := strings.ToLower(name)
+		if name == "" || seen[key] || len(out) >= 8 {
+			return
+		}
+		seen[key] = true
+		out = append(out, name)
+	}
+	for _, name := range chips {
+		add(name)
+	}
+	for _, m := range mentionRe.FindAllStringSubmatch(text, -1) {
+		if name, ok := known[strings.ToLower(m[1])]; ok {
+			add(name)
+		}
+	}
+	return out
+}
+
+var mentionRe = regexp.MustCompile(`@([A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*)?)`)
