@@ -169,6 +169,14 @@ type agentPanel struct {
 	running     *ui.Signal[bool]
 	status      *ui.Signal[string]
 	tokens      *ui.Signal[string]
+	watermark   *ui.Signal[float64]
+	watermarkOK *ui.Signal[bool]
+	turnHint    *ui.Signal[string]
+	pricing     map[string]llmconfig.ModelPricing
+	baseIn      int
+	baseOut     int
+	turnIn      int
+	turnOut     int
 	traceOn     bool
 	traceOpen   *ui.Signal[bool]
 	traceBody   *ui.Signal[string]
@@ -290,6 +298,9 @@ func newAgentPanel(a *App, connID, connName string) *agentPanel {
 		running:      ui.NewSignal(false),
 		status:       ui.NewSignal(""),
 		tokens:       ui.NewSignal(""),
+		watermark:    ui.NewSignal(0.0),
+		watermarkOK:  ui.NewSignal(false),
+		turnHint:     ui.NewSignal(""),
 		traceOpen:    ui.NewSignal(false),
 		traceBody:    ui.NewSignal(""),
 		traceBusy:    ui.NewSignal(false),
@@ -352,6 +363,7 @@ func (w *agentPanel) view() {
 			})
 		})
 		w.cardsArea()
+		w.turnHintBar()
 		w.errorBar()
 		w.txBar()
 		w.composerBar()
@@ -826,7 +838,28 @@ func (w *agentPanel) statusBar() {
 	ui.Row().Style(agentStatusBar).Children(func() {
 		ui.Text(func() string { return w.status.Get() }).Style(fs(11), s.TextColor(colorTextSecondary), s.NoWrap(true))
 		ui.Box().Style(s.Grow(1))
-		ui.Text(func() string { return w.tokens.Get() }).Style(fs(11), s.TextColor(colorTextTertiary), s.NoWrap(true))
+		ui.Show(func() bool { return w.watermarkOK.Get() }, func() {
+			ui.Box().Style(s.Width(44), s.Height(5), s.Radius(2.5), s.Background(colorHoverFill),
+				s.Overflow(s.Clip)).Tooltip(func() string {
+				return tr("agent.watermarkTooltip", "pct", fmt.Sprint(int(w.watermark.Get()*100)))
+			}).Children(func() {
+				ui.Box().Style(s.Height(5), s.Background(func() s.Color {
+					if w.watermark.Get() > 0.7 {
+						return colorDanger
+					}
+					return colorAccent
+				}), s.Width(func() float32 {
+					v := w.watermark.Get()
+					if v > 1 {
+						v = 1
+					}
+					return float32(44 * v)
+				}))
+			})
+		}, func() {})
+		ui.Show(func() bool { return w.tokens.Get() != "" }, func() {
+			ui.Text(func() string { return w.tokens.Get() }).Style(fs(11), s.TextColor(colorTextTertiary), s.NoWrap(true))
+		}, func() {})
 	})
 }
 
@@ -842,12 +875,31 @@ var (
 
 // --- data -------------------------------------------------------------------
 
+// turnHintBar explains a turn that stopped at the iteration or token cap, or
+// whose answer failed the delivery check.
+func (w *agentPanel) turnHintBar() {
+	ui.Show(func() bool { return w.turnHint.Get() != "" }, func() {
+		ui.Row().Style(pad(6, 12), gap(8), s.Align(s.Center), s.Background(colorChrome),
+			s.BorderWidth(1, 0, 0, 0), s.BorderColor(colorSeparator)).Children(func() {
+			ui.Text(func() string { return w.turnHint.Get() }).Style(fs(11), s.TextColor(colorTextSecondary),
+				s.Grow(1), s.LineHeight(1.35), s.MaxLines(3))
+			ui.Box().Style(iconButton, s.Width(20), s.Height(20), s.Radius(4)).Role(ui.RoleButton).Focusable().
+				Label(bridge.Tr("common.close")).OnClick(func() { w.turnHint.Set("") }).Children(func() {
+				ui.Icon(icons.close).Style(s.Width(10), s.Height(10))
+			})
+		})
+	}, func() {})
+}
+
 func (w *agentPanel) loadProviders() {
 	if w.app.deps.AgentSettings == nil {
 		w.setupOpen.Set(true)
 		return
 	}
 	ctx := context.Background()
+	if settings, err := w.app.deps.AgentSettings.GetAgentSettings(ctx); err == nil {
+		w.pricing = settings.Pricing
+	}
 	providers, err := w.app.deps.AgentSettings.ListProviders(ctx)
 	if err != nil {
 		w.status.Set(err.Error())
@@ -1203,6 +1255,9 @@ func (w *agentPanel) selectSession() {
 			w.currentID.Set(sess.ID)
 			w.editMsg.Set(nil)
 			w.errBar.Set("")
+			w.turnHint.Set("")
+			w.watermarkOK.Set(false)
+			w.watermark.Set(0)
 			w.live.Set("")
 			w.thinking.Set("")
 			w.cards.Set(nil)
@@ -1243,6 +1298,16 @@ func (w *agentPanel) loadMessages() {
 			calls[call.ID] = toolCallInfo{name: call.Name, args: string(call.Args)}
 		}
 	}
+	w.baseIn, w.baseOut, w.turnIn, w.turnOut = 0, 0, 0, 0
+	for _, m := range msgs {
+		if m.TokensIn != nil {
+			w.baseIn += *m.TokensIn
+		}
+		if m.TokensOut != nil {
+			w.baseOut += *m.TokensOut
+		}
+	}
+	w.updateUsage()
 	views := make([]agentMsgView, 0, len(msgs))
 	for _, m := range msgs {
 		v := parseAgentMessage(m)
@@ -1442,7 +1507,11 @@ func (w *agentPanel) send() {
 	w.editMsg.Set(nil)
 	w.mentions.Set(nil)
 	w.errBar.Set("")
+	w.turnHint.Set("")
 	w.toolSteps.Set(nil)
+	w.turnIn, w.turnOut = 0, 0
+	w.updateUsage()
+	w.watermarkOK.Set(false)
 	w.running.Set(true)
 	w.live.Set("")
 	w.thinking.Set("")
@@ -1460,15 +1529,27 @@ func (w *agentPanel) send() {
 			err = agent.SendMessage(context.Background(), sess, text, mentions)
 		}
 		w.post(func() {
+			canceled := err != nil && strings.Contains(strings.ToLower(err.Error()), "cancel")
+			partial := strings.TrimSpace(w.live.Peek())
 			w.running.Set(false)
 			w.live.Set("")
 			w.thinking.Set("")
-			if err != nil {
-				if strings.Contains(strings.ToLower(err.Error()), "cancel") {
-					w.status.Set(bridge.Tr("agent.canceled"))
-				} else {
-					w.status.Set(tr("agent.failed", "error", err.Error()))
+			if canceled {
+				w.status.Set(bridge.Tr("agent.canceled"))
+				// Keep what had streamed before the stop rather than
+				// discarding a nearly finished answer.
+				if partial != "" {
+					w.messages.Set(append(w.messages.Peek(), agentMsgView{
+						id:   fmt.Sprintf("local-cancel-%d", time.Now().UnixNano()),
+						role: "assistant", text: partial,
+					}))
+					return
 				}
+				w.loadMessages()
+				return
+			}
+			if err != nil {
+				w.status.Set(tr("agent.failed", "error", err.Error()))
 			} else {
 				w.status.Set(bridge.Tr("agent.ready"))
 			}
@@ -1579,6 +1660,8 @@ func (w *agentPanel) newSession() {
 	w.messages.Set(nil)
 	w.live.Set("")
 	w.thinking.Set("")
+	w.watermarkOK.Set(false)
+	w.watermark.Set(0)
 	w.cards.Set(nil)
 	w.txStmts.Set(nil)
 	w.results.Set(nil)
@@ -1758,13 +1841,20 @@ func (w *agentPanel) subscribe() {
 		w.status.Set(bridge.Tr("agent.plan"))
 	})
 	on("agent:usage", func(m map[string]any) {
-		w.tokens.Set(tr("agent.usage", "i", numOf(m["tokensIn"]), "o", numOf(m["tokensOut"])))
+		w.turnIn += int(int64Of(m["tokensIn"]))
+		w.turnOut += int(int64Of(m["tokensOut"]))
+		if mark, ok := m["watermark"].(float64); ok && mark > 0 {
+			w.watermark.Set(mark)
+			w.watermarkOK.Set(true)
+		}
+		w.updateUsage()
 	})
 	on("agent:done", func(m map[string]any) {
 		w.running.Set(false)
 		w.live.Set("")
 		w.thinking.Set("")
 		w.status.Set(bridge.Tr("agent.ready"))
+		w.turnHint.Set(doneHint(strOf(m["stopReason"]), m["deliveryWarning"] == true))
 		w.loadMessages()
 	})
 	on("agent:error", func(m map[string]any) {
@@ -2409,4 +2499,75 @@ func prettyJSON(raw string) string {
 		return raw
 	}
 	return out.String()
+}
+
+// updateUsage shows the session's cumulative tokens and estimated cost.
+func (w *agentPanel) updateUsage() {
+	in, out := w.baseIn+w.turnIn, w.baseOut+w.turnOut
+	total := in + out
+	if total == 0 {
+		w.tokens.Set("")
+		return
+	}
+	text := tr("agent.tokensTotal", "n", humanTokens(total))
+	if cost, ok := w.estimateCost(in, out); ok {
+		text += " · " + cost
+	}
+	w.tokens.Set(text)
+}
+
+// estimateCost prices the session's tokens with the model's configured
+// rates, if any.
+func (w *agentPanel) estimateCost(in, out int) (string, bool) {
+	if len(w.pricing) == 0 {
+		return "", false
+	}
+	model := ""
+	if sess := w.currentSession(); sess != nil {
+		model = sess.Model
+	}
+	if model == "" {
+		model = w.providerModel
+	}
+	price, ok := w.pricing[model]
+	if !ok {
+		for name, p := range w.pricing {
+			if strings.EqualFold(name, model) {
+				price, ok = p, true
+				break
+			}
+		}
+	}
+	if !ok || price.InputPer1M <= 0 && price.OutputPer1M <= 0 {
+		return "", false
+	}
+	cost := (float64(in)*price.InputPer1M + float64(out)*price.OutputPer1M) / 1_000_000
+	return fmt.Sprintf("$%.4f", cost), true
+}
+
+// humanTokens shortens a token count for the status bar.
+func humanTokens(n int) string {
+	switch {
+	case n >= 1_000_000:
+		return fmt.Sprintf("%.1fM", float64(n)/1_000_000)
+	case n >= 10_000:
+		return fmt.Sprintf("%dk", n/1000)
+	case n >= 1_000:
+		return fmt.Sprintf("%.1fk", float64(n)/1000)
+	}
+	return fmt.Sprint(n)
+}
+
+// doneHint explains why a turn stopped early.
+func doneHint(stopReason string, deliveryWarning bool) string {
+	switch stopReason {
+	case "max_iterations":
+		return bridge.Tr("agent.hint.maxIterations")
+	case "token_budget":
+		return bridge.Tr("agent.hint.tokenBudget")
+	}
+	if deliveryWarning {
+		return bridge.Tr("agent.hint.delivery")
+	}
+	return ""
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/bridge"
+	"catdb/internal/llmconfig"
 	"catdb/internal/storage"
 )
 
@@ -566,5 +567,47 @@ func TestAgentHistoryToolCard(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("run_sql") || !tt.HasText("1 row affected") {
 		t.Fatalf("history tool card missing: %q", tt.Texts())
+	}
+}
+
+func TestAgentUsageTotalsAndCost(t *testing.T) {
+	_, _, w, _ := agentTestWindow(t)
+	w.providerModel = "m"
+	w.pricing = map[string]llmconfig.ModelPricing{
+		"m": {InputPer1M: 3, OutputPer1M: 15},
+	}
+	w.baseIn, w.baseOut, w.turnIn, w.turnOut = 1000, 500, 500, 500
+	w.updateUsage()
+	want := tr("agent.tokensTotal", "n", "2.5k") + " · $0.0195"
+	if got := w.tokens.Peek(); got != want {
+		t.Fatalf("usage = %q, want %q", got, want)
+	}
+}
+
+func TestAgentDoneHints(t *testing.T) {
+	if got := doneHint("max_iterations", false); got != bridge.Tr("agent.hint.maxIterations") {
+		t.Fatalf("max iterations hint = %q", got)
+	}
+	if got := doneHint("token_budget", false); got != bridge.Tr("agent.hint.tokenBudget") {
+		t.Fatalf("token budget hint = %q", got)
+	}
+	if got := doneHint("end_turn", true); got != bridge.Tr("agent.hint.delivery") {
+		t.Fatalf("delivery hint = %q", got)
+	}
+	if got := doneHint("end_turn", false); got != "" {
+		t.Fatalf("unexpected hint %q", got)
+	}
+}
+
+func TestAgentLoadSumsHistoryTokens(t *testing.T) {
+	_, fa, w, _ := agentTestWindow(t)
+	in, out := 1200, 300
+	fa.messages["s1"] = []storage.AgentMessage{
+		{ID: "m1", SessionID: "s1", Seq: 1, Role: "assistant", Content: `{"text":"hi"}`, TokensIn: &in, TokensOut: &out},
+	}
+	w.loadMessages()
+	want := tr("agent.tokensTotal", "n", "1.5k")
+	if got := w.tokens.Peek(); got != want {
+		t.Fatalf("usage = %q, want %q", got, want)
 	}
 }
