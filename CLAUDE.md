@@ -28,11 +28,12 @@
 - **刻意适配**：结果内联编辑只在“单表 SELECT + 结果含主键 + 非手动事务”时启用（原生结果网格没有旧 Vue 的整表编辑状态）；发布更新仍需在 `mygo.json` 补 `updates` 源，仓库内不虚构签名源。
 - **适配记录**：旧 Vue 的全屏会话历史页不再照搬，改为原生 sheet（搜索 + 列表 + 右键重命名/删除）；清空只作用于当前连接，与原生面板“一次只显示一个连接”的模型一致。
 - **刻意适配（连接侧栏）**：侧栏保留自绘，没有换成 `ui.Sidebar`——`ui.SidebarSection` 的分组头不能作为拖放目标，换控件会丢掉“把连接拖进分组”；`ui.Split` 等适用控件已经用上。
+- **MyGo 1.0.0-beta.11（当前锁定版本）**：已采用 `mygo_nowebview` 发布构建、`App.SetLocale("")` 跟随系统、`mygo.App.ChosenLocale` 读当前语言、`ui.Current().Clipboard()`；`go tool mygo skills` 取代仓库里的技能副本。beta.11 还有三处贴合现有手写代码的能力**尚未采用**（可选后续）：`ui.TabsBase` 的 `Reorder`/`OnClose`（Tab 条）、`ui.Table` 的 `EditableText`/`TypeToEdit`/`EditChosen`（单元格就地编辑）、`apptest` 假桌面（应用装配层的测试）。
 - 旧 `frontend/`（Vue）、`build/`（Wails 打包）、`wailsbridge/` 已删除；仓库只保留 Go 原生实现。**新增代码不要再写 Wails。**
 
 ## 技术栈（不要擅自替换）
 
-- **后端/UI**：Go 1.27+，MyGo **锁定 `v1.0.0-beta.7`**（`go.mod` 与 `go tool mygo` 都钉死，禁止 `@latest`）。原生界面用 `ui` / `style` 包，经 `bridge/` 与 `internal/nativeapp/` 使用。
+- **后端/UI**：Go 1.27+，MyGo **锁定 `v1.0.0-beta.11`**（`go.mod` 与 `go tool mygo` 都钉死，禁止 `@latest`）。原生界面用 `ui` / `style` 包，经 `bridge/` 与 `internal/nativeapp/` 使用。
 - **无前端构建链**：旧 Vue / Vite / Node 工程已删除；native UI 直接由 Go 绘制，没有 TypeScript 绑定。
 - **多语言**：MyGo catalog（`locales/en.json` + `locales/zh-CN.json`，`go tool mygo generate` 生成 `locales/catalog_gen.go`），运行时用 `mygo.App.SetLocale` 切换；规约见下方「多语言（i18n）」。
 - **UI 规范**：不维护自建设计 token，外观一律用 MyGo 的推荐值——默认主题跟随桌面外观/强调色/对比度/字号（`mygo.Theme.SetSource`），颜色只用 `style.Palette`，控件只用 MyGo `ui` / `style`，SQL 编辑器用 `editor.DefaultTheme`。`DESIGN.md` 已退役。
@@ -49,12 +50,13 @@
 
 ```bash
 go tool mygo dev           # 热重载开发（原生窗口）
-go tool mygo build         # 生产构建（.app / .dmg）
+GOFLAGS=-tags=mygo_nowebview go tool mygo build   # 生产构建（.app / .dmg）：纯 native 应用不带 WebKit
 task test                  # Go 单元测试 + 契约测试
 task test:integration      # testcontainers 起真实 MySQL 的集成测试（需 Docker）
-go tool mygo vet .         # 原生 UI 静态检查：binding 外读信号、view 外造元素、style bundle 塞动态值、Refresh 误用
+go tool mygo vet .         # 原生 UI 静态检查：binding 外/里面读信号、view 外造元素、goroutine 里的 ui.Current()、binding/Effect/goroutine 里写信号、Watch/Effect 先读普通值、不稳定的 For key、style 里会 panic 的动态值
 go tool mygo generate .    # 生成 locales/catalog_gen.go（改了 locales/*.json 之后必须跑）
 go tool mygo i18n check .  # 校验 catalog：解析、参数、复数、缺失
+go tool mygo skills        # 与 go.mod 锁定版本一致的 agent 指南（maintenance / native-modules / automation）
 go vet ./...
 ```
 
@@ -84,12 +86,12 @@ plugins/
 2. **原生 UI 主线程规则（MyGo 模型）**：视图（`func()`）只在窗口打开时跑一次，组件就是普通函数、需要什么用参数传；信号（`ui.Signal`）是唯一状态，只在事件处理器里写；结构变化用 `ui.Show/For/Dynamic`，不要用只跑一次的 `if`/`for`。**启动 goroutine 之前**先取 `c := ui.Current()`，再用 `c.Post(...)` 回主线程写信号——禁止在 goroutine 或 `init` 里调 `ui.Current()`，也禁止在 goroutine 里造元素（会 panic）。元素/分支消失时用 `ui.OnCleanup` 取消它启动的活。
 3. **长任务必须吃 ctx**：Service 方法首参 `context.Context`，查询一律 `QueryContext/ExecContext(ctx, ...)`。用户取消 → ctx 取消 → 查询中断。禁止写不可取消的阻塞查询。
 4. **SQL 一律参数化**：永远用占位符 + args，**禁止字符串拼接用户值**。表数据的 UPDATE/DELETE **必须基于主键/唯一键**；探测不到唯一键的表 → 标记只读，不生成写语句。
-5. **大结果集**：后端分批 fetch（`ResultSet.Next(batch)`），行数据用 `[][]any` 数组（不是 `map[string]any`），列元数据单独传一次；**渲染交给虚拟化控件**——`ui.Table`/`ui.List`/`ui.Tree` 只挂载可见行，整份结果放进信号不会撑爆布局，内存上限由分页和行数上限控制（增量取页用 `EndReached`，不要自己手写窗口化）。大导出走**流式写文件**。
+5. **大结果集**：后端分批 fetch（`ResultSet.Next(batch)`），行数据用 `[][]any` 数组（不是 `map[string]any`），列元数据单独传一次；**渲染交给虚拟化控件**——`ui.Table`/`ui.List`/`ui.Tree` 只挂载可见行，整份结果放进信号不会撑爆布局，内存上限由分页和行数上限控制（增量取页用 `EndReached`，不要自己手写窗口化）；列很多（宽表、结果集）再加 `VirtualColumns()`。大导出走**流式写文件**。
 6. **抽象层不绑定 `database/sql` 类型**：`dbdriver` 接口用自定义 `ResultSet/ColumnMeta`，这样 MySQL 插件内部可用 `*sql.DB`、未来 PG 插件可用 pgx 原生。改接口前先读 ARCHITECTURE.md 的契约说明。
 7. **驱动靠 `init()` 注册**：新驱动在自己包的 `init()` 里 `registry.Register(...)`，并在 `plugins/plugins_all.go` 匿名导入。不要写运行时动态加载（go plugin / Goja），那不是本项目主线。
 8. **密码绝不明文落盘**：连接配置（host/port/user/options）存 SQLite，密码只进 keyring。代码评审看到明文密码持久化直接拒绝。
 9. **多窗口并发隔离**：事务/独占操作走会话管理器分离的独立连接并绑定窗口 ID，事务期间该物理连接不被其他窗口借调。不要把未提交事务放在共享连接池上裸跑。
-10. **平台与构建**：交付目标是 Windows + macOS。MyGo 自绘 UI 在 Linux（OpenGL/Vulkan）和手机端同样能跑，但**不为非交付目标写平台特例**。硬约束是 `CGO_ENABLED=0`：依赖必须是纯 Go（`modernc.org/sqlite`，禁止 cgo 的 SQLite），这样任何机器都能交叉编译。
+10. **平台与构建**：交付目标是 Windows + macOS（**macOS 13 起**：MyGo 1.0 的默认最低版本，Go 程序本身就要求 13）。MyGo 自绘 UI 在 Linux（OpenGL/Vulkan）和手机端同样能跑，但**不为非交付目标写平台特例**。硬约束是 `CGO_ENABLED=0`：依赖必须是纯 Go（`modernc.org/sqlite`，禁止 cgo 的 SQLite），这样任何机器都能交叉编译。本项目窗口全是 native UI，发布构建带 `-tags=mygo_nowebview`（`GOFLAGS=-tags=mygo_nowebview go tool mygo build`，见 `Taskfile.yml`），别让 WebKit 进产物。
 11. **UI 外观用 MyGo 的推荐值**：不自建主题色板/字阶/控件样式。外观由 `mygo.Theme.SetSource` 指定（light/dark/system，窗口不调 `SetTheme`），颜色只用 `style.Palette` 的 token（`internal/nativeapp/theme.go` 里的 `color*` 是它们的语义别名），控件与对话框用 MyGo `ui`，SQL 配色用 `editor.DefaultTheme`；尺寸用主题的 `Radius/FontSize/Spacing` 与 `Theme.Space/Rem`（`internal/nativeapp/theme.go` 的 `fs/gap/pad/tracking` 已按主题取值，新样式沿用它，别写裸字号/间距）。`DESIGN.md` 已退役，不新增/不引用自建 token；需要新外观先看 MyGo 的 `docs/ui/`。
 12. **数据库差异只落在两处**：针对特定数据库类型的行为/SQL 方言/quirk，只能写在 ① `dbdriver` 接口层的通用原语（由 `Capabilities`/`Dialect`/可选扩展接口如 `DatabaseRouter` 驱动，例：`NamespacedQuerier`）或 ② 对应驱动插件内部。`core`/`services`/`agent` 等通用层**禁止**出现 `if driver == "mysql"` 式分支或手写方言 SQL——发现通用层缺能力时，先在接口层补通用原语，再让驱动实现契约。目标：新数据库接入只需实现驱动契约，通用层零改动。
 
@@ -112,7 +114,7 @@ plugins/
 
 ### 切换与启动
 - `SettingsService.SetLocale` 持久化后调 `bridge.SetLocale(tag)` → `mygo.App.SetLocale(tag)`（MyGo 自己的菜单/控件/对话框一起换语言）+ 重建应用菜单；窗口内容由 MyGo 就地重说或重挂。
-- 启动：`main.go` 读 `app_settings["ui.locale"]`，空值跟随系统，交给 `bridge.InitLocale`。
+- 启动：`main.go` 读 `app_settings["ui.locale"]` 交给 `bridge.InitLocale`；空字符串就是「跟随系统」（`mygo.App.SetLocale("")`），不要再把它解析成具体语言——那会把系统语言固定下来。`bridge.CurrentLocale` 读 `mygo.App.ChosenLocale` / `App.Locale`，不另存一份。
 
 ### 本地化边界
 - **Go 侧不要塞本地化文案**：用户可见的错误/状态从 service 返回**稳定 slug**（如 `fetch-failed`），视图映射到 catalog 条目；纯技术/日志错误保持英文。
@@ -140,4 +142,4 @@ plugins/
 - 有不确定的问题就问用户，不要自己猜
 - 接口语义、数据流、设计取舍 → 读 `ARCHITECTURE.md`
 - 任何前端外观/交互怎么做才"像原生" → 用 MyGo 的默认主题与控件，细节读模块源码 `docs/ui/`（`DESIGN.md` 已退役）
-- MyGo API 细节 → 读模块源码 `go list -m -f '{{.Dir}}' github.com/egoist/mygo` 下的 `docs/` 与 `examples/`，**不要凭记忆**（beta 版 API 仍在变）
+- MyGo API 细节 → 先跑 `go tool mygo skills`（指南与 `go.mod` 锁定的版本一致，不在仓库里存副本）；要看实现或完整文档再读 `go list -m -f '{{.Dir}}' github.com/egoist/mygo` 下的 `docs/` 与 `examples/`，**不要凭记忆**（beta 版 API 仍在变）
