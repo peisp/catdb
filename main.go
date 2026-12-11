@@ -127,11 +127,9 @@ func main() {
 		// Seed the appearance before the first window, so it does not flash
 		// the system defaults.
 		mygo.Theme.SetSource(mygo.ThemeSource(bridge.NormalizeTheme(storedTheme)))
-		locale := storedLocale
-		if locale == "" {
-			locale = mygo.App.Locale()
-		}
-		bridge.InitLocale(locale)
+		// The stored language wins; "" follows the user's languages, as MyGo
+		// keeps the choice and its language for the next launches.
+		bridge.InitLocale(storedLocale)
 		app.Start()
 		go app.HandleLaunch(launcher.ConsumePendingLaunch(context.Background()))
 	})
