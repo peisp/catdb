@@ -420,17 +420,22 @@ func (a *App) tablesGrid(t *tablesState) {
 		return out
 	}, nil)
 	table := gridTable(rows, func(r overviewRow) string { return r.info.Name }, cols, func(r overviewRow, col int) {
-		if col == 0 {
-			ui.Text(strconv.Itoa(r.index + 1)).Style(gridRowNum)
-			return
-		}
+		// The row number's frame draws the line between it and the first
+		// column, as the data grids' row number does.
+		align := s.End
 		ci := col - 1
-		align := s.Start
-		if ci == 3 || ci == 4 {
-			align = s.End
+		if col > 0 {
+			align = s.Start
+			if ci == 3 || ci == 4 {
+				align = s.End
+			}
 		}
 		frame := ui.Row().Style(gridCellFrame(align))
 		frame.Children(func() {
+			if col == 0 {
+				ui.Text(strconv.Itoa(r.index + 1)).Style(gridRowNum)
+				return
+			}
 			r := r.info
 			switch ci {
 			case 0:
