@@ -24,6 +24,7 @@ const (
 	treeTable
 	treeView
 	treeQuery
+	treeColumn
 	treeEmpty
 )
 
@@ -38,6 +39,7 @@ type treeNode struct {
 	table   string
 	queryID string
 	sql     string
+	column  dbdriver.ColumnMeta
 	count   *ui.Signal[int] // category rows show the loaded child count
 	kids    []*treeNode
 	loaded  bool
@@ -145,7 +147,7 @@ func (t *treeState) children(n *treeNode) []*treeNode {
 
 func (n *treeNode) loadable() bool {
 	switch n.kind {
-	case treeDatabase, treeTables, treeViews, treeQueries:
+	case treeDatabase, treeTables, treeViews, treeQueries, treeTable, treeView:
 		return true
 	}
 	return false
@@ -340,6 +342,18 @@ func (a *App) loadNode(n *treeNode) {
 					})
 				}
 			}
+		case treeTable, treeView:
+			var columns []dbdriver.ColumnMeta
+			columns, err = meta.ListColumns(context.Background(), id, db, schema, n.table)
+			if err == nil {
+				for _, c := range columns {
+					kids = append(kids, &treeNode{
+						key:  "col:" + nodeScope(db, schema) + "/" + n.table + "." + c.Name,
+						kind: treeColumn, label: c.Name, db: db, schema: schema, table: n.table,
+						column: c,
+					})
+				}
+			}
 		case treeQueries:
 			if saved == nil {
 				break
@@ -424,6 +438,7 @@ func (a *App) treeMenu(n *treeNode) func(*ui.Menu) {
 			m.Item(bridge.Tr("structure.edit")).OnClick(func() {
 				a.openTableStructure(a.tree.connID, n.db, n.schema, n.table)
 			})
+			m.Item(bridge.Tr("ctx.tree.refreshCols")).OnClick(func() { a.refreshTreeColumns(n) })
 			m.Separator()
 			m.Item(bridge.Tr("ctx.tree.renameTable")).OnClick(func() {
 				if t := a.tableTabState(a.tree.connID, n.db, n.schema, n.table); t != nil {
@@ -445,10 +460,14 @@ func (a *App) treeMenu(n *treeNode) func(*ui.Menu) {
 		case treeView:
 			m.Item(bridge.Tr("ctx.tree.openData")).OnClick(func() { a.openTableTab(n) })
 			m.Item(bridge.Tr("ctx.tree.previewQuery")).OnClick(func() { a.openPreviewQuery(n) })
+			m.Item(bridge.Tr("ctx.tree.refreshCols")).OnClick(func() { a.refreshTreeColumns(n) })
 			m.Separator()
 			m.Item(bridge.Tr("ctx.tree.copyName")).OnClick(func() {
 				bridge.SetClipboardText(n.label)
 			})
+		case treeColumn:
+			m.Item(bridge.Tr("ctx.tree.copyName")).OnClick(func() { bridge.SetClipboardText(n.label) })
+			m.Item(bridge.Tr("structure.type")).Disabled(true).Subtitle(n.column.NativeType)
 		case treeQuery:
 			m.Item(bridge.Tr("ctx.open")).OnClick(func() { a.openSavedQuery(n) })
 			m.Separator()
@@ -498,9 +517,11 @@ func (a *App) treeMenu(n *treeNode) func(*ui.Menu) {
 var (
 	treeHeaderStyle = s.Of(s.Height(28), s.NoShrink(true), pad(0, 8, 0, 10), gap(2), s.Align(s.Center),
 		s.BorderWidth(1, 1, 0, 0), s.BorderColor(colorSeparator))
-	treeRowStyle = s.Of(s.Height(24), pad(0, 6), gap(6), s.Align(s.Center))
-	treeName     = s.Of(fs(13), s.TextColor(colorTextPrimary), s.NoWrap(true), s.Grow(1))
-	treeCount    = s.Of(fs(11), s.TextColor(colorTextTertiary), s.NoWrap(true))
+	treeRowStyle   = s.Of(s.Height(24), pad(0, 6), gap(6), s.Align(s.Center))
+	treeName       = s.Of(fs(13), s.TextColor(colorTextPrimary), s.NoWrap(true), s.Grow(1))
+	treeCount      = s.Of(fs(11), s.TextColor(colorTextTertiary), s.NoWrap(true))
+	treeBadge      = s.Of(fs(9), s.TextColor(colorTextTertiary), s.NoWrap(true))
+	treeColumnType = s.Of(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true), s.MaxWidth(96))
 )
 
 func treeIcon(kind treeKind) *ui.SVG {
@@ -521,6 +542,8 @@ func treeIcon(kind treeKind) *ui.SVG {
 		return icons.scanEye
 	case treeQuery:
 		return icons.newQuery
+	case treeColumn:
+		return nil
 	}
 	return nil
 }
@@ -629,10 +652,32 @@ func (a *App) treeNodeRow(n *treeNode) {
 			ui.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(colorTextSecondary))
 		}
 		ui.Text(n.label).Style(treeName)
+		if n.kind == treeColumn {
+			if n.column.IsPrimaryKey {
+				ui.Text("PK").Style(treeBadge)
+			}
+			ui.Box().Style(s.Grow(1))
+			ui.Text(n.column.NativeType).Style(treeColumnType).Tooltip(n.column.Comment)
+			return
+		}
 		if n.groupKind() && n.count != nil {
 			ui.Show(func() bool { return n.count.Get() > 0 }, func() {
 				ui.Text(func() string { return fmt.Sprint(n.count.Get()) }).Style(treeCount)
 			}, func() {})
 		}
 	})
+}
+
+// refreshTreeColumns drops a table's loaded columns so the next expansion
+// reads them again.
+func (a *App) refreshTreeColumns(n *treeNode) {
+	if n == nil || a.tree == nil {
+		return
+	}
+	n.loaded = false
+	n.kids = nil
+	a.tree.version.Update(func(v int) int { return v + 1 })
+	if a.tree.open.PeekHas(n.key) {
+		a.loadNode(n)
+	}
 }

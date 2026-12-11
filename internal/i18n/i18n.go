@@ -102,6 +102,7 @@ var messages = map[Locale]map[string]string{
 		// --- object tree groups ---
 		"ctx.tree.newTable":       "New Table",
 		"ctx.tree.tablesOverview": "Tables Overview…",
+		"ctx.tree.refreshCols":    "Refresh Columns",
 		"ctx.tree.refreshTree":    "Refresh Objects",
 		"ctx.tree.newDatabase":    "New Database",
 		"ctx.tree.editDatabase":   "Edit Database",
@@ -887,6 +888,7 @@ var messages = map[Locale]map[string]string{
 
 		"ctx.tree.newTable":       "新建表",
 		"ctx.tree.tablesOverview": "表总览…",
+		"ctx.tree.refreshCols":    "刷新列",
 		"ctx.tree.refreshTree":    "刷新对象",
 		"ctx.tree.newDatabase":    "新建数据库",
 		"ctx.tree.editDatabase":   "编辑数据库",

@@ -2,10 +2,12 @@ package nativeapp
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"catdb/bridge"
+	"catdb/internal/dbdriver"
 	"catdb/internal/storage"
 )
 
@@ -118,5 +120,45 @@ func TestTreeFilterShowsNoMatches(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText(bridge.Tr("objectTree.noMatches")) {
 		t.Fatalf("missing no-matches hint: %q", tt.Texts())
+	}
+}
+
+func TestTreeTableColumnsLoad(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{})
+	a.tree.reset("1", "mysql")
+	meta := a.deps.Metadata.(*fakeMetadata)
+	meta.columns = func(table string) []dbdriver.ColumnMeta {
+		return []dbdriver.ColumnMeta{
+			{Name: "id", NativeType: "INT", IsPrimaryKey: true},
+			{Name: "name", NativeType: "VARCHAR(64)", Comment: "display name"},
+		}
+	}
+	roots := a.buildRoots([]string{"app"})
+	a.tree.roots.Set(roots)
+	group := roots[0].kids[0]
+	node := &treeNode{key: "tb:app/users", kind: treeTable, label: "users", db: "app", table: "users"}
+	group.kids = []*treeNode{node}
+	group.loaded = true
+	tt := ui.NewTester(a.view, 1200, 760)
+	a.loadNode(node)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if node.loaded {
+			break
+		}
+	}
+	if !node.loaded || len(node.kids) != 2 {
+		t.Fatalf("columns = %+v", node.kids)
+	}
+	if node.kids[0].kind != treeColumn || node.kids[0].label != "id" || !node.kids[0].column.IsPrimaryKey {
+		t.Fatalf("first column = %+v", node.kids[0])
+	}
+	if node.kids[1].column.Comment != "display name" {
+		t.Fatalf("column meta = %+v", node.kids[1].column)
+	}
+	a.refreshTreeColumns(node)
+	if node.loaded || node.kids != nil {
+		t.Fatal("refresh did not drop the cached columns")
 	}
 }
