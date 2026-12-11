@@ -50,7 +50,12 @@ func (a *App) tablePane(tab *workspaceTab) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		a.tableViewBar(t)
 		ui.Show(func() bool { return t.mode.Get() == 0 }, func() {
-			a.tableDataPane(t)
+			ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
+				ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() { a.tableDataPane(t) })
+				ui.Show(func() bool { return t.ddlOpen.Get() }, func() {
+					a.tableDDLPanel(t)
+				}, func() {})
+			})
 		}, func() {
 			a.tableStructurePane(t)
 		})
@@ -145,6 +150,22 @@ func (a *App) tableViewBar(t *tableState) {
 				ui.Text(bridge.Tr("table.columns")).Style(s.NoWrap(true))
 				ui.Icon(icons.chevronDown).Style(s.Width(10), s.Height(10), s.TextColor(colorTextSecondary))
 			})
+			ui.Box().Style(viewBtn).Role(ui.RoleButton).Focusable().
+				Label(bridge.Tr("structure.ddl")).Tooltip(bridge.Tr("structure.ddl")).
+				Style(s.Background(func() s.Color {
+					if t.ddlOpen.Get() {
+						return colorAccentSoft
+					}
+					return s.Transparent
+				})).
+				OnClick(func() {
+					if !t.ddlOpen.Peek() {
+						a.ensureStructure(t)
+					}
+					t.ddlOpen.Set(!t.ddlOpen.Peek())
+				}).Children(func() {
+				ui.Text("DDL").Style(s.NoWrap(true))
+			})
 			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
 				Label(bridge.Tr("objectTree.refreshTree")).Tooltip(bridge.Tr("objectTree.refreshTree")).
 				Disabled(func() bool { return t.loading.Get() || t.pendingCount() > 0 }).
@@ -213,12 +234,30 @@ func (a *App) tableDataPane(t *tableState) {
 				OnSubmit(func() { a.tableApplyFilter(t) }).
 				Label(bridge.Tr("table.filterWhere")).
 				Style(s.Grow(1), s.Height(24), fs(12))
+			ui.Box().Style(iconButton, s.Width(18), s.Height(18), s.Radius(3)).Role(ui.RoleButton).Focusable().
+				Label(bridge.Tr("table.clearWhere")).Tooltip(bridge.Tr("table.clearWhere")).
+				Disabled(func() bool { return t.where.Get() == "" || t.pendingCount() > 0 || t.loading.Get() }).
+				OnClick(func() {
+					t.where.Set("")
+					a.tableApplyFilter(t)
+				}).Children(func() {
+				ui.Icon(icons.close).Style(s.Width(9), s.Height(9))
+			})
 			ui.Text(bridge.Tr("table.filterOrderLabel")).Style(filterLabel)
 			a.sqlFragmentInput(t, t.orderBy, true, t.orderSuggest).
 				Placeholder(bridge.Tr("table.filterOrderHint")).
 				OnSubmit(func() { a.tableApplyFilter(t) }).
 				Label(bridge.Tr("table.filterOrder")).
 				Style(s.Grow(1), s.Height(24), fs(12))
+			ui.Box().Style(iconButton, s.Width(18), s.Height(18), s.Radius(3)).Role(ui.RoleButton).Focusable().
+				Label(bridge.Tr("table.clearOrder")).Tooltip(bridge.Tr("table.clearOrder")).
+				Disabled(func() bool { return t.orderBy.Get() == "" || t.pendingCount() > 0 || t.loading.Get() }).
+				OnClick(func() {
+					t.orderBy.Set("")
+					a.tableApplyFilter(t)
+				}).Children(func() {
+				ui.Icon(icons.close).Style(s.Width(9), s.Height(9))
+			})
 			a.tableHistoryButton(t)
 			ui.Box().Style(viewBtn).Disabled(func() bool {
 				return t.pendingCount() > 0 || t.loading.Get()
@@ -786,6 +825,59 @@ func (a *App) tableFooter(t *tableState) {
 			ui.Spinner().Style(s.Width(12), s.Height(12))
 		}, func() {})
 		ui.Box().Style(s.Grow(1))
+	})
+}
+
+// tableDDLPanel shows the table's CREATE statement beside the data, with Copy
+// and Refresh.
+func (a *App) tableDDLPanel(t *tableState) {
+	ui.Column().Style(s.Width(340), s.MinWidth(240), s.MaxWidth(560), s.Height(s.Fill),
+		s.Background(colorContent), s.BorderWidth(0, 1, 0, 0), s.BorderColor(colorSeparator)).Children(func() {
+		ui.Row().Style(pad(6, 10), gap(6), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0),
+			s.BorderColor(colorSeparator)).Children(func() {
+			ui.Text(bridge.Tr("structure.ddl")).Style(sectionTitle)
+			ui.Box().Style(s.Grow(1))
+			ui.Box().Style(iconButton, s.Width(20), s.Height(20), s.Radius(4)).Role(ui.RoleButton).Focusable().
+				Label(bridge.Tr("structure.copyDdl")).Tooltip(bridge.Tr("structure.copyDdl")).
+				Disabled(func() bool { return strings.TrimSpace(t.ddl.Get()) == "" }).
+				OnClick(func() {
+					bridge.SetClipboardText(t.ddl.Peek())
+					a.toast(bridge.Tr("structure.copied"))
+				}).Children(func() {
+				ui.Icon(icons.copy).Style(s.Width(11), s.Height(11))
+			})
+			ui.Box().Style(iconButton, s.Width(20), s.Height(20), s.Radius(4)).Role(ui.RoleButton).Focusable().
+				Label(bridge.Tr("objectTree.refreshTree")).Tooltip(bridge.Tr("objectTree.refreshTree")).
+				Disabled(func() bool { return t.structLoading.Get() }).
+				OnClick(func() { a.reloadStructure(t) }).Children(func() {
+				ui.Icon(icons.refresh).Style(s.Width(12), s.Height(12))
+			})
+			ui.Box().Style(iconButton, s.Width(20), s.Height(20), s.Radius(4)).Role(ui.RoleButton).Focusable().
+				Label(bridge.Tr("common.close")).Tooltip(bridge.Tr("common.close")).
+				OnClick(func() { t.ddlOpen.Set(false) }).Children(func() {
+				ui.Icon(icons.close).Style(s.Width(10), s.Height(10))
+			})
+		})
+		ui.Show(func() bool { return t.structLoading.Get() }, func() {
+			ui.Column().Style(resultHintBox).Children(func() {
+				ui.Spinner().Style(s.Width(14), s.Height(14))
+			})
+		}, func() {})
+		ui.Show(func() bool {
+			return !t.structLoading.Get() && t.ddlErr.Get() != ""
+		}, func() {
+			ui.Column().Style(pad(10, 12)).Children(func() {
+				ui.Text(func() string { return tr("structure.ddlFailed", "error", t.ddlErr.Get()) }).
+					Style(resultError).Selectable()
+			})
+		}, func() {})
+		ui.Show(func() bool {
+			return !t.structLoading.Get() && t.ddlErr.Get() == "" && t.ddl.Get() != ""
+		}, func() {
+			ui.ScrollView().Style(s.Grow(1)).Children(func() {
+				ui.Text(func() string { return t.ddl.Get() }).Style(ddlText, pad(10, 12)).Selectable()
+			})
+		}, func() {})
 	})
 }
 

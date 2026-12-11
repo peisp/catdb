@@ -108,6 +108,7 @@ type tableState struct {
 
 	structure     *ui.Signal[*services.TableSummary]
 	ddl           *ui.Signal[string]
+	ddlOpen       *ui.Signal[bool]
 	ddlErr        *ui.Signal[string]
 	structLoading *ui.Signal[bool]
 	structErr     *ui.Signal[string]
@@ -194,6 +195,7 @@ func newTableState(connID, db, schema, table string, isView bool) *tableState {
 		deleted:       map[int]bool{},
 		structure:     ui.NewSignal[*services.TableSummary](nil),
 		ddl:           ui.NewSignal(""),
+		ddlOpen:       ui.NewSignal(false),
 		ddlErr:        ui.NewSignal(""),
 		structLoading: ui.NewSignal(false),
 		structErr:     ui.NewSignal(""),

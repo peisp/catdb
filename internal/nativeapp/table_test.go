@@ -1436,3 +1436,60 @@ func TestLongTextUsesEditorDialog(t *testing.T) {
 		t.Fatalf("missing long-value editor: %q", tt.Texts())
 	}
 }
+
+func TestTableDDLPanel(t *testing.T) {
+	browse := services.BrowseResult{
+		Columns:      []dbdriver.ColumnMeta{{Name: "id", NativeType: "INT", LogicalType: dbdriver.TypeInt}},
+		Rows:         [][]any{{int64(1)}},
+		PrimaryKey:   []string{"id"},
+		HasUniqueKey: true,
+	}
+	a, meta, _ := tableApp(t, browse)
+	meta.summary = services.TableSummary{Columns: browse.Columns}
+	meta.ddl = "CREATE TABLE `t` (`id` int NOT NULL)"
+	a.selectConn("1")
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.newTableTab("1", "db", "", "t", false)
+	waitTable(t, tt, tab.table)
+	a.ensureStructure(tab.table)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if tab.table.structLoaded.Peek() {
+			break
+		}
+	}
+	tab.table.ddlOpen.Set(true)
+	tt.Frame()
+	if !tt.HasText("CREATE TABLE `t` (`id` int NOT NULL)") {
+		t.Fatalf("DDL panel missing: %q", tt.Texts())
+	}
+}
+
+func TestTableClearFilterFields(t *testing.T) {
+	browse := services.BrowseResult{
+		Columns:      []dbdriver.ColumnMeta{{Name: "id", NativeType: "INT", LogicalType: dbdriver.TypeInt}},
+		Rows:         [][]any{{int64(1)}},
+		PrimaryKey:   []string{"id"},
+		HasUniqueKey: true,
+	}
+	a, meta, _ := tableApp(t, browse)
+	a.selectConn("1")
+	tt := ui.NewTester(a.view, 1200, 760)
+	tab := a.newTableTab("1", "db", "", "t", false)
+	waitTable(t, tt, tab.table)
+	tab.table.where.Set("id = 1")
+	tab.table.orderBy.Set("id DESC")
+	tt.Frame()
+	if err := tt.Click(bridge.Tr("table.clearWhere")); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if tab.table.where.Peek() == "" && meta.whereSeen == "" && !tab.table.loading.Peek() {
+			return
+		}
+	}
+	t.Fatalf("where=%q seen=%q", tab.table.where.Peek(), meta.whereSeen)
+}
