@@ -169,6 +169,8 @@ type settingsService interface {
 	SetColumnLayout(ctx context.Context, key, layout string) error
 	FilterHistory(ctx context.Context, key string) (string, error)
 	SetFilterHistory(ctx context.Context, key, raw string) error
+	TreeDatabases(ctx context.Context, connID string) (string, error)
+	SetTreeDatabases(ctx context.Context, connID, raw string) error
 }
 
 func equalSlices[T any](a, b []T) bool { return reflect.DeepEqual(a, b) }

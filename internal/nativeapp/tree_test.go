@@ -162,3 +162,42 @@ func TestTreeTableColumnsLoad(t *testing.T) {
 		t.Fatal("refresh did not drop the cached columns")
 	}
 }
+
+func TestTreeDatabaseFilter(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{conns: []storage.ConnectionProfile{testConn("1", "Local", "")}, live: []string{"1"}})
+	a.tree.reset("1", "mysql")
+	a.tree.roots.Set(a.buildRoots([]string{"app", "zoo"}))
+	if got := len(a.tree.visibleRoots()); got != 2 {
+		t.Fatalf("roots = %d", got)
+	}
+	a.tree.onlyDBs.Set([]string{"zoo"})
+	got := a.tree.visibleRoots()
+	if len(got) != 1 || got[0].label != "zoo" {
+		t.Fatalf("filtered roots = %+v", got)
+	}
+	a.tree.onlyDBs.Set(nil)
+	if got := len(a.tree.visibleRoots()); got != 2 {
+		t.Fatalf("cleared filter kept %d roots", got)
+	}
+}
+
+func TestTreeDatabaseFilterLoads(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{conns: []storage.ConnectionProfile{testConn("1", "Local", "")}, live: []string{"1"}})
+	a.selectConn("1")
+	a.tree.reset("1", "mysql")
+	a.tree.roots.Set(a.buildRoots([]string{"app", "zoo"}))
+	settings := a.deps.Settings.(*fakeSettings)
+	settings.treeDBs = `["zoo"]`
+	tt := ui.NewTester(a.view, 1200, 760)
+	a.loadTreeDatabases("1")
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(a.tree.onlyDBs.Peek()) == 1 {
+			break
+		}
+	}
+	if got := a.tree.onlyDBs.Peek(); len(got) != 1 || got[0] != "zoo" {
+		t.Fatalf("saved filter = %+v", got)
+	}
+}

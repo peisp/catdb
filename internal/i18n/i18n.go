@@ -267,6 +267,10 @@ var messages = map[Locale]map[string]string{
 		"group.saveFailed":               "Could not save the group: {error}",
 		"group.deleteFailed":             "Could not delete the group: {error}",
 
+		"objectTree.filterDatabases":     "Databases…",
+		"objectTree.filterDatabasesHint": "Choose the databases this tree shows. Unchecking one only hides it here.",
+		"objectTree.selectAll":           "Select All",
+		"objectTree.selectNone":          "Select None",
 		"objectTree.title":               "Objects",
 		"objectTree.tables":              "Tables",
 		"objectTree.views":               "Views",
@@ -1048,6 +1052,10 @@ var messages = map[Locale]map[string]string{
 		"group.saveFailed":               "保存分组失败：{error}",
 		"group.deleteFailed":             "删除分组失败：{error}",
 
+		"objectTree.filterDatabases":     "数据库…",
+		"objectTree.filterDatabasesHint": "选择这棵树显示的数据库；取消勾选只影响这里的显示。",
+		"objectTree.selectAll":           "全选",
+		"objectTree.selectNone":          "全不选",
 		"objectTree.title":               "对象",
 		"objectTree.tables":              "表",
 		"objectTree.views":               "视图",

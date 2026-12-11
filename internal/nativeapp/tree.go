@@ -2,7 +2,9 @@ package nativeapp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -51,15 +53,17 @@ type treeState struct {
 	connID string
 	driver string
 
-	open        *ui.Set[string]
-	sel         *ui.Signal[string]
-	roots       *ui.Signal[[]*treeNode]
-	version     *ui.Signal[int]
-	loading     *ui.Signal[bool]
-	loadedRoots *ui.Signal[bool]
-	err         *ui.Signal[string]
-	filter      *ui.Signal[string]
-	filterOpen  *ui.Signal[bool]
+	open         *ui.Set[string]
+	sel          *ui.Signal[string]
+	roots        *ui.Signal[[]*treeNode]
+	version      *ui.Signal[int]
+	loading      *ui.Signal[bool]
+	loadedRoots  *ui.Signal[bool]
+	err          *ui.Signal[string]
+	filter       *ui.Signal[string]
+	filterOpen   *ui.Signal[bool]
+	onlyDBs      *ui.Signal[[]string]
+	dbFilterOpen *ui.Signal[bool]
 
 	loadingKeys map[string]bool
 }
@@ -70,16 +74,18 @@ var emptyKids = []*treeNode{}
 
 func newTreeState() *treeState {
 	return &treeState{
-		open:        ui.NewSet[string](),
-		sel:         ui.NewSignal(""),
-		roots:       ui.NewSignalFunc[[]*treeNode](nil, equalSlices[*treeNode]),
-		version:     ui.NewSignal(0),
-		loading:     ui.NewSignal(false),
-		loadedRoots: ui.NewSignal(false),
-		err:         ui.NewSignal(""),
-		filter:      ui.NewSignal(""),
-		filterOpen:  ui.NewSignal(false),
-		loadingKeys: map[string]bool{},
+		open:         ui.NewSet[string](),
+		sel:          ui.NewSignal(""),
+		roots:        ui.NewSignalFunc[[]*treeNode](nil, equalSlices[*treeNode]),
+		version:      ui.NewSignal(0),
+		loading:      ui.NewSignal(false),
+		loadedRoots:  ui.NewSignal(false),
+		err:          ui.NewSignal(""),
+		filter:       ui.NewSignal(""),
+		filterOpen:   ui.NewSignal(false),
+		onlyDBs:      ui.NewSignalFunc[[]string](nil, equalSlices[string]),
+		dbFilterOpen: ui.NewSignal(false),
+		loadingKeys:  map[string]bool{},
 	}
 }
 
@@ -95,6 +101,8 @@ func (t *treeState) reset(connID, driver string) {
 	t.err.Set("")
 	t.filter.Set("")
 	t.filterOpen.Set(false)
+	t.onlyDBs.Set(nil)
+	t.dbFilterOpen.Set(false)
 	t.loadingKeys = map[string]bool{}
 }
 
@@ -104,6 +112,15 @@ func (t *treeState) reset(connID, driver string) {
 func (t *treeState) visibleRoots() []*treeNode {
 	q := strings.ToLower(strings.TrimSpace(t.filter.Get()))
 	roots := t.roots.Get()
+	if only := t.onlyDBs.Get(); len(only) > 0 {
+		kept := make([]*treeNode, 0, len(roots))
+		for _, n := range roots {
+			if n.kind != treeDatabase || slices.Contains(only, n.db) {
+				kept = append(kept, n)
+			}
+		}
+		roots = kept
+	}
 	if q == "" {
 		return roots
 	}
@@ -191,6 +208,7 @@ func (a *App) ensureTree(connID string) {
 		return
 	}
 	a.tree.reset(connID, conn.Driver)
+	a.loadTreeDatabases(connID)
 	a.loadTreeRoots()
 }
 
@@ -207,7 +225,9 @@ func (a *App) refreshTree() {
 		return
 	}
 	connID, driver := a.tree.connID, a.tree.driver
+	only := append([]string(nil), a.tree.onlyDBs.Peek()...)
 	a.tree.reset(connID, driver)
+	a.tree.onlyDBs.Set(only)
 	a.loadTreeRoots()
 }
 
@@ -555,6 +575,20 @@ func (a *App) objectTree() {
 		ui.Row().Style(treeHeaderStyle).Children(func() {
 			ui.Text(bridge.Tr("objectTree.title")).Style(sidebarTitle)
 			ui.Box().Style(s.Grow(1))
+			ui.Show(func() bool { return len(t.roots.Get()) > 0 }, func() {
+				ui.Box().Style(iconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
+					Label(bridge.Tr("objectTree.filterDatabases")).
+					Tooltip(bridge.Tr("objectTree.filterDatabases")).
+					Style(s.Background(func() s.Color {
+						if len(t.onlyDBs.Get()) > 0 {
+							return colorAccentSoft
+						}
+						return s.Transparent
+					})).
+					OnClick(func() { t.dbFilterOpen.Set(true) }).Children(func() {
+					ui.Icon(icons.database).Style(s.Width(13), s.Height(13))
+				})
+			}, func() {})
 			ui.Show(func() bool {
 				return t.connID != "" && a.drivers[t.driver].Capabilities.DatabaseEditor
 			}, func() {
@@ -680,4 +714,125 @@ func (a *App) refreshTreeColumns(n *treeNode) {
 	if a.tree.open.PeekHas(n.key) {
 		a.loadNode(n)
 	}
+}
+
+// loadTreeDatabases reads the saved database filter of the connection.
+func (a *App) loadTreeDatabases(connID string) {
+	if a.deps.Settings == nil || connID == "" {
+		return
+	}
+	settings := a.deps.Settings
+	go func() {
+		raw, err := settings.TreeDatabases(context.Background(), connID)
+		if err != nil || raw == "" {
+			return
+		}
+		var dbs []string
+		if json.Unmarshal([]byte(raw), &dbs) != nil {
+			return
+		}
+		a.post(func() {
+			if a.tree.connID == connID {
+				a.tree.onlyDBs.Set(dbs)
+			}
+		})
+	}()
+}
+
+// saveTreeDatabases stores which databases the tree shows; empty means all.
+func (a *App) saveTreeDatabases(connID string, dbs []string) {
+	if a.deps.Settings == nil || connID == "" {
+		return
+	}
+	raw := ""
+	if len(dbs) > 0 {
+		encoded, err := json.Marshal(dbs)
+		if err != nil {
+			return
+		}
+		raw = string(encoded)
+	}
+	settings := a.deps.Settings
+	go func() { _ = settings.SetTreeDatabases(context.Background(), connID, raw) }()
+}
+
+// treeDBFilterDialogs picks the databases the tree shows.
+func (a *App) treeDBFilterDialogs() {
+	ui.DialogFor(a.tree.dbFilterOpen, func(_ bool, panel ui.Element) {
+		t := a.tree
+		connID := t.connID
+		panel.Style(s.Width(420))
+		var dbs []string
+		for _, n := range t.roots.Peek() {
+			if n.kind == treeDatabase {
+				dbs = append(dbs, n.db)
+			}
+		}
+		only := t.onlyDBs.Peek()
+		all := len(only) == 0
+		selected := make(map[string]*ui.Signal[bool], len(dbs))
+		for _, db := range dbs {
+			selected[db] = ui.NewSignal(all || slices.Contains(only, db))
+		}
+		search := ui.NewSignal("")
+		close := func() { t.dbFilterOpen.Set(false) }
+		apply := func() {
+			chosen := make([]string, 0, len(dbs))
+			for _, db := range dbs {
+				if selected[db].Peek() {
+					chosen = append(chosen, db)
+				}
+			}
+			if len(chosen) == len(dbs) {
+				chosen = nil
+			}
+			t.onlyDBs.Set(chosen)
+			a.saveTreeDatabases(connID, chosen)
+			close()
+		}
+		visible := func() []string {
+			q := strings.ToLower(strings.TrimSpace(search.Get()))
+			if q == "" {
+				return dbs
+			}
+			out := make([]string, 0, len(dbs))
+			for _, db := range dbs {
+				if strings.Contains(strings.ToLower(db), q) {
+					out = append(out, db)
+				}
+			}
+			return out
+		}
+		ui.Column().Style(gap(10)).Children(func() {
+			ui.Text(bridge.Tr("objectTree.filterDatabases")).Style(fs(15), s.FontWeight(s.Semibold),
+				s.TextColor(colorTextPrimary))
+			ui.Text(bridge.Tr("objectTree.filterDatabasesHint")).Style(welcomeHint)
+			ui.TextInput(search).Placeholder(bridge.Tr("objectTree.filterPlaceholder")).
+				Label(bridge.Tr("objectTree.filterDatabases")).Style(s.Width(s.Fill))
+			ui.ScrollView().Style(s.MaxHeight(280)).Children(func() {
+				ui.Column().Style(gap(2)).Children(func() {
+					ui.For(visible, func(db string) string { return db }, func(db string) {
+						ui.Row().Style(pad(2, 4), gap(6), s.Align(s.Center)).Children(func() {
+							ui.Checkbox(selected[db], db)
+						})
+					})
+				})
+			})
+			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+				ui.Button(bridge.Tr("objectTree.selectAll")).Style(s.Height(22), fs(11)).OnClick(func() {
+					for _, sig := range selected {
+						sig.Set(true)
+					}
+				})
+				ui.Button(bridge.Tr("objectTree.selectNone")).Style(s.Height(22), fs(11)).OnClick(func() {
+					for _, sig := range selected {
+						sig.Set(false)
+					}
+				})
+				ui.Box().Style(s.Grow(1))
+				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
+				ui.PrimaryButton(bridge.Tr("common.apply")).OnClick(apply)
+			})
+		})
+	})
 }

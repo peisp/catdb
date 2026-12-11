@@ -17,6 +17,9 @@ const (
 	// settingsKeyFilterHistoryPrefix names the recent WHERE / ORDER BY pairs
 	// of a table, by its key: ui.filters.<key>.
 	settingsKeyFilterHistoryPrefix = "ui.filters."
+	// settingsKeyTreeDBsPrefix names the databases the object tree shows for
+	// a connection; empty means all of them.
+	settingsKeyTreeDBsPrefix = "ui.tree.dbs."
 )
 
 // themeSystem is the default theme preference: follow the OS appearance.
@@ -110,6 +113,17 @@ func (s *SettingsService) SetColumnLayout(ctx context.Context, key, layout strin
 // key names, "" for a table never filtered.
 func (s *SettingsService) FilterHistory(ctx context.Context, key string) (string, error) {
 	return s.store.GetSetting(ctx, settingsKeyFilterHistoryPrefix+key)
+}
+
+// TreeDatabases returns the databases chosen for a connection's object tree
+// (JSON array), "" when all are shown.
+func (s *SettingsService) TreeDatabases(ctx context.Context, connID string) (string, error) {
+	return s.store.GetSetting(ctx, settingsKeyTreeDBsPrefix+connID)
+}
+
+// SetTreeDatabases saves the object tree's database filter, "" for all.
+func (s *SettingsService) SetTreeDatabases(ctx context.Context, connID, raw string) error {
+	return s.store.SetSetting(ctx, settingsKeyTreeDBsPrefix+connID, raw)
 }
 
 // SetFilterHistory saves the recent WHERE / ORDER BY pairs (JSON) of the

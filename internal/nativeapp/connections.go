@@ -103,6 +103,7 @@ func (a *App) dialogs() {
 	a.cellViewDialogs()
 	a.cellEditDialogs()
 	a.savedQueryDialogs()
+	a.treeDBFilterDialogs()
 
 	ui.DialogFor(a.groupEdit, func(g *groupEdit, panel ui.Element) {
 		panel.Style(s.Width(380))
