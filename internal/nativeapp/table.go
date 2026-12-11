@@ -384,7 +384,7 @@ func (a *App) renameTable(req *tableRenameRequest) {
 		_, err := meta.RenameTable(context.Background(), req.connID, req.db, req.schema, req.table, name)
 		a.post(func() {
 			if err != nil {
-				a.toast(tr("table.renameFailed", "error", err.Error()))
+				a.toastError(tr("table.renameFailed", "error", err.Error()))
 				return
 			}
 			if req.tab != nil {
@@ -435,7 +435,7 @@ func (a *App) dropTable(req *tableDropRequest) {
 		_, err := meta.DropTable(context.Background(), req.connID, req.db, req.schema, req.table)
 		a.post(func() {
 			if err != nil {
-				a.toast(tr("table.dropFailed", "error", err.Error()))
+				a.toastError(tr("table.dropFailed", "error", err.Error()))
 				return
 			}
 			if req.tab != nil {
@@ -484,7 +484,7 @@ func (a *App) truncateTable(req *tableTruncateRequest) {
 		_, err := meta.TruncateTable(context.Background(), req.connID, req.db, req.schema, req.table)
 		a.post(func() {
 			if err != nil {
-				a.toast(tr("table.truncateFailed", "error", err.Error()))
+				a.toastError(tr("table.truncateFailed", "error", err.Error()))
 				return
 			}
 			if t := a.tableTabState(req.connID, req.db, req.schema, req.table); t != nil {
@@ -682,7 +682,7 @@ func (a *App) countTableRows(t *tableState) {
 		a.post(func() {
 			t.counting.Set(false)
 			if err != nil {
-				a.toast(tr("resultFooter.countFailed", "error", err.Error()))
+				a.toastError(tr("resultFooter.countFailed", "error", err.Error()))
 				return
 			}
 			t.total.Set(n)
@@ -918,7 +918,7 @@ func (a *App) saveTableChanges(t *tableState) {
 		a.post(func() {
 			t.applying.Set(false)
 			if firstErr != nil {
-				a.toast(tr("common.saveFailed", "error", firstErr.Error()))
+				a.toastError(tr("common.saveFailed", "error", firstErr.Error()))
 				a.loadTableData(t)
 				return
 			}
@@ -1261,7 +1261,7 @@ func (a *App) insertTableRow(tab *workspaceTab, drafts []*ui.Signal[string]) {
 		a.post(func() {
 			t.inserting.Set(false)
 			if err != nil {
-				a.toast(tr("table.insertFailed", "error", err.Error()))
+				a.toastError(tr("table.insertFailed", "error", err.Error()))
 				return
 			}
 			a.addRow.Set(nil)

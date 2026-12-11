@@ -396,7 +396,7 @@ func (a *App) loadNode(n *treeNode) {
 			delete(t.loadingKeys, n.key)
 			if err != nil {
 				// A failed branch must not blank the whole tree.
-				a.toast(tr("objectTree.loadFailed", "error", err.Error()))
+				a.toastError(tr("objectTree.loadFailed", "error", err.Error()))
 				return
 			}
 			if n.count != nil {

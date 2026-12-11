@@ -440,7 +440,7 @@ func (st *dataToolState) runTransfer() {
 			}
 			if err != nil {
 				st.status.Set(tr("tools.transferFailed", "error", err.Error()))
-				st.app.toast(st.status.Peek())
+				st.app.toastError(st.status.Peek())
 				return
 			}
 			rows := make([]transferRow, 0, len(res.TableResults))
@@ -494,7 +494,7 @@ func (st *dataToolState) compare(mode int) {
 				}
 				if err != nil {
 					st.status.Set(tr("tools.compareFailed", "error", err.Error()))
-					st.app.toast(st.status.Peek())
+					st.app.toastError(st.status.Peek())
 					return
 				}
 				st.setObjects(res.Objects)
@@ -520,7 +520,7 @@ func (st *dataToolState) compare(mode int) {
 			}
 			if err != nil {
 				st.status.Set(tr("tools.compareFailed", "error", err.Error()))
-				st.app.toast(st.status.Peek())
+				st.app.toastError(st.status.Peek())
 				return
 			}
 			st.setDiffs(res.Tables)
@@ -580,7 +580,7 @@ func (st *dataToolState) apply(mode int) {
 				}
 				if err != nil {
 					st.status.Set(tr("tools.schemaFailed", "error", err.Error()))
-					st.app.toast(st.status.Peek())
+					st.app.toastError(st.status.Peek())
 					return
 				}
 				st.status.Set(tr("tools.schemaDone", "n", strconv.Itoa(res.Executed), "failed", strconv.Itoa(res.Failed)))
@@ -625,7 +625,7 @@ func (st *dataToolState) apply(mode int) {
 			}
 			if err != nil {
 				st.status.Set(tr("tools.dataFailed", "error", err.Error()))
-				st.app.toast(st.status.Peek())
+				st.app.toastError(st.status.Peek())
 				return
 			}
 			var ins, upd, del int64

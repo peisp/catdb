@@ -138,7 +138,7 @@ func (a *App) dialogs() {
 				group.Name = value
 			}
 			if _, err := a.deps.Connections.SaveGroup(context.Background(), group); err != nil {
-				a.toast(tr("group.saveFailed", "error", err.Error()))
+				a.toastError(tr("group.saveFailed", "error", err.Error()))
 				return
 			}
 			close()
@@ -162,7 +162,7 @@ func (a *App) dialogs() {
 		close := func() { a.groupDelete.Set(nil) }
 		remove := func() {
 			if err := a.deps.Connections.DeleteGroup(context.Background(), g.ID); err != nil {
-				a.toast(tr("group.deleteFailed", "error", err.Error()))
+				a.toastError(tr("group.deleteFailed", "error", err.Error()))
 				return
 			}
 			close()
@@ -196,7 +196,7 @@ func (a *App) dialogs() {
 		close := func() { a.connDelete.Set(nil) }
 		remove := func() {
 			if err := a.deps.Connections.DeleteConnection(context.Background(), c.ID); err != nil {
-				a.toast(err.Error())
+				a.toastError(err.Error())
 				return
 			}
 			if a.m.sel.Peek() == c.ID {
@@ -223,7 +223,7 @@ func (a *App) dialogs() {
 func (a *App) moveConnection(id, groupID string) {
 	go func() {
 		if err := a.deps.Connections.MoveConnection(context.Background(), id, groupID); err != nil {
-			a.post(func() { a.toast(err.Error()) })
+			a.post(func() { a.toastError(err.Error()) })
 			return
 		}
 		a.post(a.refresh)

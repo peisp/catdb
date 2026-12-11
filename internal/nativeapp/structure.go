@@ -332,7 +332,7 @@ func (a *App) previewStructureEdit(t *tableState) {
 		a.post(func() {
 			t.planning.Set(false)
 			if err != nil {
-				a.toast(tr("structure.planFailed", "error", err.Error()))
+				a.toastError(tr("structure.planFailed", "error", err.Error()))
 				return
 			}
 			if len(plan.All) == 0 {
@@ -366,7 +366,7 @@ func (a *App) previewCreateTable(t *tableState) {
 		a.post(func() {
 			t.planning.Set(false)
 			if err != nil {
-				a.toast(tr("structure.createFailed", "error", err.Error()))
+				a.toastError(tr("structure.createFailed", "error", err.Error()))
 				return
 			}
 			if strings.TrimSpace(sqlText) == "" {
@@ -428,7 +428,7 @@ func (a *App) applyAlterPreview(st *alterPreviewState, section string) {
 			t.altering.Set(false)
 			if st.create {
 				if firstErr != nil {
-					a.toast(tr("structure.createFailed", "error", firstErr.Error()))
+					a.toastError(tr("structure.createFailed", "error", firstErr.Error()))
 					return
 				}
 				name := strings.TrimSpace(t.name.Peek())
@@ -441,7 +441,7 @@ func (a *App) applyAlterPreview(st *alterPreviewState, section string) {
 			}
 			if firstErr != nil {
 				t.resumeDraft = nil
-				a.toast(tr("structure.applyFailed", "n", strconv.Itoa(executed),
+				a.toastError(tr("structure.applyFailed", "n", strconv.Itoa(executed),
 					"total", strconv.Itoa(len(stmts)), "error", firstErr.Error()))
 				return
 			}

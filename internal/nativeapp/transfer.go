@@ -267,7 +267,7 @@ func (a *App) runExport(req *exportRequest, format services.TransferFormat, ext,
 		}
 		a.post(func() {
 			if err != nil {
-				a.toast(tr("export.failed", "error", err.Error()))
+				a.toastError(tr("export.failed", "error", err.Error()))
 				return
 			}
 			a.toast(tr("export.done", "n", strconv.FormatInt(res.RowsTotal, 10), "path", path))
@@ -302,7 +302,7 @@ func (a *App) runImport(tab *workspaceTab, format services.ImportFormat, path st
 		res, err := transfer.ImportFile(context.Background(), connID, opts)
 		a.post(func() {
 			if err != nil {
-				a.toast(tr("import.failed", "error", err.Error()))
+				a.toastError(tr("import.failed", "error", err.Error()))
 				done(err)
 				return
 			}

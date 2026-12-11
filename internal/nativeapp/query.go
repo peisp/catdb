@@ -319,7 +319,7 @@ func (a *App) newQueryForSelected() {
 func (a *App) openLaunchFile(path string) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		a.toast(tr("launch.fileFailed", "name", filepath.Base(path), "error", err.Error()))
+		a.toastError(tr("launch.fileFailed", "name", filepath.Base(path), "error", err.Error()))
 		return
 	}
 	connID := ""
@@ -547,7 +547,7 @@ func (a *App) beginTransaction(t *workspaceTab) {
 		a.post(func() {
 			t.txBusy.Set(false)
 			if err != nil {
-				a.toast(tr("workspace.txFailed", "error", err.Error()))
+				a.toastError(tr("workspace.txFailed", "error", err.Error()))
 				return
 			}
 			t.txnID = id
@@ -569,7 +569,7 @@ func (a *App) commitTransaction(t *workspaceTab) {
 		a.post(func() {
 			t.txBusy.Set(false)
 			if err != nil {
-				a.toast(tr("workspace.txFailed", "error", err.Error()))
+				a.toastError(tr("workspace.txFailed", "error", err.Error()))
 				return
 			}
 			t.txnID = ""
@@ -591,7 +591,7 @@ func (a *App) rollbackTransaction(t *workspaceTab) {
 		a.post(func() {
 			t.txBusy.Set(false)
 			if err != nil {
-				a.toast(tr("workspace.txFailed", "error", err.Error()))
+				a.toastError(tr("workspace.txFailed", "error", err.Error()))
 				return
 			}
 			t.txnID = ""
@@ -896,7 +896,7 @@ func (a *App) saveQueryAs(t *workspaceTab, name string) bool {
 	saved, err := a.deps.SavedQueries.Save(context.Background(), draft)
 	if err != nil {
 		a.saveThenClose = nil
-		a.toast(tr("workspace.saveFailed", "error", err.Error()))
+		a.toastError(tr("workspace.saveFailed", "error", err.Error()))
 		return false
 	}
 	t.savedID = saved.ID
@@ -940,7 +940,7 @@ func (a *App) openPreviewQuery(n *treeNode) {
 		sql, err := a.deps.Query.PreviewTableSQL(context.Background(), connID, db, schema, table, 200)
 		a.post(func() {
 			if err != nil {
-				a.toast(err.Error())
+				a.toastError(err.Error())
 				return
 			}
 			t := a.newQueryTab(connID, sql, table, db, schema, "", "")
@@ -977,7 +977,7 @@ func (a *App) renameSavedQuery(n *treeNode, name string) {
 		Name: name, SQLText: n.sql,
 	})
 	if err != nil {
-		a.toast(tr("common.saveFailed", "error", err.Error()))
+		a.toastError(tr("common.saveFailed", "error", err.Error()))
 		return
 	}
 	for _, tab := range a.tabsForConn(a.tree.connID) {
@@ -999,7 +999,7 @@ func (a *App) deleteSavedQuery(n *treeNode) {
 		return
 	}
 	if err := a.deps.SavedQueries.Delete(context.Background(), n.queryID); err != nil {
-		a.toast(tr("common.deleteFailed", "error", err.Error()))
+		a.toastError(tr("common.deleteFailed", "error", err.Error()))
 		return
 	}
 	for _, tab := range a.tabsForConn(a.tree.connID) {
@@ -1335,7 +1335,7 @@ func (a *App) countResultRows(t *workspaceTab) {
 		a.post(func() {
 			t.counting.Set(false)
 			if err != nil {
-				a.toast(tr("workspace.countFailed", "error", err.Error()))
+				a.toastError(tr("workspace.countFailed", "error", err.Error()))
 				return
 			}
 			t.exactTotal.Set(n)

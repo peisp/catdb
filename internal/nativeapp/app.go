@@ -458,7 +458,7 @@ func (a *App) cycleTheme() {
 	}[bridge.CurrentTheme()]
 	if err := a.deps.Settings.SetTheme(context.Background(), next); err != nil {
 		log.Printf("nativeapp: set theme: %v", err)
-		a.toast(err.Error())
+		a.toastError(err.Error())
 	}
 }
 
@@ -512,7 +512,7 @@ func (a *App) openConnectionEditor(driver, id string) {
 	if id != "" {
 		p, err := a.deps.Connections.GetConnection(context.Background(), id)
 		if err != nil {
-			a.toast(err.Error())
+			a.toastError(err.Error())
 			return
 		}
 		profile = &p
@@ -568,7 +568,7 @@ func (a *App) HandleLaunch(out services.LaunchOutcome) {
 			if name == "" {
 				name = e.Slug
 			}
-			a.toast(tr("launch.failed", "name", name, "error", e.Detail))
+			a.toastError(tr("launch.failed", "name", name, "error", e.Detail))
 		}
 		a.pendingLaunch = &out
 		a.refresh()

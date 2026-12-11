@@ -30,6 +30,7 @@ type dbEditorRequest struct {
 	busy  *ui.Signal[bool]
 	seq   int
 	ready *ui.Signal[bool]
+	dirty *ui.Signal[bool]
 }
 
 // dbField is one option row: the driver's descriptor plus the chosen value
@@ -59,6 +60,7 @@ func (a *App) openDatabaseEditor(connID, db string) {
 		err:    ui.NewSignal(""),
 		busy:   ui.NewSignal(false),
 		ready:  ui.NewSignal(false),
+		dirty:  ui.NewSignal(false),
 		orig:   map[string]string{},
 	}
 	if db != "" {
@@ -75,7 +77,7 @@ func (a *App) openDatabaseEditor(connID, db string) {
 		}
 		a.post(func() {
 			if err != nil {
-				a.toast(tr("database.loadFailed", "error", err.Error()))
+				a.toastError(tr("database.loadFailed", "error", err.Error()))
 				return
 			}
 			for _, def := range fields {
@@ -217,6 +219,7 @@ func (a *App) refreshDBPreview(req *dbEditorRequest) {
 	opts := req.values()
 	if req.mode == "edit" {
 		opts = req.changed()
+		req.dirty.Set(len(opts) > 0)
 		if len(opts) == 0 {
 			req.ddl.Set("-- " + bridge.Tr("database.noChanges"))
 			return
@@ -340,7 +343,7 @@ func (a *App) dbDialogs() {
 			for _, f := range req.fields {
 				f := f
 				ui.Row().Style(gap(10), s.Align(s.Center)).Children(func() {
-					ui.Text(f.def.Label).Style(s.Width(90), fs(12),
+					ui.Text(trOr("databaseEditor.field."+f.def.Key, f.def.Label)).Style(s.Width(90), fs(12),
 						s.TextColor(colorTextSecondary), s.NoWrap(true))
 					ui.Select(f.pick, func() []string { return req.choices(f) }).
 						Disabled(req.mode == "edit" && f.def.FixedOnAlter).
@@ -364,7 +367,9 @@ func (a *App) dbDialogs() {
 				}, func() {})
 				ui.Box().Style(s.Grow(1))
 				ui.Button(bridge.Tr("common.cancel")).OnClick(close)
-				ui.PrimaryButton(okLabel).Disabled(func() bool { return req.busy.Get() }).
+				ui.PrimaryButton(okLabel).Disabled(func() bool {
+					return req.busy.Get() || (req.mode == "edit" && !req.dirty.Get())
+				}).
 					OnClick(func() { a.submitDBEditor(req) })
 			})
 		})
