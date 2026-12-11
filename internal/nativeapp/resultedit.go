@@ -279,3 +279,24 @@ func (a *App) loadResultEditKey(t *workspaceTab) {
 		})
 	}()
 }
+
+// loadResultDialect caches the connection's dialect for Copy as INSERT /
+// UPDATE from the result.
+func (a *App) loadResultDialect(t *workspaceTab) {
+	if t == nil || a.deps.Metadata == nil || t.editTable == nil {
+		return
+	}
+	connID := t.connID
+	meta := a.deps.Metadata
+	go func() {
+		dia, err := meta.Dialect(context.Background(), connID)
+		if err != nil {
+			return
+		}
+		a.post(func() {
+			if a.tabByID(t.id) == t {
+				t.editDialect = dia
+			}
+		})
+	}()
+}

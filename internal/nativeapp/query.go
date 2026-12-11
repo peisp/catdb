@@ -107,6 +107,7 @@ type workspaceTab struct {
 	dirtyRev    *ui.Signal[int]
 
 	editTable      *services.TableRef
+	editDialect    dbdriver.Dialect
 	editPK         []string
 	editCells      map[string]*resultCell
 	editKey        *ui.Signal[string]
@@ -379,6 +380,7 @@ func (a *App) runQuery(t *workspaceTab, selectionOnly bool) {
 	t.affected.Set(0)
 	t.isResult.Set(true)
 	t.editTable = nil
+	t.editDialect = nil
 	t.editPK = nil
 	t.editCells = nil
 	t.editKey.Set("")
@@ -457,6 +459,7 @@ func (a *App) explainQuery(t *workspaceTab) {
 	t.affected.Set(0)
 	t.isResult.Set(true)
 	t.editTable = nil
+	t.editDialect = nil
 	t.editPK = nil
 	t.editCells = nil
 	t.editKey.Set("")
@@ -627,6 +630,7 @@ func (a *App) applyRunResult(t *workspaceTab, res services.QueryRunResult) {
 	t.isResult.Set(true)
 	t.insertID.Set(0)
 	t.editTable = res.EditTable
+	t.editDialect = nil
 	t.editPK = nil
 	t.editCells = nil
 	t.editKey.Set("")
@@ -639,6 +643,7 @@ func (a *App) applyRunResult(t *workspaceTab, res services.QueryRunResult) {
 	t.shape.Update(func(v int) int { return v + 1 })
 	if res.EditTable != nil {
 		a.loadResultEditKey(t)
+		a.loadResultDialect(t)
 	}
 }
 

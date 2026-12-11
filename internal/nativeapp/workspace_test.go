@@ -2,6 +2,7 @@ package nativeapp
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -913,5 +914,33 @@ func TestResultInlineEditSavesByPrimaryKey(t *testing.T) {
 	}
 	if got := tab.rows.Peek()[0].cells[1]; got != "Ada Lovelace" {
 		t.Fatalf("row not updated: %v", got)
+	}
+}
+
+func TestResultCopyAsSQL(t *testing.T) {
+	a := liveApp(t)
+	tab := a.newQueryTab("1", "SELECT id, name FROM t", "Query 1", "db", "", "", "")
+	a.applyRunResult(tab, services.QueryRunResult{
+		Columns:     []dbdriver.ColumnMeta{{Name: "id", NativeType: "INT"}, {Name: "name", NativeType: "VARCHAR"}},
+		Rows:        [][]any{{int64(1), "Ada"}},
+		RowsTotal:   1,
+		Done:        true,
+		IsResultSet: true,
+		EditTable:   &services.TableRef{DB: "db", Table: "t"},
+	})
+	tab.editPK = []string{"id"}
+	tab.editDialect = fakeDialect{}
+	insert := tab.resultInsertSQL(0)
+	if !strings.Contains(insert, "INSERT INTO `db`.`t` (`id`, `name`) VALUES") || !strings.Contains(insert, "(1, 'Ada')") {
+		t.Fatalf("insert = %q", insert)
+	}
+	update := tab.resultUpdateSQL(0)
+	if !strings.Contains(update, "UPDATE `db`.`t` SET `name` = 'Ada' WHERE `id` = 1;") {
+		t.Fatalf("update = %q", update)
+	}
+	cell := tab.resultCellFor(0, 1, "Ada", tab.columns.Peek()[1])
+	cell.text.Set("Ada Lovelace")
+	if got := tab.resultInsertSQL(0); !strings.Contains(got, "'Ada Lovelace'") {
+		t.Fatalf("pending edit not copied: %q", got)
 	}
 }

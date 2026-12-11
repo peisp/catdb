@@ -470,6 +470,16 @@ func (a *App) resultGrid(t *workspaceTab) {
 					})
 				}
 			}
+			if t.canCopyResultInsert(r.index) {
+				m.Item(bridge.Tr("table.copyInsert")).OnClick(func() {
+					a.copyWithToast(t.resultInsertSQL(r.index))
+				})
+				if t.canCopyResultUpdate(r.index) {
+					m.Item(bridge.Tr("table.copyUpdate")).OnClick(func() {
+						a.copyWithToast(t.resultUpdateSQL(r.index))
+					})
+				}
+			}
 		}).
 		Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
 	table.OnActivate(func(r queryRow) {
@@ -798,6 +808,12 @@ func (a *App) resultRowMenu(t *workspaceTab, m *ui.Menu) {
 	}
 	m.Item(label).OnClick(func() { a.copyResultRows(t, -1, false) })
 	m.Item(bridge.Tr("table.copyRowsColumns")).OnClick(func() { a.copyResultRows(t, -1, true) })
+	if t.canCopyResultInsert(-1) {
+		m.Item(bridge.Tr("table.copyInsert")).OnClick(func() { a.copyWithToast(t.resultInsertSQL(-1)) })
+		if t.canCopyResultUpdate(-1) {
+			m.Item(bridge.Tr("table.copyUpdate")).OnClick(func() { a.copyWithToast(t.resultUpdateSQL(-1)) })
+		}
+	}
 }
 
 // copyResultRows puts the chosen rows (or row) of the result on the

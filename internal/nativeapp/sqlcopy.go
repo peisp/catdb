@@ -206,7 +206,11 @@ func (t *tableState) sqlValue(row, col int) any {
 
 // sqlLiteral renders a cell as a SQL literal of the table's driver.
 func (t *tableState) sqlLiteral(dia dbdriver.Dialect, row, col int) string {
-	v := t.sqlValue(row, col)
+	return sqlLiteralOfValue(dia, t.sqlValue(row, col))
+}
+
+// sqlLiteralOfValue renders one Go value as a SQL literal of dia.
+func sqlLiteralOfValue(dia dbdriver.Dialect, v any) string {
 	switch x := v.(type) {
 	case nil:
 		return "NULL"
