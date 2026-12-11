@@ -16,8 +16,12 @@ import (
 )
 
 var (
-	tabText  = s.Of(fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true), s.MaxLines(1), s.MaxWidth(150))
-	tabClose = s.Of(s.Width(16), s.Height(16), s.Radius(3), s.Align(s.Center), s.Justify(s.Center),
+	tabText = s.Of(fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true), s.MaxLines(1), s.MaxWidth(150), s.LineHeight(1.15))
+	// A table tab names its database above the table, in a smaller, muted
+	// line, as the sidebar tree nests them.
+	tabScopeText = s.Of(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true), s.MaxLines(1), s.MaxWidth(150), s.LineHeight(1.1))
+	tabTitles    = s.Of(s.Direction(s.Vertical), s.Align(s.Start), s.Justify(s.Center), s.MinWidth(0))
+	tabClose     = s.Of(s.Width(16), s.Height(16), s.Radius(3), s.Align(s.Center), s.Justify(s.Center),
 		s.TextColor(colorTextTertiary), s.Hover(s.Background(colorHoverFill)))
 	dirtyDot = s.Of(s.Width(6), s.Height(6), s.Radius(3), s.Background(colorAccent))
 	queryBar = s.Of(s.Height(36), s.NoShrink(true), pad(0, 8), gap(2), s.Align(s.Center),
@@ -115,8 +119,19 @@ func (a *App) tabItem(t *workspaceTab) {
 			icon = icons.database
 		}
 		ui.Icon(icon).Style(tabIcon)
-		ui.Text(func() string { return t.title.Get() }).Style(tabText, s.When(active,
-			s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary)))
+		if t.kind == tabTable && t.table != nil {
+			ui.Column().Style(tabTitles).Children(func() {
+				ui.Show(func() bool { scope, _ := tabLines(t); return scope != "" }, func() {
+					ui.Text(func() string { scope, _ := tabLines(t); return scope }).
+						Style(tabScopeText, s.When(active, s.TextColor(colorTextSecondary)))
+				}, func() {})
+				ui.Text(func() string { _, name := tabLines(t); return name }).Style(tabText, s.When(active,
+					s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary)))
+			})
+		} else {
+			ui.Text(func() string { return t.title.Get() }).Style(tabText, s.When(active,
+				s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary)))
+		}
 		ui.Show(func() bool { return t.dirty() }, func() {
 			ui.Box().Style(dirtyDot)
 		}, func() {})
@@ -126,6 +141,29 @@ func (a *App) tabItem(t *workspaceTab) {
 			ui.Icon(icons.close).Style(s.Width(11), s.Height(11))
 		})
 	})
+}
+
+// tabLines is what a table tab shows: the database (or schema) the table
+// lives in, above the table's name. A new table's draft names its scope in
+// the first line and the draft in the second.
+func tabLines(t *workspaceTab) (scope, name string) {
+	ts := t.table
+	if ts == nil {
+		return "", t.title.Get()
+	}
+	scope = ts.db
+	if scope == "" {
+		scope = ts.schema
+	}
+	switch {
+	case ts.creating:
+		name = locales.StructureNewTable()
+	case ts.table != "":
+		name = ts.table
+	default:
+		name = t.title.Get()
+	}
+	return scope, name
 }
 
 func (a *App) queryPane(t *workspaceTab) {

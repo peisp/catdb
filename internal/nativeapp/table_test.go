@@ -236,6 +236,30 @@ func TestOpenTableTabDeduplicates(t *testing.T) {
 	}
 }
 
+func TestTableTabShowsDatabaseAboveTable(t *testing.T) {
+	a, _, _ := tableApp(t, services.BrowseResult{})
+	a.selectConn("1")
+	tab := a.newTableTab("1", "shop", "", "orders", false)
+	tt := ui.NewTester(a.view, 1200, 760)
+	tt.Frame()
+	for _, want := range []string{"shop", "orders"} {
+		if !tt.HasText(want) {
+			t.Fatalf("tab should show %q: %q", want, tt.Texts())
+		}
+	}
+	scope, hasScope := tt.Find("shop")
+	name, hasName := tt.Find("orders")
+	if !hasScope || !hasName || scope.Y >= name.Y {
+		t.Fatalf("the database should sit above the table: shop=%v orders=%v", scope, name)
+	}
+	if scope.H >= name.H {
+		t.Fatalf("the database should be the smaller line: shop=%v orders=%v", scope, name)
+	}
+	if tab.title.Peek() != "shop.orders" {
+		t.Fatalf("title = %q, want the full title for menus and restore", tab.title.Peek())
+	}
+}
+
 func loadTable(t *testing.T, browse services.BrowseResult) (*App, *fakeEdit, *ui.Tester, *workspaceTab) {
 	t.Helper()
 	a, _, edit := tableApp(t, browse)
