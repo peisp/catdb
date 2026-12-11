@@ -207,8 +207,10 @@ func gridSortArrow(sort gridSort, id, column string, desc bool) {
 		}
 		return label()
 	}
+	// The arrows hover a step deeper than the header under them, which
+	// hovers in SurfaceHover, so the control they are stays visible.
 	ui.Box().Style(s.Width(24), s.Grow(1), s.Align(s.Center), s.Justify(s.Center),
-		s.Cursor(s.CursorPointer), s.Hover(s.Background(colorHoverFill))).
+		s.Cursor(s.CursorPointer), s.Hover(s.Background(colorPressedFill))).
 		Label(label).Tooltip(tooltip).OnClick(func() {
 		sort.choose(id, desc, ui.Current().Modifiers()&ui.Shift != 0)
 	}).Children(func() {
