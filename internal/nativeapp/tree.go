@@ -579,12 +579,6 @@ func (a *App) objectTree() {
 				ui.Box().Style(iconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
 					Label(bridge.Tr("objectTree.filterDatabases")).
 					Tooltip(bridge.Tr("objectTree.filterDatabases")).
-					Style(s.Background(func() s.Color {
-						if len(t.onlyDBs.Get()) > 0 {
-							return colorAccentSoft
-						}
-						return s.Transparent
-					})).
 					OnClick(func() { t.dbFilterOpen.Set(true) }).Children(func() {
 					ui.Icon(icons.database).Style(s.Width(13), s.Height(13))
 				})
