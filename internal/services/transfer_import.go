@@ -18,7 +18,7 @@ import (
 )
 
 // ImportFormat enumerates the supported import file types. Same string values
-// the front-end uses (matched by lower-case).
+// the UI uses (matched by lower-case).
 type ImportFormat string
 
 const (

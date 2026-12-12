@@ -117,11 +117,6 @@ func toastSuccess(a *core.App, message string) {
 	}
 }
 
-// pending says that a not-yet-ported feature was used.
-func pending(a *core.App) {
-	core.Toast(a, locales.MigrationPending())
-}
-
 // refresh reloads the connection list, e.g. after the connection editor saves.
 func refresh(a *core.App) {
 	if a.M.Loading.Peek() {

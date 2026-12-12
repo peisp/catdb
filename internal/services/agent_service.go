@@ -8,7 +8,7 @@ import (
 	"catdb/internal/storage"
 )
 
-// AgentService is the thin Wails binding over internal/agent: input
+// AgentService is the thin service layer over internal/agent: input
 // validation, forwarding to the engine, and session CRUD. Streaming output
 // travels over agent:* events, not return values (AGENT_DESIGN.md §13).
 type AgentService struct {
@@ -20,8 +20,6 @@ type AgentService struct {
 func NewAgentService(store *storage.Store, engine *agent.Engine) *AgentService {
 	return &AgentService{store: store, engine: engine}
 }
-
-func (s *AgentService) ServiceName() string { return "AgentService" }
 
 // --- sessions ---
 
@@ -119,7 +117,7 @@ func (s *AgentService) SetSessionModel(ctx context.Context, sessID, providerID, 
 
 // SendMessage runs one agent turn. mentions are @table chips (§10.3) resolved
 // against the session's current namespace. It blocks until the turn
-// completes; cancelling the front-end promise aborts the loop.
+// completes; cancelling ctx aborts the loop.
 func (s *AgentService) SendMessage(ctx context.Context, sessID, text string, mentions []string) error {
 	if text == "" {
 		return fmt.Errorf("AgentService: empty message")

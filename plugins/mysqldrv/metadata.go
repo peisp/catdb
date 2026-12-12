@@ -25,7 +25,7 @@ type metadata struct {
 // On MySQL, "schema" is the same concept as "database". We accept either
 // position (db or schema) — whichever the caller supplied — and never expose
 // a separate schema level. The Capabilities flag (Schemas=false) tells the
-// front-end to render only the database level.
+// UI to render only the database level.
 func resolveDB(db, schema string) string {
 	if schema != "" {
 		return schema

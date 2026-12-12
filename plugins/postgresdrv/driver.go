@@ -52,9 +52,9 @@ func (driver) Capabilities() dbdriver.Capabilities {
 
 func (driver) Dialect() dbdriver.Dialect { return dialect{} }
 
-// ConnectionSchema describes the form fields the front-end renders.
+// ConnectionSchema describes the form fields the UI renders.
 // Group/Label/Help follow the same i18n contract as mysqldrv: Group is a
-// stable key, Label/Help are the English baseline the front-end localizes by
+// stable key, Label/Help are the English baseline the UI localizes by
 // field key (falling back to these).
 func (driver) ConnectionSchema() []dbdriver.ConnParamField {
 	return []dbdriver.ConnParamField{

@@ -13,7 +13,7 @@ import (
 // gate 4, and the shared vocabulary (slugs, scopes). Execution and audit
 // wiring live with the run_sql tool.
 
-// Deny slugs — stable, mapped to error.* / agent.* i18n keys on the front-end.
+// Deny slugs — stable, mapped to error.* / agent.* i18n keys on the UI.
 // Never localized here (CLAUDE.md i18n rules).
 const (
 	slugEnvReadonly  = "agent.env-readonly"   // prod is hard read-only for the agent

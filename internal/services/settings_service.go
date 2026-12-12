@@ -37,23 +37,22 @@ func normalizeTheme(theme string) string {
 }
 
 // SettingsService exposes user preferences (UI locale, theme) to the
-// front-end. Values are persisted in the app_settings key/value table.
+// UI. Values are persisted in the app_settings key/value table.
 type SettingsService struct {
 	store *storage.Store
 }
 
 func NewSettingsService(store *storage.Store) *SettingsService { return &SettingsService{store: store} }
-func (s *SettingsService) ServiceName() string                 { return "SettingsService" }
 
 // GetLocale returns the persisted UI locale (e.g. "en-US", "zh-CN"), or ""
-// when the user has never chosen one — the front-end then falls back to the
+// when the user has never chosen one — the UI then falls back to the
 // system locale.
 func (s *SettingsService) GetLocale(ctx context.Context) (string, error) {
 	return s.store.GetSetting(ctx, settingsKeyLocale)
 }
 
-// SetLocale persists the chosen UI locale and rebuilds the native menus
-// (app menu + context menus) so they switch language in step with the WebView.
+// SetLocale persists the chosen UI locale and rebuilds the native menus so
+// they switch language with the rest of the UI.
 func (s *SettingsService) SetLocale(ctx context.Context, locale string) error {
 	if err := s.store.SetSetting(ctx, settingsKeyLocale, locale); err != nil {
 		return err
@@ -72,8 +71,8 @@ func (s *SettingsService) GetTheme(ctx context.Context) (string, error) {
 	return normalizeTheme(stored), nil
 }
 
-// SetTheme persists the chosen theme preference and broadcasts it so every
-// window's WebView re-applies its design tokens at runtime.
+// SetTheme persists the chosen theme preference and broadcasts it; every
+// native window follows the new appearance.
 func (s *SettingsService) SetTheme(ctx context.Context, theme string) error {
 	theme = normalizeTheme(theme)
 	if err := s.store.SetSetting(ctx, settingsKeyTheme, theme); err != nil {

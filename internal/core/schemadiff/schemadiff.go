@@ -3,8 +3,8 @@
 // dbdriver.ChangeSet. Dialects render the ChangeSet into DDL via
 // GenerateAlterTable.
 //
-// The comparison semantics are a direct port of the front-end alterPlan.ts
-// engine (the structure editor's original diff): match-by-OrigName rename
+// The comparison semantics are a direct port of the structure editor's
+// original diff engine: match-by-OrigName rename
 // tracking for columns, drop+add pairs for changed indexes/FKs, positional
 // AFTER/FIRST clauses only for genuinely moved columns, and PRIMARY KEY
 // handled as its own drop/add pair.

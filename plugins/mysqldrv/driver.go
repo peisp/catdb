@@ -48,12 +48,12 @@ func (Driver) Capabilities() dbdriver.Capabilities {
 
 func (Driver) Dialect() dbdriver.Dialect { return dialect{} }
 
-// ConnectionSchema describes the form fields the front-end renders.
+// ConnectionSchema describes the form fields the UI renders.
 // Adding/removing fields here automatically updates the connection form.
 func (Driver) ConnectionSchema() []dbdriver.ConnParamField {
 	// Group is a stable, locale-independent key ("general"/"advanced"/"ssl"/
-	// "ssh"); the front-end localizes it (connection.form.groups.*). Label/Help
-	// are the English baseline — the front-end localizes them per field key with
+	// "ssh"); the UI localizes it (connection.form.groups.*). Label/Help
+	// are the English baseline — the UI localizes them per field key with
 	// a fallback to these (connection.form.field.* / connection.form.help.*).
 	return []dbdriver.ConnParamField{
 		{Key: "host", Label: "Host", Type: "text", Default: "127.0.0.1", Required: true, Group: "general"},

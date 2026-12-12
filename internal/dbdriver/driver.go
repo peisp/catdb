@@ -18,8 +18,8 @@ type Driver interface {
 	// Version is the driver build version (for the "About" dialog / logs).
 	Version() string
 
-	// ConnectionSchema is consumed by the front-end to render the connection
-	// form. Adding a new database does not require front-end changes.
+	// ConnectionSchema is consumed by the UI to render the connection
+	// form. Adding a new database does not require UI changes.
 	ConnectionSchema() []ConnParamField
 
 	// Capabilities lets the UI hide unsupported features (e.g. transactions on
@@ -28,7 +28,7 @@ type Driver interface {
 
 	// UIDialect is the declarative UI descriptor (identifier quoting, editor
 	// dialect, type system, completion catalogs). Like ConnectionSchema, it is
-	// consumed by the front-end so new databases need no front-end changes.
+	// consumed by the UI so new databases need no UI changes.
 	UIDialect() UIDialect
 
 	// Dialect returns the per-database SQL quirks (identifier quoting,
@@ -147,7 +147,7 @@ type StatementClassifier interface {
 // Querier runs SQL on a Connection or Tx.
 //
 // All methods MUST honor ctx — long-running queries must be cancellable from
-// the front-end (see ARCHITECTURE.md §4.2 and §6.1).
+// the UI (see ARCHITECTURE.md §4.2 and §6.1).
 type Querier interface {
 	Exec(ctx context.Context, sql string, args ...any) (ExecResult, error)
 	Query(ctx context.Context, sql string, args ...any) (ResultSet, error)
@@ -160,7 +160,7 @@ type Querier interface {
 // streams them up through the Service layer. Row data is [][]any (NOT
 // []map[string]any) — see ARCHITECTURE.md §6.1 for the rationale.
 type ResultSet interface {
-	// Columns is the column metadata. Sent to the front-end ONCE per query.
+	// Columns is the column metadata. Sent to the UI ONCE per query.
 	Columns() []ColumnMeta
 
 	// Next fetches the next batch of rows. done=true means there are no more
@@ -171,7 +171,7 @@ type ResultSet interface {
 }
 
 // Metadata serves the object tree / SQL completion source. All reads must be
-// ctx-aware so the front-end can cancel a slow information_schema scan.
+// ctx-aware so the UI can cancel a slow information_schema scan.
 type Metadata interface {
 	ListDatabases(ctx context.Context) ([]string, error)
 	ListSchemas(ctx context.Context, db string) ([]string, error)
@@ -246,7 +246,7 @@ type Dialect interface {
 	Paginate(baseSQL string, limit, offset int) string
 
 	// MapType maps a native database type name to the logical type used by
-	// the front-end.
+	// the UI.
 	MapType(nativeType string) LogicalType
 
 	// NormalizeType canonicalizes a native type string for equality

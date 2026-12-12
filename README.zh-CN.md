@@ -4,15 +4,15 @@
 
 > 跨平台数据库管理工具，原生 Go UI。
 
-**中 / 英** 界面 · MySQL / PostgreSQL / SQLite / DM（达梦）通过编译期驱动插件接入。
+**中 / 英** 界面 · MySQL / MariaDB / PostgreSQL / SQLite / DM（达梦）通过编译期驱动插件接入。
 
 ![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-blue)
 ![go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
 ![mygo](https://img.shields.io/badge/UI-MyGo%20native-4B32C3)
 ![license](https://img.shields.io/badge/license-Apache--2.0-green)
 
-> **迁移状态**：catdb 已从 Wails v3 + Vue 迁移到 **MyGo 原生 UI**（全 Go，无 WebView）；
-> 旧的 Wails/Vue 前端已删除；迁移说明与截图暂存本地（不提交），当前状态见
+> **原生 UI**：catdb 使用 **MyGo 原生界面**（全 Go，无 WebView）；旧的 Wails/Vue 前端已删除。
+> 分层与驱动契约见 [`ARCHITECTURE.md`](ARCHITECTURE.md)，仓库规约与当前实现见
 > [`CLAUDE.md`](CLAUDE.md)。
 
 ## 功能
@@ -31,19 +31,19 @@
 - **AI 助手**：主窗口右侧 Agent 面板，会话、流式 Markdown、工具结果表、审批 / 计划、
   任务事务提交 / 回滚、Provider 配置。
 - **桌面集成**：明暗 / 跟随系统主题、运行时切换语言、原生菜单与对话框、单实例、
-  `-con` / DBeaver 风格命令行、MyGo 签名自动更新。
+  `-con` / DBeaver 风格命令行、MyGo 自动更新支持。
 
 ## 技术栈
 
 | 层 | 选择 |
 |---|---|
 | 语言 | Go 1.27+ |
-| UI | [MyGo](https://github.com/egoist/mygo) `v1.0.0-beta.7`（原生 Go 绘制窗口，版本锁定） |
-| SQL 编辑器 | MyGo `ui/editor` + catdb SQL 主题 |
+| UI | [MyGo](https://github.com/egoist/mygo) `v1.0.0-beta.11`（原生 Go 绘制窗口，版本锁定） |
+| SQL 编辑器 | MyGo `ui/editor` + `editor.DefaultTheme` |
 | 表格 | MyGo `ui.Table`（查询结果、表数据、结构列表） |
 | 状态 | MyGo `ui.Signal` / 视图；业务调用统一走 Go services |
 | 存储 | `modernc.org/sqlite`（纯 Go）、`zalando/go-keyring` |
-| 驱动 | MySQL / PostgreSQL / SQLite / DM 编译期插件 |
+| 驱动 | MySQL / MariaDB / PostgreSQL / SQLite / DM 编译期插件 |
 | 更新 | MyGo `plugins/updater`（签名发布） |
 
 不再依赖 Vue、WebView 或 Node.js 工具链。
@@ -52,7 +52,7 @@
 
 ```bash
 go tool mygo dev       # 原生窗口 + 热重载
-go tool mygo build     # 打包（macOS 生成 .app / .dmg，输出到 build/）
+GOFLAGS=-tags=mygo_nowebview go tool mygo build   # 打包（macOS 生成 .app / .dmg，输出到 build/）
 task test              # Go 单元 + 契约测试
 go tool mygo vet .     # 原生 UI 检查（信号、视图生命周期）
 go vet ./...
@@ -65,20 +65,24 @@ go vet ./...
 
 ```
 main.go                 # 装配 storage / session / services；单实例、-con、启动 App
-bridge/                 # MyGo 防腐层：事件、对话框、主题、语言、剪贴板
-internal/nativeapp/     # 原生窗口：主窗口、连接编辑器、设置、Agent
+bridge/                 # MyGo 防腐层：事件、对话框、主题、语言、菜单
+internal/nativeapp/     # 原生 UI：主窗口、连接编辑器、设置、Agent 面板
 internal/services/      # UI 使用的服务（连接 / 查询 / 元数据 / 编辑 / 传输 / 同步 / Agent）
 internal/dbdriver/      # 驱动契约（Driver / Querier / Metadata / Dialect / Editor）
-internal/core/          # 会话、扫描器、结构 diff、数据同步
-internal/storage/       # SQLite 配置 + keyring 凭据
-plugins/                # MySQL / PostgreSQL / SQLite / DM 驱动
+internal/core/          # 会话、扫描器、结构 diff、数据同步、SQL 脚本切分
+internal/agent/         # AI Agent 循环、安全闸、提示词、任务事务
+internal/llm/           # Provider 抽象 + Anthropic / OpenAI 兼容适配
+internal/storage/       # SQLite 配置 + keyring 凭据 + Agent 会话/审计
+plugins/                # MySQL / MariaDB / PostgreSQL / SQLite / DM 驱动
 ```
 
 ## 文档
 
-- [`DESIGN.md`](DESIGN.md) — 已退役：原生 UI 改用 MyGo 的主题与 palette。
-- [`ARCHITECTURE.md`](ARCHITECTURE.md) — 分层与驱动契约（顶部标注了迁移前的部分）。
-- [`CLAUDE.md`](CLAUDE.md) — 仓库规约与迁移状态。
+- [`ARCHITECTURE.md`](ARCHITECTURE.md) — 分层、驱动契约与数据流。
+- [`CLAUDE.md`](CLAUDE.md) — 仓库规约与当前实现说明。
+- [`docs/AGENT_DESIGN.md`](docs/AGENT_DESIGN.md) — AI Agent 设计。
+- [`docs/CLI_CON_DESIGN.md`](docs/CLI_CON_DESIGN.md) — DBeaver `-con` 兼容方案。
+- [`docs/异构数据库同步与传输方案.md`](docs/异构数据库同步与传输方案.md) — 跨库同步方案。
 
 ## License
 

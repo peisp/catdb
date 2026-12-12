@@ -11,8 +11,8 @@ import (
 // SQLResultSet is the canonical dbdriver.ResultSet implementation on top of
 // *sql.Rows. Plugins backed by database/sql can return it directly.
 //
-// ctx is captured at construction so the consumer's promise cancellation
-// (which cancels the originating context) reaches our row reads.
+// ctx is captured at construction so the consumer's cancellation (which
+// cancels the originating context) reaches our row reads.
 type SQLResultSet struct {
 	ctx     context.Context
 	rows    *sql.Rows

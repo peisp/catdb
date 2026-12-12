@@ -1,12 +1,10 @@
-// Package bridge is the SOLE place in the Go codebase that talks to the UI
-// framework (github.com/egoist/mygo). Services, core and plugins reach the
-// window, dialogs, menus and clipboard through it, so that a framework
-// upgrade only changes this package (see CLAUDE.md #1).
+// Package bridge is the SOLE place in Go that talks to the UI framework
+// (github.com/egoist/mygo). Services, core and plugins reach the window,
+// dialogs, menus, theme and locale through it, so that a framework upgrade
+// only changes this package (see CLAUDE.md #1).
 //
-// It replaced wailsbridge when the app moved from Wails v3 to MyGo native UI.
-// Unlike the WebView version, native UI is in-process: "events" here are an
-// in-process publish/subscribe bus whose listeners run on the UI's main
-// thread.
+// The native UI is in-process: "events" here are a publish/subscribe bus whose
+// listeners run on the UI's main thread.
 package bridge
 
 import (
@@ -68,7 +66,7 @@ func Post(fn func()) {
 }
 
 // Emit publishes data to every listener of the named event. Safe before the
-// window exists: the event is dropped, as Wails dropped events with no window.
+// window exists: the event is dropped.
 func Emit(name string, data any) {
 	mu.RLock()
 	hs := append([]subscription(nil), subs[name]...)
@@ -112,12 +110,6 @@ func FocusMainWindow() {
 	}
 	w.Show()
 	w.Focus()
-}
-
-// Quit asks the app to shut down cleanly, used by the updater once the OS
-// installer is running.
-func Quit() {
-	mygo.App.Quit()
 }
 
 // OpenURL opens url in the user's default browser.

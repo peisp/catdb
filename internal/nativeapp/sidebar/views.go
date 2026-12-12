@@ -321,8 +321,7 @@ func connRow(a *core.App, r core.SidebarRow, active ui.Reader[bool]) {
 			return
 		}
 		a.Actions.SelectConn(id)
-		// Double-click opens a connection, as the sidebar did in the Vue
-		// build; on a live one it only selects.
+		// Double-click opens a connection; on a live one it only selects.
 		if e.Clicks >= 2 && !a.M.Live.PeekHas(id) {
 			a.Actions.ConnectSelected()
 		}

@@ -3,9 +3,8 @@ package mysqldrv
 import "catdb/internal/dbdriver"
 
 // UIDialect is MySQL's declarative UI descriptor. This is the single home of
-// MySQL knowledge the front-end needs (type catalog, completion functions,
-// snippets, …) — ported out of the former hard-coded lists in
-// frontend/src/lib/alterPlan.ts and frontend/src/editor/sqlCompletion.ts.
+// MySQL knowledge the UI needs (type catalog, completion functions,
+// snippets, …), so no UI code hard-codes the dialect.
 func (Driver) UIDialect() dbdriver.UIDialect {
 	return dbdriver.UIDialect{
 		EditorDialect:          "mysql",

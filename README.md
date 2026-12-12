@@ -4,16 +4,16 @@
 
 > A cross-platform desktop database management tool, with a native Go UI.
 
-**English / 简体中文** UI · MySQL / PostgreSQL / SQLite / DM (Dameng) through compile-time driver plugins.
+**English / 简体中文** UI · MySQL / MariaDB / PostgreSQL / SQLite / DM (Dameng) through compile-time driver plugins.
 
 ![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-blue)
 ![go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
 ![mygo](https://img.shields.io/badge/UI-MyGo%20native-4B32C3)
 ![license](https://img.shields.io/badge/license-Apache--2.0-green)
 
-> **Migration status:** catdb has moved from Wails v3 + Vue to **MyGo native UI** (all Go,
-> no WebView). The old Wails/Vue frontend has been removed; migration notes and screenshots
-> are kept locally (not committed) — see [`CLAUDE.md`](CLAUDE.md) for the current status.
+> **Native UI:** catdb runs on **MyGo native UI** (all Go, no WebView). The old Wails/Vue
+> frontend has been removed; see [`ARCHITECTURE.md`](ARCHITECTURE.md) for the layering and
+> [`CLAUDE.md`](CLAUDE.md) for the repository rules and current implementation notes.
 
 ## Features
 
@@ -36,19 +36,19 @@
 - **AI assistant**: right-side agent panel in the main window, with sessions, streaming Markdown
   answers, tool result tables, approvals / plans, task transaction commit / rollback and a provider setup.
 - **Desktop integration**: light / dark / system theme, language switch, native menus and dialogs,
-  single instance, `-con` / DBeaver-style command line, signed auto-updates via MyGo.
+  single instance, `-con` / DBeaver-style command line, auto-update support via MyGo's updater.
 
 ## Tech stack
 
 | Layer | Choice |
 |---|---|
 | Language | Go 1.27+ |
-| UI | [MyGo](https://github.com/egoist/mygo) `v1.0.0-beta.7` (native Go-rendered windows; pinned) |
-| SQL editor | MyGo `ui/editor` with a catdb SQL theme |
+| UI | [MyGo](https://github.com/egoist/mygo) `v1.0.0-beta.11` (native Go-rendered windows; pinned) |
+| SQL editor | MyGo `ui/editor` with `editor.DefaultTheme` |
 | Tables | MyGo `ui.Table` (query results, table data, structure lists) |
 | State | MyGo `ui.Signal` / views; all service calls through the Go services layer |
 | Storage | `modernc.org/sqlite` (pure Go), `zalando/go-keyring` |
-| Drivers | MySQL / PostgreSQL / SQLite / DM plugins registered at compile time |
+| Drivers | MySQL / MariaDB / PostgreSQL / SQLite / DM plugins registered at compile time |
 | Updates | MyGo `plugins/updater` (signed releases) |
 
 No Vue, no WebView, no Node.js toolchain.
@@ -57,7 +57,7 @@ No Vue, no WebView, no Node.js toolchain.
 
 ```bash
 go tool mygo dev       # native window with live reload
-go tool mygo build     # packaged app (.app / .dmg on macOS) into build/
+GOFLAGS=-tags=mygo_nowebview go tool mygo build   # packaged app (.app / .dmg on macOS) into build/
 task test              # Go unit + contract tests
 go tool mygo vet .     # native UI checks (signals, view lifetime)
 go vet ./...
@@ -70,21 +70,24 @@ Go 1.27+ is required. `go tool mygo` is pinned by `go.mod`; the app icon lives i
 
 ```
 main.go                 # wiring: storage, sessions, services, single instance, -con, app
-bridge/                 # MyGo anti-corruption layer: events, dialogs, theme, locale, clipboard
-internal/nativeapp/     # native windows: main, connection editor, settings, agent
+bridge/                 # MyGo anti-corruption layer: events, dialogs, theme, locale, menus
+internal/nativeapp/     # native UI: main window, connection editor, settings, agent panel
 internal/services/      # services used by the UI (connection, query, metadata, edit, transfer, sync, agent)
 internal/dbdriver/      # driver contracts (Driver / Querier / Metadata / Dialect / Editor)
-internal/core/          # sessions, scanner, schemadiff, datasync
-internal/storage/       # SQLite profiles + keyring secrets
-plugins/                # MySQL / PostgreSQL / SQLite / DM drivers
+internal/core/          # sessions, scanner, schemadiff, datasync, sqlscript
+internal/agent/         # AI agent loop, safety, prompts, task transactions
+internal/llm/           # provider abstraction + Anthropic / OpenAI-compatible adapters
+internal/storage/       # SQLite profiles + keyring secrets + agent sessions/audit
+plugins/                # MySQL / MariaDB / PostgreSQL / SQLite / DM drivers
 ```
 
 ## Docs
 
-- [`DESIGN.md`](DESIGN.md) — retired: the native UI follows MyGo's themes and palette.
-- [`ARCHITECTURE.md`](ARCHITECTURE.md) — layering and driver contracts (pre-migration parts are
-  marked at the top).
-- [`CLAUDE.md`](CLAUDE.md) — repository rules and migration status.
+- [`ARCHITECTURE.md`](ARCHITECTURE.md) — layering, driver contracts, data flow.
+- [`CLAUDE.md`](CLAUDE.md) — repository rules and current implementation notes.
+- [`docs/AGENT_DESIGN.md`](docs/AGENT_DESIGN.md) — AI agent design.
+- [`docs/CLI_CON_DESIGN.md`](docs/CLI_CON_DESIGN.md) — DBeaver `-con` compatibility.
+- [`docs/异构数据库同步与传输方案.md`](docs/异构数据库同步与传输方案.md) — cross-database sync plan.
 
 ## License
 

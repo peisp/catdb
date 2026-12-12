@@ -35,7 +35,7 @@ const DefaultQueryTimeout = 60 * time.Second
 // defaults to.
 const DefaultBatchSize = 500
 
-// QueryService is the IPC entry point for SQL execution. It is THIN: parses
+// QueryService is the service entry point for SQL execution. It is THIN: parses
 // inputs, picks the right driver via session.Manager, and forwards. Streaming
 // state (open ResultSets) lives in its private registry keyed by handle.
 type QueryService struct {
@@ -57,10 +57,8 @@ func NewQueryService(mgr *session.Manager) *QueryService {
 	}
 }
 
-func (s *QueryService) ServiceName() string { return "QueryService" }
-
-// ServiceShutdown is invoked by Wails on app shutdown — close every dangling
-// result set so we don't leak server cursors.
+// ServiceShutdown runs on app shutdown — close every dangling result set so we
+// don't leak server cursors.
 func (s *QueryService) ServiceShutdown() error {
 	s.mu.Lock()
 	for id, h := range s.handles {
@@ -127,11 +125,11 @@ type QueryOptions struct {
 	TxnID           string `json:"txnId,omitempty"` // when non-empty, the query runs inside the referenced transaction
 }
 
-// QueryRunResult is what RunQuery / Explain return to the front-end.
+// QueryRunResult is what RunQuery / Explain return to the UI.
 //
 //   - When Done=true, Handle is empty (the result fit in one batch); the
-//     front-end need not call FetchMore or Close.
-//   - When Done=false, Handle is non-empty and the front-end must eventually
+//     UI need not call FetchMore or Close.
+//   - When Done=false, Handle is non-empty and the UI must eventually
 //     call Close to release the cursor.
 type QueryRunResult struct {
 	Handle    string                `json:"handle,omitempty"`
@@ -148,7 +146,7 @@ type QueryRunResult struct {
 	// StatementCount is how many statements the submitted script was split into.
 	StatementCount int `json:"statementCount"`
 	// EditTable is non-nil when the result targets a single identifiable table.
-	// The front-end uses this to enable inline editing on the result grid.
+	// The UI uses this to enable inline editing on the result grid.
 	EditTable *TableRef `json:"editTable,omitempty"`
 }
 
@@ -164,8 +162,8 @@ type QueryBatchResult struct {
 // first batch + column metadata. Behaviour:
 //   - SELECT-like (rows): keeps the cursor open, returns Handle for paging.
 //   - Non-SELECT: returns ExecResult, no Handle.
-//   - Cancellation: the Wails CancellablePromise on the front-end cancels
-//     ctx; QueryContext aborts the query server-side.
+//   - Cancellation: the UI cancels ctx; QueryContext aborts the query
+//     server-side.
 //   - Timeout: capped at QueryOptions.TimeoutMs (default 60s).
 func (s *QueryService) RunQuery(ctx context.Context, connID, sqlText string, opts QueryOptions) (QueryRunResult, error) {
 	var empty QueryRunResult
@@ -208,11 +206,10 @@ func (s *QueryService) RunQuery(ctx context.Context, connID, sqlText string, opt
 	}
 
 	// runCtx drives the initial execution. It is decoupled from the per-call
-	// ctx's lifetime: Wails cancels the call ctx when RunQuery returns, and a
-	// kept-open streaming ResultSet (and its tx) are bound to whatever context
-	// created them — so binding them to the call ctx would tear the cursor down
-	// the instant we return the handle. During the initial run we still honor
-	// frontend cancellation and the timeout by cancelling runCtx when the
+	// ctx's lifetime: a kept-open streaming ResultSet (and its tx) are bound to
+	// whatever context created them, so binding them to the call ctx would tear
+	// the cursor down once RunQuery returns. During the initial run we still
+	// honor UI cancellation and the timeout by cancelling runCtx when the
 	// caller's ctx or the deadline fires (via AfterFunc); once we hand the
 	// cursor to a handle we detach that link and transfer runCancel to Close.
 	runCtx, runCancel := context.WithCancel(context.Background())
@@ -345,7 +342,7 @@ func (s *QueryService) RunQuery(ctx context.Context, connID, sqlText string, opt
 }
 
 // FetchMore reads the next batch from an open handle. Once Done=true the
-// handle is closed automatically — the front-end should drop its reference.
+// handle is closed automatically — the UI should drop its reference.
 func (s *QueryService) FetchMore(ctx context.Context, handle string, batch int) (QueryBatchResult, error) {
 	var empty QueryBatchResult
 	if handle == "" {
@@ -365,7 +362,7 @@ func (s *QueryService) FetchMore(ctx context.Context, handle string, batch int) 
 	}
 
 	// The streaming rows are bound to the handle's own context, not this call's
-	// ctx (see RunQuery). Bridge frontend cancellation / a per-batch timeout to
+	// ctx (see RunQuery). Bridge the UI's cancellation / a per-batch timeout to
 	// it by cancelling the cursor when this call's ctx fires; detach on a normal
 	// batch so the cursor stays open for the next scroll.
 	timeoutCtx, timeoutCancel := context.WithTimeout(ctx, DefaultQueryTimeout)
@@ -436,7 +433,7 @@ func (s *QueryService) Close(_ context.Context, handle string) error {
 // Explain runs EXPLAIN against the SQL and returns the entire plan inline.
 // Caps the rows to DefaultBatchSize — EXPLAIN plans are never huge.
 //
-// Gated by Capabilities.ExplainPlan (the front-end hides the button when the
+// Gated by Capabilities.ExplainPlan (the UI hides the button when the
 // driver doesn't support it).
 func (s *QueryService) Explain(ctx context.Context, connID, sqlText string, opts QueryOptions) (QueryRunResult, error) {
 	var empty QueryRunResult
@@ -505,7 +502,7 @@ func (s *QueryService) Explain(ctx context.Context, connID, sqlText string, opts
 // fires it alongside a streaming RunQuery so the result grid can show
 // "N / total" before the drain finishes. Only statements that can legally sit
 // in a derived table are countable (SELECT / WITH / TABLE / VALUES); anything
-// else errors and the front-end treats the total as unknown.
+// else errors and the UI treats the total as unknown.
 //
 // The count always runs on the pooled connection, never inside an open
 // user transaction — a Tx serializes on one physical connection, which the
@@ -629,7 +626,7 @@ func scalarToInt64(v any) (int64, error) {
 }
 
 // PreviewTableSQL builds a paginated SELECT for a table, quoting identifiers
-// and limiting rows with the driver's own dialect, so the front-end never
+// and limiting rows with the driver's own dialect, so the UI never
 // hardcodes a database's syntax.
 func (s *QueryService) PreviewTableSQL(ctx context.Context, connID, db, schema, table string, limit int) (string, error) {
 	if strings.TrimSpace(table) == "" {
@@ -653,7 +650,7 @@ func (s *QueryService) PreviewTableSQL(ctx context.Context, connID, db, schema, 
 }
 
 // CapabilitiesFor returns the registered driver's Capabilities for the given
-// connID, so the front-end can render UI gates without going through the
+// connID, so the UI can render UI gates without going through the
 // active connection.
 func (s *QueryService) CapabilitiesFor(_ context.Context, driverName string) (dbdriver.Capabilities, error) {
 	d, err := registry.Get(driverName)
@@ -664,7 +661,7 @@ func (s *QueryService) CapabilitiesFor(_ context.Context, driverName string) (db
 }
 
 // BeginTransaction opens a new transaction on the connection. Returns a
-// transaction ID the front-end passes to RunQuery (via QueryOptions.TxnID),
+// transaction ID the UI passes to RunQuery (via QueryOptions.TxnID),
 // CommitTransaction, or RollbackTransaction.
 func (s *QueryService) BeginTransaction(ctx context.Context, connID string, db string) (string, error) {
 	conn, err := s.mgr.Get(connID)

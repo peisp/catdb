@@ -30,7 +30,7 @@ type DataCompareRequest struct {
 }
 
 // DataTableDiff is one table's compare/execute outcome. Skipped carries a
-// stable slug the front-end localizes; Samples is a bounded preview.
+// stable slug the UI localizes; Samples is a bounded preview.
 type DataTableDiff struct {
 	Table         string                `json:"table"`
 	Inserts       int64                 `json:"inserts"`

@@ -1,6 +1,6 @@
 # AI Agent 设计文档（AGENT_DESIGN.md）
 
-> 本文档是 catdb 内置 AI Agent 的需求与架构定稿。实现前必读本文与 `ARCHITECTURE.md`（分层规约）、`CLAUDE.md`（工作规约）、`DESIGN.md`（UI 规范）。
+> 本文档是 catdb 内置 AI Agent 的需求与架构定稿。实现前必读本文与 `ARCHITECTURE.md`（分层规约）、`CLAUDE.md`（工作规约）。UI 实现见 `internal/nativeapp/agent/`；外观遵循 MyGo 默认主题与控件，不自建设计规范。
 
 ---
 
@@ -12,7 +12,7 @@
 
 | 需求 | 设计回应 |
 |---|---|
-| R1 多轮自主工具循环 | Go 侧 loop 引擎：迭代/预算/超时护栏，全链路 ctx 可取消，流式事件推前端 |
+| R1 多轮自主工具循环 | Go 侧 loop 引擎：迭代/预算/超时护栏，全链路 ctx 可取消，流式事件推原生面板 |
 | R2 数据库工具集 | 工具只调 `dbdriver` 接口，按 `Capabilities()` 动态注册 |
 | R3 Ask/Agent 双模式 | Ask 只读元数据 + 产出 SQL 文本；Agent 按任务契约执行 |
 | R4 SQL 安全防护 | 五道闸：环境标签 → 语句分类 → 会话授权 → 逐条审批 → 语句护栏；默认只读，prod 硬只读 |
@@ -20,7 +20,7 @@
 | R6 长对话 | token 记账 + 两级压缩（自动/手动），会话持久化可恢复 |
 | R7 多 LLM Provider | `internal/llm` 统一抽象；首批 Anthropic + OpenAI 兼容（自定义 base_url） |
 | R8 新数据库平滑接入 | 工具层零方言 SQL，新驱动过契约测试即自动获得 Agent 支持 |
-| R9 补充 | 隐私开关、成本可见、审计、i18n、多窗口隔离、假 Provider 测试 |
+| R9 补充 | 隐私开关、成本可见、审计、i18n、并发隔离、假 Provider 测试 |
 
 **非目标（未来留口，本期不做）**：MCP 外接工具、跨连接多库任务、语义层/业务词典、本地模型托管。接口设计不堵死即可。
 
@@ -38,57 +38,58 @@
 ## 2. 总体架构
 
 ```
-┌─ 前端 ────────────────────────────────────────────────────┐
-│ components/agent/   聊天面板 · 审批卡 · 授权开关 · 上下文水位  │
-│ components/settings/ AI 设置页（Provider/模型/隐私/限额）      │
-│ api/agent.ts        防腐层：封装绑定 + agent:* 事件            │
-└──────────────┬────────────────────────────────────────────┘
-               │ IPC: 方法(可取消 Promise) + 事件流
-┌──────────────┴────────────────────────────────────────────┐
-│ services/agent_service.go     薄绑定，只做校验+调核心+Emit    │
-└──────────────┬────────────────────────────────────────────┘
-┌──────────────┴────────────────────────────────────────────┐
-│ internal/agent/                                            │
-│   loop.go        多轮循环引擎（迭代上限/预算/取消）           │
-│   tools.go       工具注册表（按 Capabilities 生成）           │
-│   safety.go      五道闸 + 审计落库                            │
-│   classify.go    通用语句分类器（驱动可选覆盖）               │
-│   contextmgr.go  token 记账 + 两级压缩                        │
-│   store.go       会话/消息/审计（SQLite，挂在 storage.Store） │
-│   prompt.go      系统提示词组装（方言/能力/授权/隐私注入）     │
-├────────────────────────────────────────────────────────────┤
-│ internal/llm/                                              │
-│   provider.go    统一接口 + 流事件类型                        │
-│   anthropic/     openaicompat/                              │
-│   （API Key 经 storage.Secrets 入 keyring）                  │
-└──────────────┬────────────────────────────────────────────┘
+┌─ 原生面板（internal/nativeapp/agent）───────────────────────┐
+│ agent.go   聊天流 · 审批卡 · 授权开关 · 上下文水位 · 历史 sheet │
+│ 设置窗口 internal/nativeapp/settings/ai.go（Provider/模型/…）  │
+│ 订阅 agent:* 事件；调用 Deps.Agent（AgentService）             │
+└──────────────┬─────────────────────────────────────────────┘
+               │ Go 方法调用（进程内，ctx 可取消）+ bridge 事件
+┌──────────────┴─────────────────────────────────────────────┐
+│ services/agent_service.go   薄：校验 + 调核心（引擎发事件）      │
+└──────────────┬─────────────────────────────────────────────┘
+┌──────────────┴─────────────────────────────────────────────┐
+│ internal/agent/                                             │
+│   loop.go       多轮循环引擎（迭代上限/预算/取消）            │
+│   tools.go      工具注册表（按 Capabilities 生成）            │
+│   safety.go     五道闸 + 审计落库                             │
+│   runsql.go     run_sql 执行与结果回传                        │
+│   contextmgr.go token 记账 + 两级压缩                         │
+│   txstate.go    任务事务                                      │
+│   prompt.go     系统提示词组装                                │
+│   validate.go   交付校验                                      │
+├─────────────────────────────────────────────────────────────┤
+│ internal/llm/ + llmconfig/                                  │
+│   provider.go   统一接口 + 流事件类型                         │
+│   anthropic/    openaicompat/                               │
+│   （API Key 经 storage.Secrets 入 keyring）                   │
+└──────────────┬─────────────────────────────────────────────┘
         复用：core/session（独立事务连接）· dbdriver 接口 ·
-        registry · storage · core/sqlscript · wailsbridge(Emit)
+        registry · storage · bridge.Emit · sqlclass · agenttrace
 ```
 
 分层职责与现有规约一致：
 
-- **前端**只调 `api/agent.ts`，不 import bindings；聊天区/审批卡遵循 `DESIGN.md`。
-- **AgentService** 薄：参数校验、调 `internal/agent`、Emit 事件。
-- **internal/agent** 是业务核心，不依赖具体数据库、不出现 `application.*`（事件经 `wailsbridge.Emit`）。
+- **原生面板**只经 `Deps.Agent` 调 Service、订阅 `agent:*` 事件；不直接 import 数据库或框架细节。
+- **AgentService** 薄：参数校验、调 `internal/agent`；`agent:*` 事件由引擎发出。
+- **internal/agent** 是业务核心，不依赖具体数据库；事件经 `bridge.Emit`。
 - **internal/llm** 不感知数据库与 UI，纯「消息进、事件流出」。
 
 ### 2.1 一次 Agent 轮的数据流
 
 ```
-用户输入 → api/agent.send(sessID, text, signal)
-  → AgentService.SendMessage(ctx, sessID, text)
+用户输入 → nativeapp/agent（面板事件处理器）
+  → AgentService.SendMessage(ctx, sessID, text, mentions)
   → agent.Loop：载入会话 + 组装系统提示词/工具清单 → llm.ChatStream(ctx, req)
-  → 流事件 → wailsbridge.Emit("agent:delta"...) → 前端渐进渲染
+  → 流事件 → bridge.Emit("agent:delta"...) → 面板订阅 → 信号渐进渲染
   → 模型发起 tool_call(run_sql)
       → safety 五道闸（需审批时 Emit("agent:approval") 挂起，等 Approve/Reject）
       → 经 dbdriver 执行（ctx 贯穿）；结果截断喂回模型，
-        完整结果集 Emit 给前端用现有 TanStack 表格原生展示
+        完整结果集经 agent:result 进面板，用 ui.Table 展示
   → 循环直到模型 Stop 或触达上限
   → 落库消息/审计/用量 → Emit("agent:done")
 ```
 
-取消链复用铁律 3：前端 cancel Promise → Service ctx 取消 → 同时中断 LLM 流与 `QueryContext`。
+取消链复用铁律 3：面板调用 `Cancel` 或取消 ctx → 同时中断 LLM 流与 `QueryContext`。
 
 ---
 
@@ -240,7 +241,7 @@ Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`
 
 - 已授权的写语句默认仍弹**审批卡**：语句全文（语法高亮）+ 分类徽标 + 目标表 + EXPLAIN 预估（有能力时）。
 - 选项：**批准这条 / 本次任务内同动词自动批准（如仅 INSERT） / 拒绝（可填拒因）**。拒因回喂模型。
-- 审批经事件 `agent:approval` 挂起 loop，前端调 `Approve/Reject` 恢复；审批等待不占数据库连接。
+- 审批经事件 `agent:approval` 挂起 loop，面板调 `Approve/Reject` 恢复；审批等待不占数据库连接。
 - 未标记环境连接：无「自动批准」选项（决策 2）。
 
 ### 闸 5 语句护栏
@@ -283,7 +284,7 @@ Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`
 查询结果有**两条通路**，互不混用：
 
 1. **喂给 LLM**：截断视图——默认最多 50 行、单元格最长 256 字符、总字节上限 32KB，超限截断并明确告知模型「数据不完整，共 N 行」。截断在结果**读取侧**完成，不改写 SQL（§5 闸 5）。目的：控上下文成本 + 防大结果集撑爆窗口。
-2. **给用户**：`run_sql` 的 SELECT 结果经现有 `ResultSet.Next(batch)` 分批 + `[][]any` 通路 Emit 给前端，用 TanStack 表格原生展示（聊天气泡内嵌紧凑表格，可弹出到完整结果视图）。**完整数据不经 LLM 转述**。
+2. **给用户**：`run_sql` 的 SELECT 结果经现有 `ResultSet.Next(batch)` 分批 + `[][]any` 通路经 `agent:result` 发给面板，用 `ui.Table` 展示（聊天气泡内嵌紧凑表格，可弹出到完整结果视图）。**完整数据不经 LLM 转述**。
 
 隐私开关（`agent.privacy.sendRowData`，默认开）关闭时：`table_sample` 不注册；`run_sql` 的 SELECT 结果只告诉模型「N 行 × 列名清单」，行数据只走用户通路。schema/DDL 仍会发送（这是 Agent 可用性的底线，设置页文案明示）。
 
@@ -320,15 +321,15 @@ Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`
 
 ---
 
-## 10. 前端设计（`components/agent/`）
+## 10. 原生面板（`internal/nativeapp/agent/`）
 
-遵循既有规约：组件只调 `api/agent.ts`，不直接 import bindings；外观与交互细节以 `DESIGN.md` 为准（本节只定信息架构与语义）。
+遵循既有规约：面板只经 `Deps.Agent` 调 Service、订阅 `bridge` 的 `agent:*` 事件；外观用 MyGo 的默认主题与控件（本节只定信息架构与语义）。
 
 ### 10.0 入口与停靠（已拍板，决策 6）
 
-- **入口**：toolbar **设置按钮左侧**新增 AI 按钮——`button-toolbar` 形态（16px 图标、24×24），开关型：面板打开时 active 态按 `DESIGN.md` 染 accent。
-- **停靠**：点击在主窗口 toolbar 下方工作区**右侧**打开/关闭停靠面板——与 workspace 内容区（tab 区）左右并排，左缘 1px `separator`，默认宽 380px、可拖拽调宽（拖拽柄交互同 sidebar）。不做独立窗口、不占 workspace tab。
-- 面板开合是**窗口级**状态（多窗口各自独立），开合不打断运行中的会话——loop 在 Go 侧运行，面板只是视图，重新打开接续渲染。
+- **入口**：主窗口工具栏**设置按钮左侧**的 AI 按钮，开关型；面板打开时按主题的 accent 显示 active 态。
+- **停靠**：点击在主窗口 toolbar 下方工作区**右侧**打开/关闭停靠面板——与 workspace 内容区（tab 区）左右并排，默认宽 380px、可拖拽调宽。不做独立窗口、不占 workspace tab。
+- 面板开合是 App 级状态，开合不打断运行中的会话——loop 在 Go 侧运行，面板只是视图，重新打开接续渲染。
 
 ### 10.1 面板结构
 
@@ -336,7 +337,7 @@ Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`
 ┌ 会话头 ─────────────────────────────────────────────┐
 │ [会话标题]        [水位条/费用] [压缩][会话列表 ≡][＋]   │
 ├ 消息区 ─────────────────────────────────────────────┤
-│ 用户消息 / 流式文本(+可折叠思考过程)                    │
+│ 用户消息 / 流式 Markdown(+可折叠思考过程)               │
 │ 工具步骤卡（折叠，start/end 合并为一张，可展开看参数/结果）│
 │ 契约计划卡 / 审批卡 / 事务提交-回滚条                   │
 │ 结果表格（紧凑内嵌，可弹出完整视图）                     │
@@ -344,8 +345,7 @@ Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`
 ├ 输入区（dock）──────────────────────────────────────┤
 │ [授权开关: SELECT ✓ INSERT □ …]（仅 Agent 模式）        │
 │ [连接名 ⛁][env 徽标]              [库 ▾][schema ▾]     │
-│ ┌ 输入框（@表名 补全；随内容自动撑高到上限后内部滚动，   │
-│ │  消息区与 dock 分界处的横向手柄拖拽调高，双击恢复自动） │
+│ ┌ 输入框（@表名 补全；随内容自动撑高到上限后内部滚动）    │
 │ └────────────────────────────────────────────(↑/■)─┘ │
 │ [Ask|Agent] [模型 ▾]                                  │
 └─────────────────────────────────────────────────────┘
@@ -354,9 +354,9 @@ Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`
 
 ### 10.2 连接与库/schema 选择语义
 
-- **连接在会话创建时选定，会话内不可更换**。理由：环境标签（闸 1）、方言提示词、会话授权、审计记录都锚定连接，中途换连接会让历史上下文误导模型且安全语义混乱。会话头提供「切换连接」快捷动作 = **新建会话**并带走当前输入草稿。
-- **会话列表全局可见，不按连接过滤**（浏览层解绑，会话层绑定不变）：列表按 `updated_at` 倒序混排所有连接的会话，每项显示连接名 + 环境色标（prod 红色）。打开面板默认恢复最近一个会话；主界面切换连接不重置面板。
-- **整页历史视图**：会话头的历史按钮把面板整体切换为历史页——顶栏「返回」+「清空历史」（二次确认；`ClearSessions` 级联删消息、取消运行中的 loop、审计保留，清空后自动新建默认会话），其下搜索框按标题/连接名过滤，列表每项显示标题、连接徽标与**最后更新时间**；重命名是**行内编辑**（铅笔图标进入，Enter/失焦提交、Esc 取消，空/未变视为取消，不弹窗），删除用垃圾桶图标走确认，点击条目载入该会话并返回对话页。
+- **连接在会话创建时选定**：环境标签（闸 1）、方言提示词、会话授权、审计记录都锚定连接，中途换连接会让历史上下文误导模型且安全语义混乱。只有**还没有消息**的会话可以重绑（`SetConnection`）；有历史后固定。会话头提供「切换连接」快捷动作 = **新建会话**并带走当前输入草稿。
+- **会话列表按当前连接过滤**：面板一次只显示一个连接，列表按 `updated_at` 倒序，每项显示标题与最后使用时间；打开面板默认恢复最近一个会话。主界面切换连接不重置面板。
+- **历史 sheet**：会话头的历史按钮打开原生 sheet——搜索框按标题过滤，列表每项显示标题、模式与**最后更新时间**；右键重命名（对话框）/删除（确认）；「清空历史」二次确认后只删除**当前连接**的会话（`ClearSessions` 级联删消息、取消运行中的 loop、审计保留）。
 - **面板持有独立的连接上下文**，由**当前会话**的 `conn_id` 决定，与主界面选中连接（对象树/tab 区）解耦：切换会话只切换面板自身的连接上下文与环境徽标，不改动主界面。
 - **懒连接**：消息历史存本地 SQLite，查看/切换会话**不建立数据库连接**；发送消息（引擎侧自行 connect）、展开库选择器、或输入 `@` 唤起表补全时才按需连接（补全菜单在加载期间显示「正在加载表清单」）。库列表在连接建立后加载；新会话 `current_db` 为空，命名空间加载成功后若仍未选库则默认取第一个库。
 - **冷启动**（无任何会话时自动新建）的默认连接回退链：主界面当前连接 → 已打开的连接 → 列表第一个连接；一个连接都没有才显示空态。**新建会话**默认继承面板当前会话的连接，无当前会话时走同一回退链。
@@ -367,14 +367,14 @@ Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`
 
 ### 10.3 `@表名` 提及（交互侧）
 
-- 输入 `@` 唤起补全，数据源为**当前选中库/schema** 的表清单（走 `api/metadata.ts` 既有缓存，输入防抖）；选中后 `@表名` **原样留在正文中**，语句读起来自然（「关联查询 @a 和 @b，通过 xxx 字段关联」）。
+- 输入 `@` 唤起补全，数据源为**当前选中库/schema** 的表清单（从 `MetadataService` 拉取，输入防抖，与对象树/查询补全共用同一份元数据缓存）；选中后 `@表名` **原样留在正文中**，语句读起来自然（「关联查询 @a 和 @b，通过 xxx 字段关联」）。
 - 发送时从正文解析 `@` 提及（与已知表名做大小写不敏感匹配、去重），按命中的表拉取完整结构（列/索引/外键/注释）注入上下文（语义见 §4.3），该结构属于钉住内容不被压缩（§9）。在正文里编辑/删除提及即等于增删钉住的表。
 - 消息气泡中的内联提及高亮显示。
 
 ### 10.4 消息区渲染要点
 
-- 流式渲染按动画帧批量合并 delta（不逐 token 触发重排）；生成中只渲染纯文本，本轮结束后再做 markdown/语法高亮整段渲染。
-- 工具步骤卡按 `callID` 把 start/end 合并为同一张卡就地更新；错误态红色、待审批态黄色。
+- 流式文本进信号，视图用 `markdown.Stream` 渐进渲染；完成后整段 Markdown / SQL 高亮。
+- 工具步骤卡按 `callID` 把 start/end 合并为同一张卡就地更新；错误态、待审批态用主题的 danger / warning 色。
 - SQL 代码块统一附操作按钮：复制 / 插入编辑器 / 新查询 Tab 打开（Ask 模式核心出口）。
 - 压缩提示线（`agent:compacted`）只显示「已压缩 N 条消息」，完整历史仍可见（§9）。
 
@@ -455,18 +455,21 @@ CREATE TABLE agent_audit (
 
 ```go
 // 会话
-CreateSession(ctx, connID, mode string) (*SessionInfo, error)
-ListSessions(ctx, connID string) ([]SessionInfo, error)    // connID 为空 = 返回全部会话（§10.2 全局列表）
-GetMessages(ctx, sessID string) ([]MessageRecord, error)  // 加载历史，恢复会话渲染消息区
+CreateSession(ctx, connID, mode string) (storage.AgentSession, error)
+ListSessions(ctx, connID string) ([]storage.AgentSession, error) // connID 为空 = 全部会话
+GetMessages(ctx, sessID string) ([]storage.AgentMessage, error)  // 加载历史，恢复消息区
 RenameSession(ctx, sessID, title string) error
 DeleteSession(ctx, sessID string) error
-ClearSessions(ctx) error                                  // 清空全部会话（§10.2 历史页；审计保留）
+ClearSessions(ctx) error                                  // 清空全部会话（面板按连接逐个删除；审计保留）
 SetMode(ctx, sessID, mode string) error
 SetGrants(ctx, sessID string, grants []string) error
+SetConnection(ctx, sessID, connID string) error           // 仅无消息的会话可重绑（§10.2）
 SetNamespace(ctx, sessID, db, schema string) error        // 会话内切换库/schema（§10.2）
+SetSessionModel(ctx, sessID, providerID, model string) error
 
 // 对话
-SendMessage(ctx, sessID, text string) error   // 启动一轮 loop；ctx 取消 = 停止
+SendMessage(ctx, sessID, text string, mentions []string) error // 启动一轮 loop；ctx 取消 = 停止
+EditResend(ctx, sessID, msgID, text string, mentions []string) error
 Cancel(ctx, sessID string) error
 Compact(ctx, sessID string) error
 
@@ -476,38 +479,37 @@ Reject(ctx, approvalID, reason string) error
 CommitTx(ctx, sessID string) error            // 事务模式收尾
 RollbackTx(ctx, sessID string) error
 
-// 设置（并入 SettingsService 或独立，实现时定）
-ListProviders / SaveProvider / DeleteProvider / SetProviderKey / TestProvider
-
-// 审计（设置页「审计」分区用，归属同上）
-ListAudit / ExportAudit / ClearAudit
+// 设置在独立的 AgentSettingsService：
+// ListProviders / SaveProvider / DeleteProvider / SetProviderKey / HasProviderKey /
+// FetchProviderModels / GetDefaults / SetDefaults / TestProvider /
+// GetAgentSettings / SetAgentSettings
+// 审计与模型定价也在这里：ListAudit / ExportAudit / ClearAudit
+// Trace 在 AgentTraceService：ListTraceSessions / GetTrace / ClearTraces
 ```
 
-改动公共方法后须 `wails3 generate bindings -ts -names`（规约）。
-
-### 事件（`wailsbridge.Emit`，前端在 `api/agent.ts` 订阅收敛）
+### 事件（`bridge.Emit`，面板在 `internal/nativeapp/agent/agent.go` 订阅收敛）
 
 | 事件 | 载荷 | 说明 |
 |---|---|---|
-| `agent:delta` | `{sessID, text}` | 正文增量 |
-| `agent:thinking` | `{sessID, text}` | 思考过程增量（§3.1 ThinkingDelta，UI 可折叠区渲染） |
-| `agent:tool` | `{sessID, callID, name, phase: start\|end, summary}` | 工具调用状态（前端渲染折叠的工具轨迹） |
-| `agent:result` | `{sessID, callID, columns, rows, done}` | 查询结果分批（用户通路，§7） |
-| `agent:approval` | `{sessID, approvalID, sql, class, table, explain}` | 审批请求 |
-| `agent:plan` | `{sessID, planID, goal, statements[]}` | 任务契约待批准 |
-| `agent:tx-pending` | `{sessID, statements[], rowsAffected[]}` | 事务待提交/回滚 |
-| `agent:usage` | `{sessID, tokensIn, tokensOut, watermark}` | 用量与水位 |
-| `agent:compacted` | `{sessID, before, after, foldedCount}` | 上下文已压缩（§9），UI 轻量提示 |
-| `agent:done` | `{sessID, stopReason}` | 一轮结束 |
-| `agent:error` | `{sessID, slug, detail}` | 错误（slug 走 i18n `error.*`） |
+| `agent:delta` | `{sessId, text}` | 正文增量 |
+| `agent:thinking` | `{sessId, text}` | 思考过程增量（§3.1 ThinkingDelta，UI 可折叠区渲染） |
+| `agent:tool` | `{sessId, callId, name, phase: start\|end, summary, args, result, isError}` | 工具调用状态（UI 渲染折叠的工具轨迹） |
+| `agent:result` | `{sessId, callId, columns, rows, truncated, done}` | 查询结果（用户通路，§7） |
+| `agent:approval` | `{sessId, approvalID, sql, class, verb, warning, autoOffered, explain}` | 审批请求 |
+| `agent:plan` | `{sessId, planID, goal, statements[], impact}` | 任务契约待批准 |
+| `agent:tx-pending` | `{sessId, statements[]}` | 事务待提交/回滚 |
+| `agent:usage` | `{sessId, tokensIn, tokensOut, watermark}` | 用量与水位 |
+| `agent:compacted` | `{sessId, before, after, foldedCount}` | 上下文已压缩（§9），UI 轻量提示 |
+| `agent:done` | `{sessId, stopReason, deliveryWarning?}` | 一轮结束 |
+| `agent:error` | `{sessId, slug, detail}` | 错误（slug 走 i18n `agent.*`） |
 
 ---
 
 ## 14. i18n
 
-- Agent UI 全部文案进 `agent.*` namespace（en-US/zh-CN 双边同步，规约见 CLAUDE.md）。
-- 后端错误/拒绝原因返回**稳定 slug**（`agent.env-readonly` / `agent.not-granted` / `agent.no-where-clause` / …），前端映射；Go 侧不产本地化文案。
-- 审批卡按钮走 `api/dialogs.ts` 的 value/label 模式（若用原生对话框）或前端组件（推荐，审批卡信息密度高，原生对话框放不下）。
+- Agent UI 全部文案进 `agent.*` namespace（en / zh-CN 双边同步，规约见 CLAUDE.md）。
+- 后端错误/拒绝原因返回**稳定 slug**（`agent.env-readonly` / `agent.not-granted` / `agent.no-where-clause` / …），面板映射到 catalog；Go 侧不产本地化文案。
+- 审批卡是面板内的 `ui` 控件（信息密度高，不用原生对话框）；通用确认/重命名用 `ui.DialogFor`。
 - 模型回答语言：系统提示词注入当前 UI locale 作为默认回答语言。
 
 ---
@@ -531,12 +533,12 @@ ListAudit / ExportAudit / ClearAudit
 - 工具层零方言 SQL，全部经 `dbdriver` 接口；
 - 工具清单按 `Capabilities()` 自动裁剪（无 Explain 则无 `explain` 工具，无事务则事务模式降级）；
 - 方言上下文（引号/驱动名）自动注入提示词；
-- 可选项：实现 `StatementClassifier` 覆盖方言特有语句（不实现走通用分类器 + UNKNOWN 兜底，安全方向不会放松）；实现 `ReadOnlySession` 获得 prod 的 DB 级只读兜底（§5 闸 1，不实现仅词法闸）；
+- 可选项：实现 `StatementClassifier` 覆盖方言特有语句（不实现走通用分类器 + UNKNOWN 兜底，安全方向不会放松）；prod 的 DB 级只读兜底尚未实现，当前靠环境标签 + 词法闸；
 - 契约测试套件新增 Agent 节（分类器断言、Paginate 包裹可执行）。
 
 ---
 
-## 17. 实施里程碑
+## 17. 实施里程碑（已完成）
 
 | 阶段 | 内容 | 验收 |
 |---|---|---|
@@ -546,10 +548,10 @@ ListAudit / ExportAudit / ClearAudit
 
 ---
 
-## 18. 开放问题（实现期再定）
+## 18. 实现期拍板
 
-1. Provider 设置并入 `SettingsService` 还是独立 `AgentSettingsService`——看设置窗口现有结构。
-2. `agent:result` 大结果的分批拉取是否复用现有查询结果通道（倾向复用，避免两套虚拟滚动缓存）。
-3. 费用单价表是否内置常见模型默认值（倾向内置 + 可改）。
+1. Provider 设置放在独立的 `AgentSettingsService`，与 `SettingsService`（外观/语言/更新）分开。
+2. `agent:result` 走独立事件，面板用 `ui.Table` 渲染；不复用查询结果句柄，避免两套流式游标生命周期。
+3. 费用单价表按模型配置在 `agent.pricing`，可改；仓库不内置完整默认价目表。
 
-> 原开放问题「聊天面板停靠形态」已拍板（决策 6 / §10.0）：toolbar AI 按钮 + 工作区右侧停靠面板。
+> 原开放问题「聊天面板停靠形态」已拍板（决策 6 / §10.0）：工具栏 AI 按钮 + 工作区右侧停靠面板。

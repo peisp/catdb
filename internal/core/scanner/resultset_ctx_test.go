@@ -15,7 +15,7 @@ import (
 // streaming fix: a SQLResultSet is bound to the context it was constructed
 // with, so if that context is cancelled while the stream is still open, the
 // next Next() fails. RunQuery must therefore hand a kept-open cursor a context
-// decoupled from the per-call ctx (which Wails cancels on return) — otherwise
+// decoupled from the per-call ctx (which the caller may cancel after RunQuery) — otherwise
 // the first FetchMore hits "context canceled" and the handle is torn down.
 func TestSQLResultSet_ContextTeardown(t *testing.T) {
 	db := seedDB(t, 5)

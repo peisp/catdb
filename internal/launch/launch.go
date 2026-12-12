@@ -33,7 +33,7 @@ import (
 )
 
 // Launcher runs launch requests. One per process; main() builds it after the
-// services and hands it to SystemService as the pending-launch hook.
+// services and calls it for the cold-start and second-instance paths.
 type Launcher struct {
 	conns   *services.ConnectionService
 	store   *storage.Store
@@ -49,10 +49,10 @@ func New(conns *services.ConnectionService, store *storage.Store, secrets *stora
 	return &Launcher{conns: conns, store: store, secrets: secrets}
 }
 
-// SetPending parks a request parsed during startup. Wails discards events
-// emitted before a window is ready, so the cold-start path waits for the
-// front-end to pull instead of pushing (docs/CLI_CON_DESIGN.md §4.5). An empty
-// request is ignored.
+// SetPending parks a request parsed during startup. bridge drops events
+// emitted before a window is ready, so the cold-start path waits for the UI
+// to pull instead of pushing (docs/CLI_CON_DESIGN.md §4.5). An empty request
+// is ignored.
 func (l *Launcher) SetPending(req cli.LaunchRequest) {
 	if req.IsEmpty() {
 		// Argument-level warnings still deserve the log even with no spec.
@@ -79,7 +79,7 @@ func (l *Launcher) ConsumePendingLaunch(ctx context.Context) services.LaunchOutc
 }
 
 // ExecuteLaunch processes every specification in order and returns what the
-// front-end should do. It never returns an error: a spec that fails contributes
+// UI should do. It never returns an error: a spec that fails contributes
 // a LaunchError and the remaining specs are still processed.
 func (l *Launcher) ExecuteLaunch(ctx context.Context, req cli.LaunchRequest) services.LaunchOutcome {
 	logWarnings("cli", req.Warnings)
@@ -553,7 +553,7 @@ func expandHome(path string) string {
 }
 
 // specLabel is the best human handle for a specification, used as {name} in
-// the front-end's error message and as the log prefix. It must never fall back
+// the UI's error message and as the log prefix. It must never fall back
 // to spec.Raw — that can carry password=… verbatim.
 func specLabel(spec cli.ConSpec) string {
 	switch {

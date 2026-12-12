@@ -220,25 +220,6 @@ func TestToolCallRound(t *testing.T) {
 	if got := log.count("agent:tool"); got != 2 { // start + end
 		t.Fatalf("want 2 tool events, got %d", got)
 	}
-	// Every streamed event carries a per-turn seq covering 0..n-1 exactly once
-	// (the front-end reassembles by it — the event channel is not ordered).
-	seen := map[int]bool{}
-	for _, ev := range log.events {
-		seq, ok := ev.Data["seq"].(int)
-		if !ok {
-			t.Fatalf("event %s missing seq: %v", ev.Name, ev.Data)
-		}
-		if seen[seq] {
-			t.Fatalf("duplicate seq %d", seq)
-		}
-		seen[seq] = true
-	}
-	for i := 0; i < len(seen); i++ {
-		if !seen[i] {
-			t.Fatalf("seq %d missing (have %v)", i, seen)
-		}
-	}
-
 	// Second LLM call must include the tool result wrapped in delimiters.
 	req2 := p.Requests[1]
 	last := req2.Messages[len(req2.Messages)-1]

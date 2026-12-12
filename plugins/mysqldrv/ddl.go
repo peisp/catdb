@@ -8,9 +8,9 @@ import (
 )
 
 // DDL generation for MySQL — CREATE TABLE from a TableSchema and ALTER TABLE
-// from a schemadiff ChangeSet. Ported from the front-end alterPlan.ts engine
-// (same quoting, same DEFAULT handling, same DROP+ADD pairing for indexes and
-// FKs) so the structure editor migration is behavior-preserving.
+// from a schemadiff ChangeSet. Ported from the structure editor's original
+// alter-plan engine (same quoting, same DEFAULT handling, same DROP+ADD pairing
+// for indexes and FKs), so the behavior stays identical.
 
 // quoteString renders a MySQL string literal: single quotes, escape \ and ',
 // plus \n/\r/\t.

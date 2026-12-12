@@ -13,9 +13,9 @@ import (
 	"catdb/internal/registry"
 )
 
-// MetadataService is the Wails Service that drives the object tree, the
-// structure viewer, and autocomplete. It stays THIN: validates input and
-// forwards to the driver's Metadata.
+// MetadataService drives the object tree, the structure viewer, and
+// autocomplete. It stays THIN: validates input and forwards to the driver's
+// Metadata.
 type MetadataService struct {
 	mgr *session.Manager
 }
@@ -24,8 +24,6 @@ type MetadataService struct {
 func NewMetadataService(mgr *session.Manager) *MetadataService {
 	return &MetadataService{mgr: mgr}
 }
-
-func (s *MetadataService) ServiceName() string { return "MetadataService" }
 
 // resolveMeta makes sure the connection is open and gives back its Metadata.
 // All Service methods funnel through here so the error story stays one place.
@@ -118,7 +116,7 @@ func (s *MetadataService) GetTableComment(ctx context.Context, connID, db, schem
 
 // resolveDBEditor probes the connection's Metadata for the optional
 // DatabaseEditor extension. A stable "not-supported" slug reaches the
-// front-end when the driver doesn't implement it.
+// UI when the driver doesn't implement it.
 func (s *MetadataService) resolveDBEditor(ctx context.Context, connID string) (dbdriver.DatabaseEditor, error) {
 	m, err := s.resolveMeta(ctx, connID)
 	if err != nil {
@@ -401,7 +399,7 @@ func (s *MetadataService) execDDL(ctx context.Context, connID, db, stmt string) 
 
 // TableSummary bundles columns/indexes/FKs into one round-trip — handy for
 // the structure viewer so it can render the whole panel without sequencing
-// three calls from the front-end.
+// three calls from the UI.
 type TableSummary struct {
 	Columns     []dbdriver.ColumnMeta     `json:"columns"`
 	Indexes     []dbdriver.IndexInfo      `json:"indexes"`
@@ -551,9 +549,9 @@ func (s *MetadataService) BuildCreateTable(ctx context.Context, connID string, r
 	return dia.GenerateCreateTable(ts)
 }
 
-// AutocompleteSnapshot is the cache the front-end hands to CodeMirror's
-// schemaCompletionSource. We ship it as one big map per refresh — small in
-// practice and cleaner than incremental updates.
+// AutocompleteSnapshot is the cache the UI hands to the SQL editor's schema
+// completion. We ship it as one big map per refresh — small in practice and
+// cleaner than incremental updates.
 type AutocompleteSnapshot struct {
 	Database string              `json:"database"`
 	Tables   []AutocompleteTable `json:"tables"`
@@ -580,7 +578,7 @@ type AutocompleteColumn struct {
 
 // AutocompleteFor returns the table+column map for one database (tables first,
 // then views). Column fetching is capped to a generous-but-finite number of
-// relations so the IPC payload is bounded; relations past the cap fall back to
+// relations so the payload is bounded; relations past the cap fall back to
 // "name only, no columns" — better than nothing for completion.
 func (s *MetadataService) AutocompleteFor(ctx context.Context, connID, db, schema string) (AutocompleteSnapshot, error) {
 	const maxColumnFetch = 500

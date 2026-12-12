@@ -210,7 +210,7 @@ func (e *Engine) finishTx(ctx context.Context, sessID string, commit bool) error
 	return nil
 }
 
-// txTimeout fires from the idle timer: roll back and tell the front-end.
+// txTimeout fires from the idle timer: roll back and tell the UI.
 func (e *Engine) txTimeout(sessID string) {
 	if err := e.RollbackTx(context.Background(), sessID); err != nil {
 		return // already finished by the user — nothing to do

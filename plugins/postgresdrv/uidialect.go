@@ -3,7 +3,7 @@ package postgresdrv
 import "catdb/internal/dbdriver"
 
 // UIDialect is PostgreSQL's declarative UI descriptor — the single home of
-// Postgres knowledge the front-end needs (type catalog, completion functions,
+// Postgres knowledge the UI needs (type catalog, completion functions,
 // snippets, …). See plugins/mysqldrv/uidialect.go for the field contract.
 func (driver) UIDialect() dbdriver.UIDialect {
 	return dbdriver.UIDialect{

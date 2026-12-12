@@ -7,9 +7,9 @@ import (
 	"catdb/internal/storage"
 )
 
-// SavedQueryService is the Wails Service that owns named SQL snippets stored
-// under a connection's database node in the object tree. Per ARCHITECTURE.md
-// §2 it stays THIN: validates input, forwards to storage.
+// SavedQueryService owns named SQL snippets stored under a connection's
+// database node in the object tree. Per ARCHITECTURE.md §2 it stays THIN:
+// validates input, forwards to storage.
 type SavedQueryService struct {
 	store *storage.Store
 }
@@ -18,8 +18,6 @@ type SavedQueryService struct {
 func NewSavedQueryService(store *storage.Store) *SavedQueryService {
 	return &SavedQueryService{store: store}
 }
-
-func (s *SavedQueryService) ServiceName() string { return "SavedQueryService" }
 
 // List returns the saved queries scoped to a connection + database + schema
 // ("" for schema-less databases).

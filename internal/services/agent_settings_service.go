@@ -21,7 +21,7 @@ import (
 
 // AgentSettingsService exposes AI Agent Provider configuration to the settings
 // window: Provider CRUD + keyring-backed API keys + default provider/model +
-// a connectivity test. It is a thin binding — all persistence logic lives in
+// a connectivity test. It is a thin service — all persistence logic lives in
 // internal/llmconfig; keys live in keyring (never SQLite), per CLAUDE.md #8.
 type AgentSettingsService struct {
 	store   *storage.Store
@@ -32,8 +32,6 @@ type AgentSettingsService struct {
 func NewAgentSettingsService(store *storage.Store, secrets *storage.Secrets) *AgentSettingsService {
 	return &AgentSettingsService{store: store, secrets: secrets}
 }
-
-func (s *AgentSettingsService) ServiceName() string { return "AgentSettingsService" }
 
 // AgentDefaults is the persisted default Provider instance + model.
 type AgentDefaults struct {
@@ -319,8 +317,9 @@ type AuditExportResult struct {
 }
 
 // ExportAudit writes every audit entry matching the filter (no pagination) to
-// path as JSON or CSV. Rows are written straight to disk (never crossing IPC as
-// a bulk payload, 铁律 5); the front-end picks path via system.pickSaveFile.
+// path as JSON or CSV. Rows are written straight to disk (never crossing the
+// service boundary as a bulk payload, 铁律 5); the UI picks the path with the
+// native save dialog.
 // format is "json" or "csv".
 func (s *AgentSettingsService) ExportAudit(ctx context.Context, q AuditQuery, format, path string) (AuditExportResult, error) {
 	if path == "" {

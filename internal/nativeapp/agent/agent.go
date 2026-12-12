@@ -2555,9 +2555,9 @@ func (w *AgentPanel) openAgentSQL(sql string) {
 	w.App.Actions.NewQueryTab(w.connID, sql, locales.AgentSqlTabTitle(), db, schema, "", "")
 }
 
-// AgentMarkdownText keeps the single line breaks an assistant writes, as
-// the Vue panel's breaks:true did: a bare newline outside a code fence
-// becomes a hard break, so prose does not reflow into one paragraph.
+// AgentMarkdownText keeps the single line breaks an assistant writes: a bare
+// newline outside a code fence becomes a hard break, so prose does not reflow
+// into one paragraph.
 func AgentMarkdownText(src string) string {
 	if !strings.Contains(src, "\n") {
 		return src

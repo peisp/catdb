@@ -607,7 +607,7 @@ func typeParamPlaceholder(f dbdriver.UITypeFormat) string {
 }
 
 // defaultField edits whether a column has a DEFAULT at all: checked with an
-// empty value means DEFAULT ”, unchecked means no DEFAULT clause.
+// empty value means DEFAULT '', unchecked means no DEFAULT clause.
 func defaultField(def *ui.Signal[string], hasDefault *ui.Signal[bool]) {
 	ui.Row().Style(widgets.Gap(10), s.Align(s.Center)).Children(func() {
 		ui.Text(locales.StructureDefault()).Style(s.Width(118), widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))

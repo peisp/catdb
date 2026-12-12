@@ -1,7 +1,7 @@
 // Package agent is the business core of catdb's built-in AI assistant: the
 // multi-turn tool loop, tool registry, prompt assembly and session state.
 // It depends on dbdriver interfaces only (never a concrete database) and
-// never touches application.* — UI events go out through an injected emitter
+// never touches the UI framework — UI events go out through an injected emitter
 // (bridge.Emit in production). See docs/AGENT_DESIGN.md.
 package agent
 

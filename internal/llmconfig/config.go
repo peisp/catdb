@@ -1,7 +1,7 @@
 // Package llmconfig 是 AI Agent 的 Provider 配置管理层：把「app_settings 里的
 // Provider 配置（不含密钥）」+「keyring 里的 API Key」两半合成一个可用的
 // llm.Provider。它消费 internal/llm（Provider 抽象）与 internal/storage
-// （SQLite 配置 + keyring 密钥），本身不感知 UI，也不出现 application.* 调用。
+// （SQLite 配置 + keyring 密钥），本身不感知 UI，也不调用 MyGo。
 //
 // 配置存 app_settings["agent.providers"]（JSON 数组，绝不含密钥）；默认
 // provider/model 存 app_settings["agent.provider"] / ["agent.model"]；API Key

@@ -6,7 +6,7 @@
 // the single-instance lock and the `-con` command line, and starts the app.
 //
 // IMPORTANT: per CLAUDE.md #1, framework calls stay behind bridge/ (dialogs,
-// menus, clipboard, updates) and internal/nativeapp/ (window and view).
+// menus, theme/locale, updates) and internal/nativeapp/ (window and view).
 // Everything else — services, core, plugins — stays framework-agnostic.
 package main
 
@@ -66,6 +66,7 @@ func main() {
 
 	settings := services.NewSettingsService(store)
 	conns := services.NewConnectionService(store, secrets, mgr)
+	defer func() { _ = conns.ServiceShutdown() }()
 	meta := services.NewMetadataService(mgr)
 	query := services.NewQueryService(mgr)
 	edit := services.NewEditService(mgr)

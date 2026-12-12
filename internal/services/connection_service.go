@@ -17,9 +17,9 @@ import (
 	"catdb/internal/tunnel"
 )
 
-// ConnectionService is the Wails Service that owns connection profiles and
-// the live-connection lifecycle. Per ARCHITECTURE.md §2 it stays THIN:
-// validates input, calls into storage/session, no business logic.
+// ConnectionService owns connection profiles and the live-connection
+// lifecycle. Per ARCHITECTURE.md §2 it stays THIN: validates input, calls into
+// storage/session, no business logic.
 type ConnectionService struct {
 	store   *storage.Store
 	secrets *storage.Secrets
@@ -31,11 +31,9 @@ func NewConnectionService(store *storage.Store, secrets *storage.Secrets, mgr *s
 	return &ConnectionService{store: store, secrets: secrets, mgr: mgr}
 }
 
-func (s *ConnectionService) ServiceName() string { return "ConnectionService" }
-
 // --- driver introspection ---
 
-// DriverInfo describes one registered driver to the front-end.
+// DriverInfo describes one registered driver to the UI.
 type DriverInfo struct {
 	Name         string                    `json:"name"`
 	Version      string                    `json:"version"`
@@ -45,7 +43,7 @@ type DriverInfo struct {
 }
 
 // ListDrivers returns the set of registered drivers and their connection
-// schemas. The connection form is rendered from this data — no front-end
+// schemas. The connection form is rendered from this data — no UI
 // change is needed when a new driver lands.
 func (s *ConnectionService) ListDrivers(_ context.Context) []DriverInfo {
 	drivers := registry.List()
@@ -64,7 +62,7 @@ func (s *ConnectionService) ListDrivers(_ context.Context) []DriverInfo {
 
 // --- profiles & groups ---
 
-// ConnectionDraft is what the front-end sends to Save/Test. Secrets are
+// ConnectionDraft is what the UI sends to Save/Test. Secrets are
 // passed via dedicated fields so we never persist them into the SQLite blob.
 type ConnectionDraft struct {
 	ID          string              `json:"id,omitempty"`

@@ -123,26 +123,29 @@ type ExternalCompat interface {
 
 实现全在各插件内部；通用层零方言。改接口前过一遍 ARCHITECTURE.md 契约说明，并补契约测试。
 
-### 4.3 `main.go` + `wailsbridge`
+### 4.3 `main.go` + bridge/nativeapp
 
-- `main()` 早期 `cli.ParseArgs(os.Args[1:], …)`；解析失败打印 usage 到 stderr 后正常启动 GUI（不 os.Exit 阻断双击启动）。
-- `application.Options.SingleInstance = &SingleInstanceOptions{UniqueID, OnSecondInstanceLaunch}`；UniqueID 按 build-tag 区分 dev/prod（复用 `appname_dev/prod` 常量，避免 dev 实例劫持 prod 的 `-con`）。
-- `OnSecondInstanceLaunch(data)`：解析 `data.Args` → 同一条处理函数 → 提窗。回调中触达 `application.*` 的部分（提窗）放 `wailsbridge`。
+- `main()` 早期 `cli.ParseArgs(os.Args[1:], …)`；解析失败打印日志后正常启动 GUI（不 os.Exit 阻断双击启动）。
+- 单实例：`mygo.App.RequestSingleInstanceLock()` + `mygo.App.OnSecondInstance(func(args []string, wd string))`；已运行实例接管命令行，第二进程直接退出。
+- 二次实例回调：解析 `args` → `launcher.ExecuteLaunch(ctx, req)` → `nativeapp.HandleLaunch(app, out)`；空请求只 `bridge.FocusMainWindow()` 提窗。
+- 冷启动：`launcher.SetPending(launchReq)` 暂存；`mygo.App.WhenReady` 里 `nativeapp.Start(app)` 后 `nativeapp.HandleLaunch(app, launcher.ConsumePendingLaunch(ctx))`。
+- `bridge` 只提供提窗/事件/对话框等框架包装，`internal/launch` 不 import MyGo。
 
 ### 4.4 services 层：launch 处理流程
 
 1. id/name 查 profile → 查到则按打补丁语义覆盖字段（含 keyring 密码更新）。
 2. 查不到且 `create` → 组 `ConnectionDraft`：
    - `save=true` → 现有 `SaveConnection`（密码进 keyring）；
-   - `save=false` → **ephemeral profile**（已定案）：照常落 SQLite 但打临时标记。`connection` 表加 `ephemeral INTEGER NOT NULL DEFAULT 0` 列（开发期不做旧格式兼容，直接改 `migrate()`）。清理时机：`ServiceShutdown` 删除 + 启动时清扫上次异常退出的残留（连带 keyring 条目）。ephemeral 连接在侧栏正常显示（可加临时徽标，UI 细节遵 DESIGN.md）。
+   - `save=false` → **ephemeral profile**（已定案）：照常落 SQLite 但打临时标记。`connection` 表有 `ephemeral INTEGER NOT NULL DEFAULT 0` 列。清理时机：启动时 `Launcher.CleanupEphemeral` 清扫上次残留（连带 keyring 条目），保证异常退出也不会留下永久连接；`main.go` 在退出时调用 `ConnectionService.ServiceShutdown` 做同样的清理。ephemeral 连接在侧栏正常显示。
 3. `connect=true` → 复用 `ConnectionService.Connect(ctx, id)`（SSH host-key 信任对话框等逻辑直接继承）。
 4. `openConsole=true` → 连接后为该连接打开一个查询 tab。
 5. `Warnings` 逐条打日志；二次实例场景可另发 toast。
 
-### 4.5 前端通知（处理启动竞态）
+### 4.5 启动通知（处理启动竞态）
 
-- `wailsbridge.Emit` 在窗口 ready 前静默丢弃 → **冷启动**走"后端暂存 pending + 前端 mounted 后主动拉取"：新增 `SystemService.ConsumePendingLaunch()`；**二次实例**（窗口已 ready）走新事件 `connection:open-request`（`main.go` `init()` 里 `RegisterEvent`，`api/system.ts` 加 `onOpenConnection`）。
-- 前端收到后：刷新连接列表（`connection:saved` 已有）、sidebar 选中、`markLive`、按需开查询 tab。
+- `bridge.Emit` 在窗口就绪前丢弃 → **冷启动**走"后端暂存 pending + 窗口就绪后主动拉取"：`launcher.SetPending` → `ConsumePendingLaunch` → `nativeapp.HandleLaunch`；`HandleLaunch` 在 `App.Ctx` 尚未就绪时把结果暂存到 `PendingLaunch`，由首次 `refresh` 应用。
+- **二次实例**（窗口已就绪）直接调 `nativeapp.HandleLaunch`，不需要事件通道。
+- `HandleLaunch` 收到结果后：刷新连接列表、选中连接、按 `openConsole` 开查询 tab、打开 `-f` 文件 tab、错误 toast。
 
 ### 4.6 i18n / 安全
 
@@ -151,11 +154,16 @@ type ExternalCompat interface {
 
 ## 5. 分期
 
-- **一期（MVP）**：spec 解析全字典 + 翻译层（别名/URL/prop/ssh 映射）+ `${...}` 展开与 `-vars` + 单实例转发 + create/save(ephemeral)/connect + 打补丁语义 + 前端聚焦。忽略类参数警告直通。
+- **一期（MVP）**：spec 解析全字典 + 翻译层（别名/URL/prop/ssh 映射）+ `${...}` 展开与 `-vars` + 单实例转发 + create/save(ephemeral)/connect + 打补丁语义 + 窗口聚焦。忽略类参数警告直通。
 - **二期**：`openConsole` 完整体验、`folder` 建组交互打磨、`-stop`、ephemeral UI 徽标。
 - **三期（可选）**：`catdb://` deep link（复用同一解析器）、`-disconnectAll`/`-closeTabs`。
 
 ## 6. UI 自动化认证兼容（Windows）
+
+> **实现状态**：catdb 当前在所有平台使用 MyGo 应用内原生密码对话框（`internal/nativeapp/launchauth.go`），
+> 能让手工 `-con` 用户输入密码；但**尚未实现**下面这套 Win32 可自动化契约（marker 窗口、独立 Win32
+> 对话框、`-nl` 控制标题）。在实现前，堡垒机类外部启动器无法通过 `WM_SETTEXT` 给 catdb 喂密码。
+> 本节保留为目标设计。
 
 > 目标：兼容通过 UI 自动化给 DBeaver 喂密码的外部启动器（堡垒机类工具，如 bhmultauth：
 > `-con` 不带密码 + `savePassword=false` 启动 → 等认证对话框 → `WM_SETTEXT` 塞密码 → 模拟点 OK）。
@@ -169,7 +177,7 @@ type ExternalCompat interface {
    仅在存在 `-con` 启动请求时创建（冷启动 pending 非空 / 二次实例转发时，幂等）。
    已知局限：同机同时运行真 DBeaver 时对方可能找错实例——这是其按 class 全局找窗口的固有缺陷。
 2. **认证对话框探测**：顶层窗口、标题**逐字节**等于 `'{连接名}' 身份验证`（zh；≤100s）。
-   → 原生 Win32 对话框（WebView 弹窗不可行：FindWindow 找不到、WM_SETTEXT 塞不进 HTML input）。
+   → 独立的原生 Win32 对话框（MyGo 自绘 UI 与 WebView 都不行：`FindWindow` 找不到、`WM_SETTEXT` 塞不进自绘输入框）。
    标题语言随 `-nl`（见 6.3），zh 格式必须精确含单引号与空格。
 3. **子控件识别**：`EnumChildWindows` 找「class 含 Edit 且文本=账号」（账号框）、「class 含 Edit 且文本≠账号」（密码框）、「文本字面量= `OK` 的控件」。
    → 三个原生控件：只读 Edit 预填 user（逐字符等于 spec 的 `user=`）、`ES_PASSWORD` Edit（初始空）、BUTTON 文本 **`OK`**（任何语言下都不译成「确定」）。
@@ -179,14 +187,13 @@ type ExternalCompat interface {
 
 - **触发条件**（与 DBeaver 一致）：`connect=true`、spec 的 `SetKeys` 无 `password`、keyring 亦无该连接密码 → Connect 前弹认证对话框阻塞等待（超时 5 分钟，ctx 可取消）。
 - **拿到密码后**：暂存 keyring → `Connect(id)`；`savePassword=false` → 该 spec 处理完即删凭据（复用现有 dropSecrets 语义）；`savePassword=true` → 保留。密码全程不落盘、不进日志（铁律 #8）。
-- **接口分层**：`launch.CredentialPrompter` 接口（`PromptPassword(ctx, PromptRequest{Name, User, Locale}) (pwd string, ok bool)`）由 `main.go` 组装注入：
-  Windows → `wailsbridge` 平台文件里的原生对话框（独立 locked OS 线程 + 自身消息泵，不阻塞主 UI；wailsbridge 只暴露纯函数，不 import launch/services，防环）；
-  macOS/Linux → 前端模态弹窗（`connection:password-request` 事件 + `SystemService.SubmitLaunchPassword` 回传，等待表按 requestId 配对）——顺手成为手动 CLI 用户的通用能力。
-- **marker 窗口**：`wailsbridge.EnsureDBeaverMarker()`（非 Windows no-op），由 main.go 在冷启动（pending 非空）与二次实例回调两处调用。
+- **当前实现**：`launch.Launcher.SetPrompter` 注入 `LaunchPasswordBroker`（`internal/services/launch.go`）。`Prompt` 发 `connection:password-request`，`internal/nativeapp/launchauth.go` 用 `ui.DialogFor` 弹原生密码框，`Submit(requestID, password, ok)` 回传；等待表按 requestId 配对。
+- **目标实现（未完成）**：Windows 用独立 Win32 对话框（独立 locked OS 线程 + 自身消息泵，不阻塞主 UI；平台文件只暴露纯函数，不 import launch/services，防环）；macOS/Linux 保持当前的 MyGo 对话框。
+- **marker 窗口（未实现）**：目标是在 Windows 上按需创建 `SWT_Window0` 隐藏窗口，由 main 在冷启动（pending 非空）与二次实例回调两处调用。
 
 ### 6.3 `-nl` 参数
 
-从「识别但忽略」改为消费：`LaunchRequest.Locale`。只影响原生认证对话框标题语言（`zh*` → `'{name}' 身份验证`，其余 → `Authentication for '{name}'`），**不**改 catdb 应用 UI locale（那是用户设置）。
+目标：`-nl` 影响认证对话框标题语言（`zh*` → `'{name}' 身份验证`，其余 → `Authentication for '{name}'`），**不**改 catdb 应用 UI locale（那是用户设置）。当前 `LaunchRequest.Locale` 已解析并传入 `PromptRequest`，但 MyGo 对话框标题仍走 catalog（跟随应用语言），尚未按 `-nl` 覆盖。
 
 ## 7. 测试策略
 

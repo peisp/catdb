@@ -18,9 +18,8 @@ import (
 // touching the network — which is what DBeaver does, and what the external
 // launchers that drive that dialog through the Win32 API expect.
 //
-// The dialog itself is NOT this package's business: Windows shows a native one
-// (wailsbridge), everywhere else the front-end shows a modal. Both arrive here
-// through CredentialPrompter, which main() injects.
+// The dialog itself is NOT this package's business: main() injects a
+// CredentialPrompter that shows the app's native password dialog.
 
 // promptTimeout bounds the wait for a human. Five minutes matches DBeaver's
 // own patience and keeps a forgotten dialog from pinning the launch forever.

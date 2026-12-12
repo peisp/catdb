@@ -7,9 +7,9 @@ import (
 )
 
 // pendingRequestID waits for Prompt to have registered its waiter and returns
-// its id. The real front-end reads the id off the emitted event; the test has
-// no window, and wailsbridge.Emit drops the event with no app, so it reads the
-// broker's own table instead.
+// its id. The native dialog reads the id off the emitted event; the test has no
+// window, and bridge.Emit drops the event with no app, so it reads the broker's
+// own table instead.
 func pendingRequestID(t *testing.T, b *LaunchPasswordBroker) string {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
@@ -28,7 +28,6 @@ func pendingRequestID(t *testing.T, b *LaunchPasswordBroker) string {
 
 func TestLaunchPasswordBrokerSubmit(t *testing.T) {
 	b := NewLaunchPasswordBroker()
-	svc := NewSystemService(nil, b)
 
 	type result struct {
 		password string
@@ -41,8 +40,8 @@ func TestLaunchPasswordBrokerSubmit(t *testing.T) {
 	}()
 
 	id := pendingRequestID(t, b)
-	if err := svc.SubmitLaunchPassword(context.Background(), id, "typed", true); err != nil {
-		t.Fatalf("SubmitLaunchPassword: %v", err)
+	if !b.Submit(id, "typed", true) {
+		t.Fatal("Submit reported no waiter")
 	}
 
 	select {
@@ -55,14 +54,13 @@ func TestLaunchPasswordBrokerSubmit(t *testing.T) {
 	}
 
 	// The request is gone: a second answer has nowhere to land.
-	if err := svc.SubmitLaunchPassword(context.Background(), id, "again", true); err == nil {
+	if b.Submit(id, "again", true) {
 		t.Error("answering an already-answered request must fail")
 	}
 }
 
 func TestLaunchPasswordBrokerCancel(t *testing.T) {
 	b := NewLaunchPasswordBroker()
-	svc := NewSystemService(nil, b)
 
 	done := make(chan bool, 1)
 	go func() {
@@ -71,8 +69,8 @@ func TestLaunchPasswordBrokerCancel(t *testing.T) {
 	}()
 
 	id := pendingRequestID(t, b)
-	if err := svc.SubmitLaunchPassword(context.Background(), id, "", false); err != nil {
-		t.Fatalf("SubmitLaunchPassword: %v", err)
+	if !b.Submit(id, "", false) {
+		t.Fatal("Submit reported no waiter")
 	}
 	select {
 	case ok := <-done:
@@ -106,13 +104,9 @@ func TestLaunchPasswordBrokerTimeout(t *testing.T) {
 	}
 }
 
-func TestSubmitLaunchPasswordWithoutBroker(t *testing.T) {
-	svc := NewSystemService(nil, nil)
-	if err := svc.SubmitLaunchPassword(context.Background(), "launch-pw-1", "x", true); err == nil {
-		t.Error("a service with no broker must report an error")
-	}
-	if err := NewSystemService(nil, NewLaunchPasswordBroker()).
-		SubmitLaunchPassword(context.Background(), "nope", "x", true); err == nil {
-		t.Error("an unknown request id must report an error")
+func TestLaunchPasswordBrokerSubmitUnknown(t *testing.T) {
+	b := NewLaunchPasswordBroker()
+	if b.Submit("nope", "x", true) {
+		t.Error("an unknown request id must not report a waiter")
 	}
 }

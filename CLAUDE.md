@@ -4,16 +4,14 @@
 
 ## 项目一句话
 
-跨平台数据库管理工具（类 Navicat/DBeaver/TablePlus）。当前只支持 **MySQL**；其他数据库通过**编译期注册的 Go 接口插件**扩展。
+跨平台数据库管理工具（类 Navicat/DBeaver/TablePlus）。内置 MySQL / MariaDB / PostgreSQL / SQLite / 达梦（DM）驱动，均通过**编译期注册的 Go 接口插件**接入；新增数据库只需实现 `dbdriver` 契约（见 `ARCHITECTURE.md` §3）。
 
-**正在从 Wails v3 + Vue 3 迁移到 MyGo native UI**（`github.com/egoist/mygo`，Go 绘制原生界面），见下方「迁移现状」。
+## 当前实现（MyGo native）
 
-## 迁移现状（MyGo native，进行中）
+UI 已从 Wails v3 + Vue 3 完整迁移到 **MyGo 原生界面**（`github.com/egoist/mygo`，Go 直接绘制窗口，无 WebView、无前端构建链）。仓库只保留 Go 原生实现；新增代码不要再写 Wails/Vue。
 
-已完成 **M1–M12**：主窗口、连接与对象树、查询工作区、表浏览与编辑、数据编辑、结构编辑、系统能力、数据工具、索引/外键、Agent 面板、表选项与建表、Excel/JSON 导入、DBeaver `-f`、表重命名/清空/删除、数据库编辑器、Agent 打磨（范围/@表/grants/编辑重发/Trace/压缩）、AI 设置、EXPLAIN、手动事务、Tab 级数据库选择。剩余见「未迁移」。
-
-- `main.go`：装配 storage / session / 设置 / 连接服务，启动 MyGo App。
-- `internal/nativeapp/`：主窗口（隐藏标题栏 + 毛玻璃 + 记忆位置）、连接侧栏（真实数据、分组、右键菜单、连接/断开、状态）、工具栏、Tab 条、状态栏、原生菜单、明暗主题；
+- `main.go`：装配 storage / session / 设置 / 连接 / Agent 服务，处理单实例与 `-con`，启动 MyGo App。
+- `internal/nativeapp/`：主窗口（隐藏标题栏 + 侧栏毛玻璃 + 记忆位置）、连接侧栏（真实数据、分组、右键菜单、连接/断开、状态）、工具栏、Tab 条、状态栏、原生菜单、明暗主题；
   连接编辑器子窗口（驱动 schema 动态表单、测试连接、密码保留/清除）；对象树（库 → 表/视图/查询，懒加载、计数、刷新）；
   查询工作区（多 Tab 且重启恢复（`ui.workspace` 快照）、可横向滚动/右键移动的 Tab 条、一次确认的批量关闭、`ui/editor` SQL 编辑器 + 关键字/方言函数/表/列补全、SQL 格式化、运行/选中/取消、EXPLAIN、手动事务、数据库/ Schema 命名空间下拉、虚拟化结果网格 + 分页、单表主键结果就地编辑与 Copy as INSERT/UPDATE、保存/打开 SQL、对象树联动）；
   表 Tab（数据分页浏览、WHERE/ORDER BY 过滤、多行选择 / 复制 TSV、双击单元格就地编辑 + Tab 换格、新增 / 批量删除行、设为 NULL、批量保存/放弃、无唯一键只读、列面板与 DDL 侧栏、列 / 索引 / 外键 / 表选项结构编辑 + ALTER 预览、建表、CSV/Excel/JSON/SQL 导出、CSV/Excel/JSON/SQL 导入）；
@@ -21,26 +19,26 @@
   数据库编辑器（对象树新建 / 编辑数据库，驱动选项表单 + DDL 预览）；
   数据工具对话框（传输 / 结构同步 / 数据同步，源与目标可用当前表 Tab 预填；数据库下拉与表选择 sheet）；
   Agent 面板（主窗口内可拖动宽度，不新开窗口；草稿会话（首条消息才落库）、会话历史对话框（搜索 / 最后使用时间 / 重命名删除）、流式 Markdown（保留单换行、SQL 块可插入编辑器或新查询）、Enter 发送、@表内联补全、工具结果表（排序 / 复制 / 历史保留精简副本）、审批与计划、事务栏、会话模型（Provider 模型下拉）、数据库 / Schema 范围、写入权限、消息编辑重发、错误条、Trace、压缩上下文、Provider 配置，事件经 `agent:*`）。
-- `bridge/`：小型防腐层，只服务不能 import 框架的 services：事件总线、原生对话框、主题应用、应用菜单重建、单实例关闭守卫、主窗口登记。剪贴板（`ui.Current().Clipboard()`）与语言（`mygo.App.SetLocale` + `locales` catalog）已改回 MyGo。
-- **系统能力（M7）**：MyGo `plugins/updater` 自动更新（About 下方菜单项）、单实例（`RequestSingleInstanceLock` + `OnSecondInstance`）、`-con` / DBeaver 命令行（`internal/cli` + `internal/launch`）、启动鉴权弹窗（`LaunchPasswordBroker` → `connection:password-request` → 原生密码对话框）。
-- **AI Agent（M10）**：`main.go` 装配 `agent.Engine`（`llmconfig.Resolve`）+ `AgentService` / `AgentSettingsService`；右侧面板消费 `agent:*` 事件并回写审批 / 计划 / 事务决策。
+- `bridge/`：小型防腐层，只服务不能 import 框架的 services：事件总线、原生对话框、主题应用、应用菜单重建、主窗口登记、单实例关闭守卫。剪贴板（`ui.Current().Clipboard()`）与语言（`mygo.App.SetLocale` + `locales` catalog）直接用 MyGo。
+- **系统能力**：MyGo `plugins/updater` 自动更新（About 下方菜单项）、单实例（`RequestSingleInstanceLock` + `OnSecondInstance`）、`-con` / DBeaver 命令行（`internal/cli` + `internal/launch`）、启动鉴权弹窗（`LaunchPasswordBroker` → `connection:password-request` → 原生密码对话框）。
+- **AI Agent**：`main.go` 装配 `agent.Engine`（`llmconfig.Resolve`）+ `AgentService` / `AgentSettingsService`；右侧面板消费 `agent:*` 事件并回写审批 / 计划 / 事务决策。
 - **未迁移**：DBeaver 的 `-newInstance`（评估结论：单实例 + 共享 SQLite/钥匙串下不实现，识别并警告）。
 - **刻意适配**：结果内联编辑只在“单表 SELECT + 结果含主键 + 非手动事务”时启用（原生结果网格没有旧 Vue 的整表编辑状态）；发布更新仍需在 `mygo.json` 补 `updates` 源，仓库内不虚构签名源。
 - **适配记录**：旧 Vue 的全屏会话历史页不再照搬，改为原生 sheet（搜索 + 列表 + 右键重命名/删除）；清空只作用于当前连接，与原生面板“一次只显示一个连接”的模型一致。
 - **刻意适配（连接侧栏）**：侧栏保留自绘，没有换成 `ui.Sidebar`——`ui.SidebarSection` 的分组头不能作为拖放目标，换控件会丢掉“把连接拖进分组”；`ui.Split` 等适用控件已经用上。
-- **MyGo 1.0.0-beta.11（当前锁定版本）**：已采用 `mygo_nowebview` 发布构建、`App.SetLocale("")` 跟随系统、`mygo.App.ChosenLocale` 读当前语言、`ui.Current().Clipboard()`；`go tool mygo skills` 取代仓库里的技能副本。beta.11 还有三处贴合现有手写代码的能力**尚未采用**（可选后续）：`ui.TabsBase` 的 `Reorder`/`OnClose`（Tab 条）、`ui.Table` 的 `EditableText`/`TypeToEdit`/`EditChosen`（单元格就地编辑）、`apptest` 假桌面（应用装配层的测试）。
-- 旧 `frontend/`（Vue）、`build/`（Wails 打包）、`wailsbridge/` 已删除；仓库只保留 Go 原生实现。**新增代码不要再写 Wails。**
+- **MyGo 1.0.0-beta.11（当前锁定版本）**：已采用 `mygo_nowebview` 发布构建、`App.SetLocale("")` 跟随系统、`mygo.App.ChosenLocale` 读当前语言、`ui.Current().Clipboard()`；`go tool mygo skills` 提供与锁定版本一致的 agent 指南。beta.11 还有三处贴合现有手写代码的能力**尚未采用**（可选后续）：`ui.TabsBase` 的 `Reorder`/`OnClose`（Tab 条）、`ui.Table` 的 `EditableText`/`TypeToEdit`/`EditChosen`（单元格就地编辑）、`apptest` 假桌面（应用装配层的测试）。
+- 旧 `frontend/`（Vue）、Wails 打包配置与 `wailsbridge/` 已删除；`build/` 现在是 `go tool mygo build` 的输出目录（gitignored）。**新增代码不要再写 Wails/Vue。**
 
 ## 技术栈（不要擅自替换）
 
 - **后端/UI**：Go 1.27+，MyGo **锁定 `v1.0.0-beta.11`**（`go.mod` 与 `go tool mygo` 都钉死，禁止 `@latest`）。原生界面用 `ui` / `style` 包，经 `bridge/` 与 `internal/nativeapp/` 使用。
 - **无前端构建链**：旧 Vue / Vite / Node 工程已删除；native UI 直接由 Go 绘制，没有 TypeScript 绑定。
 - **多语言**：MyGo catalog（`locales/en.json` + `locales/zh-CN.json`，`go tool mygo generate` 生成 `locales/catalog_gen.go`），运行时用 `mygo.App.SetLocale` 切换；规约见下方「多语言（i18n）」。
-- **UI 规范**：不维护自建设计 token，外观一律用 MyGo 的推荐值——默认主题跟随桌面外观/强调色/对比度/字号（`mygo.Theme.SetSource`），颜色只用 `style.Palette`，控件只用 MyGo `ui` / `style`，SQL 编辑器用 `editor.DefaultTheme`。`DESIGN.md` 已退役。
+- **UI 规范**：不维护自建设计 token/规范文件，外观一律用 MyGo 的推荐值——默认主题跟随桌面外观/强调色/对比度/字号（`mygo.Theme.SetSource`），颜色只用 `style.Palette`，控件只用 MyGo `ui` / `style`，SQL 编辑器用 `editor.DefaultTheme`。
 - **SQL 编辑器**：native 用 `ui/editor`（SQL 高亮，主题用 `editor.DefaultTheme`，编辑器视图在 `internal/nativeapp/query/view.go`）
-- **自动更新**：MyGo 的 `plugins/updater`（签名更新 / 后台检查），发布配置在 `mygo.json` 的 `updates`；旧 `UpdateService` 不再作为 native 主路径
+- **自动更新**：MyGo 的 `plugins/updater`（签名更新 / 后台检查），发布配置在 `mygo.json` 的 `updates`
 - **表格渲染**：native 表格统一用 `ui.Table`（查询结果、表数据、结构列表）
-- **MySQL 驱动**：`github.com/go-sql-driver/mysql`
+- **数据库驱动**：MySQL（`go-sql-driver/mysql`）、MariaDB（复用 mysqldrv）、PostgreSQL（`jackc/pgx/v5`）、SQLite（`modernc.org/sqlite`）、达梦 DM；都在 `plugins/` 下编译期注册。
 - **本地配置存储**：`modernc.org/sqlite`（纯 Go，**禁止引入 CGO SQLite 驱动**）
 - **凭据存储**：`github.com/zalando/go-keyring`
 - **Excel 导出**：`github.com/xuri/excelize/v2`（用 StreamWriter）
@@ -52,7 +50,7 @@
 go tool mygo dev           # 热重载开发（原生窗口）
 GOFLAGS=-tags=mygo_nowebview go tool mygo build   # 生产构建（.app / .dmg）：纯 native 应用不带 WebKit
 task test                  # Go 单元测试 + 契约测试
-task test:integration      # testcontainers 起真实 MySQL 的集成测试（需 Docker）
+task test:integration      # testcontainers 起真实 MySQL / MariaDB / PostgreSQL 的集成测试（需 Docker）
 go tool mygo vet .         # 原生 UI 静态检查：binding 外/里面读信号、view 外造元素、goroutine 里的 ui.Current()、binding/Effect/goroutine 里写信号、Watch/Effect 先读普通值、不稳定的 For key、style 里会 panic 的动态值
 go tool mygo generate .    # 生成 locales/catalog_gen.go（改了 locales/*.json 之后必须跑）
 go tool mygo i18n check .  # 校验 catalog：解析、参数、复数、缺失
@@ -65,9 +63,9 @@ go vet ./...
 ## 目录结构（新增代码放对位置）
 
 ```
-bridge/             # 防腐层：只服务不能 import 框架的 services（对话框、主题应用、菜单重建、单实例/主窗口登记）；剪贴板/Toast/Post 用 ui.Current()
+bridge/             # 防腐层：只服务不能 import 框架的 services（事件、对话框、主题、语言/菜单重建、单实例/主窗口登记）
 internal/
-  nativeapp/        # 原生主窗口的装配层：New/Start、窗口、菜单、工具栏、状态栏、对话框聚合、启动鉴权
+  nativeapp/        # 原生 UI 装配层：New/Start、窗口、菜单、工具栏、状态栏、对话框聚合、启动鉴权
     core/           # App/Deps、服务接口、全部状态类型（连接侧栏 model、对象树、Tab 模型在 tab/）、跨功能动作 Actions
     tab/            # Tab 与表的状态模型及其纯逻辑（结果复制/行内编辑），不依赖 core
     widgets/        # 主题别名、数据网格助手、图标、共用小部件与样式
@@ -83,35 +81,44 @@ internal/
     settings/       # 设置窗口（外观/AI/审计/定价）
     conneditor/     # 连接编辑器与数据库编辑器
     datatools/      # 数据工具与导入导出
-  dbdriver/         # 统一抽象接口（Driver/Connection/Querier/Metadata/Dialect/Editor）—— 接口是承重墙，改前先看 ARCHITECTURE.md
+  dbdriver/         # 统一抽象接口（Driver/Connection/Querier/Metadata/Dialect/Editor…）—— 接口是承重墙，改前先看 ARCHITECTURE.md
   registry/         # 编译期驱动注册表
-  core/             # 连接/会话管理器、查询引擎、动态扫描器、元数据、DDL 生成
-  storage/          # 连接配置(SQLite)、keyring 凭据
+  core/             # 会话/连接管理器、动态扫描器、结构 diff、数据同步归并、SQL 脚本切分
+  services/         # Service：Connection/Query/Metadata/Edit/Transfer/Sync/Settings/Agent…
+  agent/            # Agent 业务核心：多轮工具循环、安全五闸、提示词、任务事务
+  agenttrace/       # Agent 交互 Trace（dev）
+  llm/              # Provider 抽象 + anthropic / openaicompat 适配
+  llmconfig/        # Provider 配置与解析
+  cli/              # DBeaver 风格命令行解析与翻译
+  launch/           # 命令行启动执行（连接/打开 SQL/鉴权）
+  sqlclass/         # 通用 SQL 语句分类
+  sqlformat/        # SQL 格式化
+  storage/          # 连接配置(SQLite)、keyring 凭据、Agent 会话/审计
   tunnel/           # SSH 隧道（含 pgx LookupFunc 处理）
-  services/         # Service：Connection/Query/Metadata/Edit/Transfer/Sync/Settings/Agent
 locales/            # 语言目录（MyGo catalog）：en.json + zh-CN.json，`go tool mygo generate .` 生成 catalog_gen.go
 plugins/
-  plugins_all.go    # build-tag 控制的匿名导入聚合
-  mysqldrv/ postgresdrv/ sqlitedrv/ dmdrv/  # 编译期驱动插件
+  plugins_all.go    # 包文档
+  plugins_<name>.go # 每驱动一个 build-tag 匿名导入（如 plugins_mysql.go: //go:build !no_mysql）
+  mariadbdrv/ mysqldrv/ postgresdrv/ sqlitedrv/ dmdrv/  # 编译期驱动插件
 ```
 
-`internal/nativeapp/` 的子包**只允许单向依赖**：`tab` ← `widgets` ← `core` ← 各功能包 ← `sidebar`/`workspace` ← 根包。`tab` 不 import `core`（core 因 App 字段引用它）；`core` 不 import 任何功能包。功能包之间按功能树直接 import（例如 `tableview` → `table` → `query`），不能成环；环由编译器发现。**跨功能动作**（打开查询 Tab、显示设置、刷新对象树、选择连接等）统一走 `core.Actions` 接口，由根包 `actions.go` 实现——不要为了让功能包调用根包函数而给 `App` 加方法。
+`internal/nativeapp/` 的子包**只允许单向依赖**：`tab` ← `core` ← `widgets` ← 各功能包 ← `sidebar`/`workspace` ← 根包。`tab` 不 import `core`（core 因 App 字段引用它）；`core` 不 import 任何功能包。功能包之间按功能树直接 import（例如 `tableview` → `table` → `query`），不能成环；环由编译器发现。**跨功能动作**（打开查询 Tab、显示设置、刷新对象树、选择连接等）统一走 `core.Actions` 接口，由根包 `actions.go` 实现——不要为了让功能包调用根包函数而给 `App` 加方法。
 
 这样分包是为了构建缓存：Go 的缓存按包存编译归档，改一个文件只重编它所在的包。拆开后改侧栏不再重编整个工作区，单次构建的缓存增量从约 120 MB 降到 15–35 MB。
 
 ## 铁律（违反会埋雷，务必遵守）
 
-1. **UI 层与业务层隔离**：`github.com/egoist/mygo` 只允许出现在 `bridge/`、`internal/nativeapp/`（含子包）和生成的 `locales/` 里。Service/core/plugins 不得 import 框架。`bridge/` 只保留 MyGo 给不了的能力（单实例关闭守卫、主窗口注册、内部事件总线、应用菜单重建）；剪贴板/Toast/`Post` 直接用 `ui.Current()`（主题偏好由 services 经 `bridge.ApplyTheme` 落到 `mygo.Theme.SetSource`）。
+1. **UI 层与业务层隔离**：`github.com/egoist/mygo` 只允许出现在 `bridge/`、`internal/nativeapp/`（含子包）和生成的 `locales/` 里。Service/core/plugins 不得 import 框架。`bridge/` 是给不能 import 框架的 services 用的防腐层（事件总线、原生对话框、主题/语言应用、应用菜单重建、主窗口登记、单实例关闭守卫）；剪贴板/Toast/`Post` 直接用 `ui.Current()`（主题偏好由 services 经 `bridge.ApplyTheme` 落到 `mygo.Theme.SetSource`）。
 2. **原生 UI 主线程规则（MyGo 模型）**：视图（`func()`）只在窗口打开时跑一次，组件就是普通函数、需要什么用参数传；信号（`ui.Signal`）是唯一状态，只在事件处理器里写；结构变化用 `ui.Show/For/Dynamic`，不要用只跑一次的 `if`/`for`。**启动 goroutine 之前**先取 `c := ui.Current()`，再用 `c.Post(...)` 回主线程写信号——禁止在 goroutine 或 `init` 里调 `ui.Current()`，也禁止在 goroutine 里造元素（会 panic）。元素/分支消失时用 `ui.OnCleanup` 取消它启动的活。
 3. **长任务必须吃 ctx**：Service 方法首参 `context.Context`，查询一律 `QueryContext/ExecContext(ctx, ...)`。用户取消 → ctx 取消 → 查询中断。禁止写不可取消的阻塞查询。
 4. **SQL 一律参数化**：永远用占位符 + args，**禁止字符串拼接用户值**。表数据的 UPDATE/DELETE **必须基于主键/唯一键**；探测不到唯一键的表 → 标记只读，不生成写语句。
 5. **大结果集**：后端分批 fetch（`ResultSet.Next(batch)`），行数据用 `[][]any` 数组（不是 `map[string]any`），列元数据单独传一次；**渲染交给虚拟化控件**——`ui.Table`/`ui.List`/`ui.Tree` 只挂载可见行，整份结果放进信号不会撑爆布局，内存上限由分页和行数上限控制（增量取页用 `EndReached`，不要自己手写窗口化）；列很多（宽表、结果集）再加 `VirtualColumns()`。大导出走**流式写文件**。
-6. **抽象层不绑定 `database/sql` 类型**：`dbdriver` 接口用自定义 `ResultSet/ColumnMeta`，这样 MySQL 插件内部可用 `*sql.DB`、未来 PG 插件可用 pgx 原生。改接口前先读 ARCHITECTURE.md 的契约说明。
-7. **驱动靠 `init()` 注册**：新驱动在自己包的 `init()` 里 `registry.Register(...)`，并在 `plugins/plugins_all.go` 匿名导入。不要写运行时动态加载（go plugin / Goja），那不是本项目主线。
+6. **抽象层不绑定 `database/sql` 类型**：`dbdriver` 接口用自定义 `ResultSet/ColumnMeta`，这样 MySQL 插件内部可用 `*sql.DB`、PostgreSQL 插件可用 pgx 原生。改接口前先读 ARCHITECTURE.md 的契约说明。
+7. **驱动靠 `init()` 注册**：新驱动在自己包的 `init()` 里 `registry.Register(...)`，并在 `plugins/plugins_<name>.go` 匿名导入（带 `//go:build !no_<name>`）。不要写运行时动态加载（go plugin / Goja），那不是本项目主线。
 8. **密码绝不明文落盘**：连接配置（host/port/user/options）存 SQLite，密码只进 keyring。代码评审看到明文密码持久化直接拒绝。
-9. **多窗口并发隔离**：事务/独占操作走会话管理器分离的独立连接并绑定窗口 ID，事务期间该物理连接不被其他窗口借调。不要把未提交事务放在共享连接池上裸跑。
+9. **并发隔离**：事务/独占操作走会话管理器分离的独立连接（`Manager.OpenDedicated`），事务期间该物理连接不被共享池借调。不要把未提交事务放在共享连接池上裸跑。
 10. **平台与构建**：交付目标是 Windows + macOS（**macOS 13 起**：MyGo 1.0 的默认最低版本，Go 程序本身就要求 13）。MyGo 自绘 UI 在 Linux（OpenGL/Vulkan）和手机端同样能跑，但**不为非交付目标写平台特例**。硬约束是 `CGO_ENABLED=0`：依赖必须是纯 Go（`modernc.org/sqlite`，禁止 cgo 的 SQLite），这样任何机器都能交叉编译。本项目窗口全是 native UI，发布构建带 `-tags=mygo_nowebview`（`GOFLAGS=-tags=mygo_nowebview go tool mygo build`，见 `Taskfile.yml`），别让 WebKit 进产物。
-11. **UI 外观用 MyGo 的推荐值**：不自建主题色板/字阶/控件样式。外观由 `mygo.Theme.SetSource` 指定（light/dark/system，窗口不调 `SetTheme`），颜色只用 `style.Palette` 的 token（`internal/nativeapp/widgets/theme.go` 里的 `color*` 是它们的语义别名），控件与对话框用 MyGo `ui`，SQL 配色用 `editor.DefaultTheme`；尺寸用主题的 `Radius/FontSize/Spacing` 与 `Theme.Space/Rem`（`internal/nativeapp/widgets/theme.go` 的 `fs/gap/pad/tracking` 已按主题取值，新样式沿用它，别写裸字号/间距）。`DESIGN.md` 已退役，不新增/不引用自建 token；需要新外观先看 MyGo 的 `docs/ui/`。
+11. **UI 外观用 MyGo 的推荐值**：不自建主题色板/字阶/控件样式，也不新增自建设计规范文件。外观由 `mygo.Theme.SetSource` 指定（light/dark/system，窗口不调 `SetTheme`），颜色只用 `style.Palette` 的 token（`internal/nativeapp/widgets/theme.go` 里的 `color*` 是它们的语义别名），控件与对话框用 MyGo `ui`，SQL 配色用 `editor.DefaultTheme`；尺寸用主题的 `Radius/FontSize/Spacing` 与 `Theme.Space/Rem`（`internal/nativeapp/widgets/theme.go` 的 `fs/gap/pad/tracking` 已按主题取值，新样式沿用它，别写裸字号/间距）。需要新外观先看 MyGo 的 `docs/ui/`。
 12. **数据库差异只落在两处**：针对特定数据库类型的行为/SQL 方言/quirk，只能写在 ① `dbdriver` 接口层的通用原语（由 `Capabilities`/`Dialect`/可选扩展接口如 `DatabaseRouter` 驱动，例：`NamespacedQuerier`）或 ② 对应驱动插件内部。`core`/`services`/`agent` 等通用层**禁止**出现 `if driver == "mysql"` 式分支或手写方言 SQL——发现通用层缺能力时，先在接口层补通用原语，再让驱动实现契约。目标：新数据库接入只需实现驱动契约，通用层零改动。
 
 ## 多语言（i18n）
@@ -162,5 +169,5 @@ plugins/
 
 - 有不确定的问题就问用户，不要自己猜
 - 接口语义、数据流、设计取舍 → 读 `ARCHITECTURE.md`
-- 任何前端外观/交互怎么做才"像原生" → 用 MyGo 的默认主题与控件，细节读模块源码 `docs/ui/`（`DESIGN.md` 已退役）
+- 任何外观/交互怎么做才"像原生" → 用 MyGo 的默认主题与控件，细节读模块源码 `docs/ui/`
 - MyGo API 细节 → 先跑 `go tool mygo skills`（指南与 `go.mod` 锁定的版本一致，不在仓库里存副本）；要看实现或完整文档再读 `go list -m -f '{{.Dir}}' github.com/egoist/mygo` 下的 `docs/` 与 `examples/`，**不要凭记忆**（beta 版 API 仍在变）

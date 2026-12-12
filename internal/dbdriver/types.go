@@ -12,8 +12,8 @@ package dbdriver
 import "errors"
 
 // ConnParamField describes one field of a driver's connection form.
-// The front-end renders the form dynamically from this list; adding a new
-// database does not require a front-end change.
+// The UI renders the form dynamically from this list; adding a new
+// database does not require a UI change.
 type ConnParamField struct {
 	Key      string   `json:"key"`
 	Label    string   `json:"label"`
@@ -21,7 +21,7 @@ type ConnParamField struct {
 	Default  string   `json:"default,omitempty"`
 	Required bool     `json:"required,omitempty"`
 	Options  []string `json:"options,omitempty"`
-	Group    string   `json:"group,omitempty"` // stable key, front-end localizes: "general" | "advanced" | "ssl" | "ssh"
+	Group    string   `json:"group,omitempty"` // stable key, UI localizes: "general" | "advanced" | "ssl" | "ssh"
 	Help     string   `json:"help,omitempty"`
 }
 
@@ -57,7 +57,7 @@ type SSLConfig struct {
 
 // ServerInfo holds runtime metadata about a database server — what you get
 // from `SELECT VERSION(), USER()` in MySQL. Populated on connect and cached
-// by the front-end store for the status bar.
+// by the UI store for the status bar.
 type ServerInfo struct {
 	Version string `json:"version"` // e.g. "8.0.32"
 	User    string `json:"user"`    // e.g. "root@localhost"
@@ -112,7 +112,7 @@ const (
 )
 
 // ColumnMeta is the column descriptor returned by a ResultSet — sent to the
-// front-end once per query (NOT per row) to keep IPC payloads small.
+// UI once per query (NOT per row) to keep row payloads small.
 type ColumnMeta struct {
 	Name            string      `json:"name"`
 	NativeType      string      `json:"nativeType"` // e.g. "VARCHAR", "BIGINT", "DATETIME(6)"
@@ -207,7 +207,7 @@ type ExecResult struct {
 //
 // Options carries driver-specific display attributes (MySQL: "engine",
 // "collation"). Generic layers must not interpret the keys; the driver's UI
-// dialect descriptor tells the front-end which ones to show.
+// dialect descriptor tells the UI which ones to show.
 type TableInfo struct {
 	Name       string            `json:"name"`
 	Schema     string            `json:"schema,omitempty"`

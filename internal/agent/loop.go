@@ -16,21 +16,13 @@ import (
 	"catdb/internal/storage"
 )
 
-// emitter stamps every streamed event of one turn with a monotonically
-// increasing seq. The Wails event channel does not guarantee delivery order;
-// the front-end reassembles by seq (api/agent.ts) — without this, delta text
-// can render scrambled. Mutex-guarded: parallel tool goroutines emit too.
+// emitter forwards one turn's events to the UI. Parallel tool goroutines may
+// emit, so each event carries its call ID and the panel merges by it.
 type emitter struct {
 	emit func(name string, data any)
-	mu   sync.Mutex
-	seq  int
 }
 
 func (em *emitter) send(name string, data map[string]any) {
-	em.mu.Lock()
-	data["seq"] = em.seq
-	em.seq++
-	em.mu.Unlock()
 	em.emit(name, data)
 }
 
@@ -156,7 +148,7 @@ type mentionTable struct {
 // Send runs one full agent turn for sessID: persists the user message (with
 // any @table mentions, §10.3), then loops model ↔ tools until the model stops
 // or the iteration cap is hit. It blocks until the turn ends; cancelling ctx
-// (front-end promise cancel or Engine.Cancel) aborts both the LLM stream and
+// (Engine.Cancel or a cancelled ctx) aborts both the LLM stream and
 // any in-flight query.
 func (e *Engine) Send(ctx context.Context, sessID, text string, mentions []string) error {
 	if e.txm.get(sessID) != nil {
@@ -445,7 +437,7 @@ func (e *Engine) run(ctx context.Context, sessID, text string, mentions []string
 		}
 	}
 
-	// Iteration cap: not a failure — keep what was produced, the front-end
+	// Iteration cap: not a failure — keep what was produced, the UI
 	// renders the "reply 继续 to keep going" hint off this stop reason (§4.1).
 	e.emitTxPending(em, sessID)
 	em.send("agent:done", map[string]any{"sessId": sessID, "stopReason": "max_iterations"})

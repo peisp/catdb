@@ -18,6 +18,8 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Build .app and .dmg
+        env:
+          GOFLAGS: -tags=mygo_nowebview
         run: go tool mygo build -platform darwin/universal -version "${{ github.ref_name }}"
       - uses: actions/upload-artifact@v4
         with:
@@ -37,6 +39,8 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Build installer
+        env:
+          GOFLAGS: -tags=mygo_nowebview
         run: go tool mygo build -platform windows/amd64 -version "${{ github.ref_name }}"
       - uses: actions/upload-artifact@v4
         with:

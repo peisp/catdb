@@ -19,7 +19,7 @@ import (
 // synchronization): compare two databases, render the DDL that reconciles the
 // target with the source, and execute the user-approved subset.
 //
-// Compare is read-only; Execute only ever runs the statements the front-end
+// Compare is read-only; Execute only ever runs the statements the UI
 // passes back, so the user always sees exactly what will run.
 type SyncService struct {
 	mgr *session.Manager
@@ -29,8 +29,6 @@ type SyncService struct {
 func NewSyncService(mgr *session.Manager) *SyncService {
 	return &SyncService{mgr: mgr}
 }
-
-func (s *SyncService) ServiceName() string { return "SyncService" }
 
 func (s *SyncService) resolveConn(ctx context.Context, connID string) (dbdriver.Connection, error) {
 	if connID == "" {

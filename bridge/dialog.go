@@ -59,16 +59,6 @@ func SaveFileSimple(message, defaultFilename string, filters []SimpleFilter) (st
 	})
 }
 
-// Info shows a native information dialog.
-func Info(title, message string) {
-	_, _ = mygo.Dialog.Message(mygo.MessageOptions{
-		Parent:  MainWindow(),
-		Type:    mygo.MessageInfo,
-		Title:   title,
-		Message: message,
-	})
-}
-
 // Error shows a native error dialog.
 func Error(title, message string) {
 	_, _ = mygo.Dialog.Message(mygo.MessageOptions{

@@ -4546,18 +4546,6 @@ func (msgs Messages) MenuWindow() string {
 	return Catalog.Format(msgs.locale, "menu_window", nil)
 }
 
-// MigrationPending says "This part of catdb is not migrated to native UI yet."
-// in the language the app shows.
-func MigrationPending() string {
-	return i18n.Say(func(l string) string { return In(l).MigrationPending() })
-}
-
-// MigrationPending says "This part of catdb is not migrated to native UI yet."
-// in the language of msgs.
-func (msgs Messages) MigrationPending() string {
-	return Catalog.Format(msgs.locale, "migration_pending", nil)
-}
-
 // ObjectTreeEmpty says "No objects"
 // in the language the app shows.
 func ObjectTreeEmpty() string {
@@ -6034,13 +6022,13 @@ func (msgs Messages) StructureDefaultNone() string {
 	return Catalog.Format(msgs.locale, "structure_defaultNone", nil)
 }
 
-// StructureDefaultValueHint says "empty = DEFAULT ””"
+// StructureDefaultValueHint says "empty = DEFAULT ”"
 // in the language the app shows.
 func StructureDefaultValueHint() string {
 	return i18n.Say(func(l string) string { return In(l).StructureDefaultValueHint() })
 }
 
-// StructureDefaultValueHint says "empty = DEFAULT ””"
+// StructureDefaultValueHint says "empty = DEFAULT ”"
 // in the language of msgs.
 func (msgs Messages) StructureDefaultValueHint() string {
 	return Catalog.Format(msgs.locale, "structure_defaultValueHint", nil)
@@ -8878,42 +8866,6 @@ func (msgs Messages) WelcomeNewConnection() string {
 	return Catalog.Format(msgs.locale, "welcome_newConnection", nil)
 }
 
-// WindowAgentTrace says "Agent Trace"
-// in the language the app shows.
-func WindowAgentTrace() string {
-	return i18n.Say(func(l string) string { return In(l).WindowAgentTrace() })
-}
-
-// WindowAgentTrace says "Agent Trace"
-// in the language of msgs.
-func (msgs Messages) WindowAgentTrace() string {
-	return Catalog.Format(msgs.locale, "window_agentTrace", nil)
-}
-
-// WindowDataSync says "Data Synchronization"
-// in the language the app shows.
-func WindowDataSync() string {
-	return i18n.Say(func(l string) string { return In(l).WindowDataSync() })
-}
-
-// WindowDataSync says "Data Synchronization"
-// in the language of msgs.
-func (msgs Messages) WindowDataSync() string {
-	return Catalog.Format(msgs.locale, "window_dataSync", nil)
-}
-
-// WindowDataTransfer says "Data Transfer"
-// in the language the app shows.
-func WindowDataTransfer() string {
-	return i18n.Say(func(l string) string { return In(l).WindowDataTransfer() })
-}
-
-// WindowDataTransfer says "Data Transfer"
-// in the language of msgs.
-func (msgs Messages) WindowDataTransfer() string {
-	return Catalog.Format(msgs.locale, "window_dataTransfer", nil)
-}
-
 // WindowEditConnection says "Edit Connection"
 // in the language the app shows.
 func WindowEditConnection() string {
@@ -8926,18 +8878,6 @@ func (msgs Messages) WindowEditConnection() string {
 	return Catalog.Format(msgs.locale, "window_editConnection", nil)
 }
 
-// WindowEditDatabase says "Edit Database"
-// in the language the app shows.
-func WindowEditDatabase() string {
-	return i18n.Say(func(l string) string { return In(l).WindowEditDatabase() })
-}
-
-// WindowEditDatabase says "Edit Database"
-// in the language of msgs.
-func (msgs Messages) WindowEditDatabase() string {
-	return Catalog.Format(msgs.locale, "window_editDatabase", nil)
-}
-
 // WindowNewConnection says "New Connection"
 // in the language the app shows.
 func WindowNewConnection() string {
@@ -8948,42 +8888,6 @@ func WindowNewConnection() string {
 // in the language of msgs.
 func (msgs Messages) WindowNewConnection() string {
 	return Catalog.Format(msgs.locale, "window_newConnection", nil)
-}
-
-// WindowNewDatabase says "New Database"
-// in the language the app shows.
-func WindowNewDatabase() string {
-	return i18n.Say(func(l string) string { return In(l).WindowNewDatabase() })
-}
-
-// WindowNewDatabase says "New Database"
-// in the language of msgs.
-func (msgs Messages) WindowNewDatabase() string {
-	return Catalog.Format(msgs.locale, "window_newDatabase", nil)
-}
-
-// WindowSettings says "Settings"
-// in the language the app shows.
-func WindowSettings() string {
-	return i18n.Say(func(l string) string { return In(l).WindowSettings() })
-}
-
-// WindowSettings says "Settings"
-// in the language of msgs.
-func (msgs Messages) WindowSettings() string {
-	return Catalog.Format(msgs.locale, "window_settings", nil)
-}
-
-// WindowStructureSync says "Structure Synchronization"
-// in the language the app shows.
-func WindowStructureSync() string {
-	return i18n.Say(func(l string) string { return In(l).WindowStructureSync() })
-}
-
-// WindowStructureSync says "Structure Synchronization"
-// in the language of msgs.
-func (msgs Messages) WindowStructureSync() string {
-	return Catalog.Format(msgs.locale, "window_structureSync", nil)
 }
 
 // WorkspaceAffectedCount says "{n} affected"

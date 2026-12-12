@@ -2,9 +2,9 @@
 // connection specification (docs/CLI_CON_DESIGN.md).
 //
 // The package is pure parsing: it produces a LaunchRequest describing what the
-// user asked for and never touches the Wails application, the connection
-// store, or the network. Acting on the request (lookup / create / connect) is
-// the launch flow's job.
+// user asked for and never touches the app UI, the connection store, or the
+// network. Acting on the request (lookup / create / connect) is the launch
+// flow's job.
 //
 // Two rules shape the whole package:
 //

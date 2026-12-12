@@ -110,8 +110,8 @@ func ListSessions() ([]SessionInfo, error) {
 	return out, nil
 }
 
-// ReadSession returns the session's raw JSONL trace. The front-end parses
-// line by line (dev tooling — bulk IPC is acceptable here).
+// ReadSession returns the session's raw JSONL trace. The UI parses it line by
+// line (dev tooling — a bulk payload is acceptable here).
 func ReadSession(sessID string) (string, error) {
 	if err := checkID(sessID); err != nil {
 		return "", err
@@ -158,7 +158,7 @@ func traceDir() (string, error) {
 }
 
 // checkID rejects session IDs that could escape the trace dir (they are
-// UUIDs in practice; this is a path-traversal guard for the IPC surface).
+// UUIDs in practice; this is a path-traversal guard for the service surface).
 func checkID(sessID string) error {
 	if sessID == "" || strings.ContainsAny(sessID, `/\`) || strings.Contains(sessID, "..") {
 		return fmt.Errorf("agenttrace: invalid session id %q", sessID)

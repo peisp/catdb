@@ -263,7 +263,7 @@ type SidebarRow struct {
 }
 
 // Rows flattens groups and connections for the sidebar. Ungrouped comes first,
-// then the saved groups in their stored order, matching the Vue sidebar.
+// then the saved groups in their stored order.
 func (m *Model) Rows() []SidebarRow {
 	conns := m.Conns.Get()
 	groups := m.Groups.Get()

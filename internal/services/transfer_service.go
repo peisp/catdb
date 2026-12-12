@@ -1,15 +1,14 @@
 // Package services — TransferService streams large query results to disk
-// (CSV / JSON / SQL dump / Excel) without holding everything in memory or
-// crossing IPC with bulk row payloads.
+// (CSV / JSON / SQL dump / Excel) without holding everything in memory.
 //
 // Why path-based, not response-based:
-//   - 500k-row Excel exports easily exceed the IPC 2MB body limit (even with
-//     v3 auto-chunking, base64 in/out is wasteful).
-//   - The front-end picks the path with the native SaveFile dialog (see
-//     wailsbridge); the Service opens that path and writes directly.
+//   - A 500k-row export would otherwise have to buffer every row before
+//     returning it to the UI.
+//   - The UI picks the path with the native SaveFile dialog (bridge); the
+//     Service opens that path and writes directly.
 //
-// Cancellation: every loop checks ctx.Err() between row batches so the front-
-// end's promise cancel propagates to the file writer.
+// Cancellation: every loop checks ctx.Err() between row batches so the UI's
+// cancel propagates to the file writer.
 
 package services
 
@@ -36,7 +35,7 @@ import (
 )
 
 // TransferFormat enumerates the supported file types. Strings match
-// front-end identifiers and the file extension we expect.
+// UI identifiers and the file extension we expect.
 type TransferFormat string
 
 const (
@@ -46,7 +45,7 @@ const (
 	FormatXLSX TransferFormat = "xlsx"
 )
 
-// ExportOptions is what the front-end sends to ExportQuery.
+// ExportOptions is what the UI sends to ExportQuery.
 type ExportOptions struct {
 	Format        TransferFormat `json:"format"`
 	Path          string         `json:"path"`
@@ -77,8 +76,6 @@ type TransferService struct {
 func NewTransferService(mgr *session.Manager) *TransferService {
 	return &TransferService{mgr: mgr}
 }
-
-func (s *TransferService) ServiceName() string { return "TransferService" }
 
 func emitProgress(transferID string, rows int64, done bool, errMsg string) {
 	bridge.Emit("transfer:progress", map[string]any{
@@ -529,7 +526,7 @@ func (x *xlsxWriter) Close() error {
 
 // --- cross-database data transfer -----------------------------------------
 
-// DataTransferRequest is what the front-end sends to StartTransfer.
+// DataTransferRequest is what the UI sends to StartTransfer.
 type DataTransferRequest struct {
 	SourceConnID string   `json:"sourceConnId"`
 	SourceDB     string   `json:"sourceDb"`
@@ -765,7 +762,7 @@ func buildBatchInsert(d dbdriver.Dialect, qualifiedTable string, colNames []stri
 	return b.String(), args
 }
 
-// bindArg unwraps the scanner's front-end marker types into values drivers
+// bindArg unwraps the scanner's marker types into values drivers
 // can bind: BytesValue → raw []byte, BigIntString → digit string (both
 // servers coerce it to the column's integer type).
 func bindArg(v any) any {

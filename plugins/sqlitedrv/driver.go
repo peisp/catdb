@@ -47,7 +47,7 @@ func (driver) Capabilities() dbdriver.Capabilities {
 
 func (driver) Dialect() dbdriver.Dialect { return dialect{} }
 
-// ConnectionSchema describes the form fields the front-end renders. The
+// ConnectionSchema describes the form fields the UI renders. The
 // "database" key doubles as the file path (it lands in ConnConfig.Database);
 // params.* are SQLite open options.
 func (driver) ConnectionSchema() []dbdriver.ConnParamField {

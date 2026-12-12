@@ -3,7 +3,7 @@ package sqlitedrv
 import "catdb/internal/dbdriver"
 
 // UIDialect is SQLite's declarative UI descriptor — the single home of SQLite
-// knowledge the front-end needs (type catalog, completion functions, …).
+// knowledge the UI needs (type catalog, completion functions, …).
 func (driver) UIDialect() dbdriver.UIDialect {
 	return dbdriver.UIDialect{
 		EditorDialect: "sqlite",

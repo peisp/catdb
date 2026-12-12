@@ -6,8 +6,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Icons are the SVG set the Vue front-end used, embedded so the native shell
-// draws the same glyphs. MyGo recolors them from the text color.
+// Icons are the SVG set the native shell draws. MyGo recolors them from the
+// text color.
 //
 //go:embed icons/*.svg
 var iconFiles embed.FS

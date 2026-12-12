@@ -7,11 +7,10 @@
 //     using sql.ColumnType.DatabaseTypeName(). This gives precise, stable
 //     conversions across MySQL types instead of leaving them as []byte.
 //   - Row data is []any (NOT map[string]any) — column names ship once via
-//     ColumnMeta and rows ride in dense arrays for small IPC payloads.
-//   - BIGINT values that fall outside the JS safe-integer range are emitted
-//     as strings to avoid precision loss in the front-end.
-//   - Bytes go out base64-encoded with a "__bytes__" wrapper so the front-end
-//     can render them differently (hex preview, "blob" badge).
+//     ColumnMeta and rows ride in dense arrays for small row payloads.
+//   - BIGINT values beyond 2^53 are emitted as strings so every digit survives.
+//   - Bytes go out with a "__bytes__" wrapper so the UI can render them
+//     differently (hex preview, "blob" badge).
 package scanner
 
 import (
@@ -32,7 +31,7 @@ import (
 // exactly (2^53 - 1). BIGINT outside ±this range is sent as a string.
 const maxSafeInteger int64 = 1<<53 - 1
 
-// ColumnMetasFromTypes builds the column header the front-end consumes. It
+// ColumnMetasFromTypes builds the column header the UI consumes. It
 // uses dialect.MapType (driver-specific) to project the native type onto our
 // shared logical-type enum.
 func ColumnMetasFromTypes(types []*sql.ColumnType, d dbdriver.Dialect) []dbdriver.ColumnMeta {
@@ -59,7 +58,7 @@ func ColumnMetasFromTypes(types []*sql.ColumnType, d dbdriver.Dialect) []dbdrive
 	return out
 }
 
-// BytesValue is the marker the front-end uses to detect a binary cell.
+// BytesValue is the marker the UI uses to detect a binary cell.
 // JSON-encodable, stable shape, small.
 type BytesValue struct {
 	Type   string `json:"__type__"` // always "bytes"
@@ -119,7 +118,7 @@ func ScanBatch(ctx context.Context, rows *sql.Rows, colTypes []*sql.ColumnType, 
 	return data, false, nil
 }
 
-// convert maps a RawBytes cell to the IPC-ready value.
+// convert maps a RawBytes cell to the UI-ready value.
 //
 // We prefer to short-circuit on the native type name; for unknown types we
 // fall back to a UTF-8 string so the cell at least round-trips.
@@ -159,7 +158,7 @@ func convert(raw sql.RawBytes, t *sql.ColumnType) any {
 		return string(raw)
 
 	case name == "DECIMAL" || name == "NUMERIC":
-		// Preserve precision — DECIMAL is a string in transit. Front-end can
+		// Preserve precision — DECIMAL is a string in transit. UI can
 		// render or convert to BigNumber as needed.
 		return string(raw)
 
@@ -203,7 +202,7 @@ func convert(raw sql.RawBytes, t *sql.ColumnType) any {
 		return string(raw)
 
 	case name == "JSON":
-		// Send as string; front-end can JSON.parse if it wants.
+		// Render JSON as text; the UI shows it in the cell as-is.
 		return string(raw)
 
 	case name == "CHAR" || name == "VARCHAR" || name == "TEXT" ||
