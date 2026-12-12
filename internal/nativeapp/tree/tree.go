@@ -1,4 +1,4 @@
-package nativeapp
+package tree
 
 import (
 	"context"
@@ -15,12 +15,13 @@ import (
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/query"
 	tbl "catdb/internal/nativeapp/table"
+	dbtables "catdb/internal/nativeapp/tables"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/storage"
 	"catdb/locales"
 )
 
-func newTreeState() *core.TreeState {
+func NewTreeState() *core.TreeState {
 	return &core.TreeState{
 		Open:         ui.NewSet[string](),
 		Sel:          ui.NewSignal(""),
@@ -39,8 +40,8 @@ func newTreeState() *core.TreeState {
 
 // --- loading -----------------------------------------------------------------
 
-// ensureTree prepares the tree for connID when it becomes the live selection.
-func ensureTree(a *core.App, connID string) {
+// EnsureTree prepares the tree for connID when it becomes the live selection.
+func EnsureTree(a *core.App, connID string) {
 	conn, ok := a.M.Lookup(connID)
 	if !ok || a.Deps.Metadata == nil {
 		return
@@ -49,19 +50,19 @@ func ensureTree(a *core.App, connID string) {
 		return
 	}
 	a.Tree.Reset(connID, conn.Driver)
-	loadTreeDatabases(a, connID)
-	loadTreeRoots(a)
+	LoadTreeDatabases(a, connID)
+	LoadTreeRoots(a)
 }
 
-// clearTree empties the tree when no live connection is selected.
-func clearTree(a *core.App) {
+// ClearTree empties the tree when no live connection is selected.
+func ClearTree(a *core.App) {
 	if a.Tree.ConnID != "" {
 		a.Tree.Reset("", "")
 	}
 }
 
-// refreshTree reloads the roots, keeping the connection.
-func refreshTree(a *core.App) {
+// RefreshTree reloads the roots, keeping the connection.
+func RefreshTree(a *core.App) {
 	if a.Tree.ConnID == "" {
 		return
 	}
@@ -69,11 +70,11 @@ func refreshTree(a *core.App) {
 	only := append([]string(nil), a.Tree.OnlyDBs.Peek()...)
 	a.Tree.Reset(connID, driver)
 	a.Tree.OnlyDBs.Set(only)
-	loadTreeRoots(a)
+	LoadTreeRoots(a)
 }
 
-// loadTreeRoots fetches the databases of the connection.
-func loadTreeRoots(a *core.App) {
+// LoadTreeRoots fetches the databases of the connection.
+func LoadTreeRoots(a *core.App) {
 	t := a.Tree
 	if t.ConnID == "" || t.Loading.Peek() {
 		return
@@ -95,15 +96,15 @@ func loadTreeRoots(a *core.App) {
 				t.Err.Set(err.Error())
 				return
 			}
-			t.Roots.Set(buildRoots(a, dbs))
+			t.Roots.Set(BuildRoots(a, dbs))
 			t.Version.Update(func(v int) int { return v + 1 })
 		})
 	}()
 }
 
-// buildRoots makes the database nodes. Drivers without a schema level get
+// BuildRoots makes the database nodes. Drivers without a schema level get
 // their category groups up front; schema-level drivers load them on expand.
-func buildRoots(a *core.App, dbs []string) []*core.TreeNode {
+func BuildRoots(a *core.App, dbs []string) []*core.TreeNode {
 	t := a.Tree
 	caps := a.Drivers[t.Driver].Capabilities
 	nodes := make([]*core.TreeNode, 0, len(dbs))
@@ -152,12 +153,12 @@ func loadExpanded(a *core.App) {
 		if n == nil || n.Loaded || !n.Loadable() {
 			continue
 		}
-		loadNode(a, n)
+		LoadNode(a, n)
 	}
 }
 
-// loadNode fetches one node's children off the main thread.
-func loadNode(a *core.App, n *core.TreeNode) {
+// LoadNode fetches one node's children off the main thread.
+func LoadNode(a *core.App, n *core.TreeNode) {
 	t := a.Tree
 	t.LoadingKeys[n.Key] = true
 	id, driver := t.ConnID, t.Driver
@@ -253,8 +254,8 @@ func loadNode(a *core.App, n *core.TreeNode) {
 	}()
 }
 
-// reloadNode drops a node's children so the open Effect loads them again.
-func reloadNode(a *core.App, n *core.TreeNode) {
+// ReloadNode drops a node's children so the open Effect loads them again.
+func ReloadNode(a *core.App, n *core.TreeNode) {
 	delete(a.Tree.LoadingKeys, n.Key)
 	n.Loaded = false
 	n.Kids = nil
@@ -290,9 +291,9 @@ func treeMenu(a *core.App, n *core.TreeNode) func(*ui.Menu) {
 			m.Item(locales.CtxTreeOpenData()).OnClick(func() { tbl.OpenTableTab(a, n) })
 			m.Item(locales.CtxTreePreviewQuery()).OnClick(func() { query.OpenPreviewQuery(a, n) })
 			m.Item(locales.StructureEdit()).OnClick(func() {
-				openTableStructure(a, a.Tree.ConnID, n.Db, n.Schema, n.Table)
+				dbtables.OpenTableStructure(a, a.Tree.ConnID, n.Db, n.Schema, n.Table)
 			})
-			m.Item(locales.CtxTreeRefreshCols()).OnClick(func() { refreshTreeColumns(a, n) })
+			m.Item(locales.CtxTreeRefreshCols()).OnClick(func() { RefreshTreeColumns(a, n) })
 			m.Separator()
 			m.Item(locales.CtxTreeRenameTable()).OnClick(func() {
 				if t := tbl.TableTabState(a, a.Tree.ConnID, n.Db, n.Schema, n.Table); t != nil {
@@ -314,7 +315,7 @@ func treeMenu(a *core.App, n *core.TreeNode) func(*ui.Menu) {
 		case core.TreeView:
 			m.Item(locales.CtxTreeOpenData()).OnClick(func() { tbl.OpenTableTab(a, n) })
 			m.Item(locales.CtxTreePreviewQuery()).OnClick(func() { query.OpenPreviewQuery(a, n) })
-			m.Item(locales.CtxTreeRefreshCols()).OnClick(func() { refreshTreeColumns(a, n) })
+			m.Item(locales.CtxTreeRefreshCols()).OnClick(func() { RefreshTreeColumns(a, n) })
 			m.Separator()
 			m.Item(locales.CtxTreeCopyName()).OnClick(func() {
 				ui.Current().Clipboard().SetText(n.Label)
@@ -342,7 +343,7 @@ func treeMenu(a *core.App, n *core.TreeNode) func(*ui.Menu) {
 			if n.Kind == core.TreeDatabase || n.Kind == core.TreeSchema {
 				m.Item(locales.CtxTreeNewTable()).OnClick(func() { tbl.OpenCreateTableTab(a, n) })
 				m.Item(locales.CtxTreeNewQuery()).OnClick(func() { query.NewQueryAt(a, a.Tree.ConnID, n.Db, n.Schema) })
-				m.Item(locales.CtxTreeTablesOverview()).OnClick(func() { openTablesTab(a, n) })
+				m.Item(locales.CtxTreeTablesOverview()).OnClick(func() { dbtables.OpenTablesTab(a, n) })
 				m.Separator()
 			}
 			if n.Kind == core.TreeTables {
@@ -357,10 +358,10 @@ func treeMenu(a *core.App, n *core.TreeNode) func(*ui.Menu) {
 				})
 				m.Separator()
 			}
-			m.Item(locales.CtxTreeRefresh()).OnClick(func() { reloadNode(a, n) })
+			m.Item(locales.CtxTreeRefresh()).OnClick(func() { ReloadNode(a, n) })
 			if n.Kind == core.TreeTables || n.Kind == core.TreeViews || n.Kind == core.TreeQueries {
 				m.Separator()
-				m.Item(locales.CtxTreeRefreshTree()).OnClick(func() { refreshTree(a) })
+				m.Item(locales.CtxTreeRefreshTree()).OnClick(func() { RefreshTree(a) })
 			}
 		}
 	}
@@ -400,12 +401,12 @@ func treeIcon(kind core.TreeKind) *ui.SVG {
 	return nil
 }
 
-// objectTree shows the tree of the selected live connection.
-func objectTree(a *core.App) {
+// ObjectTree shows the tree of the selected live connection.
+func ObjectTree(a *core.App) {
 	t := a.Tree
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical)).Children(func() {
 		ui.Row().Style(treeHeaderStyle).Children(func() {
-			ui.Text(locales.ObjectTreeTitle()).Style(sidebarTitle)
+			ui.Text(locales.ObjectTreeTitle()).Style(widgets.SidebarTitle)
 			ui.Box().Style(s.Grow(1))
 			ui.Show(func() bool { return len(t.Roots.Get()) > 0 }, func() {
 				ui.Box().Style(widgets.IconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
@@ -440,7 +441,7 @@ func objectTree(a *core.App) {
 			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
 				Label(locales.ObjectTreeRefreshTree()).Tooltip(locales.ObjectTreeRefreshTree()).
 				Disabled(func() bool { return t.Loading.Get() }).
-				OnClick(func() { refreshTree(a) }).Children(func() {
+				OnClick(func() { RefreshTree(a) }).Children(func() {
 				ui.Icon(widgets.Icons.Refresh).Style(s.Width(14), s.Height(14))
 			})
 		})
@@ -457,7 +458,7 @@ func objectTree(a *core.App) {
 		ui.Show(func() bool { return t.Loading.Get() }, func() {
 			ui.Row().Style(widgets.Pad(8, 10), widgets.Gap(6), s.Align(s.Center)).Children(func() {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
-				ui.Text(locales.ObjectTreeLoading()).Style(groupEmpty)
+				ui.Text(locales.ObjectTreeLoading()).Style(widgets.GroupEmpty)
 			})
 		}, func() {
 			ui.Show(func() bool { return t.Err.Get() != "" }, func() {
@@ -465,7 +466,7 @@ func objectTree(a *core.App) {
 					ui.Text(func() string {
 						return locales.ObjectTreeLoadFailed(t.Err.Get())
 					}).Style(widgets.Fs(11), s.TextColor(widgets.ColorDanger), s.LineHeight(1.35))
-					ui.Button(locales.SidebarRetry()).Style(s.Height(22), widgets.Fs(11)).OnClick(func() { refreshTree(a) })
+					ui.Button(locales.SidebarRetry()).Style(s.Height(22), widgets.Fs(11)).OnClick(func() { RefreshTree(a) })
 				})
 			}, func() {
 				ui.Show(func() bool {
@@ -487,10 +488,10 @@ func objectTree(a *core.App) {
 						switch n.Kind {
 						case core.TreeDatabase:
 							if !a.Drivers[t.Driver].Capabilities.Schemas {
-								openTablesTab(a, n)
+								dbtables.OpenTablesTab(a, n)
 							}
 						case core.TreeSchema:
-							openTablesTab(a, n)
+							dbtables.OpenTablesTab(a, n)
 						}
 					})
 					ui.Effect(func() {
@@ -548,9 +549,9 @@ func treeNodeRow(a *core.App, n *core.TreeNode) {
 	})
 }
 
-// refreshTreeColumns drops a table's loaded columns so the next expansion
+// RefreshTreeColumns drops a table's loaded columns so the next expansion
 // reads them again.
-func refreshTreeColumns(a *core.App, n *core.TreeNode) {
+func RefreshTreeColumns(a *core.App, n *core.TreeNode) {
 	if n == nil || a.Tree == nil {
 		return
 	}
@@ -558,12 +559,12 @@ func refreshTreeColumns(a *core.App, n *core.TreeNode) {
 	n.Kids = nil
 	a.Tree.Version.Update(func(v int) int { return v + 1 })
 	if a.Tree.Open.PeekHas(n.Key) {
-		loadNode(a, n)
+		LoadNode(a, n)
 	}
 }
 
-// loadTreeDatabases reads the saved database filter of the connection.
-func loadTreeDatabases(a *core.App, connID string) {
+// LoadTreeDatabases reads the saved database filter of the connection.
+func LoadTreeDatabases(a *core.App, connID string) {
 	if a.Deps.Settings == nil || connID == "" {
 		return
 	}
@@ -602,8 +603,8 @@ func saveTreeDatabases(a *core.App, connID string, dbs []string) {
 	go func() { _ = settings.SetTreeDatabases(context.Background(), connID, raw) }()
 }
 
-// treeDBFilterDialogs picks the databases the tree shows.
-func treeDBFilterDialogs(a *core.App) {
+// TreeDBFilterDialogs picks the databases the tree shows.
+func TreeDBFilterDialogs(a *core.App) {
 	ui.DialogFor(a.Tree.DBFilterOpen, func(_ bool, panel ui.Element) {
 		t := a.Tree
 		connID := t.ConnID

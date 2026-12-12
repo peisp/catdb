@@ -16,6 +16,7 @@ import (
 	"catdb/internal/nativeapp/core"
 	wtab "catdb/internal/nativeapp/tab"
 	tbl "catdb/internal/nativeapp/table"
+	dbtables "catdb/internal/nativeapp/tables"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 	"catdb/locales"
@@ -441,7 +442,7 @@ func TestTablesOverview(t *testing.T) {
 	}
 	selectConn(a, "1")
 	tt := tester(a)
-	tab := openTablesTab(a, &core.TreeNode{Kind: core.TreeDatabase, Db: "db"})
+	tab := dbtables.OpenTablesTab(a, &core.TreeNode{Kind: core.TreeDatabase, Db: "db"})
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -1596,7 +1597,7 @@ func TestTablesOverviewDDLPanel(t *testing.T) {
 	meta.ddl = "CREATE TABLE `users` (`id` int NOT NULL)"
 	selectConn(a, "1")
 	tt := tester(a)
-	tab := openTablesTab(a, &core.TreeNode{Kind: core.TreeDatabase, Db: "db"})
+	tab := dbtables.OpenTablesTab(a, &core.TreeNode{Kind: core.TreeDatabase, Db: "db"})
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -1637,7 +1638,7 @@ func TestTablesOverviewRowSelection(t *testing.T) {
 	}
 	selectConn(a, "1")
 	tt := tester(a)
-	tab := openTablesTab(a, &core.TreeNode{Kind: core.TreeDatabase, Db: "db"})
+	tab := dbtables.OpenTablesTab(a, &core.TreeNode{Kind: core.TreeDatabase, Db: "db"})
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)

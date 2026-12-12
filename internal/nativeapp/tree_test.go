@@ -7,6 +7,7 @@ import (
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/core"
 	wtab "catdb/internal/nativeapp/tab"
+	objtree "catdb/internal/nativeapp/tree"
 	"catdb/internal/storage"
 	"catdb/locales"
 )
@@ -15,7 +16,7 @@ func TestBuildRootsGroupsByCapability(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{})
 	a.Tree.Reset("1", "mysql")
 	// The fake driver has views and no schema level.
-	roots := buildRoots(a, []string{"app"})
+	roots := objtree.BuildRoots(a, []string{"app"})
 	if len(roots) != 1 {
 		t.Fatalf("roots = %+v", roots)
 	}
@@ -40,7 +41,7 @@ func TestBuildRootsGroupsByCapability(t *testing.T) {
 func TestTreeChildrenShowArrowUntilLoaded(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{})
 	a.Tree.Reset("1", "mysql")
-	roots := buildRoots(a, []string{"app"})
+	roots := objtree.BuildRoots(a, []string{"app"})
 	group := roots[0].Kids[0]
 
 	if kids := a.Tree.Children(group); kids == nil || len(kids) != 0 {
@@ -60,7 +61,7 @@ func TestTreeRendersExpandedDatabases(t *testing.T) {
 	}
 	a := newTestApp(t, fake)
 	a.Tree.Reset("1", "mysql")
-	a.Tree.Roots.Set(buildRoots(a, []string{"app"}))
+	a.Tree.Roots.Set(objtree.BuildRoots(a, []string{"app"}))
 	a.Tree.LoadedRoots.Set(true)
 	a.Tree.Open.Add("db:app")
 	a.M.Sel.Set("1")
@@ -79,7 +80,7 @@ func TestTreeRendersExpandedDatabases(t *testing.T) {
 func TestTreeFilterKeepsAncestors(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{})
 	a.Tree.Reset("1", "mysql")
-	roots := buildRoots(a, []string{"app", "zoo"})
+	roots := objtree.BuildRoots(a, []string{"app", "zoo"})
 	tables := roots[0].Kids[0]
 	tables.Kids = []*core.TreeNode{{Key: "tb:app/users", Kind: core.TreeTable, Label: "users", Db: "app"}}
 	tables.Loaded = true
@@ -110,7 +111,7 @@ func TestTreeFilterShowsNoMatches(t *testing.T) {
 	}
 	a := newTestApp(t, fake)
 	a.Tree.Reset("1", "mysql")
-	a.Tree.Roots.Set(buildRoots(a, []string{"app"}))
+	a.Tree.Roots.Set(objtree.BuildRoots(a, []string{"app"}))
 	a.Tree.LoadedRoots.Set(true)
 	a.M.Sel.Set("1")
 
@@ -133,14 +134,14 @@ func TestTreeTableColumnsLoad(t *testing.T) {
 			{Name: "name", NativeType: "VARCHAR(64)", Comment: "display name"},
 		}
 	}
-	roots := buildRoots(a, []string{"app"})
+	roots := objtree.BuildRoots(a, []string{"app"})
 	a.Tree.Roots.Set(roots)
 	group := roots[0].Kids[0]
 	node := &core.TreeNode{Key: "tb:app/users", Kind: core.TreeTable, Label: "users", Db: "app", Table: "users"}
 	group.Kids = []*core.TreeNode{node}
 	group.Loaded = true
 	tt := tester(a)
-	loadNode(a, node)
+	objtree.LoadNode(a, node)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -157,7 +158,7 @@ func TestTreeTableColumnsLoad(t *testing.T) {
 	if node.Kids[1].Column.Comment != "display name" {
 		t.Fatalf("column meta = %+v", node.Kids[1].Column)
 	}
-	refreshTreeColumns(a, node)
+	objtree.RefreshTreeColumns(a, node)
 	if node.Loaded || node.Kids != nil {
 		t.Fatal("refresh did not drop the cached columns")
 	}
@@ -166,7 +167,7 @@ func TestTreeTableColumnsLoad(t *testing.T) {
 func TestTreeDatabaseFilter(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{conns: []storage.ConnectionProfile{testConn("1", "Local", "")}, live: []string{"1"}})
 	a.Tree.Reset("1", "mysql")
-	a.Tree.Roots.Set(buildRoots(a, []string{"app", "zoo"}))
+	a.Tree.Roots.Set(objtree.BuildRoots(a, []string{"app", "zoo"}))
 	if got := len(a.Tree.VisibleRoots()); got != 2 {
 		t.Fatalf("roots = %d", got)
 	}
@@ -185,11 +186,11 @@ func TestTreeDatabaseFilterLoads(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{conns: []storage.ConnectionProfile{testConn("1", "Local", "")}, live: []string{"1"}})
 	selectConn(a, "1")
 	a.Tree.Reset("1", "mysql")
-	a.Tree.Roots.Set(buildRoots(a, []string{"app", "zoo"}))
+	a.Tree.Roots.Set(objtree.BuildRoots(a, []string{"app", "zoo"}))
 	settings := a.Deps.Settings.(*fakeSettings)
 	settings.treeDBs = `["zoo"]`
 	tt := tester(a)
-	loadTreeDatabases(a, "1")
+	objtree.LoadTreeDatabases(a, "1")
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -206,7 +207,7 @@ func TestTreeDatabaseFilterDialogApplyLabel(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{conns: []storage.ConnectionProfile{testConn("1", "Local", "")}, live: []string{"1"}})
 	selectConn(a, "1")
 	a.Tree.Reset("1", "mysql")
-	a.Tree.Roots.Set(buildRoots(a, []string{"app", "zoo"}))
+	a.Tree.Roots.Set(objtree.BuildRoots(a, []string{"app", "zoo"}))
 	tt := tester(a)
 	a.Tree.DBFilterOpen.Set(true)
 	tt.Frame()
@@ -222,7 +223,7 @@ func TestClickingDatabaseOpensTablesOverview(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{conns: []storage.ConnectionProfile{testConn("1", "Local", "")}, live: []string{"1"}})
 	selectConn(a, "1")
 	a.Tree.Reset("1", "mysql")
-	a.Tree.Roots.Set(buildRoots(a, []string{"app", "zoo"}))
+	a.Tree.Roots.Set(objtree.BuildRoots(a, []string{"app", "zoo"}))
 	tt := tester(a)
 	tt.Frame()
 	if err := tt.Click("app"); err != nil {

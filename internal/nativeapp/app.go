@@ -19,6 +19,7 @@ import (
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/query"
 	wtab "catdb/internal/nativeapp/tab"
+	objtree "catdb/internal/nativeapp/tree"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/services"
 	"catdb/internal/storage"
@@ -140,15 +141,15 @@ func refresh(a *core.App) {
 			a.M.Set(conns, groups, live)
 			if conn, ok := a.M.Selected(); ok {
 				if a.M.Live.Has(conn.ID) {
-					ensureTree(a, conn.ID)
+					objtree.EnsureTree(a, conn.ID)
 				} else {
-					clearTree(a)
+					objtree.ClearTree(a)
 				}
 			} else {
 				a.M.Sel.Set("")
 				a.M.Server.Set(nil)
 				a.M.ConnErr.Set("")
-				clearTree(a)
+				objtree.ClearTree(a)
 				a.ActiveTabID.Set("")
 			}
 			if l := a.PendingLaunch; l != nil {
@@ -169,9 +170,9 @@ func selectConn(a *core.App, id string) {
 	a.M.Server.Set(nil)
 	if a.M.Live.PeekHas(id) {
 		loadServerInfo(a, id)
-		ensureTree(a, id)
+		objtree.EnsureTree(a, id)
 	} else {
-		clearTree(a)
+		objtree.ClearTree(a)
 	}
 	query.RestoreActiveTab(a, id)
 }
@@ -198,7 +199,7 @@ func connectSelected(a *core.App) {
 				return
 			}
 			a.M.Live.Add(conn.ID)
-			ensureTree(a, conn.ID)
+			objtree.EnsureTree(a, conn.ID)
 			if info.Version != "" || info.User != "" {
 				a.M.Server.Set(&info)
 			}
@@ -226,7 +227,7 @@ func disconnectSelected(a *core.App) {
 			}
 			a.M.Live.Delete(conn.ID)
 			a.M.Server.Set(nil)
-			clearTree(a)
+			objtree.ClearTree(a)
 			toastSuccess(a, locales.DetailDisconnected())
 		})
 	}()
@@ -391,7 +392,7 @@ func New(deps Deps) *core.App {
 		AgentWidth:    ui.NewSignal[float32](380),
 		BulkClose:     ui.NewSignal[*core.BulkCloseRequest](nil),
 		UpdateVersion: ui.NewSignal(""),
-		Tree:          newTreeState(),
+		Tree:          objtree.NewTreeState(),
 		TreeSplit:     ui.NewSignal[float32](260),
 		GroupEdit:     ui.NewSignal[*core.GroupEdit](nil),
 		GroupDelete:   ui.NewSignal[*storage.Group](nil),

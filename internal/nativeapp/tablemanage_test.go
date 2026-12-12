@@ -9,6 +9,7 @@ import (
 	"catdb/internal/nativeapp/core"
 	wtab "catdb/internal/nativeapp/tab"
 	tbl "catdb/internal/nativeapp/table"
+	dbtables "catdb/internal/nativeapp/tables"
 	"catdb/internal/services"
 	"catdb/locales"
 )
@@ -124,7 +125,7 @@ func TestRenameTableFromOverviewStaysPut(t *testing.T) {
 	a, meta, _ := tableApp(t, services.BrowseResult{})
 	selectConn(a, "1")
 	tt := tester(a)
-	tab := newTablesTab(a, "1", "db", "")
+	tab := dbtables.NewTablesTab(a, "1", "db", "")
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)

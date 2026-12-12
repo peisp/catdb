@@ -10,6 +10,7 @@ import (
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/query"
 	wtab "catdb/internal/nativeapp/tab"
+	dbtables "catdb/internal/nativeapp/tables"
 	"catdb/internal/nativeapp/tableview"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/locales"
@@ -59,7 +60,7 @@ func workspace(a *core.App) {
 				case tab.Kind == wtab.TabTable:
 					tableview.TablePane(a, tab)
 				case tab.Kind == wtab.TabTables:
-					tablesPane(a, tab)
+					dbtables.TablesPane(a, tab)
 				default:
 					query.QueryPane(a, tab)
 				}

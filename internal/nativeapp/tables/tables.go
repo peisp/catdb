@@ -1,4 +1,4 @@
-package nativeapp
+package tables
 
 import (
 	"context"
@@ -18,7 +18,7 @@ import (
 	"catdb/locales"
 )
 
-func newTablesTab(a *core.App, connID, db, schema string) *wtab.WorkspaceTab {
+func NewTablesTab(a *core.App, connID, db, schema string) *wtab.WorkspaceTab {
 	a.TabSeq++
 	ts := &wtab.TablesState{
 		ConnID: connID,
@@ -81,9 +81,9 @@ func loadTables(a *core.App, t *wtab.TablesState) {
 	}()
 }
 
-// reloadTableTabs refreshes every open overview of the same namespace, so a
+// ReloadTableTabs refreshes every open overview of the same namespace, so a
 // rename or drop shows up without reopening the tab.
-func reloadTableTabs(a *core.App, connID, db, schema string) {
+func ReloadTableTabs(a *core.App, connID, db, schema string) {
 	for _, tab := range core.TabsForConn(a, connID) {
 		if tab.Kind == wtab.TabTables && tab.Tables != nil && tab.Tables.Db == db && tab.Tables.Schema == schema {
 			loadTables(a, tab.Tables)
@@ -91,8 +91,8 @@ func reloadTableTabs(a *core.App, connID, db, schema string) {
 	}
 }
 
-// openTablesTab opens (or focuses) the overview of a database / schema.
-func openTablesTab(a *core.App, n *core.TreeNode) *wtab.WorkspaceTab {
+// OpenTablesTab opens (or focuses) the overview of a database / schema.
+func OpenTablesTab(a *core.App, n *core.TreeNode) *wtab.WorkspaceTab {
 	if n == nil || a.Tree == nil {
 		return nil
 	}
@@ -106,10 +106,10 @@ func openTablesTab(a *core.App, n *core.TreeNode) *wtab.WorkspaceTab {
 			return tab
 		}
 	}
-	return newTablesTab(a, connID, n.Db, n.Schema)
+	return NewTablesTab(a, connID, n.Db, n.Schema)
 }
 
-func tablesPane(a *core.App, tab *wtab.WorkspaceTab) {
+func TablesPane(a *core.App, tab *wtab.WorkspaceTab) {
 	t := tab.Tables
 	if t == nil {
 		return
@@ -145,7 +145,7 @@ func tablesPane(a *core.App, tab *wtab.WorkspaceTab) {
 					tbl.OpenTableTabAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek(), false)
 				})
 				widgets.Button(locales.StructureEdit(), func() {
-					openTableStructure(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
+					OpenTableStructure(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
 				})
 				widgets.Button(locales.TableRename(), func() {
 					tbl.AskRenameTableAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
@@ -364,7 +364,7 @@ func tablesGrid(a *core.App, t *wtab.TablesState) {
 				tbl.OpenTableTabAt(a, t.ConnID, t.Db, t.Schema, r.info.Name, false)
 			})
 			m.Item(locales.StructureEdit()).OnClick(func() {
-				openTableStructure(a, t.ConnID, t.Db, t.Schema, r.info.Name)
+				OpenTableStructure(a, t.ConnID, t.Db, t.Schema, r.info.Name)
 			})
 			m.Separator()
 			m.Item(locales.TableRename()).OnClick(func() {
@@ -402,8 +402,8 @@ func formatBytes(n int64) string {
 	return fmt.Sprintf("%.0f %s", f, units[i])
 }
 
-// openTableStructure opens a table's tab in structure mode.
-func openTableStructure(a *core.App, connID, db, schema, table string) {
+// OpenTableStructure opens a table's tab in structure mode.
+func OpenTableStructure(a *core.App, connID, db, schema, table string) {
 	t := tbl.TableTabState(a, connID, db, schema, table)
 	if t == nil {
 		return

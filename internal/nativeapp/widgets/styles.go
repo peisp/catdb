@@ -47,3 +47,7 @@ var TreeBadge = s.Of(Fs(9), s.TextColor(ColorTextTertiary), s.NoWrap(true))
 var SectionTitle = s.Of(Fs(13), s.FontWeight(s.Semibold), s.TextColor(ColorTextPrimary))
 
 var StructEmpty = s.Of(Fs(12), s.TextColor(ColorTextTertiary))
+
+var SidebarTitle = s.Of(Fs(11), Tracking(0.5), s.TextColor(ColorTextSecondary), s.Opacity(0.75), s.NoWrap(true), s.Grow(1))
+
+var GroupEmpty = s.Of(Fs(11), s.TextColor(ColorTextTertiary), s.PaddingLeft(Space(12)), s.NoWrap(true))

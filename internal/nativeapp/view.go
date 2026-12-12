@@ -17,6 +17,7 @@ import (
 	"catdb/internal/nativeapp/datatools"
 	"catdb/internal/nativeapp/query"
 	"catdb/internal/nativeapp/settings"
+	objtree "catdb/internal/nativeapp/tree"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/locales"
 )
@@ -29,10 +30,8 @@ var (
 	// draws no background; the divider beside it is its right edge.
 	sidebarColumn   = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical))
 	sidebarHeader   = s.Of(s.Height(28), s.NoShrink(true), widgets.Pad(0, 8, 0, 10), widgets.Gap(2), s.Align(s.Center))
-	sidebarTitle    = s.Of(widgets.Fs(11), widgets.Tracking(0.5), s.TextColor(widgets.ColorTextSecondary), s.Opacity(0.75), s.NoWrap(true), s.Grow(1))
 	groupHeader     = s.Of(widgets.Pad(6, 10, 2, 10), widgets.Gap(2))
 	groupLabelStyle = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary), s.Opacity(0.75), s.NoWrap(true))
-	groupEmpty      = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextTertiary), s.PaddingLeft(widgets.Space(12)), s.NoWrap(true))
 	// No hover layer: a state style would replace the chosen row's accent fill
 	// (Finder's source lists do not highlight rows on hover either).
 	connRowStyle = s.Of(s.Height(24), widgets.Pad(0, 10, 0, 10), widgets.Gap(6), s.Radius(6), s.Align(s.Center))
@@ -269,7 +268,7 @@ func sidebar(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool]) {
 		ui.Box().Style(s.Height(36), s.NoShrink(true)).DragWindow()
 
 		ui.Row().Style(sidebarHeader).DragWindow().Children(func() {
-			ui.Text(locales.SidebarTitle()).Style(sidebarTitle)
+			ui.Text(locales.SidebarTitle()).Style(widgets.SidebarTitle)
 			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
 				Label(locales.SidebarRefresh()).Tooltip(locales.SidebarRefresh()).
 				Disabled(func() bool { return a.M.Loading.Get() }).
@@ -282,7 +281,7 @@ func sidebar(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool]) {
 		}, func() {
 			ui.SplitVertical(a.TreeSplit,
 				func() { connectionList(a, active) },
-				func() { objectTree(a) },
+				func() { objtree.ObjectTree(a) },
 			).Reset(260).
 				Limits(ui.SplitLimits{FirstMin: 120, SecondMin: 140}).
 				Style(s.Grow(1))
@@ -369,7 +368,7 @@ func groupRow(a *core.App, r core.SidebarRow) {
 		}).Children(func() {
 		ui.Text(r.Label).Style(groupLabelStyle)
 		if r.Count == 0 {
-			ui.Text(locales.SidebarEmpty()).Style(groupEmpty)
+			ui.Text(locales.SidebarEmpty()).Style(widgets.GroupEmpty)
 		}
 	})
 }

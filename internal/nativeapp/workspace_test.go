@@ -15,6 +15,7 @@ import (
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/query"
 	wtab "catdb/internal/nativeapp/tab"
+	objtree "catdb/internal/nativeapp/tree"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 	"catdb/locales"
@@ -391,7 +392,7 @@ func TestQueryNamespacePicker(t *testing.T) {
 	a := liveApp(t)
 	tab := query.NewQueryTab(a, "1", "SELECT 1", "", "db", "", "", "")
 	a.Tree.Reset("1", "mysql")
-	a.Tree.Roots.Set(buildRoots(a, []string{"db", "other"}))
+	a.Tree.Roots.Set(objtree.BuildRoots(a, []string{"db", "other"}))
 	if opts := query.NamespaceOptions(a, tab); len(opts) != 3 {
 		t.Fatalf("namespace options = %+v", opts)
 	}
@@ -970,7 +971,7 @@ func TestBulkCloseCleanTabsImmediately(t *testing.T) {
 func TestQueryNamespaceFollowsTreeDatabaseFilter(t *testing.T) {
 	a := liveApp(t)
 	a.Tree.Reset("1", "mysql")
-	a.Tree.Roots.Set(buildRoots(a, []string{"db", "other", "third"}))
+	a.Tree.Roots.Set(objtree.BuildRoots(a, []string{"db", "other", "third"}))
 	a.Tree.OnlyDBs.Set([]string{"other"})
 
 	plain := query.NewQueryTab(a, "1", "SELECT 1", "", "", "", "", "")

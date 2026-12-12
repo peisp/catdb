@@ -14,6 +14,7 @@ import (
 	"catdb/internal/nativeapp/query"
 	"catdb/internal/nativeapp/structureview"
 	tbl "catdb/internal/nativeapp/table"
+	objtree "catdb/internal/nativeapp/tree"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/storage"
 	"catdb/locales"
@@ -119,7 +120,7 @@ func dialogs(a *core.App) {
 	cellViewDialogs(a)
 	cellEditDialogs(a)
 	query.SavedQueryDialogs(a)
-	treeDBFilterDialogs(a)
+	objtree.TreeDBFilterDialogs(a)
 
 	ui.DialogFor(a.GroupEdit, func(g *core.GroupEdit, panel ui.Element) {
 		panel.Style(s.Width(380))
@@ -210,7 +211,7 @@ func dialogs(a *core.App) {
 				a.M.Sel.Set("")
 				a.M.Server.Set(nil)
 				a.M.ConnErr.Set("")
-				clearTree(a)
+				objtree.ClearTree(a)
 			}
 			close()
 			refresh(a)
