@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/internal/dbdriver"
+	tbl "catdb/internal/nativeapp/table"
 	"catdb/internal/services"
 	"catdb/locales"
 )
@@ -61,7 +62,7 @@ func TestTableCopyAsSQLUsesTheUniqueKeyWithoutAPrimaryKey(t *testing.T) {
 	meta.rowKeys = []string{"email"}
 	selectConn(a, "1")
 	tt := tester(a)
-	tab := newTableTab(a, "1", "db", "", "t", false)
+	tab := tbl.NewTableTab(a, "1", "db", "", "t", false)
 	waitTable(t, tt, tab.Table)
 	waitTableDialect(t, tt, tab.Table)
 	waitTableRowKeys(t, tt, tab.Table)
@@ -107,7 +108,7 @@ func TestTableCopyAsSQLKeepsLiterals(t *testing.T) {
 	a, _, _ := tableApp(t, browse)
 	selectConn(a, "1")
 	tt := tester(a)
-	tab := newTableTab(a, "1", "db", "", "t", false)
+	tab := tbl.NewTableTab(a, "1", "db", "", "t", false)
 	waitTable(t, tt, tab.Table)
 	waitTableDialect(t, tt, tab.Table)
 	tt.Frame()
@@ -133,7 +134,7 @@ func TestTableCopyAsSQLNeedsAKeyForUpdate(t *testing.T) {
 	a, _, _ := tableApp(t, browse)
 	selectConn(a, "1")
 	tt := tester(a)
-	tab := newTableTab(a, "1", "db", "", "t", false)
+	tab := tbl.NewTableTab(a, "1", "db", "", "t", false)
 	waitTable(t, tt, tab.Table)
 	waitTableDialect(t, tt, tab.Table)
 

@@ -8,6 +8,7 @@ import (
 
 	"catdb/internal/nativeapp/core"
 	wtab "catdb/internal/nativeapp/tab"
+	tbl "catdb/internal/nativeapp/table"
 	"catdb/internal/services"
 	"catdb/locales"
 )
@@ -22,7 +23,7 @@ func createTableApp(t *testing.T) (*core.App, *fakeMetadata, *fakeQuery, *ui.Tes
 
 func TestCreateTableUI(t *testing.T) {
 	a, _, _, tt := createTableApp(t)
-	tab := newCreateTableTab(a, "1", "db", "")
+	tab := tbl.NewCreateTableTab(a, "1", "db", "")
 	tt.Frame()
 	for _, want := range []string{locales.StructureNewTable(), locales.StructureTableName(),
 		locales.StructureCreateTable(), locales.StructureAddColumn(), locales.StructureOptions()} {
@@ -38,14 +39,14 @@ func TestCreateTableUI(t *testing.T) {
 func TestCreateTablePreviewAndApply(t *testing.T) {
 	a, meta, query, tt := createTableApp(t)
 	meta.createSQL = "CREATE TABLE `db`.`new_t` (`id` int NOT NULL);"
-	tab := newCreateTableTab(a, "1", "db", "")
-	saveDraftColumn(a, &core.ColumnEditRequest{Tab: tab, Id: 0}, "id", "int", "", "", false, true, true, false)
+	tab := tbl.NewCreateTableTab(a, "1", "db", "")
+	tbl.SaveDraftColumn(a, &core.ColumnEditRequest{Tab: tab, Id: 0}, "id", "int", "", "", false, true, true, false)
 	tab.Table.OptEngine.Set("InnoDB")
 	tab.Table.OptCharset.Set("utf8mb4")
 	tab.Table.OptComment.Set("demo")
 	tab.Table.Name.Set("new_t")
 
-	previewCreateTable(a, tab.Table)
+	tbl.PreviewCreateTable(a, tab.Table)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -68,7 +69,7 @@ func TestCreateTablePreviewAndApply(t *testing.T) {
 		t.Fatalf("columns = %+v", draft.Columns)
 	}
 
-	applyAlterPreview(a, preview, "all")
+	tbl.ApplyAlterPreview(a, preview, "all")
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)

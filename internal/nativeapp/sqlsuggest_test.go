@@ -6,11 +6,12 @@ import (
 
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/query"
+	tbl "catdb/internal/nativeapp/table"
 	"catdb/internal/services"
 )
 
 func TestSQLSuggestions(t *testing.T) {
-	tbl := newTableState("1", "db", "", "t", false)
+	tbl := tbl.NewTableState("1", "db", "", "t", false)
 	tbl.Browse.Set(&services.BrowseResult{Columns: []dbdriver.ColumnMeta{
 		{Name: "id"},
 		{Name: "name"},

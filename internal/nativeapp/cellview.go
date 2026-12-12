@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/internal/nativeapp/core"
-	wtab "catdb/internal/nativeapp/tab"
+	tbl "catdb/internal/nativeapp/table"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/locales"
 )
@@ -35,21 +35,6 @@ func cellViewDialogs(a *core.App) {
 				ui.PrimaryButton(locales.CommonClose()).OnClick(close)
 			})
 		})
-	})
-}
-
-// openCellEdit edits a TEXT/JSON value in a dialog rather than one line in
-// the grid, which cannot hold its newlines.
-func openCellEdit(a *core.App, t *wtab.TableState, cell *wtab.TableCell) {
-	if t == nil || cell == nil || !cell.Editable {
-		return
-	}
-	br := t.Browse.Peek()
-	if br == nil || cell.Col-1 >= len(br.Columns) {
-		return
-	}
-	a.CellEdit.Set(&core.CellEditRequest{
-		Tab: t.Tab, Cell: cell, Column: br.Columns[cell.Col-1].Name, Row: cell.Row + 1,
 	})
 }
 
@@ -93,7 +78,7 @@ func cellEditDialogs(a *core.App) {
 			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.Button(locales.TableSetNull()).OnClick(func() {
-					setCellNull(a, t, req.Cell)
+					tbl.SetCellNull(a, t, req.Cell)
 					close()
 				})
 				ui.PrimaryButton(locales.CommonSave()).OnClick(save)

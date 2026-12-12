@@ -71,7 +71,7 @@ func restoreWorkspaceOnce(a *core.App) {
 		}
 	}
 	if activeID != "" {
-		query.ActivateTab(a, activeID)
+		core.ActivateTab(a, activeID)
 	}
 }
 

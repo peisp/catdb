@@ -440,7 +440,7 @@ func TestWorkspaceSaveAndRestore(t *testing.T) {
 	if first == second {
 		t.Fatal("tabs should differ")
 	}
-	query.ActivateTab(a, first.Id)
+	core.ActivateTab(a, first.Id)
 	saveWorkspace(a)
 
 	var snap workspaceSnapshot

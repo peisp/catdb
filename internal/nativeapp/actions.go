@@ -6,6 +6,7 @@ import (
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/query"
 	"catdb/internal/nativeapp/settings"
+	tbl "catdb/internal/nativeapp/table"
 	"catdb/internal/storage"
 )
 
@@ -29,7 +30,7 @@ func (s shellActions) ReloadTreeRoots() {
 }
 
 func (s shellActions) LoadTableData(t *wtab.TableState) {
-	loadTableData(s.a, t)
+	tbl.LoadTableData(s.a, t)
 }
 
 func (s shellActions) SelectConn(id string) {
@@ -38,4 +39,12 @@ func (s shellActions) SelectConn(id string) {
 
 func (s shellActions) ReloadNode(n *core.TreeNode) {
 	reloadNode(s.a, n)
+}
+
+func (s shellActions) RefreshTree() {
+	refreshTree(s.a)
+}
+
+func (s shellActions) ReloadTableTabs(connID, db, schema string) {
+	reloadTableTabs(s.a, connID, db, schema)
 }

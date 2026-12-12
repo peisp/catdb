@@ -9,6 +9,7 @@ import (
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/conneditor"
 	"catdb/internal/nativeapp/core"
+	tbl "catdb/internal/nativeapp/table"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 	"catdb/locales"
@@ -174,7 +175,7 @@ func TestDatabaseEditorHiddenWithoutCapability(t *testing.T) {
 
 func TestTruncateTableDialogAndApply(t *testing.T) {
 	a, meta, tt, tab := manageTableApp(t)
-	askTruncateTable(a, tab.Table)
+	tbl.AskTruncateTable(a, tab.Table)
 	tt.Frame()
 	if a.TableTrunc.Peek() == nil {
 		t.Fatal("truncate dialog did not open")
@@ -185,7 +186,7 @@ func TestTruncateTableDialogAndApply(t *testing.T) {
 		}
 	}
 	req := a.TableTrunc.Peek()
-	truncateTable(a, req)
+	tbl.TruncateTable(a, req)
 	waitManage(t, tt, func() bool {
 		return meta.truncatedTbl == "t" && a.TableTrunc.Peek() == nil
 	})

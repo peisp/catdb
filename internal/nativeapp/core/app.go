@@ -137,6 +137,10 @@ type Actions interface {
 	SelectConn(id string)
 	// ReloadNode loads a tree node's children again.
 	ReloadNode(n *TreeNode)
+	// RefreshTree loads the whole tree of the current connection again.
+	RefreshTree()
+	// ReloadTableTabs reloads the table-overview tabs of a database/schema.
+	ReloadTableTabs(connID, db, schema string)
 }
 
 const (

@@ -14,6 +14,7 @@ import (
 	"catdb/internal/nativeapp/conneditor"
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/query"
+	tbl "catdb/internal/nativeapp/table"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/storage"
 	"catdb/locales"
@@ -270,7 +271,7 @@ func activateTree(a *core.App, n *core.TreeNode) {
 	case core.TreeDatabase, core.TreeSchema, core.TreeTables, core.TreeViews, core.TreeQueries:
 		a.Tree.Open.Toggle(n.Key)
 	case core.TreeTable, core.TreeView:
-		openTableTab(a, n)
+		tbl.OpenTableTab(a, n)
 	case core.TreeQuery:
 		query.OpenSavedQuery(a, n)
 	}
@@ -286,7 +287,7 @@ func treeMenu(a *core.App, n *core.TreeNode) func(*ui.Menu) {
 		}
 		switch n.Kind {
 		case core.TreeTable:
-			m.Item(locales.CtxTreeOpenData()).OnClick(func() { openTableTab(a, n) })
+			m.Item(locales.CtxTreeOpenData()).OnClick(func() { tbl.OpenTableTab(a, n) })
 			m.Item(locales.CtxTreePreviewQuery()).OnClick(func() { query.OpenPreviewQuery(a, n) })
 			m.Item(locales.StructureEdit()).OnClick(func() {
 				openTableStructure(a, a.Tree.ConnID, n.Db, n.Schema, n.Table)
@@ -294,16 +295,16 @@ func treeMenu(a *core.App, n *core.TreeNode) func(*ui.Menu) {
 			m.Item(locales.CtxTreeRefreshCols()).OnClick(func() { refreshTreeColumns(a, n) })
 			m.Separator()
 			m.Item(locales.CtxTreeRenameTable()).OnClick(func() {
-				if t := tableTabState(a, a.Tree.ConnID, n.Db, n.Schema, n.Table); t != nil {
-					askRenameTable(a, t)
+				if t := tbl.TableTabState(a, a.Tree.ConnID, n.Db, n.Schema, n.Table); t != nil {
+					tbl.AskRenameTable(a, t)
 				}
 			})
 			m.Item(locales.CtxTreeTruncateTable()).OnClick(func() {
-				askTruncateTableAt(a, a.Tree.ConnID, n.Db, n.Schema, n.Table)
+				tbl.AskTruncateTableAt(a, a.Tree.ConnID, n.Db, n.Schema, n.Table)
 			})
 			m.Item(locales.CtxTreeDropTable()).Danger().OnClick(func() {
-				if t := tableTabState(a, a.Tree.ConnID, n.Db, n.Schema, n.Table); t != nil {
-					askDropTable(a, t)
+				if t := tbl.TableTabState(a, a.Tree.ConnID, n.Db, n.Schema, n.Table); t != nil {
+					tbl.AskDropTable(a, t)
 				}
 			})
 			m.Separator()
@@ -311,7 +312,7 @@ func treeMenu(a *core.App, n *core.TreeNode) func(*ui.Menu) {
 				ui.Current().Clipboard().SetText(n.Label)
 			})
 		case core.TreeView:
-			m.Item(locales.CtxTreeOpenData()).OnClick(func() { openTableTab(a, n) })
+			m.Item(locales.CtxTreeOpenData()).OnClick(func() { tbl.OpenTableTab(a, n) })
 			m.Item(locales.CtxTreePreviewQuery()).OnClick(func() { query.OpenPreviewQuery(a, n) })
 			m.Item(locales.CtxTreeRefreshCols()).OnClick(func() { refreshTreeColumns(a, n) })
 			m.Separator()
@@ -339,14 +340,14 @@ func treeMenu(a *core.App, n *core.TreeNode) func(*ui.Menu) {
 				m.Separator()
 			}
 			if n.Kind == core.TreeDatabase || n.Kind == core.TreeSchema {
-				m.Item(locales.CtxTreeNewTable()).OnClick(func() { openCreateTableTab(a, n) })
+				m.Item(locales.CtxTreeNewTable()).OnClick(func() { tbl.OpenCreateTableTab(a, n) })
 				m.Item(locales.CtxTreeNewQuery()).OnClick(func() { query.NewQueryAt(a, a.Tree.ConnID, n.Db, n.Schema) })
 				m.Item(locales.CtxTreeTablesOverview()).OnClick(func() { openTablesTab(a, n) })
 				m.Separator()
 			}
 			if n.Kind == core.TreeTables {
 				m.Item(locales.CtxTreeNewTable()).OnClick(func() {
-					newCreateTableTab(a, a.Tree.ConnID, n.Db, n.Schema)
+					tbl.NewCreateTableTab(a, a.Tree.ConnID, n.Db, n.Schema)
 				})
 				m.Separator()
 			}
@@ -372,7 +373,6 @@ var (
 	treeRowStyle    = s.Of(s.Height(24), widgets.Pad(0, 6), widgets.Gap(6), s.Align(s.Center))
 	treeName        = s.Of(widgets.Fs(13), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true), s.Grow(1))
 	treeCount       = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
-	treeBadge       = s.Of(widgets.Fs(9), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
 	treeColumnType  = s.Of(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true), s.MaxWidth(96))
 )
 
@@ -534,7 +534,7 @@ func treeNodeRow(a *core.App, n *core.TreeNode) {
 		ui.Text(n.Label).Style(treeName)
 		if n.Kind == core.TreeColumn {
 			if n.Column.IsPrimaryKey {
-				ui.Text("PK").Style(treeBadge)
+				ui.Text("PK").Style(widgets.TreeBadge)
 			}
 			ui.Box().Style(s.Grow(1))
 			ui.Text(n.Column.NativeType).Style(treeColumnType).Tooltip(n.Column.Comment)

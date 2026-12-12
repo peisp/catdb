@@ -11,6 +11,7 @@ import (
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/query"
 	wtab "catdb/internal/nativeapp/tab"
+	tbl "catdb/internal/nativeapp/table"
 	"catdb/internal/services"
 	"catdb/locales"
 )
@@ -30,7 +31,7 @@ func tableCopyApp(t *testing.T) (*core.App, *ui.Tester, *wtab.TableState) {
 	a, _, _ := tableApp(t, browse)
 	selectConn(a, "1")
 	tt := tester(a)
-	tab := newTableTab(a, "1", "db", "", "t", false)
+	tab := tbl.NewTableTab(a, "1", "db", "", "t", false)
 	waitTable(t, tt, tab.Table)
 	waitTableDialect(t, tt, tab.Table)
 	tt.Frame()
@@ -199,7 +200,7 @@ func TestTableHeaderRightClickPicksColumn(t *testing.T) {
 	}
 
 	// Hiding the column picked drops the pick with it.
-	toggleTableColumn(a, table, "c1")
+	tbl.ToggleTableColumn(a, table, "c1")
 	tt.Frame()
 	if got := table.ColPick.Peek(); got != "" {
 		t.Fatalf("hiding the column left %q picked", got)
@@ -208,7 +209,7 @@ func TestTableHeaderRightClickPicksColumn(t *testing.T) {
 
 func TestTableCopyReadsPendingAndShownColumns(t *testing.T) {
 	a, tt, table := tableCopyApp(t)
-	toggleTableColumn(a, table, "c2")
+	tbl.ToggleTableColumn(a, table, "c2")
 	tt.Frame()
 
 	cell := table.CellFor(0, 2, "Ada", dbdriver.ColumnMeta{Name: "name", LogicalType: dbdriver.TypeString})
@@ -302,7 +303,7 @@ func TestTableCopyKeepsWholeValues(t *testing.T) {
 	a, _, _ := tableApp(t, browse)
 	selectConn(a, "1")
 	tt := tester(a)
-	tab := newTableTab(a, "1", "db", "", "t", false)
+	tab := tbl.NewTableTab(a, "1", "db", "", "t", false)
 	waitTable(t, tt, tab.Table)
 	tt.Frame()
 

@@ -12,6 +12,8 @@ import (
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/datatools"
 	"catdb/internal/nativeapp/query"
+	"catdb/internal/nativeapp/structureview"
+	tbl "catdb/internal/nativeapp/table"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/storage"
 	"catdb/locales"
@@ -109,10 +111,10 @@ func nextGroupOrder(a *core.App) int {
 func dialogs(a *core.App) {
 	tabDialogs(a)
 	launchAuthDialogs(a)
-	tableDialogs(a)
+	tbl.TableDialogs(a)
 	conneditor.DBDialogs(a)
 	datatools.ExportDialogs(a)
-	structureDialogs(a)
+	structureview.StructureDialogs(a)
 	datatools.DataToolDialogs(a)
 	cellViewDialogs(a)
 	cellEditDialogs(a)

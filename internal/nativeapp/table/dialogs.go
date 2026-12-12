@@ -1,4 +1,4 @@
-package nativeapp
+package table
 
 import (
 	s "github.com/egoist/mygo/style"
@@ -10,8 +10,8 @@ import (
 	"catdb/locales"
 )
 
-// tableDialogs are the table browser's dialogs: insert row.
-func tableDialogs(a *core.App) {
+// TableDialogs are the table browser's dialogs: insert row.
+func TableDialogs(a *core.App) {
 	ui.DialogFor(a.AddRow, func(tab *wtab.WorkspaceTab, panel ui.Element) {
 		t := tab.Table
 		br := t.Browse.Peek()
@@ -54,7 +54,7 @@ func tableDialogs(a *core.App) {
 				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.PrimaryButton(locales.TableInsert()).Disabled(func() bool {
 					return t.Inserting.Get()
-				}).OnClick(func() { insertTableRow(a, tab, drafts) })
+				}).OnClick(func() { InsertTableRow(a, tab, drafts) })
 			})
 		})
 	})
@@ -65,12 +65,12 @@ func tableDialogs(a *core.App) {
 		ui.Column().Style(widgets.Gap(10)).Children(func() {
 			ui.Text(locales.TableRenameTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
 			ui.Text(locales.TableRenameHint(req.Table)).Style(widgets.WelcomeHint)
-			ui.TextInput(req.Name).OnSubmit(func() { renameTable(a, req) }).
+			ui.TextInput(req.Name).OnSubmit(func() { RenameTable(a, req) }).
 				Label(locales.TableNewName()).
 				Style(s.Width(s.Fill), s.Height(30), widgets.Fs(13))
 			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
-				ui.PrimaryButton(locales.TableRename()).OnClick(func() { renameTable(a, req) })
+				ui.PrimaryButton(locales.TableRename()).OnClick(func() { RenameTable(a, req) })
 			})
 		})
 	})
@@ -83,7 +83,7 @@ func tableDialogs(a *core.App) {
 			ui.Text(locales.TableTruncateMessage(req.Table)).Style(widgets.WelcomeHint)
 			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
-				ui.PrimaryButton(locales.TableTruncate()).OnClick(func() { truncateTable(a, req) })
+				ui.PrimaryButton(locales.TableTruncate()).OnClick(func() { TruncateTable(a, req) })
 			})
 		})
 	})
@@ -96,7 +96,7 @@ func tableDialogs(a *core.App) {
 			ui.Text(locales.TableDropMessage(req.Table)).Style(widgets.WelcomeHint)
 			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
-				ui.Button(locales.TableDrop()).Style(s.TextColor(widgets.ColorDanger)).OnClick(func() { dropTable(a, req) })
+				ui.Button(locales.TableDrop()).Style(s.TextColor(widgets.ColorDanger)).OnClick(func() { DropTable(a, req) })
 			})
 		})
 	})

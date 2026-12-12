@@ -10,6 +10,7 @@ import (
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/query"
 	wtab "catdb/internal/nativeapp/tab"
+	tbl "catdb/internal/nativeapp/table"
 	"catdb/internal/services"
 	"catdb/locales"
 )
@@ -19,7 +20,7 @@ func structureApp(t *testing.T) (*core.App, *fakeMetadata, *fakeQuery, *ui.Teste
 	a, meta, _ := tableApp(t, editableBrowse())
 	selectConn(a, "1")
 	tt := tester(a)
-	tab := newTableTab(a, "1", "db", "", "t", false)
+	tab := tbl.NewTableTab(a, "1", "db", "", "t", false)
 	waitTable(t, tt, tab.Table)
 	meta.summary = services.TableSummary{
 		Columns: []dbdriver.ColumnMeta{
@@ -33,7 +34,7 @@ func structureApp(t *testing.T) (*core.App, *fakeMetadata, *fakeQuery, *ui.Teste
 		Comment: "people",
 	}
 	tab.Table.Mode.Set(1)
-	ensureStructure(a, tab.Table)
+	tbl.EnsureStructure(a, tab.Table)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -48,7 +49,7 @@ func structureApp(t *testing.T) (*core.App, *fakeMetadata, *fakeQuery, *ui.Teste
 func TestStructureDraftEdit(t *testing.T) {
 	a, _, _, _, tab := structureApp(t)
 	tst := tab.Table
-	startStructureEdit(a, tst)
+	tbl.StartStructureEdit(a, tst)
 	draft := tst.DraftCols.Peek()
 	if len(draft) != 2 || draft[0].Col.OrigName != "id" || !draft[0].Col.IsAutoIncrement {
 		t.Fatalf("draft = %+v", draft)
@@ -65,41 +66,41 @@ func TestStructureDraftEdit(t *testing.T) {
 			tst.OptCollate.Peek(), tst.OptComment.Peek())
 	}
 
-	saveDraftColumn(a, &core.ColumnEditRequest{Tab: tab, Id: 0}, "age", "int", "0", "", false, false, false, true)
+	tbl.SaveDraftColumn(a, &core.ColumnEditRequest{Tab: tab, Id: 0}, "age", "int", "0", "", false, false, false, true)
 	draft = tst.DraftCols.Peek()
 	if len(draft) != 3 || draft[2].Col.Name != "age" || draft[2].Col.Default == nil || *draft[2].Col.Default != "0" {
 		t.Fatalf("add column = %+v", draft)
 	}
 
-	saveDraftColumn(a, &core.ColumnEditRequest{Tab: tab, Id: draft[1].Id}, "display_name", "varchar(128)", "", "label", true, false, false, false)
+	tbl.SaveDraftColumn(a, &core.ColumnEditRequest{Tab: tab, Id: draft[1].Id}, "display_name", "varchar(128)", "", "label", true, false, false, false)
 	draft = tst.DraftCols.Peek()
 	if draft[1].Col.Name != "display_name" || draft[1].Col.OrigName != "name" {
 		t.Fatalf("edit column = %+v", draft[1])
 	}
 
-	deleteDraftColumn(a, tst, draft[1].Id)
+	tbl.DeleteDraftColumn(a, tst, draft[1].Id)
 	if got := len(tst.DraftCols.Peek()); got != 2 {
 		t.Fatalf("draft columns = %d after delete", got)
 	}
 
-	saveDraftIndex(a, &core.IndexEditRequest{Tab: tab, Id: 0}, "idx_age", "BTREE", "age, app_id DESC", "by age", true)
+	tbl.SaveDraftIndex(a, &core.IndexEditRequest{Tab: tab, Id: 0}, "idx_age", "BTREE", "age, app_id DESC", "by age", true)
 	if got := tst.DraftIdx.Peek(); len(got) != 2 || got[1].Idx.Name != "idx_age" || !got[1].Idx.Unique ||
 		len(got[1].Idx.Columns) != 2 || got[1].Idx.Comment != "by age" ||
 		got[1].Idx.Columns[1].Order != "DESC" {
 		t.Fatalf("indexes = %+v", got)
 	}
-	deleteDraftIndex(a, tst, tst.DraftIdx.Peek()[1].Id)
+	tbl.DeleteDraftIndex(a, tst, tst.DraftIdx.Peek()[1].Id)
 	if got := len(tst.DraftIdx.Peek()); got != 1 {
 		t.Fatalf("indexes = %d after delete", got)
 	}
 
-	saveDraftFK(a, &core.FKEditRequest{Tab: tab, Id: 0}, "fk_owner", "id", "other", "users", "id", "CASCADE", "SET NULL")
+	tbl.SaveDraftFK(a, &core.FKEditRequest{Tab: tab, Id: 0}, "fk_owner", "id", "other", "users", "id", "CASCADE", "SET NULL")
 	if got := tst.DraftFKs.Peek(); len(got) != 2 || got[1].Fk.Name != "fk_owner" ||
 		got[1].Fk.ReferencedTable != "users" || got[1].Fk.OnDelete != "SET NULL" ||
 		got[1].Fk.ReferencedSchema != "other" {
 		t.Fatalf("fks = %+v", got)
 	}
-	deleteDraftFK(a, tst, tst.DraftFKs.Peek()[1].Id)
+	tbl.DeleteDraftFK(a, tst, tst.DraftFKs.Peek()[1].Id)
 	if got := len(tst.DraftFKs.Peek()); got != 1 {
 		t.Fatalf("fks = %d after delete", got)
 	}
@@ -112,10 +113,10 @@ func TestStructureAlterPlanAndApply(t *testing.T) {
 		"ALTER TABLE `t` ADD COLUMN `age` int NOT NULL",
 		"ALTER TABLE `t` MODIFY COLUMN `name` varchar(128)",
 	}}
-	startStructureEdit(a, tst)
+	tbl.StartStructureEdit(a, tst)
 	tst.OptEngine.Set("MyISAM")
 	tst.OptComment.Set("new comment")
-	previewStructureEdit(a, tst)
+	tbl.PreviewStructureEdit(a, tst)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -140,7 +141,7 @@ func TestStructureAlterPlanAndApply(t *testing.T) {
 		t.Fatalf("orig options = %+v comment=%q", meta.alterReq.Orig.Options, meta.alterReq.OrigComment)
 	}
 
-	applyAlterPreview(a, preview, "all")
+	tbl.ApplyAlterPreview(a, preview, "all")
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -198,14 +199,14 @@ func TestStructureEditorUI(t *testing.T) {
 }
 
 func TestColumnTypeParts(t *testing.T) {
-	base, params, unsigned := splitColumnType("decimal(10,2) unsigned")
+	base, params, unsigned := tbl.SplitColumnType("decimal(10,2) unsigned")
 	if base != "decimal" || params != "10,2" || !unsigned {
 		t.Fatalf("parts = %q %q %v", base, params, unsigned)
 	}
-	if got := composeColumnType(base, params, true); got != "decimal(10,2) unsigned" {
+	if got := tbl.ComposeColumnType(base, params, true); got != "decimal(10,2) unsigned" {
 		t.Fatalf("composed = %q", got)
 	}
-	if base, params, unsigned := splitColumnType("text"); base != "text" || params != "" || unsigned {
+	if base, params, unsigned := tbl.SplitColumnType("text"); base != "text" || params != "" || unsigned {
 		t.Fatalf("plain = %q %q %v", base, params, unsigned)
 	}
 }
@@ -214,11 +215,11 @@ func TestColumnRulesAndEmptyDefault(t *testing.T) {
 	a := liveApp(t)
 	tab := query.NewQueryTab(a, "1", "", "", "", "", "", "")
 	core.TabByID(a, tab.Id).Kind = wtab.TabTable
-	tab.Table = newTableState("1", "db", "", "t", false)
+	tab.Table = tbl.NewTableState("1", "db", "", "t", false)
 	tab.Table.Tab = tab
 
-	saveDraftColumn(a, &core.ColumnEditRequest{Tab: tab, Id: 0}, "id", "INT", "", "", true, true, true, false)
-	saveDraftColumn(a, &core.ColumnEditRequest{Tab: tab, Id: 0}, "name", "varchar(64)", "", "", true, false, false, true)
+	tbl.SaveDraftColumn(a, &core.ColumnEditRequest{Tab: tab, Id: 0}, "id", "INT", "", "", true, true, true, false)
+	tbl.SaveDraftColumn(a, &core.ColumnEditRequest{Tab: tab, Id: 0}, "name", "varchar(64)", "", "", true, false, false, true)
 	draft := tab.Table.DraftCols.Peek()
 	if len(draft) != 2 {
 		t.Fatalf("draft = %+v", draft)
@@ -230,7 +231,7 @@ func TestColumnRulesAndEmptyDefault(t *testing.T) {
 		t.Fatalf("empty default not kept: %+v", draft[1].Col.Default)
 	}
 
-	saveDraftColumn(a, &core.ColumnEditRequest{Tab: tab, Id: 0}, "code", "varchar(8)", "", "", true, false, true, false)
+	tbl.SaveDraftColumn(a, &core.ColumnEditRequest{Tab: tab, Id: 0}, "code", "varchar(8)", "", "", true, false, true, false)
 	draft = tab.Table.DraftCols.Peek()
 	if !draft[0].Col.IsAutoIncrement {
 		t.Fatal("an invalid new auto column cleared the existing one")
@@ -239,7 +240,7 @@ func TestColumnRulesAndEmptyDefault(t *testing.T) {
 		t.Fatal("VARCHAR must not take auto-increment")
 	}
 
-	saveDraftColumn(a, &core.ColumnEditRequest{Tab: tab, Id: 0}, "id2", "INT", "", "", false, false, true, false)
+	tbl.SaveDraftColumn(a, &core.ColumnEditRequest{Tab: tab, Id: 0}, "id2", "INT", "", "", false, false, true, false)
 	draft = tab.Table.DraftCols.Peek()
 	if draft[0].Col.IsAutoIncrement || !draft[3].Col.IsAutoIncrement {
 		t.Fatalf("auto-increment must move to the newest column: %+v", draft)
@@ -249,9 +250,9 @@ func TestColumnRulesAndEmptyDefault(t *testing.T) {
 func TestColumnEditorUsesTypeCatalog(t *testing.T) {
 	a, _, _, tt, tab := structureApp(t)
 	tst := tab.Table
-	startStructureEdit(a, tst)
+	tbl.StartStructureEdit(a, tst)
 	tt.Frame()
-	openColumnEditor(a, tst, 0)
+	tbl.OpenColumnEditor(a, tst, 0)
 	tt.Frame()
 	for _, want := range []string{"String · VARCHAR", locales.StructureParams(),
 		locales.StructureHasDefault()} {
@@ -264,15 +265,15 @@ func TestColumnEditorUsesTypeCatalog(t *testing.T) {
 func TestAlterSectionKeepsOtherDrafts(t *testing.T) {
 	a, meta, _, tt, tab := structureApp(t)
 	tst := tab.Table
-	startStructureEdit(a, tst)
+	tbl.StartStructureEdit(a, tst)
 	tst.OptComment.Set("new comment")
-	saveDraftIndex(a, &core.IndexEditRequest{Tab: tab, Id: 0}, "idx_new", "BTREE", "name", "", false)
+	tbl.SaveDraftIndex(a, &core.IndexEditRequest{Tab: tab, Id: 0}, "idx_new", "BTREE", "name", "", false)
 	meta.alterPlan = services.AlterPlanResult{
 		Columns: []string{}, Indexes: []string{}, ForeignKeys: []string{},
 		Options: []string{"ALTER TABLE `t` COMMENT = 'new comment'"},
 		All:     []string{"ALTER TABLE `t` COMMENT = 'new comment'"},
 	}
-	previewStructureEdit(a, tst)
+	tbl.PreviewStructureEdit(a, tst)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -284,7 +285,7 @@ func TestAlterSectionKeepsOtherDrafts(t *testing.T) {
 	if preview == nil || len(preview.Plan.Options) != 1 {
 		t.Fatalf("preview = %+v", preview)
 	}
-	applyAlterPreview(a, preview, "options")
+	tbl.ApplyAlterPreview(a, preview, "options")
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -309,16 +310,16 @@ func TestAlterSectionKeepsOtherDrafts(t *testing.T) {
 func TestMoveDraftColumn(t *testing.T) {
 	a, _, _, _, tab := structureApp(t)
 	tst := tab.Table
-	startStructureEdit(a, tst)
+	tbl.StartStructureEdit(a, tst)
 	draft := tst.DraftCols.Peek()
-	moveDraftColumn(a, tst, draft[0].Id, 1)
+	tbl.MoveDraftColumn(a, tst, draft[0].Id, 1)
 	if got := tst.DraftCols.Peek(); got[0].Col.Name != "name" || got[1].Col.Name != "id" {
 		t.Fatalf("moved draft = %+v", got)
 	}
 	cur := tst.DraftCols.Peek()
-	moveDraftColumn(a, tst, cur[1].Id, -1)
+	tbl.MoveDraftColumn(a, tst, cur[1].Id, -1)
 	if got := tst.DraftCols.Peek(); got[0].Col.Name != "id" {
 		t.Fatalf("moved back = %+v", got)
 	}
-	moveDraftColumn(a, tst, draft[0].Id, -1)
+	tbl.MoveDraftColumn(a, tst, draft[0].Id, -1)
 }

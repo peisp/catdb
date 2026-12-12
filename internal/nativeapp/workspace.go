@@ -10,6 +10,7 @@ import (
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/query"
 	wtab "catdb/internal/nativeapp/tab"
+	"catdb/internal/nativeapp/tableview"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/locales"
 )
@@ -56,7 +57,7 @@ func workspace(a *core.App) {
 				case tab == nil:
 					return
 				case tab.Kind == wtab.TabTable:
-					tablePane(a, tab)
+					tableview.TablePane(a, tab)
 				case tab.Kind == wtab.TabTables:
 					tablesPane(a, tab)
 				default:
@@ -100,7 +101,7 @@ func tabItem(a *core.App, t *wtab.WorkspaceTab) {
 				query.RequestCloseTab(a, t)
 			}
 		}).
-		OnClick(func() { query.ActivateTab(a, t.Id) })
+		OnClick(func() { core.ActivateTab(a, t.Id) })
 	row.Children(func() {
 		icon := widgets.Icons.NewQuery
 		switch t.Kind {

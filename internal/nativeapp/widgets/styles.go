@@ -41,3 +41,9 @@ GridNull = s.Of(GridCell, s.Italic(true), s.Opacity(0.6))
 var GridEditInput = s.Of(Fs(12), s.Font("monospace"), s.TextColor(ColorTextPrimary),
 	s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
 	s.Padding(0), s.Radius(0), s.BorderWidth(0), s.Background(s.Transparent))
+
+var TreeBadge = s.Of(Fs(9), s.TextColor(ColorTextTertiary), s.NoWrap(true))
+
+var SectionTitle = s.Of(Fs(13), s.FontWeight(s.Semibold), s.TextColor(ColorTextPrimary))
+
+var StructEmpty = s.Of(Fs(12), s.TextColor(ColorTextTertiary))

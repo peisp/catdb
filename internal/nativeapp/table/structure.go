@@ -1,4 +1,4 @@
-package nativeapp
+package table
 
 import (
 	"context"
@@ -14,7 +14,7 @@ import (
 	"catdb/locales"
 )
 
-func startStructureEdit(a *core.App, t *wtab.TableState) {
+func StartStructureEdit(a *core.App, t *wtab.TableState) {
 	if t == nil || t.EditingCols.Peek() {
 		return
 	}
@@ -67,7 +67,7 @@ func startStructureEdit(a *core.App, t *wtab.TableState) {
 	t.EditingCols.Set(true)
 }
 
-func cancelStructureEdit(a *core.App, t *wtab.TableState) {
+func CancelStructureEdit(a *core.App, t *wtab.TableState) {
 	if t == nil {
 		return
 	}
@@ -81,14 +81,14 @@ func cancelStructureEdit(a *core.App, t *wtab.TableState) {
 	t.OptComment.Set("")
 }
 
-func openColumnEditor(a *core.App, t *wtab.TableState, id int) {
+func OpenColumnEditor(a *core.App, t *wtab.TableState, id int) {
 	if t == nil || !t.EditingCols.Peek() {
 		return
 	}
 	a.ColEdit.Set(&core.ColumnEditRequest{Tab: t.Tab, Id: id})
 }
 
-func saveDraftColumn(a *core.App, req *core.ColumnEditRequest, name, typ, def, comment string, nullable, pk, auto, hasDefault bool) {
+func SaveDraftColumn(a *core.App, req *core.ColumnEditRequest, name, typ, def, comment string, nullable, pk, auto, hasDefault bool) {
 	t := req.Tab.Table
 	if t == nil {
 		return
@@ -98,13 +98,13 @@ func saveDraftColumn(a *core.App, req *core.ColumnEditRequest, name, typ, def, c
 		return
 	}
 	ui := core.UIDialect(a, t.ConnID)
-	base, _, _ := splitColumnType(typ)
+	base, _, _ := SplitColumnType(typ)
 	if pk && ui.PrimaryKeyForcesNotNull {
 		nullable = false
 	}
 	// Keep the dialect's auto-increment rules: only the allowed base types,
 	// and at most the number of columns it permits.
-	if auto && !autoTypeAllowed(ui, base) {
+	if auto && !AutoTypeAllowed(ui, base) {
 		auto = false
 	}
 	col := schemadiff.Column{
@@ -143,9 +143,9 @@ func saveDraftColumn(a *core.App, req *core.ColumnEditRequest, name, typ, def, c
 	a.ColEdit.Set(nil)
 }
 
-// splitColumnType reads "VARCHAR(64)" / "int unsigned" into its base type,
+// SplitColumnType reads "VARCHAR(64)" / "int unsigned" into its base type,
 // parameters and modifier, as the column editor edits them separately.
-func splitColumnType(native string) (base, params string, unsigned bool) {
+func SplitColumnType(native string) (base, params string, unsigned bool) {
 	text := strings.TrimSpace(native)
 	if strings.HasSuffix(strings.ToLower(text), " unsigned") {
 		unsigned = true
@@ -159,8 +159,8 @@ func splitColumnType(native string) (base, params string, unsigned bool) {
 	return text, "", unsigned
 }
 
-// composeColumnType builds the native type the editor's parts name.
-func composeColumnType(base, params string, unsigned bool) string {
+// ComposeColumnType builds the native type the editor's parts name.
+func ComposeColumnType(base, params string, unsigned bool) string {
 	base, params = strings.TrimSpace(base), strings.TrimSpace(params)
 	out := base
 	if params != "" {
@@ -172,8 +172,8 @@ func composeColumnType(base, params string, unsigned bool) string {
 	return out
 }
 
-// columnTypeFormat finds a base type's params rules, ignoring case.
-func columnTypeFormat(ui dbdriver.UIDialect, base string) dbdriver.UITypeFormat {
+// ColumnTypeFormat finds a base type's params rules, ignoring case.
+func ColumnTypeFormat(ui dbdriver.UIDialect, base string) dbdriver.UITypeFormat {
 	for name, f := range ui.TypeFormats {
 		if strings.EqualFold(name, base) {
 			return f
@@ -182,8 +182,8 @@ func columnTypeFormat(ui dbdriver.UIDialect, base string) dbdriver.UITypeFormat 
 	return dbdriver.UITypeFormat{}
 }
 
-// autoTypeAllowed reports whether the dialect allows auto-increment on base.
-func autoTypeAllowed(ui dbdriver.UIDialect, base string) bool {
+// AutoTypeAllowed reports whether the dialect allows auto-increment on base.
+func AutoTypeAllowed(ui dbdriver.UIDialect, base string) bool {
 	if !ui.AutoIncrement.Supported {
 		return false
 	}
@@ -198,7 +198,7 @@ func autoTypeAllowed(ui dbdriver.UIDialect, base string) bool {
 	return false
 }
 
-func deleteDraftColumn(a *core.App, t *wtab.TableState, id int) {
+func DeleteDraftColumn(a *core.App, t *wtab.TableState, id int) {
 	if t == nil {
 		return
 	}
@@ -244,12 +244,12 @@ func optionMap(t *wtab.TableState) map[string]string {
 	return out
 }
 
-func previewStructureEdit(a *core.App, t *wtab.TableState) {
+func PreviewStructureEdit(a *core.App, t *wtab.TableState) {
 	if t == nil || t.Planning.Peek() || a.Deps.Metadata == nil {
 		return
 	}
 	if t.Creating {
-		previewCreateTable(a, t)
+		PreviewCreateTable(a, t)
 		return
 	}
 	sum := t.Structure.Peek()
@@ -282,9 +282,9 @@ func previewStructureEdit(a *core.App, t *wtab.TableState) {
 	}()
 }
 
-// previewCreateTable renders the CREATE TABLE from the draft, with the same
+// PreviewCreateTable renders the CREATE TABLE from the draft, with the same
 // read-only preview and explicit apply step as ALTER.
-func previewCreateTable(a *core.App, t *wtab.TableState) {
+func PreviewCreateTable(a *core.App, t *wtab.TableState) {
 	if t == nil || a.Deps.Metadata == nil {
 		return
 	}
@@ -319,7 +319,7 @@ func previewCreateTable(a *core.App, t *wtab.TableState) {
 	}()
 }
 
-func applyAlterPreview(a *core.App, st *core.AlterPreviewState, section string) {
+func ApplyAlterPreview(a *core.App, st *core.AlterPreviewState, section string) {
 	if st == nil || a.Deps.Query == nil {
 		return
 	}
@@ -329,7 +329,7 @@ func applyAlterPreview(a *core.App, st *core.AlterPreviewState, section string) 
 	}
 	stmts := st.Statements
 	if !st.Create {
-		stmts = alterSectionStatements(st.Plan, section)
+		stmts = AlterSectionStatements(st.Plan, section)
 	}
 	if len(stmts) == 0 {
 		core.Toast(a, locales.StructurePlanEmpty())
@@ -373,7 +373,7 @@ func applyAlterPreview(a *core.App, st *core.AlterPreviewState, section string) 
 				connID, db, schema := t.ConnID, t.Db, t.Schema
 				query.CloseTabNow(a, t.Tab)
 				reloadTableScope(a, db, schema)
-				openTableTabAt(a, connID, db, schema, name, false)
+				OpenTableTabAt(a, connID, db, schema, name, false)
 				core.Toast(a, locales.StructureTableCreated(name))
 				return
 			}
@@ -384,21 +384,21 @@ func applyAlterPreview(a *core.App, st *core.AlterPreviewState, section string) 
 			}
 			core.Toast(a, locales.StructureApplied(strconv.Itoa(executed)))
 			t.EditingCols.Set(false)
-			reloadStructure(a, t)
-			loadTableData(a, t)
+			ReloadStructure(a, t)
+			LoadTableData(a, t)
 		})
 	}()
 }
 
-// openIndexEditor opens the index editor: id 0 adds one.
-func openIndexEditor(a *core.App, t *wtab.TableState, id int) {
+// OpenIndexEditor opens the index editor: id 0 adds one.
+func OpenIndexEditor(a *core.App, t *wtab.TableState, id int) {
 	if t == nil || !t.EditingCols.Peek() {
 		return
 	}
 	a.IndexEdit.Set(&core.IndexEditRequest{Tab: t.Tab, Id: id})
 }
 
-func saveDraftIndex(a *core.App, req *core.IndexEditRequest, name, typ, columns, comment string, unique bool) {
+func SaveDraftIndex(a *core.App, req *core.IndexEditRequest, name, typ, columns, comment string, unique bool) {
 	t := req.Tab.Table
 	if t == nil {
 		return
@@ -467,7 +467,7 @@ func parseIndexColumns(text string) []dbdriver.IndexColumn {
 	return out
 }
 
-func deleteDraftIndex(a *core.App, t *wtab.TableState, id int) {
+func DeleteDraftIndex(a *core.App, t *wtab.TableState, id int) {
 	if t == nil {
 		return
 	}
@@ -481,14 +481,14 @@ func deleteDraftIndex(a *core.App, t *wtab.TableState, id int) {
 	t.DraftIdx.Set(out)
 }
 
-func openFKEditor(a *core.App, t *wtab.TableState, id int) {
+func OpenFKEditor(a *core.App, t *wtab.TableState, id int) {
 	if t == nil || !t.EditingCols.Peek() {
 		return
 	}
 	a.FKEdit.Set(&core.FKEditRequest{Tab: t.Tab, Id: id})
 }
 
-func saveDraftFK(a *core.App, req *core.FKEditRequest, name, columns, refSchema, refTable, refColumns, onUpdate, onDelete string) {
+func SaveDraftFK(a *core.App, req *core.FKEditRequest, name, columns, refSchema, refTable, refColumns, onUpdate, onDelete string) {
 	t := req.Tab.Table
 	if t == nil {
 		return
@@ -521,7 +521,7 @@ func saveDraftFK(a *core.App, req *core.FKEditRequest, name, columns, refSchema,
 	a.FKEdit.Set(nil)
 }
 
-func deleteDraftFK(a *core.App, t *wtab.TableState, id int) {
+func DeleteDraftFK(a *core.App, t *wtab.TableState, id int) {
 	if t == nil {
 		return
 	}
@@ -549,11 +549,11 @@ func splitNames(raw string) []string {
 	return out
 }
 
-// alterSectionKeys are the preview's sections in execution order.
-var alterSectionKeys = []string{"all", "columns", "indexes", "fks", "options"}
+// AlterSectionKeys are the preview's sections in execution order.
+var AlterSectionKeys = []string{"all", "columns", "indexes", "fks", "options"}
 
-// alterSectionStatements returns the statements of one preview section.
-func alterSectionStatements(plan services.AlterPlanResult, section string) []string {
+// AlterSectionStatements returns the statements of one preview section.
+func AlterSectionStatements(plan services.AlterPlanResult, section string) []string {
 	switch section {
 	case "columns":
 		return plan.Columns
@@ -616,9 +616,9 @@ func restoreStructureResume(a *core.App, t *wtab.TableState, resume *wtab.Struct
 	}
 }
 
-// moveDraftColumn moves a column draft one place up or down, which changes
+// MoveDraftColumn moves a column draft one place up or down, which changes
 // the column order in the generated DDL.
-func moveDraftColumn(a *core.App, t *wtab.TableState, id, delta int) {
+func MoveDraftColumn(a *core.App, t *wtab.TableState, id, delta int) {
 	if t == nil || delta == 0 {
 		return
 	}

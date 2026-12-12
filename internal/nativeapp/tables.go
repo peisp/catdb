@@ -11,8 +11,9 @@ import (
 
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/core"
-	"catdb/internal/nativeapp/query"
 	wtab "catdb/internal/nativeapp/tab"
+	tbl "catdb/internal/nativeapp/table"
+	"catdb/internal/nativeapp/tableview"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/locales"
 )
@@ -53,7 +54,7 @@ func newTablesTab(a *core.App, connID, db, schema string) *wtab.WorkspaceTab {
 		Tables: ts,
 	}
 	a.Tabs.Set(append(append([]*wtab.WorkspaceTab(nil), a.Tabs.Peek()...), tab))
-	query.ActivateTab(a, tab.Id)
+	core.ActivateTab(a, tab.Id)
 	loadTables(a, ts)
 	return tab
 }
@@ -83,7 +84,7 @@ func loadTables(a *core.App, t *wtab.TablesState) {
 // reloadTableTabs refreshes every open overview of the same namespace, so a
 // rename or drop shows up without reopening the tab.
 func reloadTableTabs(a *core.App, connID, db, schema string) {
-	for _, tab := range query.TabsForConn(a, connID) {
+	for _, tab := range core.TabsForConn(a, connID) {
 		if tab.Kind == wtab.TabTables && tab.Tables != nil && tab.Tables.Db == db && tab.Tables.Schema == schema {
 			loadTables(a, tab.Tables)
 		}
@@ -96,12 +97,12 @@ func openTablesTab(a *core.App, n *core.TreeNode) *wtab.WorkspaceTab {
 		return nil
 	}
 	connID := a.Tree.ConnID
-	for _, tab := range query.TabsForConn(a, connID) {
+	for _, tab := range core.TabsForConn(a, connID) {
 		if tab.Kind != wtab.TabTables || tab.Tables == nil {
 			continue
 		}
 		if tab.Tables.Db == n.Db && tab.Tables.Schema == n.Schema {
-			query.ActivateTab(a, tab.Id)
+			core.ActivateTab(a, tab.Id)
 			return tab
 		}
 	}
@@ -137,23 +138,23 @@ func tablesPane(a *core.App, tab *wtab.WorkspaceTab) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(widgets.QueryBar).Children(func() {
 			widgets.Button(locales.TablesNewTable(), func() {
-				newCreateTableTab(a, t.ConnID, t.Db, t.Schema)
+				tbl.NewCreateTableTab(a, t.ConnID, t.Db, t.Schema)
 			})
 			ui.Show(func() bool { return t.Chosen.Get() != "" }, func() {
 				widgets.Button(locales.CtxOpen(), func() {
-					openTableTabAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek(), false)
+					tbl.OpenTableTabAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek(), false)
 				})
 				widgets.Button(locales.StructureEdit(), func() {
 					openTableStructure(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
 				})
 				widgets.Button(locales.TableRename(), func() {
-					askRenameTableAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
+					tbl.AskRenameTableAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
 				})
 				widgets.Button(locales.TableTruncate(), func() {
-					askTruncateTableAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
+					tbl.AskTruncateTableAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
 				})
 				widgets.Button(locales.TableDrop(), func() {
-					askDropTableAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
+					tbl.AskDropTableAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
 				})
 			}, func() {})
 			ui.Box().Style(widgets.ButtonStyle).Role(ui.RoleButton).Focusable().
@@ -183,8 +184,8 @@ func tablesPane(a *core.App, tab *wtab.WorkspaceTab) {
 				return locales.TablesCount(strconv.Itoa(n))
 			}).Style(widgets.ViewStatus)
 		})
-		ui.Row().Style(filterBar).Children(func() {
-			ui.Text(locales.TablesFilterLabel()).Style(filterLabel)
+		ui.Row().Style(tableview.FilterBar).Children(func() {
+			ui.Text(locales.TablesFilterLabel()).Style(tableview.FilterLabel)
 			ui.TextInput(t.Filter).Placeholder(locales.TablesFilter()).
 				Label(locales.TablesFilter()).Style(s.Grow(1), s.Height(24), widgets.Fs(12))
 			ui.Box().Style(widgets.IconButton, s.Width(18), s.Height(18), s.Radius(3)).
@@ -223,7 +224,7 @@ func tablesPane(a *core.App, tab *wtab.WorkspaceTab) {
 				}, func() {})
 			})
 			ui.Show(func() bool { return t.DDLOpen.Get() && t.Chosen.Get() != "" }, func() {
-				ddlSidePanel(a, t.Ddl, t.DDLLoading, t.DDLErr, func() { loadTablesDDL(a, t) },
+				tableview.DDLSidePanel(a, t.Ddl, t.DDLLoading, t.DDLErr, func() { loadTablesDDL(a, t) },
 					func() { t.DDLOpen.Set(false) })
 			}, func() {})
 		})
@@ -356,24 +357,24 @@ func tablesGrid(a *core.App, t *wtab.TablesState) {
 	}).Sort(t.Sort).
 		MenuKeepsSelection().
 		OnActivate(func(r overviewRow) {
-			openTableTabAt(a, t.ConnID, t.Db, t.Schema, r.info.Name, false)
+			tbl.OpenTableTabAt(a, t.ConnID, t.Db, t.Schema, r.info.Name, false)
 		}).
 		CellMenu(func(m *ui.Menu, r overviewRow, col int) {
 			m.Item(locales.CtxOpen()).OnClick(func() {
-				openTableTabAt(a, t.ConnID, t.Db, t.Schema, r.info.Name, false)
+				tbl.OpenTableTabAt(a, t.ConnID, t.Db, t.Schema, r.info.Name, false)
 			})
 			m.Item(locales.StructureEdit()).OnClick(func() {
 				openTableStructure(a, t.ConnID, t.Db, t.Schema, r.info.Name)
 			})
 			m.Separator()
 			m.Item(locales.TableRename()).OnClick(func() {
-				askRenameTableAt(a, t.ConnID, t.Db, t.Schema, r.info.Name)
+				tbl.AskRenameTableAt(a, t.ConnID, t.Db, t.Schema, r.info.Name)
 			})
 			m.Item(locales.TableTruncate()).OnClick(func() {
-				askTruncateTableAt(a, t.ConnID, t.Db, t.Schema, r.info.Name)
+				tbl.AskTruncateTableAt(a, t.ConnID, t.Db, t.Schema, r.info.Name)
 			})
 			m.Item(locales.TableDrop()).Danger().OnClick(func() {
-				askDropTableAt(a, t.ConnID, t.Db, t.Schema, r.info.Name)
+				tbl.AskDropTableAt(a, t.ConnID, t.Db, t.Schema, r.info.Name)
 			})
 			m.Separator()
 			m.Item(locales.CtxTreeCopyName()).OnClick(func() { ui.Current().Clipboard().SetText(r.info.Name) })
@@ -403,10 +404,10 @@ func formatBytes(n int64) string {
 
 // openTableStructure opens a table's tab in structure mode.
 func openTableStructure(a *core.App, connID, db, schema, table string) {
-	t := tableTabState(a, connID, db, schema, table)
+	t := tbl.TableTabState(a, connID, db, schema, table)
 	if t == nil {
 		return
 	}
 	t.Mode.Set(1)
-	ensureStructure(a, t)
+	tbl.EnsureStructure(a, t)
 }

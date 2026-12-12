@@ -35,16 +35,6 @@ const (
 
 const queryMaxRows = 50000
 
-func TabsForConn(a *core.App, connID string) []*wtab.WorkspaceTab {
-	var out []*wtab.WorkspaceTab
-	for _, t := range a.Tabs.Get() {
-		if t.ConnID == connID {
-			out = append(out, t)
-		}
-	}
-	return out
-}
-
 // VisibleTabs is the tab bar's list: the selected connection's tabs. It reads
 // signals, so a For over it follows changes.
 func VisibleTabs(a *core.App) []*wtab.WorkspaceTab {
@@ -52,25 +42,12 @@ func VisibleTabs(a *core.App) []*wtab.WorkspaceTab {
 	if !ok {
 		return nil
 	}
-	return TabsForConn(a, conn.ID)
-}
-
-// ActivateTab makes a tab the visible one.
-func ActivateTab(a *core.App, id string) {
-	t := core.TabByID(a, id)
-	if t == nil {
-		return
-	}
-	a.ActiveTabID.Set(id)
-	a.LastTab[t.ConnID] = id
-	if conn, ok := a.M.Selected(); !ok || conn.ID != t.ConnID {
-		a.Actions.SelectConn(t.ConnID)
-	}
+	return core.TabsForConn(a, conn.ID)
 }
 
 // RestoreActiveTab picks the connection's last active tab, else its first.
 func RestoreActiveTab(a *core.App, connID string) {
-	tabs := TabsForConn(a, connID)
+	tabs := core.TabsForConn(a, connID)
 	if len(tabs) == 0 {
 		a.ActiveTabID.Set("")
 		return
@@ -740,9 +717,9 @@ func OpenSavedQuery(a *core.App, n *core.TreeNode) {
 	}
 	// A saved query opens once: its tab keeps the identity so a second open
 	// focuses it instead of editing the same SQL in two places.
-	for _, tab := range TabsForConn(a, a.Tree.ConnID) {
+	for _, tab := range core.TabsForConn(a, a.Tree.ConnID) {
 		if tab.Kind == wtab.TabQuery && tab.SavedID != "" && tab.SavedID == n.QueryID {
-			ActivateTab(a, tab.Id)
+			core.ActivateTab(a, tab.Id)
 			return
 		}
 	}
@@ -764,7 +741,7 @@ func renameSavedQuery(a *core.App, n *core.TreeNode, name string) {
 		core.ToastError(a, locales.CommonSaveFailed(err.Error()))
 		return
 	}
-	for _, tab := range TabsForConn(a, a.Tree.ConnID) {
+	for _, tab := range core.TabsForConn(a, a.Tree.ConnID) {
 		if tab.Kind == wtab.TabQuery && tab.SavedID == saved.ID {
 			tab.SavedName = saved.Name
 			tab.Title.Set(saved.Name)
@@ -786,7 +763,7 @@ func deleteSavedQuery(a *core.App, n *core.TreeNode) {
 		core.ToastError(a, locales.CommonDeleteFailed(err.Error()))
 		return
 	}
-	for _, tab := range TabsForConn(a, a.Tree.ConnID) {
+	for _, tab := range core.TabsForConn(a, a.Tree.ConnID) {
 		if tab.Kind == wtab.TabQuery && tab.SavedID == n.QueryID {
 			tab.SavedID = ""
 			tab.SavedName = ""
@@ -1125,7 +1102,7 @@ func NewQueryTab(a *core.App, connID, sql, title, db, schema, savedID, savedName
 		},
 	}
 	if title == "" {
-		title = locales.WorkspaceQueryN(strconv.Itoa(len(TabsForConn(a, connID)) + 1))
+		title = locales.WorkspaceQueryN(strconv.Itoa(len(core.TabsForConn(a, connID)) + 1))
 	}
 	tab := &wtab.WorkspaceTab{
 		Kind:           wtab.TabQuery,
@@ -1184,6 +1161,6 @@ func NewQueryTab(a *core.App, connID, sql, title, db, schema, savedID, savedName
 	loadNamespaceSchemas(a, tab)
 	tabs := append(append([]*wtab.WorkspaceTab(nil), a.Tabs.Peek()...), tab)
 	a.Tabs.Set(tabs)
-	ActivateTab(a, tab.Id)
+	core.ActivateTab(a, tab.Id)
 	return tab
 }

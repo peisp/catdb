@@ -1,4 +1,4 @@
-package nativeapp
+package structureview
 
 import (
 	"strings"
@@ -10,13 +10,14 @@ import (
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/core"
 	wtab "catdb/internal/nativeapp/tab"
+	tbl "catdb/internal/nativeapp/table"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/locales"
 )
 
-// structureEditor is the column draft: a table of columns with add/edit/delete,
+// StructureEditor is the column draft: a table of columns with add/edit/delete,
 // previewed as ALTER statements before anything runs.
-func structureEditor(a *core.App, t *wtab.TableState) {
+func StructureEditor(a *core.App, t *wtab.TableState) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), widgets.Pad(16), widgets.Gap(10)).Children(func() {
 		hint := locales.StructureEditHint()
 		if t.Creating {
@@ -44,12 +45,12 @@ func structureEditor(a *core.App, t *wtab.TableState) {
 func structureColumnsTab(a *core.App, t *wtab.TableState) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), widgets.Gap(8)).Children(func() {
 		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(locales.StructureColumns()).Style(sectionTitle)
+			ui.Text(locales.StructureColumns()).Style(widgets.SectionTitle)
 			ui.Box().Style(s.Grow(1))
-			widgets.Button(locales.StructureAddColumn(), func() { openColumnEditor(a, t, 0) })
+			widgets.Button(locales.StructureAddColumn(), func() { tbl.OpenColumnEditor(a, t, 0) })
 		})
 		ui.Show(func() bool { return len(t.DraftCols.Get()) == 0 }, func() {
-			ui.Text(locales.StructureEmpty()).Style(structEmpty)
+			ui.Text(locales.StructureEmpty()).Style(widgets.StructEmpty)
 		}, func() {
 			ui.Table(t.DraftCols, func(d wtab.DraftColumn) int { return d.Id }, []ui.TableColumn{
 				{Title: locales.StructureName(), ID: "name", Width: 170, MinWidth: 80},
@@ -83,13 +84,13 @@ func structureColumnsTab(a *core.App, t *wtab.TableState) {
 				case 7:
 					ui.Row().Style(widgets.Gap(1), s.Align(s.Center)).Children(func() {
 						iconAction(widgets.Icons.ChevronDown, locales.StructureMoveUp(), 180,
-							func() { moveDraftColumn(a, t, d.Id, -1) })
+							func() { tbl.MoveDraftColumn(a, t, d.Id, -1) })
 						iconAction(widgets.Icons.ChevronDown, locales.StructureMoveDown(), 0,
-							func() { moveDraftColumn(a, t, d.Id, 1) })
+							func() { tbl.MoveDraftColumn(a, t, d.Id, 1) })
 						iconAction(widgets.Icons.Pencil, locales.StructureEditColumn(), 0,
-							func() { openColumnEditor(a, t, d.Id) })
+							func() { tbl.OpenColumnEditor(a, t, d.Id) })
 						iconAction(widgets.Icons.Trash, locales.StructureDeleteColumn(), 0,
-							func() { deleteDraftColumn(a, t, d.Id) })
+							func() { tbl.DeleteDraftColumn(a, t, d.Id) })
 					})
 				}
 			}).RowHeight(24).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
@@ -100,12 +101,12 @@ func structureColumnsTab(a *core.App, t *wtab.TableState) {
 func structureIndexesTab(a *core.App, t *wtab.TableState) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), widgets.Gap(8)).Children(func() {
 		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(locales.StructureIndexes()).Style(sectionTitle)
+			ui.Text(locales.StructureIndexes()).Style(widgets.SectionTitle)
 			ui.Box().Style(s.Grow(1))
-			widgets.Button(locales.StructureAddIndex(), func() { openIndexEditor(a, t, 0) })
+			widgets.Button(locales.StructureAddIndex(), func() { tbl.OpenIndexEditor(a, t, 0) })
 		})
 		ui.Show(func() bool { return len(t.DraftIdx.Get()) == 0 }, func() {
-			ui.Text(locales.StructureEmpty()).Style(structEmpty)
+			ui.Text(locales.StructureEmpty()).Style(widgets.StructEmpty)
 		}, func() {
 			ui.Table(t.DraftIdx, func(d wtab.DraftIndex) int { return d.Id }, []ui.TableColumn{
 				{Title: locales.StructureName(), ID: "name", Width: 200, MinWidth: 90},
@@ -122,9 +123,9 @@ func structureIndexesTab(a *core.App, t *wtab.TableState) {
 				case 2:
 					ui.Text(d.Idx.Type).Style(widgets.GridCell)
 				case 3:
-					ui.Text(indexColumns(dbdriver.IndexInfo{Columns: d.Idx.Columns})).Style(widgets.GridCell)
+					ui.Text(tbl.IndexColumns(dbdriver.IndexInfo{Columns: d.Idx.Columns})).Style(widgets.GridCell)
 				case 4:
-					rowActions(func() { openIndexEditor(a, t, d.Id) }, func() { deleteDraftIndex(a, t, d.Id) },
+					rowActions(func() { tbl.OpenIndexEditor(a, t, d.Id) }, func() { tbl.DeleteDraftIndex(a, t, d.Id) },
 						locales.StructureEditIndex(), locales.StructureDeleteColumn())
 				}
 			}).RowHeight(24).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
@@ -134,7 +135,7 @@ func structureIndexesTab(a *core.App, t *wtab.TableState) {
 
 func structureOptionsTab(a *core.App, t *wtab.TableState) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), widgets.Gap(8)).Children(func() {
-		ui.Text(locales.StructureOptions()).Style(sectionTitle)
+		ui.Text(locales.StructureOptions()).Style(widgets.SectionTitle)
 		ui.Text(locales.StructureOptionsHint()).Style(widgets.WelcomeHint)
 		ui.Column().Style(widgets.Gap(8), s.MaxWidth(560)).Children(func() {
 			columnText(locales.StructureEngine(), t.OptEngine, "InnoDB")
@@ -148,12 +149,12 @@ func structureOptionsTab(a *core.App, t *wtab.TableState) {
 func structureFKsTab(a *core.App, t *wtab.TableState) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), widgets.Gap(8)).Children(func() {
 		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(locales.StructureForeignKeys()).Style(sectionTitle)
+			ui.Text(locales.StructureForeignKeys()).Style(widgets.SectionTitle)
 			ui.Box().Style(s.Grow(1))
-			widgets.Button(locales.StructureAddFK(), func() { openFKEditor(a, t, 0) })
+			widgets.Button(locales.StructureAddFK(), func() { tbl.OpenFKEditor(a, t, 0) })
 		})
 		ui.Show(func() bool { return len(t.DraftFKs.Get()) == 0 }, func() {
-			ui.Text(locales.StructureEmpty()).Style(structEmpty)
+			ui.Text(locales.StructureEmpty()).Style(widgets.StructEmpty)
 		}, func() {
 			ui.Table(t.DraftFKs, func(d wtab.DraftFK) int { return d.Id }, []ui.TableColumn{
 				{Title: locales.StructureName(), ID: "name", Width: 180, MinWidth: 80},
@@ -169,7 +170,7 @@ func structureFKsTab(a *core.App, t *wtab.TableState) {
 				case 1:
 					ui.Text(strings.Join(d.Fk.Columns, ", ")).Style(widgets.GridCell)
 				case 2:
-					ui.Text(fkReference(dbdriver.ForeignKeyInfo{
+					ui.Text(tbl.FKReference(dbdriver.ForeignKeyInfo{
 						ReferencedSchema: d.Fk.ReferencedSchema, ReferencedTable: d.Fk.ReferencedTable,
 						ReferencedColumns: d.Fk.ReferencedColumns,
 					})).Style(widgets.GridCell)
@@ -178,7 +179,7 @@ func structureFKsTab(a *core.App, t *wtab.TableState) {
 				case 4:
 					ui.Text(d.Fk.OnDelete).Style(widgets.GridCell)
 				case 5:
-					rowActions(func() { openFKEditor(a, t, d.Id) }, func() { deleteDraftFK(a, t, d.Id) },
+					rowActions(func() { tbl.OpenFKEditor(a, t, d.Id) }, func() { tbl.DeleteDraftFK(a, t, d.Id) },
 						locales.StructureEditFK(), locales.StructureDeleteColumn())
 				}
 			}).RowHeight(24).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
@@ -199,8 +200,8 @@ func rowActions(edit, del func(), editLabel, delLabel string) {
 	})
 }
 
-// structureDialogs registers the column editor and the ALTER preview dialogs.
-func structureDialogs(a *core.App) {
+// StructureDialogs registers the column editor and the ALTER preview dialogs.
+func StructureDialogs(a *core.App) {
 	ui.DialogFor(a.ColEdit, func(req *core.ColumnEditRequest, panel ui.Element) {
 		t := req.Tab.Table
 		if t == nil {
@@ -231,7 +232,7 @@ func structureDialogs(a *core.App) {
 			initPK = cur.Col.IsPrimaryKey
 			initAuto = cur.Col.IsAutoIncrement
 		}
-		initBase, initParams, initUnsigned := splitColumnType(initType)
+		initBase, initParams, initUnsigned := tbl.SplitColumnType(initType)
 		dialect := core.UIDialect(a, t.ConnID)
 		labels, byLabel := columnTypeLabels(dialect)
 		if len(labels) == 0 {
@@ -246,7 +247,7 @@ func structureDialogs(a *core.App) {
 			hasDefault := ui.NewSignal(initHasDefault)
 			close := func() { a.ColEdit.Set(nil) }
 			save := func() {
-				saveDraftColumn(a, req, name.Peek(), typ.Peek(), def.Peek(), comment.Peek(),
+				tbl.SaveDraftColumn(a, req, name.Peek(), typ.Peek(), def.Peek(), comment.Peek(),
 					nullable.Peek(), pk.Peek(), auto.Peek(), hasDefault.Peek())
 			}
 			ui.Column().Style(widgets.Gap(10)).Children(func() {
@@ -285,10 +286,10 @@ func structureDialogs(a *core.App) {
 		}
 		save := func() {
 			base := chosenBase()
-			format := columnTypeFormat(dialect, base)
-			typ := composeColumnType(base, params.Peek(),
+			format := tbl.ColumnTypeFormat(dialect, base)
+			typ := tbl.ComposeColumnType(base, params.Peek(),
 				dialect.HasUnsigned && format.SupportsUnsigned && unsigned.Peek())
-			saveDraftColumn(a, req, name.Peek(), typ, def.Peek(), comment.Peek(),
+			tbl.SaveDraftColumn(a, req, name.Peek(), typ, def.Peek(), comment.Peek(),
 				nullable.Peek(), pk.Peek(), auto.Peek(), hasDefault.Peek())
 		}
 		ui.Watch(pk.Get, func(v, _ bool) {
@@ -302,7 +303,7 @@ func structureDialogs(a *core.App) {
 			ui.Row().Style(widgets.Gap(10), s.Align(s.Center)).Children(func() {
 				ui.Text(locales.StructureType()).Style(s.Width(118), widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
 				ui.Select(typePick, labels).Style(s.Grow(1), s.Height(26)).OnChange(func() {
-					format := columnTypeFormat(dialect, chosenBase())
+					format := tbl.ColumnTypeFormat(dialect, chosenBase())
 					if format.Kind == "none" {
 						params.Set("")
 					}
@@ -314,11 +315,11 @@ func structureDialogs(a *core.App) {
 			ui.Row().Style(widgets.Gap(10), s.Align(s.Center)).Children(func() {
 				ui.Text(locales.StructureParams()).Style(s.Width(118), widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
 				ui.TextInput(params).Placeholder(func() string {
-					return typeParamPlaceholder(columnTypeFormat(dialect, chosenBase()))
+					return typeParamPlaceholder(tbl.ColumnTypeFormat(dialect, chosenBase()))
 				}).Style(s.Grow(1))
 			})
 			ui.Show(func() bool {
-				return dialect.HasUnsigned && columnTypeFormat(dialect, chosenBase()).SupportsUnsigned
+				return dialect.HasUnsigned && tbl.ColumnTypeFormat(dialect, chosenBase()).SupportsUnsigned
 			}, func() {
 				ui.Row().Style(widgets.Gap(10), s.Align(s.Center)).Children(func() {
 					ui.Text("").Style(s.Width(118))
@@ -334,7 +335,7 @@ func structureDialogs(a *core.App) {
 					if strings.TrimSpace(name.Get()) == "" {
 						return true
 					}
-					format := columnTypeFormat(dialect, chosenBase())
+					format := tbl.ColumnTypeFormat(dialect, chosenBase())
 					return format.ParamsRequired && strings.TrimSpace(params.Get()) == ""
 				}).OnClick(save)
 			})
@@ -379,7 +380,7 @@ func structureDialogs(a *core.App) {
 		unique := ui.NewSignal(initUnique)
 		close := func() { a.IndexEdit.Set(nil) }
 		save := func() {
-			saveDraftIndex(a, req, name.Peek(), typ.Peek(), cols.Peek(), comment.Peek(), unique.Peek())
+			tbl.SaveDraftIndex(a, req, name.Peek(), typ.Peek(), cols.Peek(), comment.Peek(), unique.Peek())
 		}
 		ui.Column().Style(widgets.Gap(10)).Children(func() {
 			ui.Text(title).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
@@ -444,7 +445,7 @@ func structureDialogs(a *core.App) {
 		onDelete := ui.NewSignal(actionLabel(initDelete))
 		close := func() { a.FKEdit.Set(nil) }
 		save := func() {
-			saveDraftFK(a, req, name.Peek(), cols.Peek(), refSchema.Peek(), refTable.Peek(),
+			tbl.SaveDraftFK(a, req, name.Peek(), cols.Peek(), refSchema.Peek(), refTable.Peek(),
 				refCols.Peek(), actionValue(onUpdate.Peek()), actionValue(onDelete.Peek()))
 		}
 		ui.Column().Style(widgets.Gap(10)).Children(func() {
@@ -489,7 +490,7 @@ func structureDialogs(a *core.App) {
 			if st.Create {
 				return statementsText(st.Statements)
 			}
-			return statementsText(alterSectionStatements(st.Plan, alterSectionKeys[section.Get()]))
+			return statementsText(tbl.AlterSectionStatements(st.Plan, tbl.AlterSectionKeys[section.Get()]))
 		}
 		sqlSig := ui.NewSignal(sqlText())
 		ui.Column().Style(widgets.Gap(10)).Children(func() {
@@ -520,7 +521,7 @@ func structureDialogs(a *core.App) {
 				ui.PrimaryButton(applyLabel).Disabled(func() bool {
 					return t.Altering.Get() || strings.TrimSpace(sqlSig.Get()) == ""
 				}).OnClick(func() {
-					applyAlterPreview(a, st, alterSectionKeys[section.Peek()])
+					tbl.ApplyAlterPreview(a, st, tbl.AlterSectionKeys[section.Peek()])
 				})
 			})
 		})
@@ -627,9 +628,9 @@ func columnFlags(nullable, pk, auto *ui.Signal[bool], dialect dbdriver.UIDialect
 		if dialect.AutoIncrement.Supported {
 			ui.Show(func() bool {
 				if pick != nil {
-					return autoTypeAllowed(dialect, pickBase(pick()))
+					return tbl.AutoTypeAllowed(dialect, pickBase(pick()))
 				}
-				return autoTypeAllowed(dialect, base)
+				return tbl.AutoTypeAllowed(dialect, base)
 			}, func() {
 				ui.Checkbox(auto, locales.StructureAuto())
 			}, func() {})

@@ -141,3 +141,18 @@ func CopyWithToast(a *App, text string) {
 	ui.Current().Clipboard().SetText(text)
 	Toast(a, locales.TableCopied())
 }
+
+// OpenCellEdit edits a TEXT/JSON value in a dialog rather than one line in
+// the grid, which cannot hold its newlines.
+func OpenCellEdit(a *App, t *wtab.TableState, cell *wtab.TableCell) {
+	if t == nil || cell == nil || !cell.Editable {
+		return
+	}
+	br := t.Browse.Peek()
+	if br == nil || cell.Col-1 >= len(br.Columns) {
+		return
+	}
+	a.CellEdit.Set(&CellEditRequest{
+		Tab: t.Tab, Cell: cell, Column: br.Columns[cell.Col-1].Name, Row: cell.Row + 1,
+	})
+}

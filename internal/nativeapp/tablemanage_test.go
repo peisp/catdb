@@ -8,6 +8,7 @@ import (
 
 	"catdb/internal/nativeapp/core"
 	wtab "catdb/internal/nativeapp/tab"
+	tbl "catdb/internal/nativeapp/table"
 	"catdb/internal/services"
 	"catdb/locales"
 )
@@ -17,7 +18,7 @@ func manageTableApp(t *testing.T) (*core.App, *fakeMetadata, *ui.Tester, *wtab.W
 	a, meta, _ := tableApp(t, services.BrowseResult{})
 	selectConn(a, "1")
 	tt := tester(a)
-	tab := newTableTab(a, "1", "db", "", "t", false)
+	tab := tbl.NewTableTab(a, "1", "db", "", "t", false)
 	waitTable(t, tt, tab.Table)
 	return a, meta, tt, tab
 }
@@ -36,7 +37,7 @@ func waitManage(t *testing.T, tt *ui.Tester, done func() bool) {
 
 func TestRenameTableDialogAndApply(t *testing.T) {
 	a, meta, tt, tab := manageTableApp(t)
-	askRenameTable(a, tab.Table)
+	tbl.AskRenameTable(a, tab.Table)
 	tt.Frame()
 	req := a.TableRename.Peek()
 	if req == nil {
@@ -49,7 +50,7 @@ func TestRenameTableDialogAndApply(t *testing.T) {
 	}
 
 	req.Name.Set("t2")
-	renameTable(a, req)
+	tbl.RenameTable(a, req)
 	waitManage(t, tt, func() bool {
 		tabs := a.Tabs.Peek()
 		return meta.renamedTo == "t2" && len(tabs) == 1 && tabs[0].Table.Table == "t2"
@@ -67,10 +68,10 @@ func TestRenameTableDialogAndApply(t *testing.T) {
 
 func TestRenameTableIgnoresUnchangedName(t *testing.T) {
 	a, meta, tt, tab := manageTableApp(t)
-	askRenameTable(a, tab.Table)
+	tbl.AskRenameTable(a, tab.Table)
 	req := a.TableRename.Peek()
 	req.Name.Set("t")
-	renameTable(a, req)
+	tbl.RenameTable(a, req)
 	if meta.renamedTo != "" {
 		t.Fatalf("renamed to itself: %q", meta.renamedTo)
 	}
@@ -82,7 +83,7 @@ func TestRenameTableIgnoresUnchangedName(t *testing.T) {
 
 func TestDropTableDialogAndApply(t *testing.T) {
 	a, meta, tt, tab := manageTableApp(t)
-	askDropTable(a, tab.Table)
+	tbl.AskDropTable(a, tab.Table)
 	tt.Frame()
 	if a.TableDrop.Peek() == nil {
 		t.Fatal("drop dialog did not open")
@@ -97,7 +98,7 @@ func TestDropTableDialogAndApply(t *testing.T) {
 	if req == nil {
 		t.Fatal("drop request missing")
 	}
-	dropTable(a, req)
+	tbl.DropTable(a, req)
 	waitManage(t, tt, func() bool {
 		return meta.droppedTable == "t" && len(a.Tabs.Peek()) == 0
 	})
@@ -111,9 +112,9 @@ func TestDropTableDialogAndApply(t *testing.T) {
 
 func TestViewsAreNotRenamable(t *testing.T) {
 	a, _, _, _ := manageTableApp(t)
-	view := newTableState("1", "db", "", "v", true)
-	askRenameTable(a, view)
-	askDropTable(a, view)
+	view := tbl.NewTableState("1", "db", "", "v", true)
+	tbl.AskRenameTable(a, view)
+	tbl.AskDropTable(a, view)
 	if a.TableRename.Peek() != nil || a.TableDrop.Peek() != nil {
 		t.Fatal("view opened a table-management dialog")
 	}
@@ -132,13 +133,13 @@ func TestRenameTableFromOverviewStaysPut(t *testing.T) {
 		}
 	}
 	tab.Tables.Chosen.Set("t")
-	askRenameTableAt(a, "1", "db", "", "t")
+	tbl.AskRenameTableAt(a, "1", "db", "", "t")
 	req := a.TableRename.Peek()
 	if req == nil || req.Open {
 		t.Fatalf("overview rename request = %+v", req)
 	}
 	req.Name.Set("t2")
-	renameTable(a, req)
+	tbl.RenameTable(a, req)
 	waitManage(t, tt, func() bool { return meta.renamedTo == "t2" })
 	if tabs := a.Tabs.Peek(); len(tabs) != 1 || tabs[0].Kind != wtab.TabTables {
 		t.Fatalf("overview rename changed tabs: %+v", tabs)
