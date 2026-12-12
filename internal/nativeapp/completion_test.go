@@ -5,11 +5,12 @@ import (
 	"time"
 
 	"catdb/internal/dbdriver"
+	"catdb/internal/nativeapp/query"
 	"catdb/internal/storage"
 )
 
 func TestSQLCompletionKeywords(t *testing.T) {
-	items := sqlCompletionItems()
+	items := query.SQLCompletionItems()
 	var selectItem, joinItem bool
 	for _, it := range items {
 		switch it.Label {
@@ -26,17 +27,17 @@ func TestSQLCompletionKeywords(t *testing.T) {
 
 func TestCompletionForAliasedTable(t *testing.T) {
 	a := liveApp(t)
-	tab := newQueryTab(a, "1", "SELECT * FROM users u WHERE u.", "", "db", "", "", "")
+	tab := query.NewQueryTab(a, "1", "SELECT * FROM users u WHERE u.", "", "db", "", "", "")
 	tab.CompletionTables = []string{"users", "orders"}
 	tab.CompletionCols = map[string][]string{"users": {"id", "name"}}
 
 	sql := "SELECT * FROM users u WHERE u."
-	table := qualifiedTableFor(sql, len(sql))
+	table := query.QualifiedTableFor(sql, len(sql))
 	if table != "users" {
 		t.Fatalf("qualified table = %q", table)
 	}
 	labels := map[string]bool{}
-	for _, it := range completionItems(a, tab, sql, len(sql)) {
+	for _, it := range query.CompletionItems(a, tab, sql, len(sql)) {
 		labels[it.Label] = true
 	}
 	if !labels["id"] || !labels["name"] || !labels["users"] || !labels["SELECT"] {
@@ -57,7 +58,7 @@ func TestCompletionLoadsTables(t *testing.T) {
 	a.Deps.Metadata = meta
 	selectConn(a, "1")
 	tt := tester(a)
-	tab := newQueryTab(a, "1", "SELECT 1", "", "db", "", "", "")
+	tab := query.NewQueryTab(a, "1", "SELECT 1", "", "db", "", "", "")
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -71,17 +72,17 @@ func TestCompletionLoadsTables(t *testing.T) {
 }
 
 func TestQualifierBefore(t *testing.T) {
-	if got := qualifierBefore("SELECT a.", 9); got != "a" {
+	if got := query.QualifierBefore("SELECT a.", 9); got != "a" {
 		t.Fatalf("qualifier = %q", got)
 	}
-	if got := qualifierBefore("SELECT ", 7); got != "" {
+	if got := query.QualifierBefore("SELECT ", 7); got != "" {
 		t.Fatalf("qualifier = %q", got)
 	}
 }
 
 func TestCompletionUnqualifiedColumnsAndDialect(t *testing.T) {
 	a := liveApp(t)
-	tab := newQueryTab(a, "1", "", "", "db", "", "", "")
+	tab := query.NewQueryTab(a, "1", "", "", "db", "", "", "")
 	tab.CompletionTables = []string{"users", "orders"}
 	tab.CompletionCols = map[string][]string{
 		"users":  {"id", "name"},
@@ -94,7 +95,7 @@ func TestCompletionUnqualifiedColumnsAndDialect(t *testing.T) {
 
 	sql := "SELECT  FROM users u JOIN orders o ON u.id = o.id"
 	labels := map[string]string{}
-	for _, it := range completionItems(a, tab, sql, len(sql)) {
+	for _, it := range query.CompletionItems(a, tab, sql, len(sql)) {
 		labels[it.Label] = it.Detail
 	}
 	for _, want := range []string{"id", "name", "total", "JSON_EXTRACT", "AUTO_INCREMENT", "users"} {
@@ -109,7 +110,7 @@ func TestCompletionUnqualifiedColumnsAndDialect(t *testing.T) {
 
 func TestReferencedTables(t *testing.T) {
 	sql := "SELECT * FROM users u JOIN orders o ON u.id = o.id JOIN users x ON x.id = o.id"
-	got := referencedTables(sql, len(sql))
+	got := query.ReferencedTables(sql, len(sql))
 	if len(got) != 2 || got[0] != "users" || got[1] != "orders" {
 		t.Fatalf("referenced = %+v", got)
 	}

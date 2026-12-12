@@ -12,11 +12,6 @@ import (
 	"catdb/locales"
 )
 
-// openCellView shows value whole, named by its column and row.
-func openCellView(a *core.App, column string, row int, value any) {
-	a.CellView.Set(&core.CellViewReq{Column: column, Row: row, Value: wtab.CopyCell(value)})
-}
-
 // cellViewDialogs shows the value the grids asked to see.
 func cellViewDialogs(a *core.App) {
 	ui.DialogFor(a.CellView, func(req *core.CellViewReq, panel ui.Element) {

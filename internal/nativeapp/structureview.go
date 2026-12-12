@@ -70,7 +70,7 @@ func structureColumnsTab(a *core.App, t *wtab.TableState) {
 					ui.Text(widgets.YesNo(d.Col.Nullable)).Style(widgets.GridCell)
 				case 3:
 					if d.Col.Default == nil {
-						ui.Text("—").Style(gridNull)
+						ui.Text("—").Style(widgets.GridNull)
 					} else {
 						ui.Text(*d.Col.Default).Style(widgets.GridCell)
 					}
@@ -232,7 +232,7 @@ func structureDialogs(a *core.App) {
 			initAuto = cur.Col.IsAutoIncrement
 		}
 		initBase, initParams, initUnsigned := splitColumnType(initType)
-		dialect := uiDialect(a, t.ConnID)
+		dialect := core.UIDialect(a, t.ConnID)
 		labels, byLabel := columnTypeLabels(dialect)
 		if len(labels) == 0 {
 			// A driver without a type catalog keeps the free-text field.

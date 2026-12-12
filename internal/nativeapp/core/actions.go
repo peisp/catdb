@@ -110,3 +110,34 @@ func TableTitle(db, schema, table string) string {
 	}
 	return table
 }
+
+// UIDialect returns the driver's UI descriptor, or a zero one when the
+// connection is gone.
+func UIDialect(a *App, connID string) dbdriver.UIDialect {
+	conn, ok := a.M.Lookup(connID)
+	if !ok {
+		return dbdriver.UIDialect{}
+	}
+	return a.Drivers[conn.Driver].UI
+}
+
+func NodeScope(db, schema string) string {
+	if schema == "" {
+		return db
+	}
+	return db + "/" + schema
+}
+
+// OpenCellView shows value whole, named by its column and row.
+func OpenCellView(a *App, column string, row int, value any) {
+	a.CellView.Set(&CellViewReq{Column: column, Row: row, Value: wtab.CopyCell(value)})
+}
+
+// CopyWithToast puts text on the clipboard and says it copied.
+func CopyWithToast(a *App, text string) {
+	if text == "" {
+		return
+	}
+	ui.Current().Clipboard().SetText(text)
+	Toast(a, locales.TableCopied())
+}

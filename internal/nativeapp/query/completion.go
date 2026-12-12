@@ -1,4 +1,4 @@
-package nativeapp
+package query
 
 import (
 	"context"
@@ -7,9 +7,8 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
-	wtab "catdb/internal/nativeapp/tab"
-
 	"catdb/internal/nativeapp/core"
+	wtab "catdb/internal/nativeapp/tab"
 )
 
 // sqlKeywords is the editor's static completion vocabulary. Schema objects
@@ -31,8 +30,8 @@ var sqlKeywords = []string{
 	"NOW", "CURRENT_DATE", "CURRENT_TIMESTAMP", "DATE_FORMAT", "ROUND", "ABS",
 }
 
-// sqlCompletionItems returns the static keyword and function candidates.
-func sqlCompletionItems() []editor.Completion {
+// SQLCompletionItems returns the static keyword and function candidates.
+func SQLCompletionItems() []editor.Completion {
 	out := make([]editor.Completion, 0, len(sqlKeywords))
 	for _, kw := range sqlKeywords {
 		out = append(out, editor.Completion{Label: kw, Kind: editor.CompletionKeyword})
@@ -62,8 +61,8 @@ func tableForQualifier(sql string, caret int, qualifier string) string {
 
 var qualifierRe = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_$]*)\.$`)
 
-// qualifierBefore returns the identifier before the dot ending at caret.
-func qualifierBefore(sql string, caret int) string {
+// QualifierBefore returns the identifier before the dot ending at caret.
+func QualifierBefore(sql string, caret int) string {
 	if caret > len(sql) {
 		caret = len(sql)
 	}
@@ -106,16 +105,16 @@ func loadCompletionTables(a *core.App, t *wtab.WorkspaceTab) {
 	}()
 }
 
-// completionItems builds the candidates for sql at offset: keywords and the
+// CompletionItems builds the candidates for sql at offset: keywords and the
 // dialect's functions, tables from the cached list, the columns of the tables
 // the statement names, and a qualified table's cached columns.
-func completionItems(a *core.App, t *wtab.WorkspaceTab, sql string, offset int) []editor.Completion {
-	items := sqlCompletionItems()
+func CompletionItems(a *core.App, t *wtab.WorkspaceTab, sql string, offset int) []editor.Completion {
+	items := SQLCompletionItems()
 	seen := make(map[string]bool, len(items))
 	for _, it := range items {
 		seen[it.Label] = true
 	}
-	ui := uiDialect(a, t.ConnID)
+	ui := core.UIDialect(a, t.ConnID)
 	for _, kw := range ui.Keywords {
 		if !seen[kw] {
 			seen[kw] = true
@@ -140,7 +139,7 @@ func completionItems(a *core.App, t *wtab.WorkspaceTab, sql string, offset int) 
 		seen[name] = true
 		items = append(items, editor.Completion{Label: name, Kind: editor.CompletionType})
 	}
-	if qualifier := qualifierBefore(sql, offset); qualifier != "" {
+	if qualifier := QualifierBefore(sql, offset); qualifier != "" {
 		if table := tableForQualifier(sql, offset, qualifier); table != "" {
 			for _, c := range t.CompletionCols[table] {
 				items = append(items, editor.Completion{Label: c, Kind: editor.CompletionField, Detail: table})
@@ -148,7 +147,7 @@ func completionItems(a *core.App, t *wtab.WorkspaceTab, sql string, offset int) 
 		}
 		return items
 	}
-	for _, table := range referencedTables(sql, offset) {
+	for _, table := range ReferencedTables(sql, offset) {
 		for _, c := range t.CompletionCols[table] {
 			if seen[c] {
 				continue
@@ -160,9 +159,9 @@ func completionItems(a *core.App, t *wtab.WorkspaceTab, sql string, offset int) 
 	return items
 }
 
-// referencedTables lists the tables the statement names in FROM / JOIN before
+// ReferencedTables lists the tables the statement names in FROM / JOIN before
 // caret, in order and without duplicates.
-func referencedTables(sql string, caret int) []string {
+func ReferencedTables(sql string, caret int) []string {
 	if caret > len(sql) {
 		caret = len(sql)
 	}
@@ -179,9 +178,9 @@ func referencedTables(sql string, caret int) []string {
 	return out
 }
 
-// qualifiedTableFor returns the table a `qualifier.` at offset refers to.
-func qualifiedTableFor(sql string, offset int) string {
-	qualifier := qualifierBefore(sql, offset)
+// QualifiedTableFor returns the table a `qualifier.` at offset refers to.
+func QualifiedTableFor(sql string, offset int) string {
+	qualifier := QualifierBefore(sql, offset)
 	if qualifier == "" {
 		return ""
 	}
@@ -192,17 +191,17 @@ func qualifiedTableFor(sql string, offset int) string {
 // from the cached list, and a qualified table's columns (loaded on demand).
 func complete(a *core.App, t *wtab.WorkspaceTab, r editor.CompletionRequest) {
 	sql := t.Buffer.String()
-	if table := qualifiedTableFor(sql, r.Offset); table != "" {
+	if table := QualifiedTableFor(sql, r.Offset); table != "" {
 		if _, ok := t.CompletionCols[table]; !ok {
 			loadCompletionColumns(a, t, table, r)
 		}
 	}
-	for _, table := range referencedTables(sql, r.Offset) {
+	for _, table := range ReferencedTables(sql, r.Offset) {
 		if _, ok := t.CompletionCols[table]; !ok {
 			loadCompletionColumns(a, t, table, r)
 		}
 	}
-	t.State.ShowCompletions(r.Offset-len(r.Prefix), completionItems(a, t, sql, r.Offset))
+	t.State.ShowCompletions(r.Offset-len(r.Prefix), CompletionItems(a, t, sql, r.Offset))
 }
 
 // loadCompletionColumns fetches one table's columns, then reopens the

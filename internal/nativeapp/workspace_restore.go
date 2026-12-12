@@ -7,6 +7,7 @@ import (
 	wtab "catdb/internal/nativeapp/tab"
 
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/query"
 )
 
 // workspaceSnapshot is the persisted open-query-tabs state, stored in
@@ -63,14 +64,14 @@ func restoreWorkspaceOnce(a *core.App) {
 		if _, ok := a.M.Lookup(st.ConnID); !ok {
 			continue
 		}
-		tab := newQueryTab(a, st.ConnID, st.SQL, st.Title, st.DB, st.Schema, st.SavedID, st.SavedName)
+		tab := query.NewQueryTab(a, st.ConnID, st.SQL, st.Title, st.DB, st.Schema, st.SavedID, st.SavedName)
 		ids = append(ids, tab.Id)
 		if i == snap.Active {
 			activeID = tab.Id
 		}
 	}
 	if activeID != "" {
-		activateTab(a, activeID)
+		query.ActivateTab(a, activeID)
 	}
 }
 

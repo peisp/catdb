@@ -15,6 +15,7 @@ import (
 
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/query"
 	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/services"
@@ -37,8 +38,8 @@ func newTableState(connID, db, schema, table string, isView bool) *wtab.TableSta
 		OrderBy:       ui.NewSignal(""),
 		FilterErr:     ui.NewSignal(""),
 		History:       ui.NewSignalFunc[[]wtab.TableFilterEntry](nil, equalFilterHistory),
-		WhereSuggest:  newSQLSuggestState(),
-		OrderSuggest:  newSQLSuggestState(),
+		WhereSuggest:  query.NewSQLSuggestState(),
+		OrderSuggest:  query.NewSQLSuggestState(),
 		Browse:        ui.NewSignal[*services.BrowseResult](nil),
 		Loading:       ui.NewSignal(false),
 		Err:           ui.NewSignal(""),
@@ -107,7 +108,7 @@ func newTableTab(a *core.App, connID, db, schema, table string, isView bool) *wt
 	ts.Tab = tab
 	ts.LayoutKey = strings.Join([]string{connID, db, schema, table}, "\x1f")
 	a.Tabs.Set(append(append([]*wtab.WorkspaceTab(nil), a.Tabs.Peek()...), tab))
-	activateTab(a, tab.Id)
+	query.ActivateTab(a, tab.Id)
 	loadTableLayout(a, ts)
 	loadTableHistory(a, ts)
 	loadTableDialect(a, ts)
@@ -176,7 +177,7 @@ func newCreateTableTab(a *core.App, connID, db, schema string) *wtab.WorkspaceTa
 	tab.Table = ts
 	ts.Tab = tab
 	a.Tabs.Set(append(append([]*wtab.WorkspaceTab(nil), a.Tabs.Peek()...), tab))
-	activateTab(a, tab.Id)
+	query.ActivateTab(a, tab.Id)
 	return tab
 }
 
@@ -191,7 +192,7 @@ func openCreateTableTab(a *core.App, n *core.TreeNode) {
 // tableTabState focuses (or opens) a table's tab and returns its state.
 func tableTabState(a *core.App, connID, db, schema, table string) *wtab.TableState {
 	openTableTabAt(a, connID, db, schema, table, false)
-	for _, tab := range tabsForConn(a, connID) {
+	for _, tab := range query.TabsForConn(a, connID) {
 		if tab.Kind != wtab.TabTable || tab.Table == nil {
 			continue
 		}
@@ -244,7 +245,7 @@ func renameTable(a *core.App, req *core.TableRenameRequest) {
 				return
 			}
 			if req.Tab != nil {
-				closeTabNow(a, req.Tab)
+				query.CloseTabNow(a, req.Tab)
 			}
 			reloadTableScope(a, req.Db, req.Schema)
 			reloadTableTabs(a, req.ConnID, req.Db, req.Schema)
@@ -289,7 +290,7 @@ func dropTable(a *core.App, req *core.TableDropRequest) {
 				return
 			}
 			if req.Tab != nil {
-				closeTabNow(a, req.Tab)
+				query.CloseTabNow(a, req.Tab)
 			}
 			reloadTableScope(a, req.Db, req.Schema)
 			reloadTableTabs(a, req.ConnID, req.Db, req.Schema)
@@ -703,12 +704,12 @@ func openTableTab(a *core.App, n *core.TreeNode) {
 
 // openTableTabAt opens (or focuses) a table's data tab.
 func openTableTabAt(a *core.App, connID, db, schema, table string, isView bool) {
-	for _, tab := range tabsForConn(a, connID) {
+	for _, tab := range query.TabsForConn(a, connID) {
 		if tab.Kind != wtab.TabTable || tab.Table == nil {
 			continue
 		}
 		if tab.Table.Db == db && tab.Table.Schema == schema && tab.Table.Table == table {
-			activateTab(a, tab.Id)
+			query.ActivateTab(a, tab.Id)
 			return
 		}
 	}

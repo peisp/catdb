@@ -1,0 +1,551 @@
+package query
+
+import (
+	"fmt"
+	"maps"
+	"strconv"
+	"strings"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+
+	"catdb/internal/dbdriver"
+	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/datatools"
+	wtab "catdb/internal/nativeapp/tab"
+	"catdb/internal/nativeapp/widgets"
+	"catdb/locales"
+)
+
+func QueryPane(a *core.App, t *wtab.WorkspaceTab) {
+	if t == nil {
+		return
+	}
+	ui.SplitVertical(a.EditorSplit,
+		func() { editorPane(a, t) },
+		func() { resultPane(a, t) },
+	).Reset(300).
+		Limits(ui.SplitLimits{FirstMin: 120, SecondMin: 120}).
+		Style(s.Grow(1), s.MinHeight(0))
+}
+
+func editorPane(a *core.App, t *wtab.WorkspaceTab) {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical)).Children(func() {
+		queryToolbar(a, t)
+		editor.View(t.State).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Focus()
+	})
+}
+
+func queryToolbar(a *core.App, t *wtab.WorkspaceTab) {
+	running := func() bool { return t.Status.Get() == int(queryRunning) }
+	caps := core.DriverCaps(a, t.ConnID)
+	ui.Row().Style(widgets.QueryBar).Children(func() {
+		widgets.ButtonWhen(locales.WorkspaceRun(), running, func() { RunQuery(a, t, false) })
+		widgets.ButtonWhen(locales.WorkspaceRunSelection(), func() bool {
+			return running() || t.State.SelectedText() == ""
+		}, func() { RunQuery(a, t, true) })
+		ui.Show(func() bool { return running() || t.Fetching.Get() }, func() {
+			ui.Box().Style(widgets.ButtonStyle).OnClick(func() { cancelQueryWork(a, t) }).Children(func() {
+				ui.Text(locales.WorkspaceCancel()).Style(s.NoWrap(true))
+			})
+		}, func() {})
+		if caps.ExplainPlan {
+			widgets.ButtonWhen(locales.MenuExplain(), running, func() { ExplainQuery(a, t) })
+		}
+		widgets.ButtonWhen(locales.WorkspaceFormat(), running, func() { FormatQuery(a, t) })
+		ui.Select(t.NsPick, func() []string { return NamespaceOptions(a, t) }).
+			Style(s.Width(150), s.Height(22), widgets.Fs(11)).
+			Label(locales.WorkspaceNamespace()).
+			Disabled(func() bool { return t.TxOn.Get() || running() }).
+			OnChange(func() { PickNamespace(a, t) })
+		ui.Show(func() bool {
+			return caps.Schemas && t.Db != "" && len(t.NsSchemas.Get()) > 0
+		}, func() {
+			ui.Select(t.NsSchemaPick, func() []string { return SchemaOptions(a, t) }).
+				Style(s.Width(130), s.Height(22), widgets.Fs(11)).
+				Label(locales.WorkspaceSchema()).
+				Disabled(func() bool { return t.TxOn.Get() || running() }).
+				OnChange(func() { PickNamespaceSchema(a, t) })
+		}, func() {})
+		widgets.ButtonWhen(locales.WorkspaceSaveSql(), running, func() {
+			if t.SavedID != "" {
+				SaveQueryAs(a, t, t.SavedName)
+				return
+			}
+			a.SaveSQL.Set(t)
+		})
+		widgets.ButtonWhen(locales.ExportButton(), running, func() { datatools.OpenQueryExport(a, t) })
+		if caps.Transactions {
+			ui.Show(func() bool { return t.TxOn.Get() }, func() {
+				ui.Text(locales.WorkspaceTxActive()).Style(widgets.ViewStatus)
+				widgets.ButtonWhen(locales.WorkspaceCommit(), running, func() { CommitTransaction(a, t) })
+				widgets.ButtonWhen(locales.WorkspaceRollback(), running, func() { rollbackTransaction(a, t) })
+			}, func() {
+				widgets.ButtonWhen(locales.WorkspaceManualTx(), running, func() { BeginTransaction(a, t) })
+			})
+		}
+		ui.Box().Style(s.Grow(1))
+		ui.Show(running, func() {
+			ui.Spinner().Style(s.Width(12), s.Height(12))
+		}, func() {})
+		ui.Text(func() string { return QueryStatusText(t) }).Style(widgets.ViewStatus, s.MaxWidth(420),
+			s.TextColor(func() s.Color {
+				if t.Status.Get() == int(queryError) {
+					return widgets.ColorDanger
+				}
+				return widgets.ColorTextSecondary
+			})).Tooltip(func() string {
+			if t.Status.Get() == int(queryError) {
+				return t.Message.Get()
+			}
+			return ""
+		})
+	})
+}
+
+func QueryStatusText(t *wtab.WorkspaceTab) string {
+	if t == nil {
+		return ""
+	}
+	switch queryStatus(t.Status.Get()) {
+	case queryRunning:
+		return locales.WorkspaceRunning()
+	case queryCanceled:
+		return locales.WorkspaceCanceled()
+	case queryError:
+		return t.Message.Get()
+	case QueryDone:
+		if !t.IsResult.Get() {
+			return locales.WorkspaceAffectedCount(fmt.Sprint(t.Affected.Get())) +
+				" · " + locales.WorkspaceElapsed(fmt.Sprint(t.Elapsed.Get()))
+		}
+		text := locales.WorkspaceRowsCount(fmt.Sprint(t.Total.Get()))
+		if t.Truncated.Get() {
+			text = locales.WorkspaceRowsLimited(fmt.Sprint(t.Total.Get()))
+		} else if exact := t.ExactTotal.Get(); exact >= 0 {
+			text = locales.WorkspaceRowsOf(fmt.Sprint(t.Total.Get()), fmt.Sprint(exact))
+		} else if t.More.Get() {
+			text = locales.WorkspaceRowsPartial(fmt.Sprint(t.Total.Get()))
+		}
+		return text + " · " + locales.WorkspaceElapsed(fmt.Sprint(t.Elapsed.Get()))
+	}
+	return ""
+}
+
+func resultPane(a *core.App, t *wtab.WorkspaceTab) {
+	status := func() queryStatus { return queryStatus(t.Status.Get()) }
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical), s.Background(widgets.ColorContent),
+		s.MinHeight(0)).Children(func() {
+		ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+			ui.Show(func() bool { return status() == queryRunning }, func() {
+				ui.Column().Style(widgets.ResultHintBox).Children(func() {
+					ui.Spinner().Style(s.Width(16), s.Height(16))
+					ui.Text(locales.WorkspaceRunning()).Style(widgets.ResultHint)
+				})
+			}, func() {})
+			ui.Show(func() bool { return status() == queryError }, func() {
+				ui.ScrollView().Style(s.Grow(1)).Children(func() {
+					ui.Text(func() string { return t.Message.Get() }).Style(widgets.ResultError).Selectable()
+				})
+			}, func() {})
+			ui.Show(func() bool { return status() == queryCanceled }, func() {
+				ui.Column().Style(widgets.ResultHintBox).Children(func() {
+					ui.Text(locales.WorkspaceCanceled()).Style(widgets.ResultHint)
+				})
+			}, func() {})
+			ui.Show(func() bool {
+				return status() == QueryDone && !t.IsResult.Get()
+			}, func() {
+				ui.Column().Style(widgets.ResultHintBox, widgets.Gap(4)).Children(func() {
+					ui.Text(func() string {
+						return locales.WorkspaceAffectedCount(fmt.Sprint(t.Affected.Get()))
+					}).Style(widgets.ResultHint)
+					ui.Show(func() bool { return t.InsertID.Get() > 0 }, func() {
+						ui.Text(func() string {
+							return locales.WorkspaceLastInsertID(fmt.Sprint(t.InsertID.Get()))
+						}).Style(widgets.ResultHint)
+					}, func() {})
+					ui.Show(func() bool { return t.StmtCount.Get() > 1 }, func() {
+						ui.Text(func() string {
+							return locales.WorkspaceStatementCount(fmt.Sprint(t.StmtCount.Get()))
+						}).Style(widgets.ResultHint)
+					}, func() {})
+					ui.Text(func() string {
+						return locales.WorkspaceElapsed(fmt.Sprint(t.Elapsed.Get()))
+					}).Style(widgets.ResultHint)
+				})
+			}, func() {})
+			ui.Show(func() bool {
+				return status() == QueryDone && t.IsResult.Get()
+			}, func() {
+				ui.DynamicOn(func() int { return t.Shape.Get() }, func(int) { resultGrid(a, t) })
+			}, func() {})
+			ui.Show(func() bool { return status() == queryIdle }, func() {
+				ui.Column().Style(widgets.ResultHintBox).Children(func() {
+					ui.Text(locales.WorkspaceRunHint()).Style(widgets.ResultHint)
+				})
+			}, func() {})
+		})
+		ui.Show(func() bool { return status() == QueryDone && t.PendingResultCount() > 0 }, func() {
+			ui.Row().Style(widgets.ResultFooterStyle, s.NoShrink(true), s.Background(widgets.ColorAccentSoft)).Children(func() {
+				ui.Text(func() string {
+					return locales.CommonCellsChanged(fmt.Sprint(t.PendingResultCount()))
+				}).Style(widgets.ViewStatus)
+				ui.Box().Style(s.Grow(1))
+				ui.Show(func() bool { return t.ResultApplying.Get() }, func() {
+					ui.Spinner().Style(s.Width(12), s.Height(12))
+				}, func() {})
+				ui.Button(locales.CommonDiscard()).Style(s.Height(22), widgets.Fs(11)).
+					Disabled(func() bool { return t.ResultApplying.Get() }).
+					OnClick(func() { revertResultCells(a, t) })
+				ui.PrimaryButton(locales.CommonSave()).Style(s.Height(22), widgets.Fs(11)).
+					Disabled(func() bool { return t.ResultApplying.Get() }).
+					OnClick(func() { SaveResultChanges(a, t) })
+			})
+		}, func() {})
+		ui.Show(func() bool {
+			return status() == QueryDone && t.IsResult.Get()
+		}, func() {
+			resultFooter(a, t)
+		}, func() {})
+	})
+}
+
+func resultGrid(a *core.App, t *wtab.WorkspaceTab) {
+	cols := t.Columns.Peek()
+	visible := make([]widgets.GridColumn, len(cols))
+	for i, c := range cols {
+		visible[i] = widgets.GridColumnFor(c, "c"+fmt.Sprint(i), t.Aligns.Peek())
+	}
+	paged := ui.NewMemoFunc(func() []wtab.QueryRow { return t.PageRows() }, nil)
+	table := widgets.GridView(paged, widgets.GridSpec[wtab.QueryRow, int]{
+		Key:     func(r wtab.QueryRow) int { return r.Index },
+		Columns: visible,
+		Cell: func(r wtab.QueryRow, col int, frame ui.Element) {
+			idx := col - 1
+			align := s.End
+			if idx >= 0 && idx < len(cols) {
+				align = widgets.GridAlign(t.Aligns.Peek(), "c"+fmt.Sprint(idx), cols[idx])
+			}
+			if idx >= 0 {
+				id := "c" + fmt.Sprint(idx)
+				frame.Style(s.Background(func() s.Color {
+					if t.ColPick.Get() == id {
+						return widgets.ColorSelectionSoft
+					}
+					return s.Transparent
+				}))
+			}
+			if col == 0 {
+				ui.Text(fmt.Sprint(r.Index + 1)).Style(widgets.GridRowNum)
+				return
+			}
+			if idx >= len(r.Cells) {
+				return
+			}
+			v := r.Cells[idx]
+			if t.CanEditResult() && cols[idx].LogicalType != dbdriver.TypeBytes {
+				cell := t.ResultCellFor(r.Index, idx, v, cols[idx])
+				key := wtab.ResultCellKey(r.Index, idx)
+				ui.Show(func() bool { return t.EditKey.Get() == key }, func() {
+					input := ui.TextInput(t.EditDraft)
+					input.OnSubmit(func() { CommitResultEdit(a, t, cell) })
+					input.OnKey(func(e ui.KeyEvent) bool {
+						if e.Key == ui.KeyEscape {
+							t.EditKey.Set("")
+							return true
+						}
+						return false
+					})
+					input.OnFocusLeave(func() {
+						if t.EditKey.Peek() == key {
+							CommitResultEdit(a, t, cell)
+						}
+					})
+					input.Style(widgets.GridEditInput, s.TextAlign(align))
+					input.Focus()
+					input.SetTextSelection(0, len([]rune(t.EditDraft.Peek())))
+				}, func() {
+					ui.Text(func() string { return cell.Text.Get() }).Style(widgets.GridCell, s.Grow(1), s.TextAlign(align),
+						s.Background(func() s.Color {
+							if cell.Dirty() {
+								return widgets.ColorAccentSoft
+							}
+							return s.Transparent
+						}),
+						s.Italic(func() bool { return cell.Null.Get() || cell.Orig == nil }),
+					)
+				})
+				return
+			}
+			if v == nil {
+				ui.Text("NULL").Style(widgets.GridNull)
+				return
+			}
+			ui.Text(wtab.DisplayCell(v)).Style(widgets.GridCell)
+		},
+		Picked:       t.Picked,
+		Cells:        t.Cells,
+		Layout:       t.Layout,
+		PickColumn:   func(id string) { pickResultColumn(a, t, id) },
+		ColumnPicked: func(id string) bool { return t.ColPick.Get() == id },
+	}).MenuKeepsSelection().
+		CellMenu(func(m *ui.Menu, r wtab.QueryRow, col int) {
+			resultMenuChoose(a, t, r.Index, col)
+			if col == 0 {
+				resultRowMenu(a, t, m)
+				return
+			}
+			if col-1 >= len(r.Cells) || col-1 >= len(cols) {
+				return
+			}
+			m.Item(locales.CommonCopy()).Shortcut(ui.Cmd, ui.KeyC).OnClick(func() {
+				core.CopyWithToast(a, t.ResultSelectionText())
+			})
+			m.Item(locales.TableCopyRowsColumns()).OnClick(func() {
+				core.CopyWithToast(a, t.ResultSelectionWithHeader(true))
+			})
+			m.Item(locales.TableCopyRow()).OnClick(func() { copyResultRows(a, t, r.Index, false) })
+			if t.Picked.Len() > 1 {
+				m.Item(locales.TableCopyRowsN(strconv.Itoa(t.Picked.Len()))).
+					OnClick(func() { copyResultRows(a, t, -1, false) })
+			}
+			m.Separator()
+			m.Item(locales.TableViewValue()).OnClick(func() {
+				core.OpenCellView(a, cols[col-1].Name, r.Index+1, r.Cells[col-1])
+			})
+			if t.CanEditResult() && cols[col-1].LogicalType != dbdriver.TypeBytes {
+				cell := t.ResultCellFor(r.Index, col-1, r.Cells[col-1], cols[col-1])
+				if cell.Orig != nil && !cell.Null.Peek() && !cell.Dirty() {
+					m.Item(locales.TableSetNull()).OnClick(func() { setResultCellNull(a, t, cell) })
+				}
+				if cell.Dirty() {
+					m.Item(locales.TableRevertCell()).OnClick(func() {
+						cell.Null.Set(false)
+						cell.Text.Set(cell.OrigText)
+						t.PendingRev.Update(func(v int) int { return v + 1 })
+					})
+				}
+			}
+			if t.CanCopyResultInsert(r.Index) {
+				m.Item(locales.TableCopyInsert()).OnClick(func() {
+					core.CopyWithToast(a, t.ResultInsertSQL(r.Index))
+				})
+				if t.CanCopyResultUpdate(r.Index) {
+					m.Item(locales.TableCopyUpdate()).OnClick(func() {
+						core.CopyWithToast(a, t.ResultUpdateSQL(r.Index))
+					})
+				}
+			}
+		}).
+		Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
+	table.OnActivate(func(r wtab.QueryRow) {
+		ci := wtab.GridColumnIndex(t.Cells.Peek().Cursor)
+		if ci < 0 || ci >= len(cols) || ci >= len(r.Cells) {
+			return
+		}
+		if t.CanEditResult() && cols[ci].LogicalType != dbdriver.TypeBytes {
+			cell := t.ResultCellFor(r.Index, ci, r.Cells[ci], cols[ci])
+			BeginResultEdit(a, t, cell)
+			return
+		}
+		core.OpenCellView(a, cols[ci].Name, r.Index+1, r.Cells[ci])
+	})
+	t.ResultTable = table
+	// A chosen cell or row takes the highlight from a header's column.
+	ui.Watch(func() ui.ColumnRange { return t.Cells.Get() }, func(cr, _ ui.ColumnRange) {
+		if cr.All || t.Picked.Len() > 0 {
+			t.ColPick.Set("")
+		}
+	})
+	table.HeaderMenu(func(m *ui.Menu, col int) {
+		if col < 0 || col > len(cols) {
+			return
+		}
+		if col == 0 {
+			// The row numbers: a click chooses every row, so the menu does
+			// too.
+			all := t.Rows.Peek()
+			if len(all) == 0 {
+				return
+			}
+			keys := make([]int, len(all))
+			for i, r := range all {
+				keys[i] = r.Index
+			}
+			t.Picked.Replace(keys...)
+			t.Cells.Set(ui.ColumnRange{All: true})
+			t.ColPick.Set("")
+			resultRowMenu(a, t, m)
+			return
+		}
+		id := "c" + fmt.Sprint(col-1)
+		pickResultColumn(a, t, id)
+		m.Item(locales.TableCopyColumnName()).OnClick(func() {
+			ui.Current().Clipboard().SetText(cols[col-1].Name)
+		})
+		m.Item(locales.TableCopyColumnValues()).OnClick(func() {
+			core.CopyWithToast(a, t.ResultColumnText(col-1, false))
+		})
+		m.Separator()
+		widgets.GridHeaderAlignMenu(m, t.Aligns.Peek(), id, cols[col-1], func(name string) {
+			alignResultColumn(t, id, name)
+		})
+	})
+}
+
+// alignResultColumn places a column of the result, here only: a new run
+// starts its columns by their types again.
+func alignResultColumn(t *wtab.WorkspaceTab, id, name string) {
+	if t == nil {
+		return
+	}
+	aligns := maps.Clone(t.Aligns.Peek())
+	if aligns == nil {
+		aligns = map[string]s.Alignment{}
+	}
+	if name == "" {
+		delete(aligns, id)
+	} else {
+		aligns[id] = widgets.GridAlignValue(name)
+	}
+	if widgets.EqualAligns(aligns, t.Aligns.Peek()) {
+		return
+	}
+	t.Aligns.Set(aligns)
+	t.Shape.Update(func(v int) int { return v + 1 })
+}
+
+func resultFooter(a *core.App, t *wtab.WorkspaceTab) {
+	sizes := []string{"200", "500", "1000", locales.ResultFooterAllRows()}
+	commitPage := func() {
+		n, err := strconv.Atoi(strings.TrimSpace(t.PageText.Peek()))
+		if err != nil || n < 1 {
+			t.PageText.Set(strconv.Itoa(t.Page.Peek()))
+			return
+		}
+		GoResultPage(a, t, n)
+	}
+	ui.Row().Style(widgets.ResultFooterStyle).Children(func() {
+		ui.Select(t.SizeName, sizes).Style(s.Width(80), s.Height(22), widgets.Fs(11)).
+			OnChange(func() { resultSizeChanged(a, t) })
+		ui.Box().Style(widgets.IconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
+			Label(locales.ResultFooterPrevPage()).Tooltip(locales.ResultFooterPrevPage()).
+			Disabled(func() bool { return t.Page.Get() <= 1 || t.PageSize.Get() == wtab.TableAllRows }).
+			OnClick(func() { GoResultPage(a, t, t.Page.Peek()-1) }).Children(func() {
+			ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(12), s.Height(12), s.Rotate(90))
+		})
+		page := ui.TextInput(t.PageText)
+		page.OnSubmit(commitPage)
+		page.OnFocusLeave(commitPage)
+		page.Label(locales.TablePageLabel())
+		page.Style(s.Width(44), s.Height(22), widgets.Fs(11), s.TextAlign(s.Center))
+		page.Disabled(func() bool { return t.PageSize.Get() == wtab.TableAllRows })
+		ui.Show(func() bool {
+			return t.ExactTotal.Get() > 0 && t.PageSize.Get() != wtab.TableAllRows && t.PageSize.Get() > 0
+		}, func() {
+			ui.Text(func() string {
+				size := int64(t.PageSize.Get())
+				last := (t.ExactTotal.Get() + size - 1) / size
+				return "/ " + strconv.FormatInt(last, 10)
+			}).Style(widgets.ViewStatus)
+		}, func() {})
+		ui.Box().Style(widgets.IconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
+			Label(locales.ResultFooterNextPage()).Tooltip(locales.ResultFooterNextPage()).
+			Disabled(func() bool { return t.PageSize.Get() == wtab.TableAllRows || !t.HasNextResultPage() }).
+			OnClick(func() { GoResultPage(a, t, t.Page.Peek()+1) }).Children(func() {
+			ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(12), s.Height(12), s.Rotate(270))
+		})
+		ui.Box().Style(widgets.StatusSep)
+		ui.Text(func() string { return QueryStatusText(t) }).Style(widgets.ViewStatus)
+		ui.Show(func() bool { return t.Fetching.Get() }, func() {
+			ui.Spinner().Style(s.Width(12), s.Height(12))
+		}, func() {})
+		ui.Box().Style(s.Grow(1))
+		ui.Show(func() bool { return t.LastSQL.Get() != "" }, func() {
+			lastSQLButton(a, t)
+			ui.Box().Style(widgets.StatusSep)
+		}, func() {})
+		ui.Show(func() bool { return t.ExactTotal.Get() < 0 && t.LastSQL.Get() != "" }, func() {
+			widgets.Button(locales.WorkspaceCountRows(), func() { CountResultRows(a, t) })
+		}, func() {})
+		ui.Show(func() bool { return t.PageSize.Get() == wtab.TableAllRows && t.More.Get() }, func() {
+			ui.Button(locales.WorkspaceLoadMore()).Style(s.Height(22), widgets.Fs(11)).
+				Disabled(func() bool { return t.Fetching.Get() }).
+				OnClick(func() { fetchMore(a, t) })
+		}, func() {})
+	})
+}
+
+// pickResultColumn highlights a column as a click on its header does, and
+// takes the highlight from the rows and cells chosen.
+func pickResultColumn(a *core.App, t *wtab.WorkspaceTab, id string) {
+	if t == nil {
+		return
+	}
+	t.Picked.Clear()
+	t.Cells.Set(ui.ColumnRange{})
+	t.ColPick.Set(id)
+}
+
+// resultMenuChoose chooses the cell or row a right-click opened the menu on,
+// unless it is already in the block chosen.
+func resultMenuChoose(a *core.App, t *wtab.WorkspaceTab, row, col int) {
+	if t == nil || t.ResultTable == nil {
+		return
+	}
+	if t.ResultTable.CellSelected(row, col) {
+		return
+	}
+	t.Picked.Replace(row)
+	if col == 0 {
+		t.Cells.Set(ui.ColumnRange{All: true})
+		t.ColPick.Set("")
+		return
+	}
+	id := "c" + strconv.Itoa(col-1)
+	t.Cells.Set(ui.ColumnRange{Cursor: id, Anchor: id})
+	t.ColPick.Set("")
+}
+
+// resultRowMenu fills the menu of a right-click on the row numbers or the
+// whole rows chosen.
+func resultRowMenu(a *core.App, t *wtab.WorkspaceTab, m *ui.Menu) {
+	n := t.Picked.Len()
+	if n == 0 {
+		return
+	}
+	label := locales.TableCopyRow()
+	if n > 1 {
+		label = locales.TableCopyRowsN(strconv.Itoa(n))
+	}
+	m.Item(label).OnClick(func() { copyResultRows(a, t, -1, false) })
+	m.Item(locales.TableCopyRowsColumns()).OnClick(func() { copyResultRows(a, t, -1, true) })
+	if t.CanCopyResultInsert(-1) {
+		m.Item(locales.TableCopyInsert()).OnClick(func() { core.CopyWithToast(a, t.ResultInsertSQL(-1)) })
+		if t.CanCopyResultUpdate(-1) {
+			m.Item(locales.TableCopyUpdate()).OnClick(func() { core.CopyWithToast(a, t.ResultUpdateSQL(-1)) })
+		}
+	}
+}
+
+// copyResultRows puts the chosen rows (or row) of the result on the
+// clipboard, every column, with their names first when header is set.
+func copyResultRows(a *core.App, t *wtab.WorkspaceTab, row int, header bool) {
+	if t == nil {
+		return
+	}
+	core.CopyWithToast(a, t.ResultRowsText(row, header))
+}
+
+// lastSQLButton shows the statement behind the result, truncated; a click
+// opens it whole with a Copy button.
+func lastSQLButton(a *core.App, t *wtab.WorkspaceTab) {
+	ui.Box().Style(widgets.ButtonStyle, s.Height(22), s.MaxWidth(340)).Role(ui.RoleButton).Focusable().
+		Label(locales.WorkspaceViewSql()).Tooltip(func() string { return t.LastSQL.Get() }).
+		OnClick(func() { core.OpenCellView(a, locales.WorkspaceLastSql(), 0, t.LastSQL.Peek()) }).
+		Children(func() {
+			ui.Text(func() string { return wtab.FirstLine(t.LastSQL.Get()) }).Style(widgets.ViewStatus, s.MaxWidth(320))
+		})
+}

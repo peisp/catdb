@@ -6,6 +6,7 @@ import (
 
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/query"
 	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/storage"
 	"catdb/locales"
@@ -229,7 +230,7 @@ func TestClickingDatabaseOpensTablesOverview(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	tabs := tabsForConn(a, "1")
+	tabs := query.TabsForConn(a, "1")
 	if len(tabs) != 1 || tabs[0].Kind != wtab.TabTables || tabs[0].Tables == nil || tabs[0].Tables.Db != "app" {
 		t.Fatalf("click did not open the tables overview: %+v", tabs)
 	}

@@ -11,6 +11,7 @@ import (
 	"catdb/internal/nativeapp/conneditor"
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/datatools"
+	"catdb/internal/nativeapp/query"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/storage"
 	"catdb/locales"
@@ -115,7 +116,7 @@ func dialogs(a *core.App) {
 	datatools.DataToolDialogs(a)
 	cellViewDialogs(a)
 	cellEditDialogs(a)
-	savedQueryDialogs(a)
+	query.SavedQueryDialogs(a)
 	treeDBFilterDialogs(a)
 
 	ui.DialogFor(a.GroupEdit, func(g *core.GroupEdit, panel ui.Element) {

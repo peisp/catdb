@@ -17,3 +17,27 @@ var GridRowNum = s.Of(Fs(11), s.Font("monospace"), s.TextColor(ColorTextTertiary
 var FieldTypeStyle = s.Of(Fs(10), s.TextColor(ColorTextTertiary), s.NoWrap(true), s.MaxLines(1))
 
 var DDLText = s.Of(Fs(12), s.Font("monospace"), s.TextColor(ColorTextPrimary))
+
+var StatusSep = s.Of(s.Width(1), s.Height(12), s.Background(ColorSeparator), s.NoShrink(true))
+
+var QueryBar = s.Of(s.Height(36), s.NoShrink(true), Pad(0, 8), Gap(2), s.Align(s.Center),
+	s.Background(ColorChrome), s.BorderWidth(0, 0, 1, 0), s.BorderColor(ColorSeparator))
+
+var ViewStatus = s.Of(Fs(11), s.TextColor(ColorTextSecondary), s.NoWrap(true))
+
+var ResultFooterStyle = s.Of(s.Height(28), s.NoShrink(true), Pad(0, 10), Gap(8), s.Align(s.Center),
+	s.Background(ColorChrome), s.BorderWidth(1, 0, 0, 0), s.BorderColor(ColorSeparator))
+
+var ResultHintBox = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), Gap(8), Pad(20))
+
+var ResultHint = s.Of(Fs(12), s.TextColor(ColorTextSecondary), s.LineHeight(1.45), s.MaxWidth(420), s.TextAlign(s.Center))
+
+var ResultError = s.Of(ResultHint, s.TextColor(ColorDanger))
+
+var // NULLs are italic and faded rather than a color of their own, so a
+// chosen cell shows them in its text color too.
+GridNull = s.Of(GridCell, s.Italic(true), s.Opacity(0.6))
+
+var GridEditInput = s.Of(Fs(12), s.Font("monospace"), s.TextColor(ColorTextPrimary),
+	s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
+	s.Padding(0), s.Radius(0), s.BorderWidth(0), s.Background(s.Transparent))

@@ -1,4 +1,4 @@
-package nativeapp
+package query
 
 import (
 	"context"
@@ -13,8 +13,8 @@ import (
 	"catdb/locales"
 )
 
-// beginResultEdit opens the inline editor over an editable result cell.
-func beginResultEdit(a *core.App, t *wtab.WorkspaceTab, cell *wtab.ResultCell) {
+// BeginResultEdit opens the inline editor over an editable result cell.
+func BeginResultEdit(a *core.App, t *wtab.WorkspaceTab, cell *wtab.ResultCell) {
 	if t == nil || cell == nil || !t.CanEditResult() || cell.Meta.LogicalType == dbdriver.TypeBytes {
 		return
 	}
@@ -26,8 +26,8 @@ func beginResultEdit(a *core.App, t *wtab.WorkspaceTab, cell *wtab.ResultCell) {
 	t.EditKey.Set(wtab.ResultCellKey(cell.Row, cell.Col))
 }
 
-// commitResultEdit keeps the typed text as a pending change.
-func commitResultEdit(a *core.App, t *wtab.WorkspaceTab, cell *wtab.ResultCell) {
+// CommitResultEdit keeps the typed text as a pending change.
+func CommitResultEdit(a *core.App, t *wtab.WorkspaceTab, cell *wtab.ResultCell) {
 	if t == nil || cell == nil {
 		return
 	}
@@ -72,9 +72,9 @@ func setResultCellNull(a *core.App, t *wtab.WorkspaceTab, cell *wtab.ResultCell)
 	t.PendingRev.Update(func(v int) int { return v + 1 })
 }
 
-// saveResultChanges writes the pending edits as one UPDATE per row, keyed by
+// SaveResultChanges writes the pending edits as one UPDATE per row, keyed by
 // the row's primary key, then updates the grid in place.
-func saveResultChanges(a *core.App, t *wtab.WorkspaceTab) {
+func SaveResultChanges(a *core.App, t *wtab.WorkspaceTab) {
 	if t == nil || a.Deps.Edit == nil || !t.CanEditResult() || t.ResultApplying.Peek() {
 		return
 	}

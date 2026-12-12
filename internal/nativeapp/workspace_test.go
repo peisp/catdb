@@ -13,6 +13,7 @@ import (
 
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/query"
 	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/services"
 	"catdb/internal/storage"
@@ -34,15 +35,15 @@ func TestQueryTabLifecycle(t *testing.T) {
 	if core.ActiveTab(a) != nil {
 		t.Fatal("no tab should be active yet")
 	}
-	tab := newQueryTab(a, "1", "", "", "", "", "", "")
+	tab := query.NewQueryTab(a, "1", "", "", "", "", "", "")
 	if core.ActiveTab(a) != tab {
 		t.Fatal("a new tab should become active")
 	}
-	if got := visibleTabs(a); len(got) != 1 || got[0] != tab {
+	if got := query.VisibleTabs(a); len(got) != 1 || got[0] != tab {
 		t.Fatalf("visible tabs = %v", got)
 	}
 
-	requestCloseTab(a, tab)
+	query.RequestCloseTab(a, tab)
 	if a.CloseTab.Peek() != nil {
 		t.Fatal("a clean tab closes without asking")
 	}
@@ -50,16 +51,16 @@ func TestQueryTabLifecycle(t *testing.T) {
 		t.Fatalf("tabs = %v after close", a.Tabs.Peek())
 	}
 
-	tab = newQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
+	tab = query.NewQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
 	tab.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "-- edited\n"})
 	if !tab.Dirty() {
 		t.Fatal("editing should mark the tab dirty")
 	}
-	requestCloseTab(a, tab)
+	query.RequestCloseTab(a, tab)
 	if a.CloseTab.Peek() != tab {
 		t.Fatal("a dirty tab should ask before closing")
 	}
-	closeTabNow(a, tab)
+	query.CloseTabNow(a, tab)
 	if len(a.Tabs.Peek()) != 0 {
 		t.Fatalf("tabs = %v after discarding", a.Tabs.Peek())
 	}
@@ -70,7 +71,7 @@ func TestNewTabScrollsIntoView(t *testing.T) {
 	tt := ui.NewTester(func() { view(a) }, 640, 760)
 	var last *wtab.WorkspaceTab
 	for range 20 {
-		last = newQueryTab(a, "1", "", "", "", "", "", "")
+		last = query.NewQueryTab(a, "1", "", "", "", "", "", "")
 		tt.Frame()
 	}
 	rect, ok := tt.Find(last.Title.Peek())
@@ -84,9 +85,9 @@ func TestNewTabScrollsIntoView(t *testing.T) {
 
 func TestQueryTabDirtyDotAndDialog(t *testing.T) {
 	a := liveApp(t)
-	tab := newQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
+	tab := query.NewQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
 	tab.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "-- edited\n"})
-	requestCloseTab(a, tab)
+	query.RequestCloseTab(a, tab)
 
 	tt := tester(a)
 	if !tt.HasText(locales.WorkspaceCloseTitle()) {
@@ -120,9 +121,9 @@ func TestEmptyWorkspaceOpensQuery(t *testing.T) {
 
 func TestResultGridRenders(t *testing.T) {
 	a := liveApp(t)
-	tab := newQueryTab(a, "1", "SELECT id, name FROM t", "Query 1", "", "", "", "")
+	tab := query.NewQueryTab(a, "1", "SELECT id, name FROM t", "Query 1", "", "", "", "")
 	columns := []dbdriver.ColumnMeta{{Name: "id", NativeType: "INT"}, {Name: "name", NativeType: "VARCHAR"}}
-	applyRunResult(a, tab, services.QueryRunResult{
+	query.ApplyRunResult(a, tab, services.QueryRunResult{
 		Columns:     columns,
 		Rows:        [][]any{{int64(1), "Ada"}, {int64(2), nil}},
 		RowsTotal:   2,
@@ -130,7 +131,7 @@ func TestResultGridRenders(t *testing.T) {
 		ElapsedMs:   3,
 		IsResultSet: true,
 	})
-	tab.Status.Set(int(queryDone))
+	tab.Status.Set(int(query.QueryDone))
 
 	tt := tester(a)
 	for _, want := range []string{"Query 1", "id", "name", "Ada", "NULL", "2 rows · 3 ms"} {
@@ -147,9 +148,9 @@ func TestSaveQueryPersistsSQL(t *testing.T) {
 	a := liveApp(t)
 	saved := &fakeSavedQueries{}
 	a.Deps.SavedQueries = saved
-	tab := newQueryTab(a, "1", "SELECT 1", "Query 1", "", "", "", "")
+	tab := query.NewQueryTab(a, "1", "SELECT 1", "Query 1", "", "", "", "")
 	tab.Buffer.Edit(editor.Edit{Start: 0, End: 8, Text: "SELECT 2"})
-	saveQueryAs(a, tab, "My Query")
+	query.SaveQueryAs(a, tab, "My Query")
 
 	if len(saved.saved) != 1 {
 		t.Fatalf("saved = %+v", saved.saved)
@@ -170,10 +171,10 @@ func TestSaveBeforeCloseClosesTab(t *testing.T) {
 	a := liveApp(t)
 	saved := &fakeSavedQueries{}
 	a.Deps.SavedQueries = saved
-	tab := newQueryTab(a, "1", "SELECT 1", "Query 1", "", "", "", "")
+	tab := query.NewQueryTab(a, "1", "SELECT 1", "Query 1", "", "", "", "")
 	tab.Buffer.Edit(editor.Edit{Start: 0, End: 8, Text: "SELECT 2"})
 	a.SaveThenClose = tab
-	if !saveQueryAs(a, tab, "Closing Query") {
+	if !query.SaveQueryAs(a, tab, "Closing Query") {
 		t.Fatal("save failed")
 	}
 	if len(a.Tabs.Peek()) != 0 {
@@ -207,8 +208,8 @@ func TestDisplayCell(t *testing.T) {
 
 func TestApplyExecResult(t *testing.T) {
 	a := liveApp(t)
-	tab := newQueryTab(a, "1", "UPDATE t SET x = 1", "Query 1", "", "", "", "")
-	applyRunResult(a, tab, services.QueryRunResult{
+	tab := query.NewQueryTab(a, "1", "UPDATE t SET x = 1", "Query 1", "", "", "", "")
+	query.ApplyRunResult(a, tab, services.QueryRunResult{
 		IsResultSet:    false,
 		ExecResult:     &dbdriver.ExecResult{RowsAffected: 3, LastInsertID: 42},
 		ElapsedMs:      5,
@@ -217,14 +218,14 @@ func TestApplyExecResult(t *testing.T) {
 	if tab.IsResult.Get() {
 		t.Fatal("an exec result is not a result set")
 	}
-	tab.Status.Set(int(queryDone))
+	tab.Status.Set(int(query.QueryDone))
 	if tab.Affected.Get() != 3 || tab.Elapsed.Get() != 5 {
 		t.Fatalf("affected=%d elapsed=%d", tab.Affected.Get(), tab.Elapsed.Get())
 	}
 	if tab.InsertID.Get() != 42 || tab.StmtCount.Get() != 2 {
 		t.Fatalf("insertID=%d statements=%d", tab.InsertID.Get(), tab.StmtCount.Get())
 	}
-	if got := queryStatusText(tab); got != "3 affected · 5 ms" {
+	if got := query.QueryStatusText(tab); got != "3 affected · 5 ms" {
 		t.Fatalf("status = %q", got)
 	}
 }
@@ -240,14 +241,14 @@ func TestCmdEnterRunsQuery(t *testing.T) {
 		IsResultSet: true,
 	}}
 	a.Deps.Query = fake
-	tab := newQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
+	tab := query.NewQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
 	tt := tester(a)
 	tt.Key(ui.Cmd, ui.KeyEnter)
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(tab.Rows.Peek()) > 0 && tab.Status.Peek() == int(queryDone) {
+		if len(tab.Rows.Peek()) > 0 && tab.Status.Peek() == int(query.QueryDone) {
 			break
 		}
 	}
@@ -257,18 +258,18 @@ func TestCmdEnterRunsQuery(t *testing.T) {
 	if got := tab.Buffer.String(); got != "SELECT 1" {
 		t.Fatalf("Cmd+Enter edited the buffer: %q", got)
 	}
-	if tab.Status.Peek() != int(queryDone) || tab.Total.Peek() != 1 {
+	if tab.Status.Peek() != int(query.QueryDone) || tab.Total.Peek() != 1 {
 		t.Fatalf("status=%d total=%d", tab.Status.Peek(), tab.Total.Peek())
 	}
 }
 
 func TestCloseOtherTabs(t *testing.T) {
 	a := liveApp(t)
-	newQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
-	mid := newQueryTab(a, "1", "SELECT 2", "", "", "", "", "")
-	newQueryTab(a, "1", "SELECT 3", "", "", "", "", "")
+	query.NewQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
+	mid := query.NewQueryTab(a, "1", "SELECT 2", "", "", "", "", "")
+	query.NewQueryTab(a, "1", "SELECT 3", "", "", "", "", "")
 
-	closeOtherTabs(a, mid)
+	query.CloseOtherTabs(a, mid)
 	tabs := a.Tabs.Peek()
 	if len(tabs) != 1 || tabs[0] != mid {
 		t.Fatalf("tabs after close others = %+v", tabs)
@@ -277,10 +278,10 @@ func TestCloseOtherTabs(t *testing.T) {
 
 func TestCloseTabsRefusesWhenAnotherIsDirty(t *testing.T) {
 	a := liveApp(t)
-	first := newQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
+	first := query.NewQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
 	first.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "-- edited\n"})
-	last := newQueryTab(a, "1", "SELECT 2", "", "", "", "", "")
-	closeTabsLeft(a, last)
+	last := query.NewQueryTab(a, "1", "SELECT 2", "", "", "", "", "")
+	query.CloseTabsLeft(a, last)
 	if got := len(a.Tabs.Peek()); got != 2 {
 		t.Fatalf("tabs = %d, a dirty neighbour must block closing", got)
 	}
@@ -296,12 +297,12 @@ func TestExplainShowsPlan(t *testing.T) {
 		IsResultSet: true,
 	}
 	tt := tester(a)
-	tab := newQueryTab(a, "1", "SELECT * FROM t", "", "db", "", "", "")
-	explainQuery(a, tab)
+	tab := query.NewQueryTab(a, "1", "SELECT * FROM t", "", "db", "", "", "")
+	query.ExplainQuery(a, tab)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(q.explained) > 0 && tab.Status.Peek() == int(queryDone) {
+		if len(q.explained) > 0 && tab.Status.Peek() == int(query.QueryDone) {
 			break
 		}
 	}
@@ -318,9 +319,9 @@ func TestQueryManualTransaction(t *testing.T) {
 	a := liveApp(t)
 	q := a.Deps.Query.(*fakeQuery)
 	tt := tester(a)
-	tab := newQueryTab(a, "1", "SELECT 1", "", "db", "", "", "")
+	tab := query.NewQueryTab(a, "1", "SELECT 1", "", "db", "", "", "")
 
-	beginTransaction(a, tab)
+	query.BeginTransaction(a, tab)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -332,11 +333,11 @@ func TestQueryManualTransaction(t *testing.T) {
 		t.Fatalf("transaction did not start: %+v", tab.TxnID)
 	}
 
-	runQuery(a, tab, false)
+	query.RunQuery(a, tab, false)
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(q.ranSQL) == 1 && tab.Status.Peek() == int(queryDone) {
+		if len(q.ranSQL) == 1 && tab.Status.Peek() == int(query.QueryDone) {
 			break
 		}
 	}
@@ -344,7 +345,7 @@ func TestQueryManualTransaction(t *testing.T) {
 		t.Fatalf("query opts = %+v", q.ranOpts)
 	}
 
-	commitTransaction(a, tab)
+	query.CommitTransaction(a, tab)
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -364,8 +365,8 @@ func TestClosingTabRollsBackTransaction(t *testing.T) {
 	a := liveApp(t)
 	q := a.Deps.Query.(*fakeQuery)
 	tt := tester(a)
-	tab := newQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
-	beginTransaction(a, tab)
+	tab := query.NewQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
+	query.BeginTransaction(a, tab)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -373,7 +374,7 @@ func TestClosingTabRollsBackTransaction(t *testing.T) {
 			break
 		}
 	}
-	closeTabNow(a, tab)
+	query.CloseTabNow(a, tab)
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -388,19 +389,19 @@ func TestClosingTabRollsBackTransaction(t *testing.T) {
 
 func TestQueryNamespacePicker(t *testing.T) {
 	a := liveApp(t)
-	tab := newQueryTab(a, "1", "SELECT 1", "", "db", "", "", "")
+	tab := query.NewQueryTab(a, "1", "SELECT 1", "", "db", "", "", "")
 	a.Tree.Reset("1", "mysql")
 	a.Tree.Roots.Set(buildRoots(a, []string{"db", "other"}))
-	if opts := namespaceOptions(a, tab); len(opts) != 3 {
+	if opts := query.NamespaceOptions(a, tab); len(opts) != 3 {
 		t.Fatalf("namespace options = %+v", opts)
 	}
 	tab.NsPick.Set("other")
-	pickNamespace(a, tab)
+	query.PickNamespace(a, tab)
 	if tab.Db != "other" || tab.Schema != "" {
 		t.Fatalf("namespace = %q/%q", tab.Db, tab.Schema)
 	}
 	tab.NsPick.Set(locales.WorkspaceDefaultDb())
-	pickNamespace(a, tab)
+	query.PickNamespace(a, tab)
 	if tab.Db != "" || tab.Schema != "" {
 		t.Fatalf("default namespace = %q/%q", tab.Db, tab.Schema)
 	}
@@ -408,8 +409,8 @@ func TestQueryNamespacePicker(t *testing.T) {
 
 func TestFormatQuery(t *testing.T) {
 	a := liveApp(t)
-	tab := newQueryTab(a, "1", "select id,name from users where id=1 order by id desc", "", "db", "", "", "")
-	formatQuery(a, tab)
+	tab := query.NewQueryTab(a, "1", "select id,name from users where id=1 order by id desc", "", "db", "", "", "")
+	query.FormatQuery(a, tab)
 	want := "SELECT id, name\nFROM users\nWHERE id = 1\nORDER BY id DESC"
 	if got := tab.Buffer.String(); got != want {
 		t.Fatalf("formatted = %q, want %q", got, want)
@@ -418,8 +419,8 @@ func TestFormatQuery(t *testing.T) {
 		t.Fatal("formatting should mark the tab dirty")
 	}
 
-	blank := newQueryTab(a, "1", "   ", "", "db", "", "", "")
-	formatQuery(a, blank)
+	blank := query.NewQueryTab(a, "1", "   ", "", "db", "", "", "")
+	query.FormatQuery(a, blank)
 	if got := blank.Buffer.String(); got != "   " {
 		t.Fatalf("blank buffer changed: %q", got)
 	}
@@ -434,12 +435,12 @@ func TestWorkspaceSaveAndRestore(t *testing.T) {
 	a.Deps.Settings = settings
 	a.WorkspaceRestored = true
 	selectConn(a, "1")
-	first := newQueryTab(a, "1", "SELECT 1", "One", "db", "", "", "")
-	second := newQueryTab(a, "2", "SELECT 2", "Two", "db2", "", "saved-1", "Saved")
+	first := query.NewQueryTab(a, "1", "SELECT 1", "One", "db", "", "", "")
+	second := query.NewQueryTab(a, "2", "SELECT 2", "Two", "db2", "", "saved-1", "Saved")
 	if first == second {
 		t.Fatal("tabs should differ")
 	}
-	activateTab(a, first.Id)
+	query.ActivateTab(a, first.Id)
 	saveWorkspace(a)
 
 	var snap workspaceSnapshot
@@ -495,8 +496,8 @@ func TestWorkspaceRestoreSkipsMissingConnection(t *testing.T) {
 
 func TestResultGridSelectionCopy(t *testing.T) {
 	a := liveApp(t)
-	tab := newQueryTab(a, "1", "SELECT id, name FROM t", "Query 1", "", "", "", "")
-	applyRunResult(a, tab, services.QueryRunResult{
+	tab := query.NewQueryTab(a, "1", "SELECT id, name FROM t", "Query 1", "", "", "", "")
+	query.ApplyRunResult(a, tab, services.QueryRunResult{
 		Columns: []dbdriver.ColumnMeta{
 			{Name: "id", LogicalType: dbdriver.TypeInt},
 			{Name: "name", LogicalType: dbdriver.TypeString},
@@ -504,7 +505,7 @@ func TestResultGridSelectionCopy(t *testing.T) {
 		Rows:      [][]any{{int64(1), "Ada"}, {int64(2), nil}},
 		RowsTotal: 2, Done: true, IsResultSet: true,
 	})
-	tab.Status.Set(int(queryDone))
+	tab.Status.Set(int(query.QueryDone))
 	tt := tester(a)
 	tt.Frame()
 
@@ -532,8 +533,8 @@ func TestResultGridSelectionCopy(t *testing.T) {
 
 func TestResultGridHeaderSelectsTheColumn(t *testing.T) {
 	a := liveApp(t)
-	tab := newQueryTab(a, "1", "SELECT id, name FROM t", "Query 1", "", "", "", "")
-	applyRunResult(a, tab, services.QueryRunResult{
+	tab := query.NewQueryTab(a, "1", "SELECT id, name FROM t", "Query 1", "", "", "", "")
+	query.ApplyRunResult(a, tab, services.QueryRunResult{
 		Columns: []dbdriver.ColumnMeta{
 			{Name: "id", LogicalType: dbdriver.TypeInt},
 			{Name: "name", LogicalType: dbdriver.TypeString},
@@ -541,7 +542,7 @@ func TestResultGridHeaderSelectsTheColumn(t *testing.T) {
 		Rows:      [][]any{{int64(3), "Zoe"}, {int64(1), "Ada"}, {int64(2), "Bob"}},
 		RowsTotal: 3, Done: true, IsResultSet: true,
 	})
-	tab.Status.Set(int(queryDone))
+	tab.Status.Set(int(query.QueryDone))
 	tt := tester(a)
 	tt.Frame()
 
@@ -564,8 +565,8 @@ func TestResultGridHeaderSelectsTheColumn(t *testing.T) {
 // click on a header chooses the column without reordering anything.
 func TestResultGridHasNoSortArrows(t *testing.T) {
 	a := liveApp(t)
-	tab := newQueryTab(a, "1", "SELECT id, name FROM t", "Query 1", "", "", "", "")
-	applyRunResult(a, tab, services.QueryRunResult{
+	tab := query.NewQueryTab(a, "1", "SELECT id, name FROM t", "Query 1", "", "", "", "")
+	query.ApplyRunResult(a, tab, services.QueryRunResult{
 		Columns: []dbdriver.ColumnMeta{
 			{Name: "id", NativeType: "BIGINT", LogicalType: dbdriver.TypeInt},
 			{Name: "name", NativeType: "VARCHAR(80)", LogicalType: dbdriver.TypeString},
@@ -573,7 +574,7 @@ func TestResultGridHasNoSortArrows(t *testing.T) {
 		Rows:      [][]any{{int64(3), "Zoe"}, {int64(1), "Ada"}, {int64(2), "Bob"}},
 		RowsTotal: 3, Done: true, IsResultSet: true,
 	})
-	tab.Status.Set(int(queryDone))
+	tab.Status.Set(int(query.QueryDone))
 	tt := tester(a)
 	tt.Frame()
 	if !tt.HasText("VARCHAR(80)") {
@@ -594,8 +595,8 @@ func TestResultGridHasNoSortArrows(t *testing.T) {
 
 func TestResultGridColumnAlignment(t *testing.T) {
 	a := liveApp(t)
-	tab := newQueryTab(a, "1", "SELECT id, name FROM t", "Query 1", "", "", "", "")
-	applyRunResult(a, tab, services.QueryRunResult{
+	tab := query.NewQueryTab(a, "1", "SELECT id, name FROM t", "Query 1", "", "", "", "")
+	query.ApplyRunResult(a, tab, services.QueryRunResult{
 		Columns: []dbdriver.ColumnMeta{
 			{Name: "id", LogicalType: dbdriver.TypeInt},
 			{Name: "name", LogicalType: dbdriver.TypeString},
@@ -603,7 +604,7 @@ func TestResultGridColumnAlignment(t *testing.T) {
 		Rows:      [][]any{{int64(1), "Ada"}},
 		RowsTotal: 1, Done: true, IsResultSet: true,
 	})
-	tab.Status.Set(int(queryDone))
+	tab.Status.Set(int(query.QueryDone))
 	tt := tester(a)
 	tt.Frame()
 
@@ -624,9 +625,9 @@ func TestResultGridColumnAlignment(t *testing.T) {
 
 func TestResultGridOpensTheFullValue(t *testing.T) {
 	a := liveApp(t)
-	tab := newQueryTab(a, "1", "SELECT id, note FROM t", "Query 1", "", "", "", "")
+	tab := query.NewQueryTab(a, "1", "SELECT id, note FROM t", "Query 1", "", "", "", "")
 	long := "first line\nsecond line with much more text than the column shows"
-	applyRunResult(a, tab, services.QueryRunResult{
+	query.ApplyRunResult(a, tab, services.QueryRunResult{
 		Columns: []dbdriver.ColumnMeta{
 			{Name: "id", LogicalType: dbdriver.TypeInt},
 			{Name: "note", LogicalType: dbdriver.TypeString},
@@ -634,7 +635,7 @@ func TestResultGridOpensTheFullValue(t *testing.T) {
 		Rows:      [][]any{{int64(1), long}},
 		RowsTotal: 1, Done: true, IsResultSet: true,
 	})
-	tab.Status.Set(int(queryDone))
+	tab.Status.Set(int(query.QueryDone))
 	tt := tester(a)
 	tt.Frame()
 
@@ -658,14 +659,14 @@ func TestResultGridOpensTheFullValue(t *testing.T) {
 
 func TestResultGridKeepsColumnsWithoutRows(t *testing.T) {
 	a := liveApp(t)
-	tab := newQueryTab(a, "1", "SELECT id FROM t WHERE 1=0", "Query 1", "", "", "", "")
-	applyRunResult(a, tab, services.QueryRunResult{
+	tab := query.NewQueryTab(a, "1", "SELECT id FROM t WHERE 1=0", "Query 1", "", "", "", "")
+	query.ApplyRunResult(a, tab, services.QueryRunResult{
 		Columns:     []dbdriver.ColumnMeta{{Name: "id", NativeType: "INT"}},
 		Done:        true,
 		ElapsedMs:   2,
 		IsResultSet: true,
 	})
-	tab.Status.Set(int(queryDone))
+	tab.Status.Set(int(query.QueryDone))
 
 	tt := tester(a)
 	if !tt.HasText("id") {
@@ -686,7 +687,7 @@ func TestQueryNamespaceSchemas(t *testing.T) {
 	a.Drivers["mysql"] = driver
 
 	tt := tester(a)
-	tab := newQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
+	tab := query.NewQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -694,12 +695,12 @@ func TestQueryNamespaceSchemas(t *testing.T) {
 			break
 		}
 	}
-	if got := namespaceOptions(a, tab); len(got) != 3 || got[1] != "db1" {
+	if got := query.NamespaceOptions(a, tab); len(got) != 3 || got[1] != "db1" {
 		t.Fatalf("database options = %+v", got)
 	}
 
 	tab.NsPick.Set("db1")
-	pickNamespace(a, tab)
+	query.PickNamespace(a, tab)
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -707,16 +708,16 @@ func TestQueryNamespaceSchemas(t *testing.T) {
 			break
 		}
 	}
-	if got := schemaOptions(a, tab); len(got) != 3 || got[2] != "sales" {
+	if got := query.SchemaOptions(a, tab); len(got) != 3 || got[2] != "sales" {
 		t.Fatalf("schema options = %+v", got)
 	}
 	tab.NsSchemaPick.Set("sales")
-	pickNamespaceSchema(a, tab)
+	query.PickNamespaceSchema(a, tab)
 	if tab.Schema != "sales" || tab.Db != "db1" {
 		t.Fatalf("namespace = %q/%q", tab.Db, tab.Schema)
 	}
 	tab.NsSchemaPick.Set(locales.WorkspaceDefaultSchema())
-	pickNamespaceSchema(a, tab)
+	query.PickNamespaceSchema(a, tab)
 	if tab.Schema != "" {
 		t.Fatalf("default schema = %q", tab.Schema)
 	}
@@ -724,15 +725,15 @@ func TestQueryNamespaceSchemas(t *testing.T) {
 
 func TestResultPaging(t *testing.T) {
 	a := liveApp(t)
-	tab := newQueryTab(a, "1", "SELECT n FROM t", "Query 1", "", "", "", "")
-	applyRunResult(a, tab, services.QueryRunResult{
+	tab := query.NewQueryTab(a, "1", "SELECT n FROM t", "Query 1", "", "", "", "")
+	query.ApplyRunResult(a, tab, services.QueryRunResult{
 		Columns:     []dbdriver.ColumnMeta{{Name: "n"}},
 		Rows:        [][]any{{int64(1)}, {int64(2)}, {int64(3)}},
 		RowsTotal:   3,
 		Done:        true,
 		IsResultSet: true,
 	})
-	tab.Status.Set(int(queryDone))
+	tab.Status.Set(int(query.QueryDone))
 	tab.PageSize.Set(2)
 	tab.Page.Set(1)
 	if got := tab.PageRows(); len(got) != 2 || got[0].Index != 0 || got[1].Index != 1 {
@@ -752,8 +753,8 @@ func TestResultCountRows(t *testing.T) {
 	a := liveApp(t)
 	q := a.Deps.Query.(*fakeQuery)
 	q.countRes = 10
-	tab := newQueryTab(a, "1", "SELECT n FROM t", "Query 1", "", "", "", "")
-	applyRunResult(a, tab, services.QueryRunResult{
+	tab := query.NewQueryTab(a, "1", "SELECT n FROM t", "Query 1", "", "", "", "")
+	query.ApplyRunResult(a, tab, services.QueryRunResult{
 		Columns:     []dbdriver.ColumnMeta{{Name: "n"}},
 		Rows:        [][]any{{int64(1)}},
 		RowsTotal:   1,
@@ -762,9 +763,9 @@ func TestResultCountRows(t *testing.T) {
 		IsResultSet: true,
 	})
 	tab.LastSQL.Set("SELECT n FROM t")
-	tab.Status.Set(int(queryDone))
+	tab.Status.Set(int(query.QueryDone))
 	tt := tester(a)
-	countResultRows(a, tab)
+	query.CountResultRows(a, tab)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -775,7 +776,7 @@ func TestResultCountRows(t *testing.T) {
 	if tab.ExactTotal.Peek() != 10 {
 		t.Fatalf("exact total = %d", tab.ExactTotal.Peek())
 	}
-	if got := queryStatusText(tab); got != "1 / 10 rows · 0 ms" {
+	if got := query.QueryStatusText(tab); got != "1 / 10 rows · 0 ms" {
 		t.Fatalf("status = %q", got)
 	}
 }
@@ -788,12 +789,12 @@ func TestResultPageFetchesMissingRows(t *testing.T) {
 		rows[i] = []any{int64(i)}
 	}
 	q.batch = services.QueryBatchResult{Rows: rows, RowsTotal: 1000, Done: true}
-	tab := newQueryTab(a, "1", "SELECT n FROM t", "Query 1", "", "", "", "")
+	tab := query.NewQueryTab(a, "1", "SELECT n FROM t", "Query 1", "", "", "", "")
 	first := make([][]any, 500)
 	for i := range first {
 		first[i] = []any{int64(i)}
 	}
-	applyRunResult(a, tab, services.QueryRunResult{
+	query.ApplyRunResult(a, tab, services.QueryRunResult{
 		Columns:     []dbdriver.ColumnMeta{{Name: "n"}},
 		Rows:        first,
 		RowsTotal:   500,
@@ -801,10 +802,10 @@ func TestResultPageFetchesMissingRows(t *testing.T) {
 		Handle:      "h",
 		IsResultSet: true,
 	})
-	tab.Status.Set(int(queryDone))
+	tab.Status.Set(int(query.QueryDone))
 	tab.PageSize.Set(1000)
 	tt := tester(a)
-	goResultPage(a, tab, 1)
+	query.GoResultPage(a, tab, 1)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -822,14 +823,14 @@ func TestResultPageFetchesMissingRows(t *testing.T) {
 
 func TestMoveTabs(t *testing.T) {
 	a := liveApp(t)
-	first := newQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
-	second := newQueryTab(a, "1", "SELECT 2", "", "", "", "", "")
-	third := newQueryTab(a, "1", "SELECT 3", "", "", "", "", "")
+	first := query.NewQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
+	second := query.NewQueryTab(a, "1", "SELECT 2", "", "", "", "", "")
+	third := query.NewQueryTab(a, "1", "SELECT 3", "", "", "", "", "")
 	if canMoveTab(a, first, -1) {
 		t.Fatal("the first tab cannot move left")
 	}
 	moveTab(a, third, -1)
-	tabs := visibleTabs(a)
+	tabs := query.VisibleTabs(a)
 	if len(tabs) != 3 || tabs[0] != first || tabs[1] != third || tabs[2] != second {
 		t.Fatalf("order = %v %v %v", tabs[0].Id, tabs[1].Id, tabs[2].Id)
 	}
@@ -841,7 +842,7 @@ func TestMoveTabs(t *testing.T) {
 func TestTabStripScrollsWithManyTabs(t *testing.T) {
 	a := liveApp(t)
 	for i := 0; i < 20; i++ {
-		newQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
+		query.NewQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
 	}
 	tt := ui.NewTester(func() { view(a) }, 900, 600)
 	tt.Frame()
@@ -861,9 +862,9 @@ func TestResultInlineEditSavesByPrimaryKey(t *testing.T) {
 		{Name: "name"},
 	}}
 	edit := a.Deps.Edit.(*fakeEdit)
-	tab := newQueryTab(a, "1", "SELECT id, name FROM t", "Query 1", "db", "", "", "")
+	tab := query.NewQueryTab(a, "1", "SELECT id, name FROM t", "Query 1", "db", "", "", "")
 	tt := tester(a)
-	applyRunResult(a, tab, services.QueryRunResult{
+	query.ApplyRunResult(a, tab, services.QueryRunResult{
 		Columns:     []dbdriver.ColumnMeta{{Name: "id", NativeType: "INT"}, {Name: "name", NativeType: "VARCHAR"}},
 		Rows:        [][]any{{int64(1), "Ada"}},
 		RowsTotal:   1,
@@ -871,7 +872,7 @@ func TestResultInlineEditSavesByPrimaryKey(t *testing.T) {
 		IsResultSet: true,
 		EditTable:   &services.TableRef{DB: "db", Table: "t"},
 	})
-	tab.Status.Set(int(queryDone))
+	tab.Status.Set(int(query.QueryDone))
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -883,13 +884,13 @@ func TestResultInlineEditSavesByPrimaryKey(t *testing.T) {
 		t.Fatalf("editing not enabled: pk=%+v", tab.EditPK)
 	}
 	cell := tab.ResultCellFor(0, 1, "Ada", tab.Columns.Peek()[1])
-	beginResultEdit(a, tab, cell)
+	query.BeginResultEdit(a, tab, cell)
 	tab.EditDraft.Set("Ada Lovelace")
-	commitResultEdit(a, tab, cell)
+	query.CommitResultEdit(a, tab, cell)
 	if got := tab.PendingResultCount(); got != 1 {
 		t.Fatalf("pending = %d", got)
 	}
-	saveResultChanges(a, tab)
+	query.SaveResultChanges(a, tab)
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -911,8 +912,8 @@ func TestResultInlineEditSavesByPrimaryKey(t *testing.T) {
 
 func TestResultCopyAsSQL(t *testing.T) {
 	a := liveApp(t)
-	tab := newQueryTab(a, "1", "SELECT id, name FROM t", "Query 1", "db", "", "", "")
-	applyRunResult(a, tab, services.QueryRunResult{
+	tab := query.NewQueryTab(a, "1", "SELECT id, name FROM t", "Query 1", "db", "", "", "")
+	query.ApplyRunResult(a, tab, services.QueryRunResult{
 		Columns:     []dbdriver.ColumnMeta{{Name: "id", NativeType: "INT"}, {Name: "name", NativeType: "VARCHAR"}},
 		Rows:        [][]any{{int64(1), "Ada"}},
 		RowsTotal:   1,
@@ -939,18 +940,18 @@ func TestResultCopyAsSQL(t *testing.T) {
 
 func TestBulkCloseAsksOnceForDirtyTabs(t *testing.T) {
 	a := liveApp(t)
-	first := newQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
-	second := newQueryTab(a, "1", "SELECT 2", "", "", "", "", "")
-	newQueryTab(a, "1", "SELECT 3", "", "", "", "", "")
+	first := query.NewQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
+	second := query.NewQueryTab(a, "1", "SELECT 2", "", "", "", "", "")
+	query.NewQueryTab(a, "1", "SELECT 3", "", "", "", "", "")
 	second.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "-- edited\n"})
-	closeOtherTabs(a, first)
+	query.CloseOtherTabs(a, first)
 	if a.BulkClose.Peek() == nil {
 		t.Fatal("dirty tabs closed without asking")
 	}
 	if len(a.Tabs.Peek()) != 3 {
 		t.Fatalf("tabs closed before the answer: %d", len(a.Tabs.Peek()))
 	}
-	confirmBulkClose(a, a.BulkClose.Peek())
+	query.ConfirmBulkClose(a, a.BulkClose.Peek())
 	if len(a.Tabs.Peek()) != 1 || a.Tabs.Peek()[0] != first {
 		t.Fatalf("tabs after close = %+v", a.Tabs.Peek())
 	}
@@ -958,9 +959,9 @@ func TestBulkCloseAsksOnceForDirtyTabs(t *testing.T) {
 
 func TestBulkCloseCleanTabsImmediately(t *testing.T) {
 	a := liveApp(t)
-	newQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
-	newQueryTab(a, "1", "SELECT 2", "", "", "", "", "")
-	closeAllTabs(a)
+	query.NewQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
+	query.NewQueryTab(a, "1", "SELECT 2", "", "", "", "", "")
+	query.CloseAllTabs(a)
 	if len(a.Tabs.Peek()) != 0 {
 		t.Fatalf("tabs = %d", len(a.Tabs.Peek()))
 	}
@@ -972,14 +973,14 @@ func TestQueryNamespaceFollowsTreeDatabaseFilter(t *testing.T) {
 	a.Tree.Roots.Set(buildRoots(a, []string{"db", "other", "third"}))
 	a.Tree.OnlyDBs.Set([]string{"other"})
 
-	plain := newQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
-	opts := namespaceOptions(a, plain)
+	plain := query.NewQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
+	opts := query.NamespaceOptions(a, plain)
 	if !slices.Contains(opts, "other") || slices.Contains(opts, "db") || slices.Contains(opts, "third") {
 		t.Fatalf("filtered namespace options = %+v", opts)
 	}
 
-	current := newQueryTab(a, "1", "SELECT 1", "", "db", "", "", "")
-	opts = namespaceOptions(a, current)
+	current := query.NewQueryTab(a, "1", "SELECT 1", "", "db", "", "", "")
+	opts = query.NamespaceOptions(a, current)
 	if !slices.Contains(opts, "other") || !slices.Contains(opts, "db") || slices.Contains(opts, "third") {
 		t.Fatalf("current database should stay selectable: %+v", opts)
 	}

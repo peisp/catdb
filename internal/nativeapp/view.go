@@ -15,6 +15,7 @@ import (
 	"catdb/internal/nativeapp/conneditor"
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/datatools"
+	"catdb/internal/nativeapp/query"
 	"catdb/internal/nativeapp/settings"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/locales"
@@ -72,7 +73,6 @@ var (
 		s.Background(widgets.ColorChrome), s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator))
 	statusText = s.Of(widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
 	statusMono = s.Of(widgets.Fs(12), s.Font("monospace"), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
-	statusSep  = s.Of(s.Width(1), s.Height(12), s.Background(widgets.ColorSeparator), s.NoShrink(true))
 )
 
 // view makes the window's interface once, as the window opens.
@@ -113,11 +113,11 @@ func view(a *core.App) {
 	dialogs(a)
 
 	// Unsaved SQL feeds the window's close guard.
-	ui.Effect(func() { bridge.SetDirtyTabs(dirtyTabCount(a)) })
-	ui.Shortcut(ui.Cmd, ui.KeyS, func() { saveActiveQuery(a) })
+	ui.Effect(func() { bridge.SetDirtyTabs(query.DirtyTabCount(a)) })
+	ui.Shortcut(ui.Cmd, ui.KeyS, func() { query.SaveActiveQuery(a) })
 	ui.Shortcut(ui.Cmd, ui.KeyC, func() { copyGridSelection(a) })
-	ui.Shortcut(ui.Cmd, ui.KeyEnter, func() { runQuery(a, core.ActiveTab(a), true) })
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter, func() { runQuery(a, core.ActiveTab(a), false) })
+	ui.Shortcut(ui.Cmd, ui.KeyEnter, func() { query.RunQuery(a, core.ActiveTab(a), true) })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter, func() { query.RunQuery(a, core.ActiveTab(a), false) })
 }
 
 // sidebarPane is the sidebar beside the main pane, and the divider the
@@ -293,7 +293,7 @@ func sidebar(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool]) {
 		ui.Show(func() bool { return a.M.Connecting.Get() }, func() {
 			ui.Row().Style(widgets.Pad(4, 10), widgets.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
-				ui.Text(locales.DetailConnecting()).Style(viewStatus)
+				ui.Text(locales.DetailConnecting()).Style(widgets.ViewStatus)
 			})
 		}, func() {})
 
@@ -486,7 +486,7 @@ func toolbar(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
 		toolbarButton(a, widgets.Icons.Transfer, locales.ToolbarDataTransfer(), func() { datatools.OpenDataTool(a, datatools.ToolTransfer) })
 		toolbarButton(a, widgets.Icons.StructureSync, locales.ToolbarStructureSync(), func() { datatools.OpenDataTool(a, datatools.ToolStructureSync) })
 		toolbarButton(a, widgets.Icons.DataSync, locales.ToolbarDataSync(), func() { datatools.OpenDataTool(a, datatools.ToolDataSync) })
-		toolbarButton(a, widgets.Icons.NewQuery, locales.ToolbarNewQuery(), func() { newQueryForSelected(a) }).Disabled(func() bool {
+		toolbarButton(a, widgets.Icons.NewQuery, locales.ToolbarNewQuery(), func() { query.NewQueryForSelected(a) }).Disabled(func() bool {
 			_, ok := a.M.Selected()
 			return !ok
 		})
@@ -536,7 +536,7 @@ func statusBar(a *core.App) {
 			}
 			return locales.StatusNoConnection()
 		}).Style(statusMono)
-		ui.Box().Style(statusSep)
+		ui.Box().Style(widgets.StatusSep)
 		ui.Text(func() string {
 			if conn, ok := a.M.Selected(); ok && a.M.Live.Has(conn.ID) {
 				return locales.StatusConnected()
@@ -551,7 +551,7 @@ func statusBar(a *core.App) {
 			info := a.M.Server.Get()
 			return info != nil && info.Version != ""
 		}, func() {
-			ui.Box().Style(statusSep)
+			ui.Box().Style(widgets.StatusSep)
 			ui.Text(func() string {
 				if info := a.M.Server.Get(); info != nil {
 					return info.Version
@@ -562,7 +562,7 @@ func statusBar(a *core.App) {
 				info := a.M.Server.Get()
 				return info != nil && info.User != ""
 			}, func() {
-				ui.Box().Style(statusSep)
+				ui.Box().Style(widgets.StatusSep)
 				ui.Text(func() string {
 					if info := a.M.Server.Get(); info != nil {
 						return info.User
@@ -574,7 +574,7 @@ func statusBar(a *core.App) {
 
 		ui.Box().Style(s.Grow(1))
 		themeButton(a)
-		ui.Box().Style(statusSep)
+		ui.Box().Style(widgets.StatusSep)
 		ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
 			Label(locales.StatusViewRepo()).Tooltip(locales.StatusViewRepo()).
 			OnClick(func() {
@@ -582,7 +582,7 @@ func statusBar(a *core.App) {
 					bridge.Logf("nativeapp: open repository: %v", err)
 				}
 			}).Children(func() { ui.Icon(widgets.Icons.Github).Style(s.Width(13), s.Height(13)) })
-		ui.Box().Style(statusSep)
+		ui.Box().Style(widgets.StatusSep)
 		ui.Box().Role(ui.RoleButton).Focusable().
 			Style(statusMono, s.Radius(4), widgets.Pad(0, 6), s.Hover(s.Background(widgets.ColorHoverFill))).
 			Label(locales.StatusCheckUpdates()).Tooltip(func() string {

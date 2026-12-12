@@ -8,6 +8,7 @@ import (
 
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/datatools"
+	"catdb/internal/nativeapp/query"
 	"catdb/internal/services"
 	"catdb/locales"
 )
@@ -36,7 +37,7 @@ func TestExportTable(t *testing.T) {
 
 func TestExportQuery(t *testing.T) {
 	a, _, tt, _ := loadTableFor(t, editableBrowse())
-	newQueryTab(a, "1", "SELECT 1", "Query 1", "db", "", "", "")
+	query.NewQueryTab(a, "1", "SELECT 1", "Query 1", "db", "", "", "")
 	qtab := core.ActiveTab(a)
 	datatools.OpenQueryExport(a, qtab)
 	req := a.ExportReq.Peek()

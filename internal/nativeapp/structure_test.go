@@ -8,6 +8,7 @@ import (
 
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/query"
 	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/services"
 	"catdb/locales"
@@ -211,7 +212,7 @@ func TestColumnTypeParts(t *testing.T) {
 
 func TestColumnRulesAndEmptyDefault(t *testing.T) {
 	a := liveApp(t)
-	tab := newQueryTab(a, "1", "", "", "", "", "", "")
+	tab := query.NewQueryTab(a, "1", "", "", "", "", "", "")
 	core.TabByID(a, tab.Id).Kind = wtab.TabTable
 	tab.Table = newTableState("1", "db", "", "t", false)
 	tab.Table.Tab = tab

@@ -9,6 +9,7 @@ import (
 
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/query"
 	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/services"
 	"catdb/locales"
@@ -315,8 +316,8 @@ func TestTableCopyKeepsWholeValues(t *testing.T) {
 
 func TestResultCopyFollowsRowOrder(t *testing.T) {
 	a := liveApp(t)
-	tab := newQueryTab(a, "1", "SELECT id, name FROM t", "Query 1", "", "", "", "")
-	applyRunResult(a, tab, services.QueryRunResult{
+	tab := query.NewQueryTab(a, "1", "SELECT id, name FROM t", "Query 1", "", "", "", "")
+	query.ApplyRunResult(a, tab, services.QueryRunResult{
 		Columns: []dbdriver.ColumnMeta{
 			{Name: "id", LogicalType: dbdriver.TypeInt},
 			{Name: "name", LogicalType: dbdriver.TypeString},
@@ -324,7 +325,7 @@ func TestResultCopyFollowsRowOrder(t *testing.T) {
 		Rows:      [][]any{{int64(3), "Zoe"}, {int64(1), "Ada"}, {int64(2), "Bob"}},
 		RowsTotal: 3, Done: true, IsResultSet: true,
 	})
-	tab.Status.Set(int(queryDone))
+	tab.Status.Set(int(query.QueryDone))
 	tt := tester(a)
 	tt.Frame()
 

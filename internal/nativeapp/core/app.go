@@ -134,6 +134,9 @@ type Actions interface {
 	ReloadTreeRoots()
 	// LoadTableData reloads a table tab, e.g. after an import.
 	LoadTableData(t *wtab.TableState)
+	SelectConn(id string)
+	// ReloadNode loads a tree node's children again.
+	ReloadNode(n *TreeNode)
 }
 
 const (

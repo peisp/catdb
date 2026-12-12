@@ -8,6 +8,7 @@ import (
 	"catdb/internal/core/schemadiff"
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/query"
 	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/services"
 	"catdb/locales"
@@ -96,7 +97,7 @@ func saveDraftColumn(a *core.App, req *core.ColumnEditRequest, name, typ, def, c
 	if name == "" || typ == "" {
 		return
 	}
-	ui := uiDialect(a, t.ConnID)
+	ui := core.UIDialect(a, t.ConnID)
 	base, _, _ := splitColumnType(typ)
 	if pk && ui.PrimaryKeyForcesNotNull {
 		nullable = false
@@ -140,16 +141,6 @@ func saveDraftColumn(a *core.App, req *core.ColumnEditRequest, name, typ, def, c
 	}
 	t.DraftCols.Set(draft)
 	a.ColEdit.Set(nil)
-}
-
-// uiDialect returns the driver's UI descriptor, or a zero one when the
-// connection is gone.
-func uiDialect(a *core.App, connID string) dbdriver.UIDialect {
-	conn, ok := a.M.Lookup(connID)
-	if !ok {
-		return dbdriver.UIDialect{}
-	}
-	return a.Drivers[conn.Driver].UI
 }
 
 // splitColumnType reads "VARCHAR(64)" / "int unsigned" into its base type,
@@ -352,7 +343,7 @@ func applyAlterPreview(a *core.App, st *core.AlterPreviewState, section string) 
 	a.AlterPreview.Set(nil)
 	t.Altering.Set(true)
 	connID := t.ConnID
-	query := a.Deps.Query
+	svc := a.Deps.Query
 	go func() {
 		executed := 0
 		var firstErr error
@@ -361,9 +352,9 @@ func applyAlterPreview(a *core.App, st *core.AlterPreviewState, section string) 
 			if stmt == "" {
 				continue
 			}
-			res, err := query.RunQuery(context.Background(), connID, stmt, services.QueryOptions{})
+			res, err := svc.RunQuery(context.Background(), connID, stmt, services.QueryOptions{})
 			if res.Handle != "" {
-				_ = query.Close(context.Background(), res.Handle)
+				_ = svc.Close(context.Background(), res.Handle)
 			}
 			if err != nil {
 				firstErr = err
@@ -380,7 +371,7 @@ func applyAlterPreview(a *core.App, st *core.AlterPreviewState, section string) 
 				}
 				name := strings.TrimSpace(t.Name.Peek())
 				connID, db, schema := t.ConnID, t.Db, t.Schema
-				closeTabNow(a, t.Tab)
+				query.CloseTabNow(a, t.Tab)
 				reloadTableScope(a, db, schema)
 				openTableTabAt(a, connID, db, schema, name, false)
 				core.Toast(a, locales.StructureTableCreated(name))

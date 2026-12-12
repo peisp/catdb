@@ -11,6 +11,7 @@ import (
 	"catdb/internal/llmconfig"
 	"catdb/internal/nativeapp/agent"
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/query"
 	"catdb/internal/storage"
 	"catdb/locales"
 )
@@ -456,7 +457,7 @@ func TestAgentEnterSends(t *testing.T) {
 
 func TestAgentSQLBlockActions(t *testing.T) {
 	a, _, w, tt := agentTestWindow(t)
-	tab := newQueryTab(a, "1", "", "", "", "", "", "")
+	tab := query.NewQueryTab(a, "1", "", "", "", "", "", "")
 	w.Messages.Set([]agent.AgentMsgView{{Id: "m9", Role: "assistant", Text: "```sql\nSELECT 1\n```"}})
 	tt.Frame()
 	if !tt.HasText(locales.AgentSqlInsert()) || !tt.HasText(locales.AgentSqlNewTab()) {

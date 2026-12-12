@@ -12,6 +12,7 @@ import (
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/datatools"
+	"catdb/internal/nativeapp/query"
 	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/services"
@@ -33,10 +34,7 @@ var (
 	filterChip  = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true))
 	readOnlyBar = s.Of(s.Height(28), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center),
 		s.Background(widgets.ColorAccentSoft))
-	readOnlyText  = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true))
-	gridEditInput = s.Of(widgets.Fs(12), s.Font("monospace"), s.TextColor(widgets.ColorTextPrimary),
-		s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
-		s.Padding(0), s.Radius(0), s.BorderWidth(0), s.Background(s.Transparent))
+	readOnlyText = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true))
 	sectionTitle = s.Of(widgets.Fs(13), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
 	sectionBox   = s.Of(widgets.Pad(10), s.Radius(6), s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator), s.Background(widgets.ColorChrome))
 	structEmpty  = s.Of(widgets.Fs(12), s.TextColor(widgets.ColorTextTertiary))
@@ -73,7 +71,7 @@ func tableViewBar(a *core.App, t *wtab.TableState) {
 		createTableBar(a, t)
 		return
 	}
-	ui.Row().Style(queryBar).Children(func() {
+	ui.Row().Style(widgets.QueryBar).Children(func() {
 		// The Data and Structure tabs look as the connection editor's do:
 		// muted labels, the chosen one underlined in the accent.
 		tabs := ui.Tabs(t.Mode, locales.TableData(), locales.TableStructure()).
@@ -204,7 +202,7 @@ func tableViewBar(a *core.App, t *wtab.TableState) {
 }
 
 func createTableBar(a *core.App, t *wtab.TableState) {
-	ui.Row().Style(queryBar).Children(func() {
+	ui.Row().Style(widgets.QueryBar).Children(func() {
 		ui.Text(locales.StructureNewTable()).Style(sectionTitle)
 		ui.TextInput(t.Name).Placeholder(locales.StructureTableName()).
 			Label(locales.StructureTableName()).
@@ -214,7 +212,7 @@ func createTableBar(a *core.App, t *wtab.TableState) {
 			ui.Spinner().Style(s.Width(12), s.Height(12))
 		}, func() {})
 		widgets.Button(locales.StructureCreateTable(), func() { previewCreateTable(a, t) })
-		widgets.Button(locales.CommonCancel(), func() { closeTabNow(a, t.Tab) })
+		widgets.Button(locales.CommonCancel(), func() { query.CloseTabNow(a, t.Tab) })
 	})
 }
 
@@ -222,7 +220,7 @@ func tableDataPane(a *core.App, t *wtab.TableState) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(filterBar).Children(func() {
 			ui.Text(locales.TableFilterWhereLabel()).Style(filterLabel)
-			sqlFragmentInput(a, t, t.Where, false, t.WhereSuggest).
+			query.SQLFragmentInput(a, t, t.Where, false, t.WhereSuggest).
 				Placeholder(locales.TableFilterWhereHint()).
 				OnSubmit(func() { tableApplyFilter(a, t) }).
 				Label(locales.TableFilterWhere()).
@@ -237,7 +235,7 @@ func tableDataPane(a *core.App, t *wtab.TableState) {
 				ui.Icon(widgets.Icons.Close).Style(s.Width(9), s.Height(9))
 			})
 			ui.Text(locales.TableFilterOrderLabel()).Style(filterLabel)
-			sqlFragmentInput(a, t, t.OrderBy, true, t.OrderSuggest).
+			query.SQLFragmentInput(a, t, t.OrderBy, true, t.OrderSuggest).
 				Placeholder(locales.TableFilterOrderHint()).
 				OnSubmit(func() { tableApplyFilter(a, t) }).
 				Label(locales.TableFilterOrder()).
@@ -288,14 +286,14 @@ func tableDataPane(a *core.App, t *wtab.TableState) {
 		}, func() {})
 		ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Show(func() bool { return t.Loading.Get() }, func() {
-				ui.Column().Style(resultHintBox).Children(func() {
+				ui.Column().Style(widgets.ResultHintBox).Children(func() {
 					ui.Spinner().Style(s.Width(16), s.Height(16))
-					ui.Text(locales.ObjectTreeLoading()).Style(resultHint)
+					ui.Text(locales.ObjectTreeLoading()).Style(widgets.ResultHint)
 				})
 			}, func() {})
 			ui.Show(func() bool { return !t.Loading.Get() && t.Err.Get() != "" }, func() {
-				ui.Column().Style(resultHintBox).Children(func() {
-					ui.Text(func() string { return locales.TableBrowseFailed(t.Err.Get()) }).Style(resultError).Selectable()
+				ui.Column().Style(widgets.ResultHintBox).Children(func() {
+					ui.Text(func() string { return locales.TableBrowseFailed(t.Err.Get()) }).Style(widgets.ResultError).Selectable()
 					ui.Button(locales.SidebarRetry()).OnClick(func() { loadTableData(a, t) })
 				})
 			}, func() {})
@@ -310,8 +308,8 @@ func tableDataPane(a *core.App, t *wtab.TableState) {
 			}, func() {
 				ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
 					s.Align(s.Center), s.Justify(s.Center), widgets.Gap(8)).Children(func() {
-					ui.Text(locales.WorkspaceNoRows()).Style(resultHint)
-					ui.Text(locales.TableEmptyHint()).Style(viewStatus)
+					ui.Text(locales.WorkspaceNoRows()).Style(widgets.ResultHint)
+					ui.Text(locales.TableEmptyHint()).Style(widgets.ViewStatus)
 				})
 			}, func() {})
 		})
@@ -509,7 +507,7 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 								commitTableCell(a, t, cell)
 							}
 						})
-						input.Style(gridEditInput, s.TextAlign(align))
+						input.Style(widgets.GridEditInput, s.TextAlign(align))
 						input.Focus()
 						input.SetTextSelection(0, len([]rune(t.EditDraft.Peek())))
 					}, func() {
@@ -527,7 +525,7 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 					return
 				}
 				if v == nil {
-					ui.Text("NULL").Style(gridNull)
+					ui.Text("NULL").Style(widgets.GridNull)
 					return
 				}
 				ui.Text(wtab.DisplayCell(v)).Style(widgets.GridCell)
@@ -566,9 +564,9 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 				copyTableSelectionWithHeader(a, t)
 			})
 			if t.CanCopyInsert(false) {
-				m.Item(locales.TableCopyInsert()).OnClick(func() { copyWithToast(a, t.InsertSQL(false)) })
+				m.Item(locales.TableCopyInsert()).OnClick(func() { core.CopyWithToast(a, t.InsertSQL(false)) })
 				if t.CanCopyUpdate(false) {
-					m.Item(locales.TableCopyUpdate()).OnClick(func() { copyWithToast(a, t.UpdateSQL(false)) })
+					m.Item(locales.TableCopyUpdate()).OnClick(func() { core.CopyWithToast(a, t.UpdateSQL(false)) })
 				}
 			}
 			m.Item(locales.TableCopyRow()).OnClick(func() { copyTableRows(a, t, r.Index, false) })
@@ -578,7 +576,7 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 			}
 			m.Separator()
 			m.Item(locales.TableViewValue()).OnClick(func() {
-				openCellView(a, br.Columns[di].Name, r.Index+1, wtab.CellValueOf(cell, v))
+				core.OpenCellView(a, br.Columns[di].Name, r.Index+1, wtab.CellValueOf(cell, v))
 			})
 			if cell.Editable && longTextType(br.Columns[di].LogicalType) {
 				m.Item(locales.TableEditValue()).OnClick(func() { openCellEdit(a, t, cell) })
@@ -636,7 +634,7 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 			beginCellEdit(a, t, cell)
 			return
 		}
-		openCellView(a, br.Columns[ci].Name, r.Index+1, wtab.CellValueOf(cell, r.Cells[ci]))
+		core.OpenCellView(a, br.Columns[ci].Name, r.Index+1, wtab.CellValueOf(cell, r.Cells[ci]))
 	})
 	// The columns as the user arranges them, kept per table.
 	ui.WatchFunc(func() ui.TableLayout { return t.Layout.Get() }, func(l, _ ui.TableLayout) {
@@ -726,7 +724,7 @@ func tableFooter(a *core.App, t *wtab.TableState) {
 		t.Page.Set(n)
 		loadTableData(a, t)
 	}
-	ui.Row().Style(resultFooterStyle).Children(func() {
+	ui.Row().Style(widgets.ResultFooterStyle).Children(func() {
 		ui.Select(t.SizeName, sizes).Style(s.Width(84), s.Height(22), widgets.Fs(11)).
 			Disabled(func() bool { return t.PendingCount() > 0 }).
 			OnChange(func() { tableSizeChanged(a, t) })
@@ -752,7 +750,7 @@ func tableFooter(a *core.App, t *wtab.TableState) {
 					last = 1
 				}
 				return "/ " + strconv.FormatInt(last, 10)
-			}).Style(viewStatus)
+			}).Style(widgets.ViewStatus)
 		}, func() {})
 		ui.Box().Style(widgets.IconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
 			Label(locales.ResultFooterNextPage()).Tooltip(locales.ResultFooterNextPage()).
@@ -760,7 +758,7 @@ func tableFooter(a *core.App, t *wtab.TableState) {
 			OnClick(func() { tableNextPage(a, t) }).Children(func() {
 			ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(12), s.Height(12), s.Rotate(270))
 		})
-		ui.Box().Style(statusSep)
+		ui.Box().Style(widgets.StatusSep)
 		ui.Text(func() string {
 			if total := t.Total.Get(); total >= 0 {
 				return locales.WorkspaceRowsCount(strconv.FormatInt(total, 10))
@@ -769,7 +767,7 @@ func tableFooter(a *core.App, t *wtab.TableState) {
 				return locales.WorkspaceRowsCount(strconv.Itoa(len(br.Rows)))
 			}
 			return ""
-		}).Style(viewStatus)
+		}).Style(widgets.ViewStatus)
 		ui.Show(func() bool { return t.Total.Get() < 0 }, func() {
 			widgets.Button(locales.ResultFooterLoadTotal(), func() { countTableRows(a, t) })
 		}, func() {})
@@ -818,7 +816,7 @@ func ddlSidePanel(a *core.App, ddl *ui.Signal[string], loading *ui.Signal[bool],
 			})
 		})
 		ui.Show(func() bool { return loading.Get() }, func() {
-			ui.Column().Style(resultHintBox).Children(func() {
+			ui.Column().Style(widgets.ResultHintBox).Children(func() {
 				ui.Spinner().Style(s.Width(14), s.Height(14))
 			})
 		}, func() {})
@@ -827,7 +825,7 @@ func ddlSidePanel(a *core.App, ddl *ui.Signal[string], loading *ui.Signal[bool],
 		}, func() {
 			ui.Column().Style(widgets.Pad(10, 12)).Children(func() {
 				ui.Text(func() string { return locales.StructureDdlFailed(errText.Get()) }).
-					Style(resultError).Selectable()
+					Style(widgets.ResultError).Selectable()
 			})
 		}, func() {})
 		ui.Show(func() bool {
@@ -845,14 +843,14 @@ func ddlSidePanel(a *core.App, ddl *ui.Signal[string], loading *ui.Signal[bool],
 func tableStructurePane(a *core.App, t *wtab.TableState) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Show(func() bool { return t.StructLoading.Get() }, func() {
-			ui.Column().Style(resultHintBox).Children(func() {
+			ui.Column().Style(widgets.ResultHintBox).Children(func() {
 				ui.Spinner().Style(s.Width(16), s.Height(16))
-				ui.Text(locales.ObjectTreeLoading()).Style(resultHint)
+				ui.Text(locales.ObjectTreeLoading()).Style(widgets.ResultHint)
 			})
 		}, func() {})
 		ui.Show(func() bool { return !t.StructLoading.Get() && t.StructErr.Get() != "" }, func() {
-			ui.Column().Style(resultHintBox).Children(func() {
-				ui.Text(func() string { return locales.StructureFailed(t.StructErr.Get()) }).Style(resultError).Selectable()
+			ui.Column().Style(widgets.ResultHintBox).Children(func() {
+				ui.Text(func() string { return locales.StructureFailed(t.StructErr.Get()) }).Style(widgets.ResultError).Selectable()
 				ui.Button(locales.SidebarRetry()).OnClick(func() { reloadStructure(a, t) })
 			})
 		}, func() {})
@@ -888,7 +886,7 @@ func ddlSection(a *core.App, t *wtab.TableState) {
 			})
 		})
 		if errText := t.DDLErr.Peek(); errText != "" {
-			ui.Text(func() string { return locales.StructureDdlFailed(errText) }).Style(resultError).Selectable()
+			ui.Text(func() string { return locales.StructureDdlFailed(errText) }).Style(widgets.ResultError).Selectable()
 			return
 		}
 		ui.TextArea(t.Ddl).Lines(4, 16).ReadOnly(true).
@@ -940,7 +938,7 @@ func columnsSection(a *core.App, summary services.TableSummary) {
 				ui.Text(widgets.YesNo(c.Nullable)).Style(widgets.GridCell)
 			case 3:
 				if c.Default == nil {
-					ui.Text("—").Style(gridNull)
+					ui.Text("—").Style(widgets.GridNull)
 				} else {
 					ui.Text(*c.Default).Style(widgets.GridCell)
 				}
@@ -1058,7 +1056,7 @@ func copyTableSelection(a *core.App, t *wtab.TableState) {
 	if t == nil {
 		return
 	}
-	copyWithToast(a, t.SelectionText())
+	core.CopyWithToast(a, t.SelectionText())
 }
 
 // copyTableSelectionWithHeader is copyTableSelection with the columns' names
@@ -1067,16 +1065,7 @@ func copyTableSelectionWithHeader(a *core.App, t *wtab.TableState) {
 	if t == nil {
 		return
 	}
-	copyWithToast(a, t.SelectionTextWithHeader(true))
-}
-
-// copyWithToast puts text on the clipboard and says it copied.
-func copyWithToast(a *core.App, text string) {
-	if text == "" {
-		return
-	}
-	ui.Current().Clipboard().SetText(text)
-	core.Toast(a, locales.TableCopied())
+	core.CopyWithToast(a, t.SelectionTextWithHeader(true))
 }
 
 // copyTableColumn puts every row of a column on the clipboard, with its name
@@ -1085,7 +1074,7 @@ func copyTableColumn(a *core.App, t *wtab.TableState, di int, header bool) {
 	if t == nil {
 		return
 	}
-	copyWithToast(a, t.ColumnText(di, header))
+	core.CopyWithToast(a, t.ColumnText(di, header))
 }
 
 // tableRowMenu fills the menu of a right-click on the row numbers or the
@@ -1103,9 +1092,9 @@ func tableRowMenu(a *core.App, t *wtab.TableState, m *ui.Menu) {
 	m.Item(label).OnClick(func() { copyTableRows(a, t, -1, false) })
 	m.Item(locales.TableCopyRowsColumns()).OnClick(func() { copyTableRows(a, t, -1, true) })
 	if t.CanCopyInsert(true) {
-		m.Item(locales.TableCopyInsert()).OnClick(func() { copyWithToast(a, t.InsertSQL(true)) })
+		m.Item(locales.TableCopyInsert()).OnClick(func() { core.CopyWithToast(a, t.InsertSQL(true)) })
 		if t.CanCopyUpdate(true) {
-			m.Item(locales.TableCopyUpdate()).OnClick(func() { copyWithToast(a, t.UpdateSQL(true)) })
+			m.Item(locales.TableCopyUpdate()).OnClick(func() { core.CopyWithToast(a, t.UpdateSQL(true)) })
 		}
 	}
 	if !t.CanEdit() {

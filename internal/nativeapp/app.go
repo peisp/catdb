@@ -17,6 +17,7 @@ import (
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/agent"
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/query"
 	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/services"
@@ -172,7 +173,7 @@ func selectConn(a *core.App, id string) {
 	} else {
 		clearTree(a)
 	}
-	restoreActiveTab(a, id)
+	query.RestoreActiveTab(a, id)
 }
 
 // connectSelected opens the selected connection.
@@ -352,11 +353,11 @@ func applyLaunch(a *core.App, out services.LaunchOutcome) {
 	for _, id := range out.ConsoleIDs {
 		if _, ok := a.M.Lookup(id); ok {
 			selectConn(a, id)
-			newQueryForSelected(a)
+			query.NewQueryForSelected(a)
 		}
 	}
 	for _, path := range out.Files {
-		openLaunchFile(a, path)
+		query.OpenLaunchFile(a, path)
 	}
 	bridge.FocusMainWindow()
 }

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"catdb/internal/dbdriver"
+	"catdb/internal/nativeapp/query"
 	"catdb/internal/services"
 )
 
@@ -40,7 +41,7 @@ func TestSQLSuggestions(t *testing.T) {
 	}
 	for _, c := range cases {
 		var got []string
-		for _, it := range sqlSuggestions(tbl, c.order, c.prefix) {
+		for _, it := range query.SQLSuggestions(tbl, c.order, c.prefix) {
 			got = append(got, it.Word)
 		}
 		if !slices.Equal(got, c.want) {

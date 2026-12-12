@@ -13,6 +13,7 @@ import (
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/conneditor"
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/query"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/storage"
 	"catdb/locales"
@@ -185,7 +186,7 @@ func loadNode(a *core.App, n *core.TreeNode) {
 			if err == nil {
 				for _, tb := range tables {
 					kids = append(kids, &core.TreeNode{
-						Key: "tb:" + nodeScope(db, schema) + "/" + tb.Name, Kind: core.TreeTable,
+						Key: "tb:" + core.NodeScope(db, schema) + "/" + tb.Name, Kind: core.TreeTable,
 						Label: tb.Name, Db: db, Schema: schema, Table: tb.Name,
 					})
 				}
@@ -196,7 +197,7 @@ func loadNode(a *core.App, n *core.TreeNode) {
 			if err == nil {
 				for _, v := range viewsList {
 					kids = append(kids, &core.TreeNode{
-						Key: "vw:" + nodeScope(db, schema) + "/" + v.Name, Kind: core.TreeView,
+						Key: "vw:" + core.NodeScope(db, schema) + "/" + v.Name, Kind: core.TreeView,
 						Label: v.Name, Db: db, Schema: schema, Table: v.Name,
 					})
 				}
@@ -207,7 +208,7 @@ func loadNode(a *core.App, n *core.TreeNode) {
 			if err == nil {
 				for _, c := range columns {
 					kids = append(kids, &core.TreeNode{
-						Key:  "col:" + nodeScope(db, schema) + "/" + n.Table + "." + c.Name,
+						Key:  "col:" + core.NodeScope(db, schema) + "/" + n.Table + "." + c.Name,
 						Kind: core.TreeColumn, Label: c.Name, Db: db, Schema: schema, Table: n.Table,
 						Column: c,
 					})
@@ -251,13 +252,6 @@ func loadNode(a *core.App, n *core.TreeNode) {
 	}()
 }
 
-func nodeScope(db, schema string) string {
-	if schema == "" {
-		return db
-	}
-	return db + "/" + schema
-}
-
 // reloadNode drops a node's children so the open Effect loads them again.
 func reloadNode(a *core.App, n *core.TreeNode) {
 	delete(a.Tree.LoadingKeys, n.Key)
@@ -278,7 +272,7 @@ func activateTree(a *core.App, n *core.TreeNode) {
 	case core.TreeTable, core.TreeView:
 		openTableTab(a, n)
 	case core.TreeQuery:
-		openSavedQuery(a, n)
+		query.OpenSavedQuery(a, n)
 	}
 }
 
@@ -293,7 +287,7 @@ func treeMenu(a *core.App, n *core.TreeNode) func(*ui.Menu) {
 		switch n.Kind {
 		case core.TreeTable:
 			m.Item(locales.CtxTreeOpenData()).OnClick(func() { openTableTab(a, n) })
-			m.Item(locales.CtxTreePreviewQuery()).OnClick(func() { openPreviewQuery(a, n) })
+			m.Item(locales.CtxTreePreviewQuery()).OnClick(func() { query.OpenPreviewQuery(a, n) })
 			m.Item(locales.StructureEdit()).OnClick(func() {
 				openTableStructure(a, a.Tree.ConnID, n.Db, n.Schema, n.Table)
 			})
@@ -318,7 +312,7 @@ func treeMenu(a *core.App, n *core.TreeNode) func(*ui.Menu) {
 			})
 		case core.TreeView:
 			m.Item(locales.CtxTreeOpenData()).OnClick(func() { openTableTab(a, n) })
-			m.Item(locales.CtxTreePreviewQuery()).OnClick(func() { openPreviewQuery(a, n) })
+			m.Item(locales.CtxTreePreviewQuery()).OnClick(func() { query.OpenPreviewQuery(a, n) })
 			m.Item(locales.CtxTreeRefreshCols()).OnClick(func() { refreshTreeColumns(a, n) })
 			m.Separator()
 			m.Item(locales.CtxTreeCopyName()).OnClick(func() {
@@ -328,7 +322,7 @@ func treeMenu(a *core.App, n *core.TreeNode) func(*ui.Menu) {
 			m.Item(locales.CtxTreeCopyName()).OnClick(func() { ui.Current().Clipboard().SetText(n.Label) })
 			m.Item(locales.StructureType()).Disabled(true).Subtitle(n.Column.NativeType)
 		case core.TreeQuery:
-			m.Item(locales.CtxOpen()).OnClick(func() { openSavedQuery(a, n) })
+			m.Item(locales.CtxOpen()).OnClick(func() { query.OpenSavedQuery(a, n) })
 			m.Separator()
 			m.Item(locales.CtxRename()).OnClick(func() { a.SavedRename.Set(n) })
 			m.Item(locales.CtxDelete()).Danger().OnClick(func() { a.SavedDelete.Set(n) })
@@ -346,7 +340,7 @@ func treeMenu(a *core.App, n *core.TreeNode) func(*ui.Menu) {
 			}
 			if n.Kind == core.TreeDatabase || n.Kind == core.TreeSchema {
 				m.Item(locales.CtxTreeNewTable()).OnClick(func() { openCreateTableTab(a, n) })
-				m.Item(locales.CtxTreeNewQuery()).OnClick(func() { newQueryAt(a, a.Tree.ConnID, n.Db, n.Schema) })
+				m.Item(locales.CtxTreeNewQuery()).OnClick(func() { query.NewQueryAt(a, a.Tree.ConnID, n.Db, n.Schema) })
 				m.Item(locales.CtxTreeTablesOverview()).OnClick(func() { openTablesTab(a, n) })
 				m.Separator()
 			}
@@ -358,7 +352,7 @@ func treeMenu(a *core.App, n *core.TreeNode) func(*ui.Menu) {
 			}
 			if n.Kind == core.TreeQueries {
 				m.Item(locales.CtxTreeNewQuery()).OnClick(func() {
-					newQueryAt(a, a.Tree.ConnID, n.Db, n.Schema)
+					query.NewQueryAt(a, a.Tree.ConnID, n.Db, n.Schema)
 				})
 				m.Separator()
 			}

@@ -11,6 +11,7 @@ import (
 
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/query"
 	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/locales"
@@ -52,7 +53,7 @@ func newTablesTab(a *core.App, connID, db, schema string) *wtab.WorkspaceTab {
 		Tables: ts,
 	}
 	a.Tabs.Set(append(append([]*wtab.WorkspaceTab(nil), a.Tabs.Peek()...), tab))
-	activateTab(a, tab.Id)
+	query.ActivateTab(a, tab.Id)
 	loadTables(a, ts)
 	return tab
 }
@@ -82,7 +83,7 @@ func loadTables(a *core.App, t *wtab.TablesState) {
 // reloadTableTabs refreshes every open overview of the same namespace, so a
 // rename or drop shows up without reopening the tab.
 func reloadTableTabs(a *core.App, connID, db, schema string) {
-	for _, tab := range tabsForConn(a, connID) {
+	for _, tab := range query.TabsForConn(a, connID) {
 		if tab.Kind == wtab.TabTables && tab.Tables != nil && tab.Tables.Db == db && tab.Tables.Schema == schema {
 			loadTables(a, tab.Tables)
 		}
@@ -95,12 +96,12 @@ func openTablesTab(a *core.App, n *core.TreeNode) *wtab.WorkspaceTab {
 		return nil
 	}
 	connID := a.Tree.ConnID
-	for _, tab := range tabsForConn(a, connID) {
+	for _, tab := range query.TabsForConn(a, connID) {
 		if tab.Kind != wtab.TabTables || tab.Tables == nil {
 			continue
 		}
 		if tab.Tables.Db == n.Db && tab.Tables.Schema == n.Schema {
-			activateTab(a, tab.Id)
+			query.ActivateTab(a, tab.Id)
 			return tab
 		}
 	}
@@ -134,7 +135,7 @@ func tablesPane(a *core.App, tab *wtab.WorkspaceTab) {
 		}
 	})
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-		ui.Row().Style(queryBar).Children(func() {
+		ui.Row().Style(widgets.QueryBar).Children(func() {
 			widgets.Button(locales.TablesNewTable(), func() {
 				newCreateTableTab(a, t.ConnID, t.Db, t.Schema)
 			})
@@ -180,7 +181,7 @@ func tablesPane(a *core.App, tab *wtab.WorkspaceTab) {
 					return locales.TablesCountOne()
 				}
 				return locales.TablesCount(strconv.Itoa(n))
-			}).Style(viewStatus)
+			}).Style(widgets.ViewStatus)
 		})
 		ui.Row().Style(filterBar).Children(func() {
 			ui.Text(locales.TablesFilterLabel()).Style(filterLabel)
@@ -197,22 +198,22 @@ func tablesPane(a *core.App, tab *wtab.WorkspaceTab) {
 		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 			ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 				ui.Show(func() bool { return t.Loading.Get() }, func() {
-					ui.Column().Style(resultHintBox).Children(func() {
+					ui.Column().Style(widgets.ResultHintBox).Children(func() {
 						ui.Spinner().Style(s.Width(16), s.Height(16))
-						ui.Text(locales.ObjectTreeLoading()).Style(resultHint)
+						ui.Text(locales.ObjectTreeLoading()).Style(widgets.ResultHint)
 					})
 				}, func() {})
 				ui.Show(func() bool { return !t.Loading.Get() && t.Err.Get() != "" }, func() {
-					ui.Column().Style(resultHintBox).Children(func() {
-						ui.Text(func() string { return locales.TablesFailed(t.Err.Get()) }).Style(resultError).Selectable()
+					ui.Column().Style(widgets.ResultHintBox).Children(func() {
+						ui.Text(func() string { return locales.TablesFailed(t.Err.Get()) }).Style(widgets.ResultError).Selectable()
 						ui.Button(locales.SidebarRetry()).OnClick(func() { loadTables(a, t) })
 					})
 				}, func() {})
 				ui.Show(func() bool {
 					return !t.Loading.Get() && t.Err.Get() == "" && len(t.FilteredTables()) == 0
 				}, func() {
-					ui.Column().Style(resultHintBox).Children(func() {
-						ui.Text(locales.TablesEmpty()).Style(resultHint)
+					ui.Column().Style(widgets.ResultHintBox).Children(func() {
+						ui.Text(locales.TablesEmpty()).Style(widgets.ResultHint)
 					})
 				}, func() {})
 				ui.Show(func() bool {

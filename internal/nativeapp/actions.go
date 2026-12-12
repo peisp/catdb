@@ -4,6 +4,7 @@ import (
 	wtab "catdb/internal/nativeapp/tab"
 
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/query"
 	"catdb/internal/nativeapp/settings"
 	"catdb/internal/storage"
 )
@@ -12,7 +13,7 @@ import (
 type shellActions struct{ a *core.App }
 
 func (s shellActions) NewQueryTab(connID, sql, title, db, schema, savedID, savedName string) *wtab.WorkspaceTab {
-	return newQueryTab(s.a, connID, sql, title, db, schema, savedID, savedName)
+	return query.NewQueryTab(s.a, connID, sql, title, db, schema, savedID, savedName)
 }
 
 func (s shellActions) OpenSettingsAt(section int) {
@@ -29,4 +30,12 @@ func (s shellActions) ReloadTreeRoots() {
 
 func (s shellActions) LoadTableData(t *wtab.TableState) {
 	loadTableData(s.a, t)
+}
+
+func (s shellActions) SelectConn(id string) {
+	selectConn(s.a, id)
+}
+
+func (s shellActions) ReloadNode(n *core.TreeNode) {
+	reloadNode(s.a, n)
 }

@@ -1,4 +1,4 @@
-package nativeapp
+package query
 
 import (
 	"slices"
@@ -37,7 +37,7 @@ var (
 	sqlOrderKeywords = []string{"ASC", "DESC"}
 )
 
-func newSQLSuggestState() *wtab.SQLSuggestState {
+func NewSQLSuggestState() *wtab.SQLSuggestState {
 	return &wtab.SQLSuggestState{
 		Open:   ui.NewSignal(false),
 		Items:  ui.NewSignalFunc[[]wtab.SQLSuggestion](nil, func(a, b []wtab.SQLSuggestion) bool { return slices.Equal(a, b) }),
@@ -45,10 +45,10 @@ func newSQLSuggestState() *wtab.SQLSuggestState {
 	}
 }
 
-// sqlFragmentInput returns the input of a WHERE / ORDER BY snippet, which
+// SQLFragmentInput returns the input of a WHERE / ORDER BY snippet, which
 // suggests the table's columns and the clause's keywords below it: Up and
 // Down move among them, Enter or Tab takes one, Escape closes them.
-func sqlFragmentInput(a *core.App, t *wtab.TableState, value *ui.Signal[string], order bool, state *wtab.SQLSuggestState) *ui.TextInputElement {
+func SQLFragmentInput(a *core.App, t *wtab.TableState, value *ui.Signal[string], order bool, state *wtab.SQLSuggestState) *ui.TextInputElement {
 	input := ui.TextInput(value)
 	// Leaving the data pane closes the suggestions it was showing.
 	ui.OnCleanup(func() { state.Open.Set(false) })
@@ -139,7 +139,7 @@ func refreshSQLSuggestions(a *core.App, t *wtab.TableState, input *ui.TextInputE
 	text := []rune(value.Peek())
 	_, caret := input.TextSelection()
 	start, _ := sqlTokenAt(text, caret)
-	items := sqlSuggestions(t, order, string(text[start:caret]))
+	items := SQLSuggestions(t, order, string(text[start:caret]))
 	if len(items) == 0 {
 		state.Open.Set(false)
 		return
@@ -149,13 +149,13 @@ func refreshSQLSuggestions(a *core.App, t *wtab.TableState, input *ui.TextInputE
 	state.Open.Set(true)
 }
 
-// sqlSuggestions matches the table's columns and the clause's words with
+// SQLSuggestions matches the table's columns and the clause's words with
 // the token being typed. A word matched exactly comes first, then the
 // phrases it begins or contains (IS before IS NOT, IN before NOT IN), then
 // the other prefixes; the words order by score, then alphabetically. A
 // list holding only the token itself is no suggestion at all, so Enter
 // still runs the filter once the word is complete.
-func sqlSuggestions(t *wtab.TableState, order bool, prefix string) []wtab.SQLSuggestion {
+func SQLSuggestions(t *wtab.TableState, order bool, prefix string) []wtab.SQLSuggestion {
 	prefix = strings.ToUpper(strings.TrimSpace(prefix))
 	if prefix == "" {
 		return nil
