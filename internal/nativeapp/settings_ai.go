@@ -11,6 +11,7 @@ import (
 
 	"catdb/internal/llm"
 	"catdb/internal/llmconfig"
+	"catdb/internal/nativeapp/agent"
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/services"
@@ -493,7 +494,7 @@ func (ai *settingsAI) section() {
 					return locales.AgentProviderSavedKey()
 				}
 				return ""
-			}).Style(agentKeyHint)
+			}).Style(agent.AgentKeyHint)
 			ui.Box().Style(s.Grow(1))
 			ui.Button(locales.AgentTest()).Style(s.Height(24), widgets.Fs(11)).OnClick(ai.testProvider)
 			ui.PrimaryButton(locales.AgentSave()).Style(s.Height(24), widgets.Fs(11)).OnClick(ai.saveProvider)
@@ -559,7 +560,7 @@ func (ai *settingsAI) section() {
 		ui.Column().Style(s.Width(380), widgets.Gap(10)).Children(func() {
 			ui.Text(locales.SettingsAiDeleteTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold),
 				s.TextColor(widgets.ColorTextPrimary))
-			ui.Text(locales.SettingsAiDeleteConfirm(ai.deleting)).Style(welcomeHint)
+			ui.Text(locales.SettingsAiDeleteConfirm(ai.deleting)).Style(widgets.WelcomeHint)
 			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(func() { ai.deleteAt.Set(false) })
 				ui.Button(locales.CommonDelete()).Style(s.TextColor(widgets.ColorDanger)).OnClick(ai.deleteProvider)
@@ -642,7 +643,7 @@ func modelSummary(models []llm.ModelInfo, id string) string {
 	}
 	parts := make([]string, 0, 2)
 	if m.ContextWindow > 0 {
-		parts = append(parts, locales.SettingsAiContextWindow(humanTokens(m.ContextWindow)))
+		parts = append(parts, locales.SettingsAiContextWindow(agent.HumanTokens(m.ContextWindow)))
 	}
 	if m.SupportsTools {
 		parts = append(parts, locales.SettingsAiSupportsTools())

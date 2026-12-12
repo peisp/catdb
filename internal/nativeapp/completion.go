@@ -102,7 +102,7 @@ func loadCompletionTables(a *core.App, t *wtab.WorkspaceTab) {
 		for _, tb := range tables {
 			names = append(names, tb.Name)
 		}
-		post(a, func() { t.CompletionTables = names })
+		core.Post(a, func() { t.CompletionTables = names })
 	}()
 }
 
@@ -223,16 +223,16 @@ func loadCompletionColumns(a *core.App, t *wtab.WorkspaceTab, table string, r ed
 	go func() {
 		cols, err := meta.ListColumns(context.Background(), connID, db, schema, table)
 		if err != nil {
-			post(a, func() { delete(t.CompletionLoading, table) })
+			core.Post(a, func() { delete(t.CompletionLoading, table) })
 			return
 		}
 		names := make([]string, 0, len(cols))
 		for _, c := range cols {
 			names = append(names, c.Name)
 		}
-		post(a, func() {
+		core.Post(a, func() {
 			delete(t.CompletionLoading, table)
-			if tabByID(a, t.Id) == nil {
+			if core.TabByID(a, t.Id) == nil {
 				return
 			}
 			t.CompletionCols[table] = names

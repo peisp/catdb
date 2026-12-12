@@ -22,7 +22,7 @@ func structureEditor(a *core.App, t *wtab.TableState) {
 		if t.Creating {
 			hint = locales.StructureCreateHint()
 		}
-		ui.Text(hint).Style(welcomeHint)
+		ui.Text(hint).Style(widgets.WelcomeHint)
 		ui.Tabs(t.EditTab,
 			locales.StructureColumns(), locales.StructureIndexes(),
 			locales.StructureForeignKeys(), locales.StructureOptions()).Style(widgets.TabRow)
@@ -63,23 +63,23 @@ func structureColumnsTab(a *core.App, t *wtab.TableState) {
 			}, func(d wtab.DraftColumn, col int) {
 				switch col {
 				case 0:
-					ui.Text(d.Col.Name).Style(gridCell)
+					ui.Text(d.Col.Name).Style(widgets.GridCell)
 				case 1:
-					ui.Text(d.Col.NativeType).Style(gridCell)
+					ui.Text(d.Col.NativeType).Style(widgets.GridCell)
 				case 2:
-					ui.Text(widgets.YesNo(d.Col.Nullable)).Style(gridCell)
+					ui.Text(widgets.YesNo(d.Col.Nullable)).Style(widgets.GridCell)
 				case 3:
 					if d.Col.Default == nil {
 						ui.Text("—").Style(gridNull)
 					} else {
-						ui.Text(*d.Col.Default).Style(gridCell)
+						ui.Text(*d.Col.Default).Style(widgets.GridCell)
 					}
 				case 4:
-					ui.Text(widgets.YesNo(d.Col.IsPrimaryKey)).Style(gridCell)
+					ui.Text(widgets.YesNo(d.Col.IsPrimaryKey)).Style(widgets.GridCell)
 				case 5:
-					ui.Text(widgets.YesNo(d.Col.IsAutoIncrement)).Style(gridCell)
+					ui.Text(widgets.YesNo(d.Col.IsAutoIncrement)).Style(widgets.GridCell)
 				case 6:
-					ui.Text(d.Col.Comment).Style(gridCell)
+					ui.Text(d.Col.Comment).Style(widgets.GridCell)
 				case 7:
 					ui.Row().Style(widgets.Gap(1), s.Align(s.Center)).Children(func() {
 						iconAction(widgets.Icons.ChevronDown, locales.StructureMoveUp(), 180,
@@ -116,13 +116,13 @@ func structureIndexesTab(a *core.App, t *wtab.TableState) {
 			}, func(d wtab.DraftIndex, col int) {
 				switch col {
 				case 0:
-					ui.Text(d.Idx.Name).Style(gridCell)
+					ui.Text(d.Idx.Name).Style(widgets.GridCell)
 				case 1:
-					ui.Text(widgets.YesNo(d.Idx.Unique)).Style(gridCell)
+					ui.Text(widgets.YesNo(d.Idx.Unique)).Style(widgets.GridCell)
 				case 2:
-					ui.Text(d.Idx.Type).Style(gridCell)
+					ui.Text(d.Idx.Type).Style(widgets.GridCell)
 				case 3:
-					ui.Text(indexColumns(dbdriver.IndexInfo{Columns: d.Idx.Columns})).Style(gridCell)
+					ui.Text(indexColumns(dbdriver.IndexInfo{Columns: d.Idx.Columns})).Style(widgets.GridCell)
 				case 4:
 					rowActions(func() { openIndexEditor(a, t, d.Id) }, func() { deleteDraftIndex(a, t, d.Id) },
 						locales.StructureEditIndex(), locales.StructureDeleteColumn())
@@ -135,7 +135,7 @@ func structureIndexesTab(a *core.App, t *wtab.TableState) {
 func structureOptionsTab(a *core.App, t *wtab.TableState) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), widgets.Gap(8)).Children(func() {
 		ui.Text(locales.StructureOptions()).Style(sectionTitle)
-		ui.Text(locales.StructureOptionsHint()).Style(welcomeHint)
+		ui.Text(locales.StructureOptionsHint()).Style(widgets.WelcomeHint)
 		ui.Column().Style(widgets.Gap(8), s.MaxWidth(560)).Children(func() {
 			columnText(locales.StructureEngine(), t.OptEngine, "InnoDB")
 			columnText(locales.StructureCharset(), t.OptCharset, "utf8mb4")
@@ -165,18 +165,18 @@ func structureFKsTab(a *core.App, t *wtab.TableState) {
 			}, func(d wtab.DraftFK, col int) {
 				switch col {
 				case 0:
-					ui.Text(d.Fk.Name).Style(gridCell)
+					ui.Text(d.Fk.Name).Style(widgets.GridCell)
 				case 1:
-					ui.Text(strings.Join(d.Fk.Columns, ", ")).Style(gridCell)
+					ui.Text(strings.Join(d.Fk.Columns, ", ")).Style(widgets.GridCell)
 				case 2:
 					ui.Text(fkReference(dbdriver.ForeignKeyInfo{
 						ReferencedSchema: d.Fk.ReferencedSchema, ReferencedTable: d.Fk.ReferencedTable,
 						ReferencedColumns: d.Fk.ReferencedColumns,
-					})).Style(gridCell)
+					})).Style(widgets.GridCell)
 				case 3:
-					ui.Text(d.Fk.OnUpdate).Style(gridCell)
+					ui.Text(d.Fk.OnUpdate).Style(widgets.GridCell)
 				case 4:
-					ui.Text(d.Fk.OnDelete).Style(gridCell)
+					ui.Text(d.Fk.OnDelete).Style(widgets.GridCell)
 				case 5:
 					rowActions(func() { openFKEditor(a, t, d.Id) }, func() { deleteDraftFK(a, t, d.Id) },
 						locales.StructureEditFK(), locales.StructureDeleteColumn())
@@ -188,11 +188,11 @@ func structureFKsTab(a *core.App, t *wtab.TableState) {
 
 func rowActions(edit, del func(), editLabel, delLabel string) {
 	ui.Row().Style(widgets.Gap(2), s.Align(s.Center)).Children(func() {
-		ui.Box().Style(iconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
+		ui.Box().Style(widgets.IconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
 			Label(editLabel).Tooltip(editLabel).OnClick(edit).Children(func() {
 			ui.Icon(widgets.Icons.Pencil).Style(s.Width(12), s.Height(12))
 		})
-		ui.Box().Style(iconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
+		ui.Box().Style(widgets.IconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
 			Label(delLabel).Tooltip(delLabel).OnClick(del).Children(func() {
 			ui.Icon(widgets.Icons.Trash).Style(s.Width(12), s.Height(12))
 		})
@@ -494,7 +494,7 @@ func structureDialogs(a *core.App) {
 		sqlSig := ui.NewSignal(sqlText())
 		ui.Column().Style(widgets.Gap(10)).Children(func() {
 			ui.Text(title).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
-			ui.Text(locales.StructurePlanHint()).Style(welcomeHint)
+			ui.Text(locales.StructurePlanHint()).Style(widgets.WelcomeHint)
 			if !st.Create {
 				ui.Tabs(section, labels...).Style(widgets.TabRow).
 					OnChange(func() { sqlSig.Set(sqlText()) })
@@ -507,7 +507,7 @@ func structureDialogs(a *core.App) {
 				}, func() {})
 				ui.Button(locales.CommonCopy()).OnClick(func() {
 					ui.Current().Clipboard().SetText(sqlSig.Peek())
-					toast(a, locales.StructureCopied())
+					core.Toast(a, locales.StructureCopied())
 				})
 				ui.Box().Style(s.Grow(1))
 				ui.Button(locales.CommonCancel()).OnClick(close)
@@ -564,7 +564,7 @@ func columnTypeLabels(ui dbdriver.UIDialect) ([]string, map[string]string) {
 	labels := make([]string, 0)
 	byLabel := map[string]string{}
 	for _, g := range ui.TypeGroups {
-		prefix := trOr("structure.typeGroup."+g.Key, g.Key)
+		prefix := core.TrOr("structure.typeGroup."+g.Key, g.Key)
 		for _, typ := range g.Types {
 			label := prefix + " · " + typ
 			labels = append(labels, label)
@@ -667,7 +667,7 @@ func tableNamespace(t *wtab.TableState) string {
 
 // iconAction is a small row action button with an icon.
 func iconAction(icon *ui.SVG, label string, rotate float32, fn func()) {
-	ui.Box().Style(iconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
+	ui.Box().Style(widgets.IconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
 		Label(label).Tooltip(label).OnClick(fn).Children(func() {
 		ui.Icon(icon).Style(s.Width(12), s.Height(12), s.Rotate(rotate))
 	})

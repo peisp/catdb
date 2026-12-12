@@ -5,6 +5,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/bridge"
+	"catdb/internal/nativeapp/agent"
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/locales"
@@ -22,7 +23,7 @@ func subscribeLaunchAuth(a *core.App) {
 		if !ok {
 			return
 		}
-		handleLaunchAuthRequest(a, strOf(m["requestId"]), strOf(m["name"]), strOf(m["user"]))
+		handleLaunchAuthRequest(a, agent.StrOf(m["requestId"]), agent.StrOf(m["name"]), agent.StrOf(m["user"]))
 	})
 }
 
@@ -66,7 +67,7 @@ func launchAuthDialogs(a *core.App) {
 		ui.Column().Style(widgets.Gap(10)).Children(func() {
 			ui.Text(locales.LaunchAuthTitle(req.Name)).Style(widgets.Fs(15),
 				s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
-			ui.Text(locales.LaunchAuthHint()).Style(welcomeHint)
+			ui.Text(locales.LaunchAuthHint()).Style(widgets.WelcomeHint)
 			ui.Row().Style(widgets.Gap(8)).Children(func() {
 				ui.Text(locales.LaunchAuthUser()).Style(s.Width(80), widgets.Fs(12),
 					s.TextColor(widgets.ColorTextSecondary))

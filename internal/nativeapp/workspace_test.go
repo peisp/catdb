@@ -31,11 +31,11 @@ func liveApp(t *testing.T) *core.App {
 
 func TestQueryTabLifecycle(t *testing.T) {
 	a := liveApp(t)
-	if activeTab(a) != nil {
+	if core.ActiveTab(a) != nil {
 		t.Fatal("no tab should be active yet")
 	}
 	tab := newQueryTab(a, "1", "", "", "", "", "", "")
-	if activeTab(a) != tab {
+	if core.ActiveTab(a) != tab {
 		t.Fatal("a new tab should become active")
 	}
 	if got := visibleTabs(a); len(got) != 1 || got[0] != tab {
@@ -470,7 +470,7 @@ func TestWorkspaceSaveAndRestore(t *testing.T) {
 		tabs[1].Buffer.String() != "SELECT 2" || tabs[1].SavedID != "saved-1" {
 		t.Fatalf("restored = %+v %+v", tabs[0], tabs[1])
 	}
-	if activeTab(b) != tabs[0] {
+	if core.ActiveTab(b) != tabs[0] {
 		t.Fatal("active tab was not restored")
 	}
 	if b.M.Sel.Peek() != "1" {

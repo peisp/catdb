@@ -77,7 +77,7 @@ func sqlFragmentInput(a *core.App, t *wtab.TableState, value *ui.Signal[string],
 						})).
 						OnClick(func() { acceptSQLSuggestion(a, input, value, state, word) }).
 						Children(func() {
-							ui.Text(it.Word).Style(gridCell)
+							ui.Text(it.Word).Style(widgets.GridCell)
 							ui.Box().Style(s.Grow(1))
 							ui.Text(sqlSuggestionKind(it.Kind)).Style(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary))
 						})

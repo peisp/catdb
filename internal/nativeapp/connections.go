@@ -179,13 +179,13 @@ func dialogs(a *core.App) {
 		ui.Column().Style(widgets.Gap(12)).Children(func() {
 			ui.Text(locales.GroupDeleteTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold))
 			if count > 0 {
-				ui.Text(locales.GroupDeleteNotEmpty(strconv.Itoa(count))).Style(welcomeHint)
+				ui.Text(locales.GroupDeleteNotEmpty(strconv.Itoa(count))).Style(widgets.WelcomeHint)
 				ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 					ui.PrimaryButton(locales.CommonClose()).OnClick(close)
 				})
 				return
 			}
-			ui.Text(locales.GroupDeleteConfirm(g.Name)).Style(welcomeHint)
+			ui.Text(locales.GroupDeleteConfirm(g.Name)).Style(widgets.WelcomeHint)
 			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.Button(locales.CommonDelete()).Style(s.TextColor(widgets.ColorDanger)).OnClick(remove)
@@ -212,7 +212,7 @@ func dialogs(a *core.App) {
 		}
 		ui.Column().Style(widgets.Gap(12)).Children(func() {
 			ui.Text(locales.ConnectionMenuDeleteTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold))
-			ui.Text(locales.ConnectionMenuDeleteConfirm(c.Name)).Style(welcomeHint)
+			ui.Text(locales.ConnectionMenuDeleteConfirm(c.Name)).Style(widgets.WelcomeHint)
 			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.Button(locales.CommonDelete()).Style(s.TextColor(widgets.ColorDanger)).OnClick(remove)
@@ -225,9 +225,9 @@ func dialogs(a *core.App) {
 func moveConnection(a *core.App, id, groupID string) {
 	go func() {
 		if err := a.Deps.Connections.MoveConnection(context.Background(), id, groupID); err != nil {
-			post(a, func() { toastError(a, err.Error()) })
+			core.Post(a, func() { toastError(a, err.Error()) })
 			return
 		}
-		post(a, func() { refresh(a) })
+		core.Post(a, func() { refresh(a) })
 	}()
 }

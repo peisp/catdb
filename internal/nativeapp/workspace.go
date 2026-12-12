@@ -38,12 +38,10 @@ var (
 	resultHintBox = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), widgets.Gap(8), widgets.Pad(20))
 	resultHint    = s.Of(widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.LineHeight(1.45), s.MaxWidth(420), s.TextAlign(s.Center))
 	resultError   = s.Of(resultHint, s.TextColor(widgets.ColorDanger))
-	gridCell      = s.Of(widgets.Fs(12), s.Font("monospace"), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true))
 	// NULLs are italic and faded rather than a color of their own, so a
 	// chosen cell shows them in its text color too.
-	gridNull   = s.Of(gridCell, s.Italic(true), s.Opacity(0.6))
-	gridRowNum = s.Of(widgets.Fs(11), s.Font("monospace"), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
-	emptyWork  = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), widgets.Gap(10), widgets.Pad(24))
+	gridNull  = s.Of(widgets.GridCell, s.Italic(true), s.Opacity(0.6))
+	emptyWork = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), widgets.Gap(10), widgets.Pad(24))
 )
 
 // workspace is the tab strip and the active query tab.
@@ -59,15 +57,15 @@ func workspace(a *core.App) {
 				ScrollbarStyle(ui.ScrollbarStyle{TrackWidth: 6, ThumbWidth: 4, Flush: true}).Children(func() {
 				ui.For(func() []*wtab.WorkspaceTab { return visibleTabs(a) }, func(t *wtab.WorkspaceTab) string { return t.Id }, func(t *wtab.WorkspaceTab) { tabItem(a, t) })
 			})
-			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
+			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
 				Label(locales.MenuNewQuery()).Tooltip(locales.MenuNewQuery()).
 				OnClick(func() { newQueryForSelected(a) }).Children(func() {
 				ui.Icon(widgets.Icons.Plus).Style(s.Width(14), s.Height(14))
 			})
 		})
-		ui.Show(func() bool { return activeTab(a) != nil }, func() {
+		ui.Show(func() bool { return core.ActiveTab(a) != nil }, func() {
 			ui.DynamicOn(func() string { return a.ActiveTabID.Get() }, func(id string) {
-				tab := tabByID(a, id)
+				tab := core.TabByID(a, id)
 				switch {
 				case tab == nil:
 					return
@@ -219,7 +217,7 @@ func editorPane(a *core.App, t *wtab.WorkspaceTab) {
 
 func queryToolbar(a *core.App, t *wtab.WorkspaceTab) {
 	running := func() bool { return t.Status.Get() == int(queryRunning) }
-	caps := driverCaps(a, t.ConnID)
+	caps := core.DriverCaps(a, t.ConnID)
 	ui.Row().Style(queryBar).Children(func() {
 		widgets.ButtonWhen(locales.WorkspaceRun(), running, func() { runQuery(a, t, false) })
 		widgets.ButtonWhen(locales.WorkspaceRunSelection(), func() bool {
@@ -282,16 +280,6 @@ func queryToolbar(a *core.App, t *wtab.WorkspaceTab) {
 			return ""
 		})
 	})
-}
-
-// driverCaps returns the capabilities of the connection's driver, or zero
-// when the profile is gone.
-func driverCaps(a *core.App, connID string) dbdriver.Capabilities {
-	conn, ok := a.M.Lookup(connID)
-	if !ok {
-		return dbdriver.Capabilities{}
-	}
-	return a.Drivers[conn.Driver].Capabilities
 }
 
 func queryStatusText(t *wtab.WorkspaceTab) string {
@@ -430,7 +418,7 @@ func resultGrid(a *core.App, t *wtab.WorkspaceTab) {
 				}))
 			}
 			if col == 0 {
-				ui.Text(fmt.Sprint(r.Index + 1)).Style(gridRowNum)
+				ui.Text(fmt.Sprint(r.Index + 1)).Style(widgets.GridRowNum)
 				return
 			}
 			if idx >= len(r.Cells) {
@@ -459,7 +447,7 @@ func resultGrid(a *core.App, t *wtab.WorkspaceTab) {
 					input.Focus()
 					input.SetTextSelection(0, len([]rune(t.EditDraft.Peek())))
 				}, func() {
-					ui.Text(func() string { return cell.Text.Get() }).Style(gridCell, s.Grow(1), s.TextAlign(align),
+					ui.Text(func() string { return cell.Text.Get() }).Style(widgets.GridCell, s.Grow(1), s.TextAlign(align),
 						s.Background(func() s.Color {
 							if cell.Dirty() {
 								return widgets.ColorAccentSoft
@@ -475,7 +463,7 @@ func resultGrid(a *core.App, t *wtab.WorkspaceTab) {
 				ui.Text("NULL").Style(gridNull)
 				return
 			}
-			ui.Text(wtab.DisplayCell(v)).Style(gridCell)
+			ui.Text(wtab.DisplayCell(v)).Style(widgets.GridCell)
 		},
 		Picked:       t.Picked,
 		Cells:        t.Cells,
@@ -622,7 +610,7 @@ func resultFooter(a *core.App, t *wtab.WorkspaceTab) {
 	ui.Row().Style(resultFooterStyle).Children(func() {
 		ui.Select(t.SizeName, sizes).Style(s.Width(80), s.Height(22), widgets.Fs(11)).
 			OnChange(func() { resultSizeChanged(a, t) })
-		ui.Box().Style(iconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
+		ui.Box().Style(widgets.IconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
 			Label(locales.ResultFooterPrevPage()).Tooltip(locales.ResultFooterPrevPage()).
 			Disabled(func() bool { return t.Page.Get() <= 1 || t.PageSize.Get() == wtab.TableAllRows }).
 			OnClick(func() { goResultPage(a, t, t.Page.Peek()-1) }).Children(func() {
@@ -643,7 +631,7 @@ func resultFooter(a *core.App, t *wtab.WorkspaceTab) {
 				return "/ " + strconv.FormatInt(last, 10)
 			}).Style(viewStatus)
 		}, func() {})
-		ui.Box().Style(iconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
+		ui.Box().Style(widgets.IconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
 			Label(locales.ResultFooterNextPage()).Tooltip(locales.ResultFooterNextPage()).
 			Disabled(func() bool { return t.PageSize.Get() == wtab.TableAllRows || !t.HasNextResultPage() }).
 			OnClick(func() { goResultPage(a, t, t.Page.Peek()+1) }).Children(func() {
@@ -678,7 +666,7 @@ func tabDialogs(a *core.App) {
 		close := func() { a.BulkClose.Set(nil) }
 		ui.Column().Style(widgets.Gap(12)).Children(func() {
 			ui.Text(locales.TabBulkCloseTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold))
-			ui.Text(locales.TabBulkCloseBody(strconv.Itoa(r.Dirty))).Style(welcomeHint)
+			ui.Text(locales.TabBulkCloseBody(strconv.Itoa(r.Dirty))).Style(widgets.WelcomeHint)
 			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.Button(locales.TabDiscardAndClose()).Style(s.TextColor(widgets.ColorDanger)).
@@ -692,7 +680,7 @@ func tabDialogs(a *core.App) {
 		close := func() { a.CloseTab.Set(nil) }
 		ui.Column().Style(widgets.Gap(12)).Children(func() {
 			ui.Text(locales.WorkspaceCloseTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold))
-			ui.Text(locales.WorkspaceCloseMessage(t.Title.Peek())).Style(welcomeHint)
+			ui.Text(locales.WorkspaceCloseMessage(t.Title.Peek())).Style(widgets.WelcomeHint)
 			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.Button(locales.WorkspaceDiscard()).Style(s.TextColor(widgets.ColorDanger)).OnClick(func() {
@@ -801,7 +789,7 @@ func copyResultRows(a *core.App, t *wtab.WorkspaceTab, row int, header bool) {
 
 // copyGridSelection copies what the active tab's grid has chosen (Cmd+C).
 func copyGridSelection(a *core.App) {
-	t := activeTab(a)
+	t := core.ActiveTab(a)
 	if t == nil {
 		return
 	}

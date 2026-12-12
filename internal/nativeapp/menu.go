@@ -40,7 +40,7 @@ func buildMenu(a *core.App) {
 			mygo.Separator(),
 			{Label: locales.MenuSaveSql(), Accelerator: "CmdOrCtrl+S", Click: click(func() { saveActiveQuery(a) })},
 			{Label: locales.MenuCloseTab(), Accelerator: "CmdOrCtrl+W", Click: click(func() {
-				requestCloseTab(a, activeTab(a))
+				requestCloseTab(a, core.ActiveTab(a))
 			})},
 		}},
 		{Role: mygo.RoleEditMenu},
@@ -52,8 +52,8 @@ func buildMenu(a *core.App) {
 				runActiveQuery(a, false)
 			})},
 			mygo.Separator(),
-			{Label: locales.MenuExplain(), Accelerator: "CmdOrCtrl+E", Click: click(func() { explainQuery(a, activeTab(a)) })},
-			{Label: locales.WorkspaceFormat(), Click: click(func() { formatQuery(a, activeTab(a)) })},
+			{Label: locales.MenuExplain(), Accelerator: "CmdOrCtrl+E", Click: click(func() { explainQuery(a, core.ActiveTab(a)) })},
+			{Label: locales.WorkspaceFormat(), Click: click(func() { formatQuery(a, core.ActiveTab(a)) })},
 			{Label: locales.MenuCancel(), Accelerator: "CmdOrCtrl+.", Click: click(func() { cancelActiveQuery(a) })},
 		}},
 		{Label: locales.MenuView(), Submenu: []*mygo.MenuItem{

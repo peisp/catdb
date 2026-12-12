@@ -9,12 +9,13 @@ import (
 
 	"catdb/internal/llm"
 	"catdb/internal/llmconfig"
+	"catdb/internal/nativeapp/agent"
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/storage"
 	"catdb/locales"
 )
 
-func agentTestWindow(t *testing.T) (*core.App, *fakeAgent, *agentPanel, *ui.Tester) {
+func agentTestWindow(t *testing.T) (*core.App, *fakeAgent, *agent.AgentPanel, *ui.Tester) {
 	t.Helper()
 	a := newTestApp(t, &fakeConnections{
 		conns: []storage.ConnectionProfile{testConn("1", "One", "")},
@@ -29,10 +30,10 @@ func agentTestWindow(t *testing.T) (*core.App, *fakeAgent, *agentPanel, *ui.Test
 			{ID: "m2", SessionID: "s1", Role: "assistant", Content: `{"text":"hi"}`},
 		},
 	}
-	w := newAgentPanel(a, "1", "One")
+	w := agent.NewAgentPanel(a, "1", "One")
 	a.Agent = w
-	tt := ui.NewTester(w.view, 920, 740)
-	t.Cleanup(w.unsubscribe)
+	tt := ui.NewTester(w.View, 920, 740)
+	t.Cleanup(w.Unsubscribe)
 	return a, fa, w, tt
 }
 
@@ -44,18 +45,18 @@ func TestAgentPanelRendersSessionAndMessages(t *testing.T) {
 			t.Fatalf("missing %q in agent panel: %q", want, tt.Texts())
 		}
 	}
-	if w.currentID.Peek() != "s1" {
-		t.Fatalf("current session = %q", w.currentID.Peek())
+	if w.CurrentID.Peek() != "s1" {
+		t.Fatalf("current session = %q", w.CurrentID.Peek())
 	}
 }
 
 func TestAgentProviderSaveAndSend(t *testing.T) {
 	a, fa, w, tt := agentTestWindow(t)
-	w.provModel.Set("test-model")
-	w.provKey.Set("secret")
-	w.provName.Set("Test")
-	w.provBase.Set("https://example.test/v1")
-	w.saveProvider()
+	w.ProvModel.Set("test-model")
+	w.ProvKey.Set("secret")
+	w.ProvName.Set("Test")
+	w.ProvBase.Set("https://example.test/v1")
+	w.SaveProvider()
 	if len(fa.messages) == 0 {
 		t.Fatal("fake messages missing")
 	}
@@ -63,17 +64,17 @@ func TestAgentProviderSaveAndSend(t *testing.T) {
 	if len(fs.saved) != 1 || len(fs.keys) != 1 || fs.defaults.Model != "test-model" {
 		t.Fatalf("saved=%+v keys=%+v defaults=%+v", fs.saved, fs.keys, fs.defaults)
 	}
-	if !w.ready.Peek() || w.setupOpen.Peek() {
-		t.Fatalf("provider not ready: ready=%v setup=%v", w.ready.Peek(), w.setupOpen.Peek())
+	if !w.Ready.Peek() || w.SetupOpen.Peek() {
+		t.Fatalf("provider not ready: ready=%v setup=%v", w.Ready.Peek(), w.SetupOpen.Peek())
 	}
 	tt.Frame()
 
-	w.composer.Set("select 1")
-	w.send()
+	w.Composer.Set("select 1")
+	w.Send()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(fa.sent) > 0 && !w.running.Peek() {
+		if len(fa.sent) > 0 && !w.Running.Peek() {
 			break
 		}
 	}
@@ -87,7 +88,7 @@ func TestAgentProviderSaveAndSend(t *testing.T) {
 
 func TestAgentApprovalCard(t *testing.T) {
 	_, fa, w, tt := agentTestWindow(t)
-	w.cards.Set([]agentCard{{id: "a1", kind: "approval", sql: "DELETE FROM t", class: "write_dml", verb: "delete"}})
+	w.Cards.Set([]agent.AgentCard{{Id: "a1", Kind: "approval", Sql: "DELETE FROM t", Class: "write_dml", Verb: "delete"}})
 	tt.Frame()
 	if !tt.HasText(locales.AgentApproval()) || !tt.HasText("DELETE FROM t") {
 		t.Fatalf("missing approval card: %q", tt.Texts())
@@ -98,8 +99,8 @@ func TestAgentApprovalCard(t *testing.T) {
 	if len(fa.approved) != 1 || fa.approved[0] != "a1:once" {
 		t.Fatalf("approved = %+v", fa.approved)
 	}
-	cards := w.cards.Peek()
-	if len(cards) != 1 || cards[0].status != "approved" {
+	cards := w.Cards.Peek()
+	if len(cards) != 1 || cards[0].Status != "approved" {
 		t.Fatalf("card not frozen as approved: %+v", cards)
 	}
 	if !tt.HasText(locales.AgentApproved()) {
@@ -109,9 +110,9 @@ func TestAgentApprovalCard(t *testing.T) {
 
 func TestAgentResultTableRenders(t *testing.T) {
 	_, _, w, tt := agentTestWindow(t)
-	w.results.Set([]agentResult{{
-		id: "r1", callID: "c1", columns: []string{"id", "name"},
-		rows: [][]any{{int64(1), "Ada"}, {int64(2), nil}},
+	w.Results.Set([]agent.AgentResult{{
+		Id: "r1", CallID: "c1", Columns: []string{"id", "name"},
+		Rows: [][]any{{int64(1), "Ada"}, {int64(2), nil}},
 	}})
 	tt.Frame()
 	for _, want := range []string{"Result · 2 rows", "id", "name", "Ada", "NULL"} {
@@ -124,7 +125,7 @@ func TestAgentResultTableRenders(t *testing.T) {
 func TestAgentSessionDialogsOpen(t *testing.T) {
 	_, _, w, tt := agentTestWindow(t)
 	sess := &storage.AgentSession{ID: "s1", Title: "Chat", Mode: "ask", Model: "m1"}
-	w.rename.Set(sess)
+	w.Rename.Set(sess)
 	tt.Frame()
 	if !tt.HasText(locales.AgentRenameTitle()) {
 		t.Fatalf("rename dialog missing: %q", tt.Texts())
@@ -132,7 +133,7 @@ func TestAgentSessionDialogsOpen(t *testing.T) {
 	if err := tt.Click(locales.CommonCancel()); err != nil {
 		t.Fatal(err)
 	}
-	w.modelEdit.Set(sess)
+	w.ModelEdit.Set(sess)
 	tt.Frame()
 	if !tt.HasText(locales.AgentModelTitle()) {
 		t.Fatalf("model dialog missing: %q", tt.Texts())
@@ -140,7 +141,7 @@ func TestAgentSessionDialogsOpen(t *testing.T) {
 	if err := tt.Click(locales.CommonCancel()); err != nil {
 		t.Fatal(err)
 	}
-	w.remove.Set(sess)
+	w.Remove.Set(sess)
 	tt.Frame()
 	if !tt.HasText(locales.AgentDeleteTitle()) {
 		t.Fatalf("delete dialog missing: %q", tt.Texts())
@@ -154,7 +155,7 @@ func TestAgentPanelTogglesInMainWindow(t *testing.T) {
 	})
 	selectConn(a, "1")
 	tt := tester(a)
-	toggleAgent(a)
+	agent.ToggleAgent(a)
 	tt.Frame()
 	if !a.AgentOpen.Peek() || a.Agent == nil || a.Agent.ConnID() != "1" {
 		t.Fatalf("panel not open: open=%v agent=%+v", a.AgentOpen.Peek(), a.Agent)
@@ -168,9 +169,9 @@ func TestAgentPanelTogglesInMainWindow(t *testing.T) {
 		t.Fatal("panel must close when the connection changes")
 	}
 	selectConn(a, "1")
-	toggleAgent(a)
+	agent.ToggleAgent(a)
 	tt.Frame()
-	toggleAgent(a)
+	agent.ToggleAgent(a)
 	tt.Frame()
 	if a.AgentOpen.Peek() {
 		t.Fatal("second toggle must close the panel")
@@ -179,16 +180,16 @@ func TestAgentPanelTogglesInMainWindow(t *testing.T) {
 
 func TestAgentMentionsAttachToMessage(t *testing.T) {
 	_, fa, w, tt := agentTestWindow(t)
-	w.provModel.Set("test-model")
-	w.provKey.Set("secret")
-	w.provName.Set("Test")
-	w.provBase.Set("https://example.test/v1")
-	w.saveProvider()
+	w.ProvModel.Set("test-model")
+	w.ProvKey.Set("secret")
+	w.ProvName.Set("Test")
+	w.ProvBase.Set("https://example.test/v1")
+	w.SaveProvider()
 
-	w.addMention("users")
-	w.addMention("orders")
-	w.addMention("users")
-	if got := w.mentions.Peek(); len(got) != 2 || got[0] != "users" || got[1] != "orders" {
+	w.AddMention("users")
+	w.AddMention("orders")
+	w.AddMention("users")
+	if got := w.Mentions.Peek(); len(got) != 2 || got[0] != "users" || got[1] != "orders" {
 		t.Fatalf("mentions = %v", got)
 	}
 	tt.Frame()
@@ -196,89 +197,89 @@ func TestAgentMentionsAttachToMessage(t *testing.T) {
 		t.Fatalf("mention chips missing: %q", tt.Texts())
 	}
 
-	w.composer.Set("join them")
-	w.send()
+	w.Composer.Set("join them")
+	w.Send()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(fa.sent) > 0 && !w.running.Peek() {
+		if len(fa.sent) > 0 && !w.Running.Peek() {
 			break
 		}
 	}
 	if len(fa.mentions) != 1 || len(fa.mentions[0]) != 2 {
 		t.Fatalf("sent mentions = %v", fa.mentions)
 	}
-	if len(w.mentions.Peek()) != 0 {
-		t.Fatalf("mentions not cleared: %v", w.mentions.Peek())
+	if len(w.Mentions.Peek()) != 0 {
+		t.Fatalf("mentions not cleared: %v", w.Mentions.Peek())
 	}
 }
 
 func TestAgentMentionLimit(t *testing.T) {
 	_, _, w, _ := agentTestWindow(t)
 	for _, name := range []string{"t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9"} {
-		w.addMention(name)
+		w.AddMention(name)
 	}
-	if got := len(w.mentions.Peek()); got != 8 {
+	if got := len(w.Mentions.Peek()); got != 8 {
 		t.Fatalf("mentions = %d, want 8", got)
 	}
-	if w.status.Peek() != locales.AgentMentionLimit() {
-		t.Fatalf("status = %q", w.status.Peek())
+	if w.Status.Peek() != locales.AgentMentionLimit() {
+		t.Fatalf("status = %q", w.Status.Peek())
 	}
 }
 
 func TestAgentScopeSelection(t *testing.T) {
 	_, fa, w, _ := agentTestWindow(t)
-	w.setScope("analytics", "")
+	w.SetScope("analytics", "")
 	if len(fa.scopes) != 1 || fa.scopes[0] != "s1:analytics/" {
 		t.Fatalf("scopes = %v", fa.scopes)
 	}
-	if w.scopeLabel.Peek() != "analytics" {
-		t.Fatalf("scope label = %q", w.scopeLabel.Peek())
+	if w.ScopeLabel.Peek() != "analytics" {
+		t.Fatalf("scope label = %q", w.ScopeLabel.Peek())
 	}
-	w.setScope("analytics", "")
+	w.SetScope("analytics", "")
 	if len(fa.scopes) != 1 {
 		t.Fatalf("unchanged scope persisted twice: %v", fa.scopes)
 	}
-	if w.app.Deps.Agent.(*fakeAgent).sessions[0].CurrentDB != "analytics" {
+	if w.App.Deps.Agent.(*fakeAgent).sessions[0].CurrentDB != "analytics" {
 		t.Fatalf("session scope = %+v", fa.sessions[0])
 	}
 }
 
 func TestAgentGrantToggle(t *testing.T) {
 	_, fa, w, _ := agentTestWindow(t)
-	if w.hasGrant("insert") {
+	if w.HasGrant("insert") {
 		t.Fatal("insert granted by default")
 	}
-	w.toggleGrant("insert")
-	if !w.hasGrant("insert") {
+	w.ToggleGrant("insert")
+	if !w.HasGrant("insert") {
 		t.Fatal("insert not granted")
 	}
 	if len(fa.grants) != 1 || fa.grants[0] != "s1:select,insert" {
 		t.Fatalf("grants calls = %v", fa.grants)
 	}
-	w.toggleGrant("insert")
-	if w.hasGrant("insert") || len(fa.grants) != 2 {
+	w.ToggleGrant("insert")
+	if w.HasGrant("insert") || len(fa.grants) != 2 {
 		t.Fatalf("insert not revoked: %v", fa.grants)
 	}
 }
 
 func TestAgentEditResend(t *testing.T) {
 	_, fa, w, _ := agentTestWindow(t)
-	w.provModel.Set("test-model")
-	w.provKey.Set("secret")
-	w.provName.Set("Test")
-	w.provBase.Set("https://example.test/v1")
-	w.saveProvider()
+	w.ProvModel.Set("test-model")
+	w.ProvKey.Set("secret")
+	w.ProvName.Set("Test")
+	w.ProvBase.Set("https://example.test/v1")
+	w.SaveProvider()
 
-	w.beginEdit(agentMsgView{id: "m1", role: "user", text: "hello", mentions: []string{"users"}})
-	if w.composer.Peek() != "hello" || len(w.mentions.Peek()) != 1 {
-		t.Fatalf("edit seed = %q %v", w.composer.Peek(), w.mentions.Peek())
+	w.BeginEdit(agent.AgentMsgView{Id: "m1", Role: "user", Text: "hello", Mentions: []string{"users"}})
+	if w.Composer.Peek() != "hello" || len(w.Mentions.Peek()) != 1 {
+		t.Fatalf("edit seed = %q %v", w.Composer.Peek(), w.Mentions.Peek())
 	}
-	w.composer.Set("hello again")
-	w.send()
+	w.Composer.Set("hello again")
+	w.Send()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if len(fa.edits) > 0 && !w.running.Peek() {
+		if len(fa.edits) > 0 && !w.Running.Peek() {
 			break
 		}
 		time.Sleep(time.Millisecond)
@@ -286,17 +287,17 @@ func TestAgentEditResend(t *testing.T) {
 	if len(fa.edits) != 1 || fa.edits[0] != "m1:hello again" {
 		t.Fatalf("edits = %v", fa.edits)
 	}
-	if w.editMsg.Peek() != nil {
+	if w.EditMsg.Peek() != nil {
 		t.Fatal("edit state not cleared")
 	}
 }
 
 func TestAgentCancelEdit(t *testing.T) {
 	_, _, w, _ := agentTestWindow(t)
-	w.beginEdit(agentMsgView{id: "m1", role: "user", text: "hello"})
-	w.cancelEdit()
-	if w.editMsg.Peek() != nil || w.composer.Peek() != "" {
-		t.Fatalf("edit state = %v composer = %q", w.editMsg.Peek(), w.composer.Peek())
+	w.BeginEdit(agent.AgentMsgView{Id: "m1", Role: "user", Text: "hello"})
+	w.CancelEdit()
+	if w.EditMsg.Peek() != nil || w.Composer.Peek() != "" {
+		t.Fatalf("edit state = %v composer = %q", w.EditMsg.Peek(), w.Composer.Peek())
 	}
 }
 
@@ -305,76 +306,76 @@ func TestAgentTraceDialog(t *testing.T) {
 	ft := a.Deps.Traces.(*fakeTrace)
 	ft.text = `{"t":"2026-01-01","kind":"user","data":{"text":"hi"}}`
 
-	w.openTrace()
+	w.OpenTrace()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if !w.traceBusy.Peek() && w.traceBody.Peek() != "" {
+		if !w.TraceBusy.Peek() && w.TraceBody.Peek() != "" {
 			break
 		}
 	}
 	tt.Frame()
-	if !w.traceOpen.Peek() || !tt.HasText(`"kind":"user"`) {
+	if !w.TraceOpen.Peek() || !tt.HasText(`"kind":"user"`) {
 		t.Fatalf("trace dialog = %q", tt.Texts())
 	}
-	w.clearTrace()
-	if ft.cleared != 1 || w.traceBody.Peek() != "" {
-		t.Fatalf("cleared = %d body = %q", ft.cleared, w.traceBody.Peek())
+	w.ClearTrace()
+	if ft.cleared != 1 || w.TraceBody.Peek() != "" {
+		t.Fatalf("cleared = %d body = %q", ft.cleared, w.TraceBody.Peek())
 	}
 }
 
 func TestAgentTraceHiddenWithoutService(t *testing.T) {
 	a, _, _, _ := agentTestWindow(t)
 	a.Deps.Traces = nil
-	w := newAgentPanel(a, "1", "One")
-	if w.traceOn {
+	w := agent.NewAgentPanel(a, "1", "One")
+	if w.TraceOn {
 		t.Fatal("trace enabled without a service")
 	}
 }
 
 func TestParseAgentMessageRestoresResultTable(t *testing.T) {
 	content := `{"result":{"callId":"t","content":"{\"columns\":[\"id\"]}","table":{"columns":["id","name"],"rows":[[1,"a"],[2,"b"]],"truncated":true}}}`
-	v := parseAgentMessage(storage.AgentMessage{ID: "m9", SessionID: "s1", Seq: 9, Role: "tool", Content: content})
-	if v.table == nil {
+	v := agent.ParseAgentMessage(storage.AgentMessage{ID: "m9", SessionID: "s1", Seq: 9, Role: "tool", Content: content})
+	if v.Table == nil {
 		t.Fatalf("table not restored: %+v", v)
 	}
-	if len(v.table.columns) != 2 || v.table.columns[0] != "id" || len(v.table.rows) != 2 {
-		t.Fatalf("table = %+v", v.table)
+	if len(v.Table.Columns) != 2 || v.Table.Columns[0] != "id" || len(v.Table.Rows) != 2 {
+		t.Fatalf("table = %+v", v.Table)
 	}
-	if !v.table.truncated || v.table.rows[1][1] != "b" {
-		t.Fatalf("table = %+v", v.table)
+	if !v.Table.Truncated || v.Table.Rows[1][1] != "b" {
+		t.Fatalf("table = %+v", v.Table)
 	}
-	if v.table.rows[0][0] != float64(1) {
-		t.Fatalf("json number = %#v", v.table.rows[0][0])
+	if v.Table.Rows[0][0] != float64(1) {
+		t.Fatalf("json number = %#v", v.Table.Rows[0][0])
 	}
 
-	plain := parseAgentMessage(storage.AgentMessage{ID: "m10", Role: "tool", Content: `{"result":{"callId":"t","content":"ok"}}`})
-	if plain.table != nil {
-		t.Fatalf("unexpected table: %+v", plain.table)
+	plain := agent.ParseAgentMessage(storage.AgentMessage{ID: "m10", Role: "tool", Content: `{"result":{"callId":"t","content":"ok"}}`})
+	if plain.Table != nil {
+		t.Fatalf("unexpected table: %+v", plain.Table)
 	}
 }
 
 func TestAgentClearAllSessions(t *testing.T) {
 	_, fa, w, tt := agentTestWindow(t)
-	w.clearAll.Set(true)
+	w.ClearAll.Set(true)
 	tt.Frame()
 	if !tt.HasText(locales.AgentClearAllTitle()) {
 		t.Fatalf("confirm dialog missing: %q", tt.Texts())
 	}
-	w.clearSessions()
+	w.ClearSessions()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(fa.sessions) == 0 && w.currentID.Peek() == "" {
+		if len(fa.sessions) == 0 && w.CurrentID.Peek() == "" {
 			break
 		}
 	}
 	if len(fa.sessions) != 0 {
 		t.Fatalf("sessions not deleted: %+v", fa.sessions)
 	}
-	if w.currentID.Peek() != "" || len(w.messages.Peek()) != 0 || len(w.sessions.Peek()) != 0 {
+	if w.CurrentID.Peek() != "" || len(w.Messages.Peek()) != 0 || len(w.Sessions.Peek()) != 0 {
 		t.Fatalf("state after clear: id=%q messages=%d sessions=%d",
-			w.currentID.Peek(), len(w.messages.Peek()), len(w.sessions.Peek()))
+			w.CurrentID.Peek(), len(w.Messages.Peek()), len(w.Sessions.Peek()))
 	}
 }
 
@@ -391,18 +392,18 @@ func TestAgentProdConnectionIsReadOnly(t *testing.T) {
 	fa := a.Deps.Agent.(*fakeAgent)
 	fa.sessions = []storage.AgentSession{{ID: "s1", ConnID: "1", Mode: "agent", Title: "Chat", Grants: []string{"select"}}}
 	fa.messages = map[string][]storage.AgentMessage{}
-	w := newAgentPanel(a, "1", "Prod")
-	t.Cleanup(w.unsubscribe)
-	w.mode.Set(1)
+	w := agent.NewAgentPanel(a, "1", "Prod")
+	t.Cleanup(w.Unsubscribe)
+	w.Mode.Set(1)
 
-	if !w.prod() {
+	if !w.Prod() {
 		t.Fatal("prod connection not detected")
 	}
-	w.toggleGrant("insert")
+	w.ToggleGrant("insert")
 	if len(fa.grants) != 0 {
 		t.Fatalf("grants changed on prod: %+v", fa.grants)
 	}
-	tt := ui.NewTester(w.view, 920, 740)
+	tt := ui.NewTester(w.View, 920, 740)
 	if !tt.HasText(locales.AgentEnvReadOnly()) {
 		t.Fatalf("missing read-only banner: %q", tt.Texts())
 	}
@@ -410,19 +411,19 @@ func TestAgentProdConnectionIsReadOnly(t *testing.T) {
 
 func TestAgentHistorySearches(t *testing.T) {
 	_, _, w, tt := agentTestWindow(t)
-	w.historyOpen.Set(true)
+	w.HistoryOpen.Set(true)
 	tt.Frame()
 	if !tt.HasText(locales.AgentHistoryTitle()) || !tt.HasText("Chat") {
 		t.Fatalf("history dialog missing: %q", tt.Texts())
 	}
-	w.historyQuery.Set("nothing-matches")
+	w.HistoryQuery.Set("nothing-matches")
 	tt.Frame()
 	if !tt.HasText(locales.AgentNoMatches()) {
 		t.Fatalf("missing no-match state: %q", tt.Texts())
 	}
-	w.historyQuery.Set("cha")
+	w.HistoryQuery.Set("cha")
 	tt.Frame()
-	if got := w.filteredSessions(); len(got) != 1 || got[0].ID != "s1" {
+	if got := w.FilteredSessions(); len(got) != 1 || got[0].ID != "s1" {
 		t.Fatalf("filtered sessions = %+v", got)
 	}
 }
@@ -430,8 +431,8 @@ func TestAgentHistorySearches(t *testing.T) {
 func TestAgentEnterSends(t *testing.T) {
 	a, fa, w, tt := agentTestWindow(t)
 	_ = a
-	w.ready.Set(true)
-	w.setupOpen.Set(false)
+	w.Ready.Set(true)
+	w.SetupOpen.Set(false)
 	tt.Frame()
 	if err := tt.Focus(locales.AgentMessageInput()); err != nil {
 		t.Fatal(err)
@@ -441,14 +442,14 @@ func TestAgentEnterSends(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(fa.sent) > 0 && !w.running.Peek() {
+		if len(fa.sent) > 0 && !w.Running.Peek() {
 			break
 		}
 	}
 	if len(fa.sent) != 1 || fa.sent[0] != "hello" {
 		t.Fatalf("sent = %+v", fa.sent)
 	}
-	if got := w.composer.Peek(); got != "" {
+	if got := w.Composer.Peek(); got != "" {
 		t.Fatalf("composer = %q after sending", got)
 	}
 }
@@ -456,7 +457,7 @@ func TestAgentEnterSends(t *testing.T) {
 func TestAgentSQLBlockActions(t *testing.T) {
 	a, _, w, tt := agentTestWindow(t)
 	tab := newQueryTab(a, "1", "", "", "", "", "", "")
-	w.messages.Set([]agentMsgView{{id: "m9", role: "assistant", text: "```sql\nSELECT 1\n```"}})
+	w.Messages.Set([]agent.AgentMsgView{{Id: "m9", Role: "assistant", Text: "```sql\nSELECT 1\n```"}})
 	tt.Frame()
 	if !tt.HasText(locales.AgentSqlInsert()) || !tt.HasText(locales.AgentSqlNewTab()) {
 		t.Fatalf("missing SQL block actions: %q", tt.Texts())
@@ -471,7 +472,7 @@ func TestAgentSQLBlockActions(t *testing.T) {
 
 func TestAgentMarkdownKeepsLineBreaks(t *testing.T) {
 	src := "line one\nline two\n\n```sql\nSELECT 1\nSELECT 2\n```\n"
-	got := agentMarkdownText(src)
+	got := agent.AgentMarkdownText(src)
 	if !strings.Contains(got, "line one  \nline two") {
 		t.Fatalf("single newline not kept: %q", got)
 	}
@@ -482,9 +483,9 @@ func TestAgentMarkdownKeepsLineBreaks(t *testing.T) {
 
 func TestAgentApprovalCardFreezesDecision(t *testing.T) {
 	_, _, w, tt := agentTestWindow(t)
-	card := agentCard{id: "a1", kind: "approval", sql: "UPDATE t SET x = 1",
-		class: "update", verb: "update", warning: "no-where-clause", autoOffered: false}
-	w.cards.Set([]agentCard{card})
+	card := agent.AgentCard{Id: "a1", Kind: "approval", Sql: "UPDATE t SET x = 1",
+		Class: "update", Verb: "update", Warning: "no-where-clause", AutoOffered: false}
+	w.Cards.Set([]agent.AgentCard{card})
 	tt.Frame()
 	if !tt.HasText(locales.AgentWarnNoWhere()) {
 		t.Fatalf("warning not translated: %q", tt.Texts())
@@ -492,9 +493,9 @@ func TestAgentApprovalCardFreezesDecision(t *testing.T) {
 	if tt.HasText(locales.AgentApproveVerb("update")) {
 		t.Fatal("auto-approve offered when the engine did not offer it")
 	}
-	w.decide(card, false, "", "too risky")
+	w.Decide(card, false, "", "too risky")
 	tt.Frame()
-	if got := w.cards.Peek(); len(got) != 1 || got[0].status != "rejected" || got[0].reason != "too risky" {
+	if got := w.Cards.Peek(); len(got) != 1 || got[0].Status != "rejected" || got[0].Reason != "too risky" {
 		t.Fatalf("card = %+v", got)
 	}
 	if !tt.HasText(locales.AgentRejectedReason("too risky")) {
@@ -504,15 +505,15 @@ func TestAgentApprovalCardFreezesDecision(t *testing.T) {
 
 func TestAgentTxBarBlocksSending(t *testing.T) {
 	_, fa, w, tt := agentTestWindow(t)
-	w.txStmts.Set([]agentTxStmt{{SQL: "UPDATE t SET x = 1", Rows: 3}})
+	w.TxStmts.Set([]agent.AgentTxStmt{{SQL: "UPDATE t SET x = 1", Rows: 3}})
 	tt.Frame()
 	want := locales.AgentTxPending("1", "3")
 	if !tt.HasText(want) {
 		t.Fatalf("missing tx summary %q: %q", want, tt.Texts())
 	}
-	w.composer.Set("another")
-	w.send()
-	if got := w.errBar.Peek(); got != locales.AgentErrTxPending() {
+	w.Composer.Set("another")
+	w.Send()
+	if got := w.ErrBar.Peek(); got != locales.AgentErrTxPending() {
 		t.Fatalf("send was not blocked: %q", got)
 	}
 	if len(fa.sent) != 0 {
@@ -525,11 +526,11 @@ func TestAgentTxBarBlocksSending(t *testing.T) {
 	if !tt.HasText("UPDATE t SET x = 1") {
 		t.Fatalf("tx detail missing: %q", tt.Texts())
 	}
-	w.tx(true)
+	w.Tx(true)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(fa.tx) > 0 && len(w.txStmts.Peek()) == 0 {
+		if len(fa.tx) > 0 && len(w.TxStmts.Peek()) == 0 {
 			break
 		}
 	}
@@ -540,9 +541,9 @@ func TestAgentTxBarBlocksSending(t *testing.T) {
 
 func TestAgentToolStepCard(t *testing.T) {
 	_, _, w, tt := agentTestWindow(t)
-	w.toolSteps.Set([]agentToolStep{{
-		id: "t1", name: "run_sql", summary: "1 row",
-		args: `{"sql":"SELECT 1"}`, result: "ok",
+	w.ToolSteps.Set([]agent.AgentToolStep{{
+		Id: "t1", Name: "run_sql", Summary: "1 row",
+		Args: `{"sql":"SELECT 1"}`, Result: "ok",
 	}})
 	tt.Frame()
 	if !tt.HasText("run_sql") || !tt.HasText("1 row") {
@@ -565,7 +566,7 @@ func TestAgentHistoryToolCard(t *testing.T) {
 		{ID: "m2", SessionID: "s1", Seq: 2, Role: "tool",
 			Content: `{"result":{"callId":"c1","content":"1 row affected","isError":false}}`},
 	}
-	w.loadMessages()
+	w.LoadMessages()
 	tt.Frame()
 	if !tt.HasText("run_sql") || !tt.HasText("1 row affected") {
 		t.Fatalf("history tool card missing: %q", tt.Texts())
@@ -574,29 +575,29 @@ func TestAgentHistoryToolCard(t *testing.T) {
 
 func TestAgentUsageTotalsAndCost(t *testing.T) {
 	_, _, w, _ := agentTestWindow(t)
-	w.providerModel = "m"
-	w.pricing = map[string]llmconfig.ModelPricing{
+	w.ProviderModel = "m"
+	w.Pricing = map[string]llmconfig.ModelPricing{
 		"m": {InputPer1M: 3, OutputPer1M: 15},
 	}
-	w.baseIn, w.baseOut, w.turnIn, w.turnOut = 1000, 500, 500, 500
-	w.updateUsage()
+	w.BaseIn, w.BaseOut, w.TurnIn, w.TurnOut = 1000, 500, 500, 500
+	w.UpdateUsage()
 	want := locales.AgentTokensTotal("2.5k") + " · $0.0195"
-	if got := w.tokens.Peek(); got != want {
+	if got := w.Tokens.Peek(); got != want {
 		t.Fatalf("usage = %q, want %q", got, want)
 	}
 }
 
 func TestAgentDoneHints(t *testing.T) {
-	if got := doneHint("max_iterations", false); got != locales.AgentHintMaxIterations() {
+	if got := agent.DoneHint("max_iterations", false); got != locales.AgentHintMaxIterations() {
 		t.Fatalf("max iterations hint = %q", got)
 	}
-	if got := doneHint("token_budget", false); got != locales.AgentHintTokenBudget() {
+	if got := agent.DoneHint("token_budget", false); got != locales.AgentHintTokenBudget() {
 		t.Fatalf("token budget hint = %q", got)
 	}
-	if got := doneHint("end_turn", true); got != locales.AgentHintDelivery() {
+	if got := agent.DoneHint("end_turn", true); got != locales.AgentHintDelivery() {
 		t.Fatalf("delivery hint = %q", got)
 	}
-	if got := doneHint("end_turn", false); got != "" {
+	if got := agent.DoneHint("end_turn", false); got != "" {
 		t.Fatalf("unexpected hint %q", got)
 	}
 }
@@ -607,9 +608,9 @@ func TestAgentLoadSumsHistoryTokens(t *testing.T) {
 	fa.messages["s1"] = []storage.AgentMessage{
 		{ID: "m1", SessionID: "s1", Seq: 1, Role: "assistant", Content: `{"text":"hi"}`, TokensIn: &in, TokensOut: &out},
 	}
-	w.loadMessages()
+	w.LoadMessages()
 	want := locales.AgentTokensTotal("1.5k")
-	if got := w.tokens.Peek(); got != want {
+	if got := w.Tokens.Peek(); got != want {
 		t.Fatalf("usage = %q, want %q", got, want)
 	}
 }
@@ -617,26 +618,26 @@ func TestAgentLoadSumsHistoryTokens(t *testing.T) {
 func TestAgentDraftSessionSavedOnFirstSend(t *testing.T) {
 	_, fa, w, tt := agentTestWindow(t)
 	before := len(fa.sessions)
-	w.newSession()
-	if !w.draft.Peek() || w.currentID.Peek() != "" {
-		t.Fatalf("draft = %v id = %q", w.draft.Peek(), w.currentID.Peek())
+	w.NewSession()
+	if !w.Draft.Peek() || w.CurrentID.Peek() != "" {
+		t.Fatalf("draft = %v id = %q", w.Draft.Peek(), w.CurrentID.Peek())
 	}
 	if len(fa.sessions) != before {
 		t.Fatalf("new chat persisted early: %+v", fa.sessions)
 	}
-	w.ready.Set(true)
-	w.setupOpen.Set(false)
-	w.composer.Set("hello")
-	w.send()
+	w.Ready.Set(true)
+	w.SetupOpen.Set(false)
+	w.Composer.Set("hello")
+	w.Send()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(fa.sent) > 0 && !w.running.Peek() {
+		if len(fa.sent) > 0 && !w.Running.Peek() {
 			break
 		}
 	}
-	if w.currentID.Peek() == "" || w.draft.Peek() {
-		t.Fatalf("session not created on send: id=%q draft=%v", w.currentID.Peek(), w.draft.Peek())
+	if w.CurrentID.Peek() == "" || w.Draft.Peek() {
+		t.Fatalf("session not created on send: id=%q draft=%v", w.CurrentID.Peek(), w.Draft.Peek())
 	}
 	if len(fa.sessions) != before+1 {
 		t.Fatalf("sessions = %d, want %d", len(fa.sessions), before+1)
@@ -651,28 +652,28 @@ func TestAgentScopeSchema(t *testing.T) {
 	driver.Capabilities.Schemas = true
 	a.Drivers["mysql"] = driver
 
-	w.loadAgentSchemas("db")
+	w.LoadAgentSchemas("db")
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(w.schemaNames.Peek()) == 2 {
+		if len(w.SchemaNames.Peek()) == 2 {
 			break
 		}
 	}
-	if got := w.schemaNames.Peek(); len(got) != 2 || got[1] != "sales" {
+	if got := w.SchemaNames.Peek(); len(got) != 2 || got[1] != "sales" {
 		t.Fatalf("schemas = %+v", got)
 	}
-	w.setScope("db", "public")
+	w.SetScope("db", "public")
 	if len(fa.scopes) == 0 || fa.scopes[len(fa.scopes)-1] != "s1:db/public" {
 		t.Fatalf("scopes = %+v", fa.scopes)
 	}
-	if got := w.scopeLabel.Peek(); got != "db.public" {
+	if got := w.ScopeLabel.Peek(); got != "db.public" {
 		t.Fatalf("scope label = %q", got)
 	}
 }
 
 func TestAgentMentionExtraction(t *testing.T) {
-	mentions := extractMentions("join @users with @Orders and @unknown", []string{"users", "orders"}, []string{"orders"})
+	mentions := agent.ExtractMentions("join @users with @Orders and @unknown", []string{"users", "orders"}, []string{"orders"})
 	if len(mentions) != 2 || mentions[0] != "orders" || mentions[1] != "users" {
 		t.Fatalf("mentions = %+v", mentions)
 	}
@@ -680,57 +681,57 @@ func TestAgentMentionExtraction(t *testing.T) {
 
 func TestAgentMentionSuggest(t *testing.T) {
 	_, _, w, tt := agentTestWindow(t)
-	w.ready.Set(true)
-	w.setupOpen.Set(false)
+	w.Ready.Set(true)
+	w.SetupOpen.Set(false)
 	tt.Frame()
-	w.menuTables.Set([]string{"users", "orders"})
+	w.MenuTables.Set([]string{"users", "orders"})
 	tt.Frame()
 	if err := tt.Focus(locales.AgentMessageInput()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("@us")
 	tt.Frame()
-	if !tt.HasText("users") || w.composer.Peek() != "@us" {
-		t.Fatalf("suggest missing: composer=%q texts=%q", w.composer.Peek(), tt.Texts())
+	if !tt.HasText("users") || w.Composer.Peek() != "@us" {
+		t.Fatalf("suggest missing: composer=%q texts=%q", w.Composer.Peek(), tt.Texts())
 	}
 	if err := tt.Click("users"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if got := w.composer.Peek(); got != "@users " {
+	if got := w.Composer.Peek(); got != "@users " {
 		t.Fatalf("composer = %q", got)
 	}
-	if !w.hasMention("users") {
-		t.Fatalf("mention chip missing: %+v", w.mentions.Peek())
+	if !w.HasMention("users") {
+		t.Fatalf("mention chip missing: %+v", w.Mentions.Peek())
 	}
 }
 
 func TestProviderModelsFeedTheSessionPicker(t *testing.T) {
 	_, _, w, _ := agentTestWindow(t)
-	w.providers = []llmconfig.ProviderConfig{{
+	w.Providers = []llmconfig.ProviderConfig{{
 		ID: "p1",
 		Models: []llm.ModelInfo{
 			{ID: "gpt-4o"}, {ID: "gpt-4o-mini"}, {ID: ""},
 		},
 	}}
-	got := w.providerModels("p1")
+	got := w.ProviderModels("p1")
 	if len(got) != 2 || got[0] != "gpt-4o" || got[1] != "gpt-4o-mini" {
 		t.Fatalf("models = %+v", got)
 	}
-	if len(w.providerModels("missing")) != 0 {
+	if len(w.ProviderModels("missing")) != 0 {
 		t.Fatal("unknown provider returned models")
 	}
 }
 
 func TestAgentResultTSVAndOrder(t *testing.T) {
-	rows := []agentRow{
-		{index: 0, cells: []any{int64(10), "b"}},
-		{index: 1, cells: []any{int64(2), "a\tb"}},
+	rows := []agent.AgentRow{
+		{Index: 0, Cells: []any{int64(10), "b"}},
+		{Index: 1, Cells: []any{int64(2), "a\tb"}},
 	}
-	if !agentCellLess(rows[1].cells, rows[0].cells, 0) {
+	if !agent.AgentCellLess(rows[1].Cells, rows[0].Cells, 0) {
 		t.Fatal("numeric order compares as text")
 	}
-	if got := agentRowsTSV([]string{"id", "name"}, rows); got != "id\tname\n10\tb\n2\ta b\n" {
+	if got := agent.AgentRowsTSV([]string{"id", "name"}, rows); got != "id\tname\n10\tb\n2\ta b\n" {
 		t.Fatalf("tsv = %q", got)
 	}
 }

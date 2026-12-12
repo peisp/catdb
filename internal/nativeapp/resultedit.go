@@ -130,7 +130,7 @@ func saveResultChanges(a *core.App, t *wtab.WorkspaceTab) {
 				break
 			}
 		}
-		post(a, func() {
+		core.Post(a, func() {
 			t.ResultApplying.Set(false)
 			if firstErr != nil {
 				toastError(a, locales.CommonSaveFailed(firstErr.Error()))
@@ -152,7 +152,7 @@ func saveResultChanges(a *core.App, t *wtab.WorkspaceTab) {
 			t.EditKey.Set("")
 			t.PendingRev.Update(func(v int) int { return v + 1 })
 			t.Shape.Update(func(v int) int { return v + 1 })
-			toast(a, locales.TableSavedChanges(strconv.Itoa(len(changes))))
+			core.Toast(a, locales.TableSavedChanges(strconv.Itoa(len(changes))))
 		})
 	}()
 }
@@ -179,8 +179,8 @@ func loadResultEditKey(a *core.App, t *wtab.WorkspaceTab) {
 				pk = append(pk, c.Name)
 			}
 		}
-		post(a, func() {
-			if tabByID(a, t.Id) != t {
+		core.Post(a, func() {
+			if core.TabByID(a, t.Id) != t {
 				return
 			}
 			t.EditPK = pk
@@ -202,8 +202,8 @@ func loadResultDialect(a *core.App, t *wtab.WorkspaceTab) {
 		if err != nil {
 			return
 		}
-		post(a, func() {
-			if tabByID(a, t.Id) == t {
+		core.Post(a, func() {
+			if core.TabByID(a, t.Id) == t {
 				t.EditDialect = dia
 			}
 		})

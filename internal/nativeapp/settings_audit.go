@@ -269,7 +269,7 @@ func (ai *settingsAI) auditSection() {
 		ui.Column().Style(s.Width(420), widgets.Gap(10)).Children(func() {
 			ui.Text(locales.AgentSettingsAuditClearConfirmTitle()).Style(widgets.Fs(15),
 				s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
-			ui.Text(locales.AgentSettingsAuditClearConfirm(ai.retention.Peek())).Style(welcomeHint)
+			ui.Text(locales.AgentSettingsAuditClearConfirm(ai.retention.Peek())).Style(widgets.WelcomeHint)
 			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(func() { ai.clearAt.Set(false) })
 				ui.Button(locales.AgentSettingsAuditClear()).Style(s.TextColor(widgets.ColorDanger)).
@@ -392,7 +392,7 @@ func (ai *settingsAI) pricingSection() {
 				ui.TextInput(r.input).Style(priceNum, s.Height(24), widgets.Fs(11))
 				ui.TextInput(r.output).Style(priceNum, s.Height(24), widgets.Fs(11))
 				ui.TextInput(r.cache).Style(priceNum, s.Height(24), widgets.Fs(11))
-				ui.Box().Style(iconButton, s.Width(20), s.Height(20)).Role(ui.RoleButton).Focusable().
+				ui.Box().Style(widgets.IconButton, s.Width(20), s.Height(20)).Role(ui.RoleButton).Focusable().
 					Label(locales.AgentSettingsPricingRemove()).
 					OnClick(func() { ai.removePricingRow(r) }).Children(func() {
 					ui.Icon(widgets.Icons.Close).Style(s.Width(10), s.Height(10))

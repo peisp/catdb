@@ -128,19 +128,19 @@ func newConnectionEditor(a *core.App, driver string, profile *storage.Connection
 	}
 	ed.envKeys = []string{"", "dev", "test", "staging", "prod"}
 	for _, k := range ed.envKeys {
-		ed.envLabels = append(ed.envLabels, envLabel(k))
+		ed.envLabels = append(ed.envLabels, core.EnvLabel(k))
 	}
 
 	if profile != nil {
 		ed.targetID = profile.ID
 		ed.targetDriver = profile.Driver
 		ed.name.Set(profile.Name)
-		ed.envLabel.Set(envLabel(profile.Environment))
+		ed.envLabel.Set(core.EnvLabel(profile.Environment))
 		ed.group.Set(ed.groupNameByID(profile.GroupID))
 		driver = profile.Driver
 	} else {
 		ed.group.Set(locales.ConnectionFormUngrouped())
-		ed.envLabel.Set(envLabel(""))
+		ed.envLabel.Set(core.EnvLabel(""))
 	}
 	if driver == "" {
 		driver = ed.firstDriver()
@@ -931,7 +931,7 @@ func (ed *connectionEditor) testStatusRow() {
 		}, func() {})
 		ui.Box().Style(s.Grow(1))
 		ui.Show(func() bool { return ed.testState.Get() != testRunning }, func() {
-			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().Label(locales.CommonClose()).
+			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().Label(locales.CommonClose()).
 				OnClick(func() {
 					ed.testState.Set(testIdle)
 					ed.testMessage.Set("")
@@ -942,35 +942,19 @@ func (ed *connectionEditor) testStatusRow() {
 
 // --- labels -----------------------------------------------------------------
 
-func envLabel(key string) string {
-	if key == "" {
-		key = "unmarked"
-	}
-	return trOr("connection.form.environments."+key, key)
-}
-
 func groupLabel(key string) string {
-	return trOr("connection.form.groups."+key, key)
+	return core.TrOr("connection.form.groups."+key, key)
 }
 
 func fieldLabel(def dbdriver.ConnParamField) string {
-	return trOr("connection.form.field."+underscoreKey(def.Key), def.Label)
+	return core.TrOr("connection.form.field."+underscoreKey(def.Key), def.Label)
 }
 
 func fieldHelp(def dbdriver.ConnParamField) string {
 	if def.Help == "" {
 		return ""
 	}
-	return trOr("connection.form.help."+underscoreKey(def.Key), def.Help)
+	return core.TrOr("connection.form.help."+underscoreKey(def.Key), def.Help)
 }
 
 func underscoreKey(key string) string { return strings.ReplaceAll(key, ".", "_") }
-
-// trOr translates key, falling back to fallback when the catalog has no entry
-// (driver-provided English labels stay usable for future drivers).
-func trOr(key, fallback string) string {
-	if v := locales.Say(key, nil); v != key {
-		return v
-	}
-	return fallback
-}

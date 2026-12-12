@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/bridge"
+	"catdb/internal/nativeapp/agent"
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/locales"
@@ -41,10 +42,6 @@ var (
 	sidebarMotion     = ui.Animation{Duration: 250 * time.Millisecond, Ease: ui.EaseOut}
 	sidebarIconMotion = &ui.Transition{Pose: true, Animation: sidebarMotion}
 
-	iconButton = s.Of(s.Width(24), s.Height(24), s.Radius(6), s.Align(s.Center), s.Justify(s.Center),
-		s.TextColor(widgets.ColorTextSecondary), s.Hover(s.Background(widgets.ColorHoverFill)),
-		s.Pressed(s.Background(widgets.ColorPressedFill)), s.Disabled(s.Opacity(0.4)))
-
 	// Main pane. It takes what the sidebar leaves, as a row's growing child.
 	mainColumn = s.Of(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Direction(s.Vertical),
 		s.Background(widgets.ColorContent))
@@ -66,7 +63,6 @@ var (
 	tabIcon   = s.Of(s.Width(13), s.Height(13), s.TextColor(widgets.ColorTextSecondary))
 
 	welcomeBox  = s.Of(s.Grow(1), widgets.Pad(16, 20), widgets.Gap(10), s.MaxWidth(520), s.Align(s.Start))
-	welcomeHint = s.Of(widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.LineHeight(1.5))
 	detailTitle = s.Of(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
 
 	statusBarStyle = s.Of(s.Height(statusHeight), s.NoShrink(true), widgets.Pad(0, 18), widgets.Gap(8), s.Align(s.Center),
@@ -117,8 +113,8 @@ func view(a *core.App) {
 	ui.Effect(func() { bridge.SetDirtyTabs(dirtyTabCount(a)) })
 	ui.Shortcut(ui.Cmd, ui.KeyS, func() { saveActiveQuery(a) })
 	ui.Shortcut(ui.Cmd, ui.KeyC, func() { copyGridSelection(a) })
-	ui.Shortcut(ui.Cmd, ui.KeyEnter, func() { runQuery(a, activeTab(a), true) })
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter, func() { runQuery(a, activeTab(a), false) })
+	ui.Shortcut(ui.Cmd, ui.KeyEnter, func() { runQuery(a, core.ActiveTab(a), true) })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter, func() { runQuery(a, core.ActiveTab(a), false) })
 }
 
 // sidebarPane is the sidebar beside the main pane, and the divider the
@@ -271,7 +267,7 @@ func sidebar(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool]) {
 
 		ui.Row().Style(sidebarHeader).DragWindow().Children(func() {
 			ui.Text(locales.SidebarTitle()).Style(sidebarTitle)
-			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
+			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
 				Label(locales.SidebarRefresh()).Tooltip(locales.SidebarRefresh()).
 				Disabled(func() bool { return a.M.Loading.Get() }).
 				OnClick(func() { refresh(a) }).Children(func() { ui.Icon(widgets.Icons.Refresh).Style(s.Width(14), s.Height(14)) })
@@ -450,7 +446,7 @@ func mainPane(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
 						workspace(a)
 					})
 				},
-				func() { agentPane(a) },
+				func() { agent.AgentPane(a) },
 			).Second().Reset(380).
 				Limits(ui.SplitLimits{SecondMin: 300, SecondMax: 620}).
 				Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
@@ -492,7 +488,7 @@ func toolbar(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
 			return !ok
 		})
 		ui.Box().Style(toolbarSpace)
-		toolbarIconButton(a, widgets.Icons.Agent, locales.ToolbarAgent(), func() { toggleAgent(a) })
+		toolbarIconButton(a, widgets.Icons.Agent, locales.ToolbarAgent(), func() { agent.ToggleAgent(a) })
 		toolbarIconButton(a, widgets.Icons.Settings, locales.ToolbarSettings(), func() { openSettings(a) })
 	})
 }
@@ -507,7 +503,7 @@ func toolbarButton(a *core.App, icon *ui.SVG, label string, onClick func()) ui.E
 }
 
 func toolbarIconButton(a *core.App, icon *ui.SVG, label string, onClick func()) {
-	ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).
+	ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).
 		OnClick(onClick).Children(func() {
 		ui.Icon(icon).Style(s.Width(16), s.Height(16))
 	})
@@ -522,7 +518,7 @@ func welcome(a *core.App) {
 				return locales.WelcomeHintHasConnections()
 			}
 			return locales.WelcomeHintEmpty()
-		}).Style(welcomeHint)
+		}).Style(widgets.WelcomeHint)
 		ui.PrimaryButton(locales.WelcomeNewConnection()).OnClick(func() {
 			openConnectionEditor(a, "", "")
 		})
@@ -576,7 +572,7 @@ func statusBar(a *core.App) {
 		ui.Box().Style(s.Grow(1))
 		themeButton(a)
 		ui.Box().Style(statusSep)
-		ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
+		ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
 			Label(locales.StatusViewRepo()).Tooltip(locales.StatusViewRepo()).
 			OnClick(func() {
 				if err := bridge.OpenURL(repoURL); err != nil {
@@ -624,7 +620,7 @@ func themeButton(a *core.App) {
 			return locales.StatusThemeSystemWith(mode)
 		}
 	}
-	ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).
+	ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).
 		OnClick(func() { cycleTheme(a) }).Children(func() {
 		ui.Icon(func() *ui.SVG {
 			switch a.ThemePref.Get() {

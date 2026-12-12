@@ -116,4 +116,16 @@ type App struct {
 
 	PendingLaunch     *services.LaunchOutcome
 	WorkspaceRestored bool
+
+	// Actions lets a feature make the app do something that belongs to
+	// another feature; the nativeapp package installs it in New.
+	Actions Actions
+}
+
+// Actions are the cross-feature actions: opening a query tab, showing the
+// settings window. Their code lives above this package, which is why
+// features reach it through the app instead of an import.
+type Actions interface {
+	NewQueryTab(connID, sql, title, db, schema, savedID, savedName string) *wtab.WorkspaceTab
+	OpenSettingsAt(section int)
 }

@@ -15,6 +15,7 @@ import (
 
 	"catdb/bridge"
 	"catdb/internal/dbdriver"
+	"catdb/internal/nativeapp/agent"
 	"catdb/internal/nativeapp/core"
 	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/nativeapp/widgets"
@@ -100,7 +101,7 @@ func openMainWindow(a *core.App) *mygo.Window {
 	buildMenu(a)
 
 	w.OnClose(func(e *mygo.CloseEvent) { onClose(a, e) })
-	w.OnShow(func() { post(a, func() { restoreWorkspaceOnce(a) }) })
+	w.OnShow(func() { core.Post(a, func() { restoreWorkspaceOnce(a) }) })
 	// A window replaced by a language rebuild closes after the new one is
 	// installed: only the current window ends the app.
 	w.OnClosed(func() {
@@ -125,19 +126,6 @@ func fetch(a *core.App, ctx context.Context) ([]storage.ConnectionProfile, []sto
 	return conns, groups, a.Deps.Connections.ConnectedIDs(ctx), nil
 }
 
-// post runs fn on the UI thread when the window is up.
-func post(a *core.App, fn func()) {
-	if c := a.Ctx; c != nil {
-		c.Post(fn)
-	}
-}
-
-func toast(a *core.App, message string) {
-	if c := a.Ctx; c != nil {
-		c.Toast(message)
-	}
-}
-
 // toastError shows a failure long enough to read, in the theme's danger
 // color.
 func toastError(a *core.App, message string) {
@@ -156,7 +144,7 @@ func toastSuccess(a *core.App, message string) {
 
 // pending says that a not-yet-ported feature was used.
 func pending(a *core.App) {
-	toast(a, locales.MigrationPending())
+	core.Toast(a, locales.MigrationPending())
 }
 
 // refresh reloads the connection list, e.g. after the connection editor saves.
@@ -168,7 +156,7 @@ func refresh(a *core.App) {
 	a.M.LoadErr.Set("")
 	go func() {
 		conns, groups, live, err := fetch(a, context.Background())
-		post(a, func() {
+		core.Post(a, func() {
 			a.M.Loading.Set(false)
 			if err != nil {
 				a.M.LoadErr.Set(err.Error())
@@ -200,7 +188,7 @@ func refresh(a *core.App) {
 // selectConn makes a connection the active one without connecting it.
 func selectConn(a *core.App, id string) {
 	if a.AgentOpen.Peek() && a.Agent != nil && a.Agent.ConnID() != id {
-		closeAgent(a)
+		agent.CloseAgent(a)
 	}
 	a.M.Sel.Set(id)
 	a.M.ConnErr.Set("")
@@ -228,7 +216,7 @@ func connectSelected(a *core.App) {
 		if err == nil {
 			info, _ = a.Deps.Connections.GetServerInfo(context.Background(), conn.ID)
 		}
-		post(a, func() {
+		core.Post(a, func() {
 			a.M.Connecting.Set(false)
 			if err != nil {
 				a.M.ConnErr.Set(err.Error())
@@ -255,7 +243,7 @@ func disconnectSelected(a *core.App) {
 	a.M.ConnErr.Set("")
 	go func() {
 		err := a.Deps.Connections.Disconnect(context.Background(), conn.ID)
-		post(a, func() {
+		core.Post(a, func() {
 			a.M.Connecting.Set(false)
 			if err != nil {
 				a.M.ConnErr.Set(err.Error())
@@ -277,7 +265,7 @@ func loadServerInfo(a *core.App, id string) {
 		if err != nil {
 			return
 		}
-		post(a, func() {
+		core.Post(a, func() {
 			if a.M.Sel.Peek() != id {
 				return
 			}
@@ -387,7 +375,7 @@ func onConnectionSaved(a *core.App, saved storage.ConnectionProfile) {
 	sort.SliceStable(conns, func(i, j int) bool { return conns[i].Name < conns[j].Name })
 	a.M.Conns.Set(conns)
 	selectConn(a, saved.ID)
-	toast(a, locales.CommonSaved())
+	core.Toast(a, locales.CommonSaved())
 	refresh(a)
 }
 
@@ -402,7 +390,7 @@ func HandleLaunch(a *core.App, out services.LaunchOutcome) {
 		a.PendingLaunch = &out
 		return
 	}
-	post(a, func() {
+	core.Post(a, func() {
 		for _, e := range out.Errors {
 			name := e.Name
 			if name == "" {
@@ -450,7 +438,7 @@ type Deps = core.Deps
 
 // New makes the app state. Start is called once the framework is ready.
 func New(deps Deps) *core.App {
-	return &core.App{
+	app := &core.App{
 		Deps:          deps,
 		M:             core.NewModel(),
 		Collapsed:     ui.NewSignal(false),
@@ -489,4 +477,6 @@ func New(deps Deps) *core.App {
 		CellEdit:      ui.NewSignal[*core.CellEditRequest](nil),
 		LastTab:       map[string]string{},
 	}
+	app.Actions = shellActions{a: app}
+	return app
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/bridge"
+	"catdb/internal/nativeapp/agent"
 	"catdb/internal/nativeapp/core"
 	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/nativeapp/widgets"
@@ -153,7 +154,7 @@ func (st *dataToolState) view(panel ui.Element) {
 	ui.Column().Style(widgets.Gap(12)).Children(func() {
 		ui.Text(locales.ToolsTitle()).Style(widgets.Fs(16), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
 		if len(st.conns) == 0 {
-			ui.Text(locales.ToolsNoConn()).Style(welcomeHint)
+			ui.Text(locales.ToolsNoConn()).Style(widgets.WelcomeHint)
 			ui.Row().Style(s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonClose()).Disabled(func() bool { return st.busy.Get() }).
 					OnClick(func() { st.app.DataTool.Set(nil) })
@@ -234,7 +235,7 @@ func (st *dataToolState) view(panel ui.Element) {
 			}, func() {})
 		})
 
-		ui.Text(func() string { return st.status.Get() }).Style(welcomeHint)
+		ui.Text(func() string { return st.status.Get() }).Style(widgets.WelcomeHint)
 
 		ui.Show(func() bool {
 			return (mode.Get() == toolStructureSync && len(st.objects.Get()) > 0) ||
@@ -277,11 +278,11 @@ func (st *dataToolState) view(panel ui.Element) {
 					}, func(r transferRow, col int) {
 						switch col {
 						case 0:
-							ui.Text(r.name).Style(gridCell)
+							ui.Text(r.name).Style(widgets.GridCell)
 						case 1:
-							ui.Text(strconv.FormatInt(r.rows, 10)).Style(gridCell)
+							ui.Text(strconv.FormatInt(r.rows, 10)).Style(widgets.GridCell)
 						case 2:
-							ui.Text(r.err).Style(gridCell, s.TextColor(widgets.ColorDanger))
+							ui.Text(r.err).Style(widgets.GridCell, s.TextColor(widgets.ColorDanger))
 						}
 					}).RowHeight(22)
 				}, func() {})
@@ -304,17 +305,17 @@ func (st *dataToolState) view(panel ui.Element) {
 									ui.Checkbox(sig, "")
 								}
 							case 1:
-								ui.Text(o.Name).Style(gridCell)
+								ui.Text(o.Name).Style(widgets.GridCell)
 							case 2:
-								ui.Text(o.Kind).Style(gridCell)
+								ui.Text(o.Kind).Style(widgets.GridCell)
 							case 3:
-								ui.Text(o.Status).Style(gridCell)
+								ui.Text(o.Status).Style(widgets.GridCell)
 							case 4:
-								ui.Text(widgets.YesNo(o.Destructive)).Style(gridCell)
+								ui.Text(widgets.YesNo(o.Destructive)).Style(widgets.GridCell)
 							case 5:
-								ui.Text(strconv.Itoa(len(o.Statements))).Style(gridCell)
+								ui.Text(strconv.Itoa(len(o.Statements))).Style(widgets.GridCell)
 							case 6:
-								ui.Text(o.Error).Style(gridCell, s.TextColor(widgets.ColorDanger))
+								ui.Text(o.Error).Style(widgets.GridCell, s.TextColor(widgets.ColorDanger))
 							}
 						}).RowHeight(22)
 					ui.Text(locales.ToolsSqlPreview()).Style(settingsTitle)
@@ -339,17 +340,17 @@ func (st *dataToolState) view(panel ui.Element) {
 								ui.Checkbox(sig, "")
 							}
 						case 1:
-							ui.Text(d.Table).Style(gridCell)
+							ui.Text(d.Table).Style(widgets.GridCell)
 						case 2:
-							ui.Text(strconv.FormatInt(d.Inserts, 10)).Style(gridCell)
+							ui.Text(strconv.FormatInt(d.Inserts, 10)).Style(widgets.GridCell)
 						case 3:
-							ui.Text(strconv.FormatInt(d.Updates, 10)).Style(gridCell)
+							ui.Text(strconv.FormatInt(d.Updates, 10)).Style(widgets.GridCell)
 						case 4:
-							ui.Text(strconv.FormatInt(d.Deletes, 10)).Style(gridCell)
+							ui.Text(strconv.FormatInt(d.Deletes, 10)).Style(widgets.GridCell)
 						case 5:
-							ui.Text(d.Skipped).Style(gridCell)
+							ui.Text(d.Skipped).Style(widgets.GridCell)
 						case 6:
-							ui.Text(d.Error).Style(gridCell, s.TextColor(widgets.ColorDanger))
+							ui.Text(d.Error).Style(widgets.GridCell, s.TextColor(widgets.ColorDanger))
 						}
 					}).RowHeight(22)
 				}, func() {})
@@ -376,7 +377,7 @@ func (st *dataToolState) loadDatabases(into *ui.Signal[[]string], connName strin
 		if err != nil {
 			return
 		}
-		post(st.app, func() { into.Set(dbs) })
+		core.Post(st.app, func() { into.Set(dbs) })
 	}()
 }
 
@@ -406,7 +407,7 @@ func (st *dataToolState) loadTableChoices() {
 	meta := st.app.Deps.Metadata
 	go func() {
 		tables, err := meta.ListTables(context.Background(), connID, db, "")
-		post(st.app, func() {
+		core.Post(st.app, func() {
 			st.tableLoading.Set(false)
 			if err != nil {
 				st.tableErr.Set(err.Error())
@@ -434,7 +435,7 @@ func (st *dataToolState) tableDialog() {
 			ui.Show(func() bool { return st.tableLoading.Get() }, func() {
 				ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 					ui.Spinner().Style(s.Width(12), s.Height(12))
-					ui.Text(locales.ObjectTreeLoading()).Style(welcomeHint)
+					ui.Text(locales.ObjectTreeLoading()).Style(widgets.WelcomeHint)
 				})
 			}, func() {})
 			ui.Show(func() bool { return st.tableErr.Get() != "" }, func() {
@@ -458,7 +459,7 @@ func (st *dataToolState) tableDialog() {
 			ui.Show(func() bool {
 				return !st.tableLoading.Get() && st.tableErr.Get() == "" && len(st.tableOpts.Get()) == 0
 			}, func() {
-				ui.Text(locales.ToolsNoTables()).Style(welcomeHint)
+				ui.Text(locales.ToolsNoTables()).Style(widgets.WelcomeHint)
 			}, func() {})
 			ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Button(locales.ObjectTreeSelectAll()).Style(s.Height(20), widgets.Fs(10)).
@@ -578,7 +579,7 @@ func (st *dataToolState) runTransfer() {
 	go func() {
 		res, err := transfer.StartTransfer(ctx, req)
 		canceled := ctx.Err() != nil
-		post(st.app, func() {
+		core.Post(st.app, func() {
 			st.busy.Set(false)
 			st.cancel = nil
 			if canceled {
@@ -602,7 +603,7 @@ func (st *dataToolState) runTransfer() {
 			sort.Slice(rows, func(i, j int) bool { return rows[i].name < rows[j].name })
 			st.transferRows.Set(rows)
 			st.status.Set(locales.ToolsTransferDone(strconv.FormatInt(total, 10)))
-			toast(st.app, st.status.Peek())
+			core.Toast(st.app, st.status.Peek())
 		})
 	}()
 }
@@ -632,7 +633,7 @@ func (st *dataToolState) compare(mode int) {
 		go func() {
 			res, err := sync.CompareSchemas(ctx, req)
 			canceled := ctx.Err() != nil
-			post(st.app, func() {
+			core.Post(st.app, func() {
 				st.busy.Set(false)
 				st.cancel = nil
 				if canceled {
@@ -658,7 +659,7 @@ func (st *dataToolState) compare(mode int) {
 	go func() {
 		res, err := sync.CompareData(ctx, req)
 		canceled := ctx.Err() != nil
-		post(st.app, func() {
+		core.Post(st.app, func() {
 			st.busy.Set(false)
 			st.cancel = nil
 			if canceled {
@@ -718,7 +719,7 @@ func (st *dataToolState) apply(mode int) {
 		go func() {
 			res, err := sync.ExecuteSchemaSync(ctx, req)
 			canceled := ctx.Err() != nil
-			post(st.app, func() {
+			core.Post(st.app, func() {
 				st.busy.Set(false)
 				st.cancel = nil
 				if canceled {
@@ -731,7 +732,7 @@ func (st *dataToolState) apply(mode int) {
 					return
 				}
 				st.status.Set(locales.ToolsSchemaDone(strconv.Itoa(res.Executed), strconv.Itoa(res.Failed)))
-				toast(st.app, st.status.Peek())
+				core.Toast(st.app, st.status.Peek())
 			})
 		}()
 		return
@@ -763,7 +764,7 @@ func (st *dataToolState) apply(mode int) {
 	go func() {
 		res, err := sync.ExecuteDataSync(ctx, req)
 		canceled := ctx.Err() != nil
-		post(st.app, func() {
+		core.Post(st.app, func() {
 			st.busy.Set(false)
 			st.cancel = nil
 			if canceled {
@@ -782,7 +783,7 @@ func (st *dataToolState) apply(mode int) {
 				del += d.Deletes
 			}
 			st.status.Set(locales.ToolsDataDone(strconv.FormatInt(ins, 10), strconv.FormatInt(upd, 10), strconv.FormatInt(del, 10)))
-			toast(st.app, st.status.Peek())
+			core.Toast(st.app, st.status.Peek())
 		})
 	}()
 }
@@ -794,7 +795,7 @@ func openDataTool(a *core.App, mode int) {
 	if conn, ok := a.M.Selected(); ok {
 		req.SourceConnID = conn.ID
 	}
-	if tab := activeTab(a); tab != nil && tab.Kind == wtab.TabTable && tab.Table != nil {
+	if tab := core.ActiveTab(a); tab != nil && tab.Kind == wtab.TabTable && tab.Table != nil {
 		req.SourceConnID = tab.ConnID
 		req.SourceDB = tab.Table.Db
 		req.SourceSchema = tab.Table.Schema
@@ -813,20 +814,20 @@ func (st *dataToolState) subscribe() {
 		}))
 	}
 	on("transfer:progress", func(m map[string]any) {
-		st.status.Set(locales.ToolsTransferProgress(fmt.Sprint(int64Of(m["rows"]))))
+		st.status.Set(locales.ToolsTransferProgress(fmt.Sprint(agent.Int64Of(m["rows"]))))
 	})
 	on("sync:schema-progress", func(m map[string]any) {
-		if strOf(m["phase"]) == "object-start" {
-			st.status.Set(locales.ToolsCompareObject(strOf(m["name"])))
+		if agent.StrOf(m["phase"]) == "object-start" {
+			st.status.Set(locales.ToolsCompareObject(agent.StrOf(m["name"])))
 		}
 	})
 	on("sync:progress", func(m map[string]any) {
-		st.status.Set(locales.ToolsSyncProgress(fmt.Sprint(int64Of(m["index"])+1), fmt.Sprint(int64Of(m["total"]))))
+		st.status.Set(locales.ToolsSyncProgress(fmt.Sprint(agent.Int64Of(m["index"])+1), fmt.Sprint(agent.Int64Of(m["total"]))))
 	})
 	on("sync:data-progress", func(m map[string]any) {
-		switch strOf(m["phase"]) {
+		switch agent.StrOf(m["phase"]) {
 		case "table-start", "progress":
-			st.status.Set(locales.ToolsDataProgress(strOf(m["table"])))
+			st.status.Set(locales.ToolsDataProgress(agent.StrOf(m["table"])))
 		}
 	})
 }

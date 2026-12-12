@@ -82,7 +82,7 @@ func loadTreeRoots(a *core.App) {
 	meta := a.Deps.Metadata
 	go func() {
 		dbs, err := meta.ListDatabases(context.Background(), id)
-		post(a, func() {
+		core.Post(a, func() {
 			if a.Tree != t || t.ConnID != id {
 				return
 			}
@@ -227,7 +227,7 @@ func loadNode(a *core.App, n *core.TreeNode) {
 				}
 			}
 		}
-		post(a, func() {
+		core.Post(a, func() {
 			if a.Tree != t || t.ConnID != id {
 				return
 			}
@@ -413,7 +413,7 @@ func objectTree(a *core.App) {
 			ui.Text(locales.ObjectTreeTitle()).Style(sidebarTitle)
 			ui.Box().Style(s.Grow(1))
 			ui.Show(func() bool { return len(t.Roots.Get()) > 0 }, func() {
-				ui.Box().Style(iconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
+				ui.Box().Style(widgets.IconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
 					Label(locales.ObjectTreeFilterDatabases()).
 					Tooltip(locales.ObjectTreeFilterDatabases()).
 					OnClick(func() { t.DBFilterOpen.Set(true) }).Children(func() {
@@ -423,13 +423,13 @@ func objectTree(a *core.App) {
 			ui.Show(func() bool {
 				return t.ConnID != "" && a.Drivers[t.Driver].Capabilities.DatabaseEditor
 			}, func() {
-				ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
+				ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
 					Label(locales.ObjectTreeNewDatabase()).Tooltip(locales.ObjectTreeNewDatabase()).
 					OnClick(func() { askNewDatabase(a, t.ConnID) }).Children(func() {
 					ui.Icon(widgets.Icons.Plus).Style(s.Width(13), s.Height(13))
 				})
 			}, func() {})
-			ui.Box().Style(iconButton, s.When(func() bool { return t.FilterOpen.Get() },
+			ui.Box().Style(widgets.IconButton, s.When(func() bool { return t.FilterOpen.Get() },
 				s.Background(widgets.ColorHoverFill), s.TextColor(widgets.ColorTextPrimary))).
 				Role(ui.RoleButton).Focusable().
 				Label(locales.ObjectTreeFilter()).Tooltip(locales.ObjectTreeFilter()).
@@ -442,7 +442,7 @@ func objectTree(a *core.App) {
 				}).Children(func() {
 				ui.Icon(widgets.Icons.Search).Style(s.Width(13), s.Height(13))
 			})
-			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
+			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
 				Label(locales.ObjectTreeRefreshTree()).Tooltip(locales.ObjectTreeRefreshTree()).
 				Disabled(func() bool { return t.Loading.Get() }).
 				OnClick(func() { refreshTree(a) }).Children(func() {
@@ -582,7 +582,7 @@ func loadTreeDatabases(a *core.App, connID string) {
 		if json.Unmarshal([]byte(raw), &dbs) != nil {
 			return
 		}
-		post(a, func() {
+		core.Post(a, func() {
 			if a.Tree.ConnID == connID {
 				a.Tree.OnlyDBs.Set(dbs)
 			}

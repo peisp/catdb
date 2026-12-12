@@ -127,7 +127,7 @@ func loadTableDialect(a *core.App, t *wtab.TableState) {
 		if err != nil || dia == nil {
 			return
 		}
-		post(a, func() { t.Dialect = dia })
+		core.Post(a, func() { t.Dialect = dia })
 	}()
 }
 
@@ -144,7 +144,7 @@ func loadTableRowKeys(a *core.App, t *wtab.TableState) {
 		if err != nil || len(keys) == 0 {
 			return
 		}
-		post(a, func() { t.RowKeys = keys })
+		core.Post(a, func() { t.RowKeys = keys })
 	}()
 }
 
@@ -238,7 +238,7 @@ func renameTable(a *core.App, req *core.TableRenameRequest) {
 	meta := a.Deps.Metadata
 	go func() {
 		_, err := meta.RenameTable(context.Background(), req.ConnID, req.Db, req.Schema, req.Table, name)
-		post(a, func() {
+		core.Post(a, func() {
 			if err != nil {
 				toastError(a, locales.TableRenameFailed(err.Error()))
 				return
@@ -251,7 +251,7 @@ func renameTable(a *core.App, req *core.TableRenameRequest) {
 			if req.Open {
 				openTableTabAt(a, req.ConnID, req.Db, req.Schema, name, false)
 			}
-			toast(a, locales.TableRenamed(name))
+			core.Toast(a, locales.TableRenamed(name))
 		})
 	}()
 }
@@ -283,7 +283,7 @@ func dropTable(a *core.App, req *core.TableDropRequest) {
 	meta := a.Deps.Metadata
 	go func() {
 		_, err := meta.DropTable(context.Background(), req.ConnID, req.Db, req.Schema, req.Table)
-		post(a, func() {
+		core.Post(a, func() {
 			if err != nil {
 				toastError(a, locales.TableDropFailed(err.Error()))
 				return
@@ -293,7 +293,7 @@ func dropTable(a *core.App, req *core.TableDropRequest) {
 			}
 			reloadTableScope(a, req.Db, req.Schema)
 			reloadTableTabs(a, req.ConnID, req.Db, req.Schema)
-			toast(a, locales.TableDropped(req.Table))
+			core.Toast(a, locales.TableDropped(req.Table))
 		})
 	}()
 }
@@ -326,7 +326,7 @@ func truncateTable(a *core.App, req *core.TableTruncateRequest) {
 	meta := a.Deps.Metadata
 	go func() {
 		_, err := meta.TruncateTable(context.Background(), req.ConnID, req.Db, req.Schema, req.Table)
-		post(a, func() {
+		core.Post(a, func() {
 			if err != nil {
 				toastError(a, locales.TableTruncateFailed(err.Error()))
 				return
@@ -334,7 +334,7 @@ func truncateTable(a *core.App, req *core.TableTruncateRequest) {
 			if t := tableTabState(a, req.ConnID, req.Db, req.Schema, req.Table); t != nil {
 				reloadTableData(a, t)
 			}
-			toast(a, locales.TableTruncated(req.Table))
+			core.Toast(a, locales.TableTruncated(req.Table))
 		})
 	}()
 }
@@ -384,7 +384,7 @@ func loadTable(a *core.App, t *wtab.TableState, onDone func(error)) {
 	meta := a.Deps.Metadata
 	go func() {
 		res, err := meta.BrowseTable(context.Background(), connID, db, schema, table, opts)
-		post(a, func() {
+		core.Post(a, func() {
 			t.Loading.Set(false)
 			if err != nil {
 				if onDone != nil {
@@ -523,7 +523,7 @@ func countTableRows(a *core.App, t *wtab.TableState) {
 	meta := a.Deps.Metadata
 	go func() {
 		n, err := meta.CountTableRows(context.Background(), connID, db, schema, table, where)
-		post(a, func() {
+		core.Post(a, func() {
 			t.Counting.Set(false)
 			if err != nil {
 				toastError(a, locales.ResultFooterCountFailed(err.Error()))
@@ -630,7 +630,7 @@ func saveTableChanges(a *core.App, t *wtab.TableState) {
 				lastSQL = res.SQL
 			}
 		}
-		post(a, func() {
+		core.Post(a, func() {
 			t.Applying.Set(false)
 			if firstErr != nil {
 				toastError(a, locales.CommonSaveFailed(firstErr.Error()))
@@ -638,7 +638,7 @@ func saveTableChanges(a *core.App, t *wtab.TableState) {
 				return
 			}
 			t.Dml.Set(lastSQL)
-			toast(a, locales.TableSavedChanges(strconv.Itoa(saved)))
+			core.Toast(a, locales.TableSavedChanges(strconv.Itoa(saved)))
 			t.Total.Set(-1)
 			loadTableData(a, t)
 		})
@@ -662,7 +662,7 @@ func ensureStructure(a *core.App, t *wtab.TableState) {
 		if err == nil {
 			ddl, ddlErr = meta.GetCreateTable(context.Background(), connID, db, schema, table)
 		}
-		post(a, func() {
+		core.Post(a, func() {
 			t.StructLoading.Set(false)
 			if err != nil {
 				t.StructErr.Set(err.Error())
@@ -827,7 +827,7 @@ func pasteTableText(a *core.App, t *wtab.TableState, text string) {
 		startCol = wtab.GridColumnIndex(t.ColPick.Peek())
 	}
 	if startRow < 0 || startCol < 0 {
-		toast(a, locales.TablePasteNoCell())
+		core.Toast(a, locales.TablePasteNoCell())
 		return
 	}
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
@@ -867,7 +867,7 @@ func pasteTableText(a *core.App, t *wtab.TableState, text string) {
 	}
 	t.EditKey.Set("")
 	t.PendingRev.Update(func(v int) int { return v + 1 })
-	toast(a, locales.TablePasted(strconv.Itoa(pasted)))
+	core.Toast(a, locales.TablePasted(strconv.Itoa(pasted)))
 }
 
 // setCellNull queues an explicit NULL for the chosen cells: the cell the
@@ -923,7 +923,7 @@ func setCellNull(a *core.App, t *wtab.TableState, cell *wtab.TableCell) {
 		t.PendingRev.Update(func(v int) int { return v + 1 })
 	}
 	if skipped {
-		toast(a, locales.TablePkCannotBeNull())
+		core.Toast(a, locales.TablePkCannotBeNull())
 	}
 }
 
@@ -962,14 +962,14 @@ func insertTableRow(a *core.App, tab *wtab.WorkspaceTab, drafts []*ui.Signal[str
 		_, err := edit.ApplyChange(context.Background(), connID, services.RowChange{
 			Op: "insert", DB: db, Schema: schema, Table: tableName, Values: values,
 		})
-		post(a, func() {
+		core.Post(a, func() {
 			t.Inserting.Set(false)
 			if err != nil {
 				toastError(a, locales.TableInsertFailed(err.Error()))
 				return
 			}
 			a.AddRow.Set(nil)
-			toast(a, locales.TableRowInserted())
+			core.Toast(a, locales.TableRowInserted())
 			t.Total.Set(-1)
 			loadTableData(a, t)
 		})
@@ -1027,7 +1027,7 @@ func copyTableRows(a *core.App, t *wtab.TableState, row int, withHeader bool) {
 		return
 	}
 	ui.Current().Clipboard().SetText(text)
-	toast(a, locales.TableCopiedRows(strconv.Itoa(len(t.RowSelectionRows(row)))))
+	core.Toast(a, locales.TableCopiedRows(strconv.Itoa(len(t.RowSelectionRows(row)))))
 }
 
 // toggleTableRowDelete marks a row for deletion, or undoes the mark.
@@ -1116,7 +1116,7 @@ func tableSetAndLoad(a *core.App, t *wtab.TableState, prev, next []ui.SortOrder)
 		return
 	}
 	if t.PendingCount() > 0 {
-		toast(a, locales.TableSortPending())
+		core.Toast(a, locales.TableSortPending())
 		return
 	}
 	t.SetTableSorts(next)
@@ -1173,7 +1173,7 @@ func loadTableHistory(a *core.App, t *wtab.TableState) {
 		if json.Unmarshal([]byte(raw), &entries) != nil {
 			return
 		}
-		post(a, func() {
+		core.Post(a, func() {
 			// An apply may have run while the history came back: keep it
 			// at the head.
 			next := append([]wtab.TableFilterEntry(nil), t.History.Peek()...)
@@ -1269,7 +1269,7 @@ func loadTableLayout(a *core.App, t *wtab.TableState) {
 		if err := json.Unmarshal([]byte(raw), &g); err != nil {
 			return
 		}
-		post(a, func() {
+		core.Post(a, func() {
 			t.SavedLayout = g
 			t.Layout.Set(ui.TableLayout{Order: g.Order, Widths: g.Widths})
 			t.Hidden.Set(g.Hidden)

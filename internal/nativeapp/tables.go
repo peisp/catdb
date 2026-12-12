@@ -67,7 +67,7 @@ func loadTables(a *core.App, t *wtab.TablesState) {
 	meta := a.Deps.Metadata
 	go func() {
 		rows, err := meta.ListTables(context.Background(), connID, db, schema)
-		post(a, func() {
+		core.Post(a, func() {
 			t.Loading.Set(false)
 			if err != nil {
 				t.Err.Set(err.Error())
@@ -167,7 +167,7 @@ func tablesPane(a *core.App, tab *wtab.WorkspaceTab) {
 				OnClick(func() { toggleTablesDDL(a, t) }).Children(func() {
 				ui.Text("DDL").Style(s.NoWrap(true))
 			})
-			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
+			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
 				Label(locales.ObjectTreeRefreshTree()).Tooltip(locales.ObjectTreeRefreshTree()).
 				Disabled(func() bool { return t.Loading.Get() }).
 				OnClick(func() { loadTables(a, t) }).Children(func() {
@@ -186,7 +186,7 @@ func tablesPane(a *core.App, tab *wtab.WorkspaceTab) {
 			ui.Text(locales.TablesFilterLabel()).Style(filterLabel)
 			ui.TextInput(t.Filter).Placeholder(locales.TablesFilter()).
 				Label(locales.TablesFilter()).Style(s.Grow(1), s.Height(24), widgets.Fs(12))
-			ui.Box().Style(iconButton, s.Width(18), s.Height(18), s.Radius(3)).
+			ui.Box().Style(widgets.IconButton, s.Width(18), s.Height(18), s.Radius(3)).
 				Role(ui.RoleButton).Focusable().
 				Label(locales.TablesClearFilter()).Tooltip(locales.TablesClearFilter()).
 				Disabled(func() bool { return t.Filter.Get() == "" }).
@@ -253,7 +253,7 @@ func loadTablesDDL(a *core.App, t *wtab.TablesState) {
 	t.DDLErr.Set("")
 	go func() {
 		ddl, err := meta.GetCreateTable(context.Background(), connID, db, schema, name)
-		post(a, func() {
+		core.Post(a, func() {
 			if t.Chosen.Peek() != name {
 				return
 			}
@@ -326,27 +326,27 @@ func tablesGrid(a *core.App, t *wtab.TablesState) {
 		Columns: cols,
 		Cell: func(r overviewRow, col int, _ ui.Element) {
 			if col == 0 {
-				ui.Text(strconv.Itoa(r.index + 1)).Style(gridRowNum)
+				ui.Text(strconv.Itoa(r.index + 1)).Style(widgets.GridRowNum)
 				return
 			}
 			info := r.info
 			switch col - 1 {
 			case 0:
-				ui.Text(info.Name).Style(gridCell)
+				ui.Text(info.Name).Style(widgets.GridCell)
 			case 1:
-				ui.Text(info.Options["engine"]).Style(gridCell)
+				ui.Text(info.Options["engine"]).Style(widgets.GridCell)
 			case 2:
-				ui.Text(info.Options["collation"]).Style(gridCell)
+				ui.Text(info.Options["collation"]).Style(widgets.GridCell)
 			case 3:
-				ui.Text(strconv.FormatInt(info.Rows, 10)).Style(gridCell)
+				ui.Text(strconv.FormatInt(info.Rows, 10)).Style(widgets.GridCell)
 			case 4:
-				ui.Text(formatBytes(info.DataLength)).Style(gridCell)
+				ui.Text(formatBytes(info.DataLength)).Style(widgets.GridCell)
 			case 5:
-				ui.Text(info.Comment).Style(gridCell)
+				ui.Text(info.Comment).Style(widgets.GridCell)
 			case 6:
-				ui.Text(info.CreateTime).Style(gridCell)
+				ui.Text(info.CreateTime).Style(widgets.GridCell)
 			case 7:
-				ui.Text(info.UpdateTime).Style(gridCell)
+				ui.Text(info.UpdateTime).Style(widgets.GridCell)
 			}
 		},
 		Picked: t.Picked,

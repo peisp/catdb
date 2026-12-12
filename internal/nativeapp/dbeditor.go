@@ -43,7 +43,7 @@ func openDatabaseEditor(a *core.App, connID, db string) {
 		if err == nil && db != "" {
 			values, err = meta.GetDatabaseOptions(ctx, connID, db)
 		}
-		post(a, func() {
+		core.Post(a, func() {
 			if err != nil {
 				toastError(a, locales.DatabaseLoadFailed(err.Error()))
 				return
@@ -109,7 +109,7 @@ func refreshDBPreview(a *core.App, req *core.DBEditorRequest) {
 		} else {
 			stmt, err = meta.BuildAlterDatabase(ctx, connID, name, opts)
 		}
-		post(a, func() {
+		core.Post(a, func() {
 			if seq != req.Seq {
 				return
 			}
@@ -168,7 +168,7 @@ func submitDBEditor(a *core.App, req *core.DBEditorRequest) {
 		} else {
 			_, err = meta.AlterDatabase(ctx, connID, name, opts)
 		}
-		post(a, func() {
+		core.Post(a, func() {
 			req.Busy.Set(false)
 			if err != nil {
 				req.Err.Set(err.Error())
@@ -176,10 +176,10 @@ func submitDBEditor(a *core.App, req *core.DBEditorRequest) {
 			}
 			a.DBEditor.Set(nil)
 			if mode == "create" {
-				toast(a, locales.DatabaseCreated(name))
+				core.Toast(a, locales.DatabaseCreated(name))
 				loadTreeRoots(a)
 			} else {
-				toast(a, locales.DatabaseUpdated(name))
+				core.Toast(a, locales.DatabaseUpdated(name))
 			}
 		})
 	}()
@@ -214,7 +214,7 @@ func dbDialogs(a *core.App) {
 			for _, f := range req.Fields {
 				f := f
 				ui.Row().Style(widgets.Gap(10), s.Align(s.Center)).Children(func() {
-					ui.Text(trOr("databaseEditor.field."+f.Def.Key, f.Def.Label)).Style(s.Width(90), widgets.Fs(12),
+					ui.Text(core.TrOr("databaseEditor.field."+f.Def.Key, f.Def.Label)).Style(s.Width(90), widgets.Fs(12),
 						s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
 					ui.Select(f.Pick, func() []string { return req.Choices(f) }).
 						Disabled(req.Mode == "edit" && f.Def.FixedOnAlter).

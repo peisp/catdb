@@ -276,14 +276,14 @@ func previewStructureEdit(a *core.App, t *wtab.TableState) {
 	meta := a.Deps.Metadata
 	go func() {
 		plan, err := meta.BuildAlterPlan(context.Background(), connID, req)
-		post(a, func() {
+		core.Post(a, func() {
 			t.Planning.Set(false)
 			if err != nil {
 				toastError(a, locales.StructurePlanFailed(err.Error()))
 				return
 			}
 			if len(plan.All) == 0 {
-				toast(a, locales.StructurePlanEmpty())
+				core.Toast(a, locales.StructurePlanEmpty())
 				return
 			}
 			a.AlterPreview.Set(&core.AlterPreviewState{Tab: t.Tab, Statements: plan.All, Plan: plan})
@@ -299,7 +299,7 @@ func previewCreateTable(a *core.App, t *wtab.TableState) {
 	}
 	name := strings.TrimSpace(t.Name.Peek())
 	if name == "" {
-		toast(a, locales.StructureNeedName())
+		core.Toast(a, locales.StructureNeedName())
 		return
 	}
 	draft := draftTable(t.DraftCols.Peek(), t.DraftIdx.Peek(), t.DraftFKs.Peek(),
@@ -310,14 +310,14 @@ func previewCreateTable(a *core.App, t *wtab.TableState) {
 	meta := a.Deps.Metadata
 	go func() {
 		sqlText, err := meta.BuildCreateTable(context.Background(), connID, req)
-		post(a, func() {
+		core.Post(a, func() {
 			t.Planning.Set(false)
 			if err != nil {
 				toastError(a, locales.StructureCreateFailed(err.Error()))
 				return
 			}
 			if strings.TrimSpace(sqlText) == "" {
-				toast(a, locales.StructureNeedColumns())
+				core.Toast(a, locales.StructureNeedColumns())
 				return
 			}
 			a.AlterPreview.Set(&core.AlterPreviewState{
@@ -341,7 +341,7 @@ func applyAlterPreview(a *core.App, st *core.AlterPreviewState, section string) 
 		stmts = alterSectionStatements(st.Plan, section)
 	}
 	if len(stmts) == 0 {
-		toast(a, locales.StructurePlanEmpty())
+		core.Toast(a, locales.StructurePlanEmpty())
 		return
 	}
 	if !st.Create && section != "all" {
@@ -371,7 +371,7 @@ func applyAlterPreview(a *core.App, st *core.AlterPreviewState, section string) 
 			}
 			executed++
 		}
-		post(a, func() {
+		core.Post(a, func() {
 			t.Altering.Set(false)
 			if st.Create {
 				if firstErr != nil {
@@ -383,7 +383,7 @@ func applyAlterPreview(a *core.App, st *core.AlterPreviewState, section string) 
 				closeTabNow(a, t.Tab)
 				reloadTableScope(a, db, schema)
 				openTableTabAt(a, connID, db, schema, name, false)
-				toast(a, locales.StructureTableCreated(name))
+				core.Toast(a, locales.StructureTableCreated(name))
 				return
 			}
 			if firstErr != nil {
@@ -391,7 +391,7 @@ func applyAlterPreview(a *core.App, st *core.AlterPreviewState, section string) 
 				toastError(a, locales.StructureApplyFailed(strconv.Itoa(executed), strconv.Itoa(len(stmts)), firstErr.Error()))
 				return
 			}
-			toast(a, locales.StructureApplied(strconv.Itoa(executed)))
+			core.Toast(a, locales.StructureApplied(strconv.Itoa(executed)))
 			t.EditingCols.Set(false)
 			reloadStructure(a, t)
 			loadTableData(a, t)

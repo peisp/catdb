@@ -27,7 +27,7 @@ func tableDialogs(a *core.App) {
 
 		ui.Column().Style(widgets.Gap(12)).Children(func() {
 			ui.Text(locales.TableAddRowTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
-			ui.Text(locales.TableAddRowHint()).Style(welcomeHint)
+			ui.Text(locales.TableAddRowHint()).Style(widgets.WelcomeHint)
 
 			ui.ScrollView().Style(s.MaxHeight(420)).Children(func() {
 				ui.Column().Style(widgets.Gap(8), s.PaddingRight(widgets.Space(8))).Children(func() {
@@ -64,7 +64,7 @@ func tableDialogs(a *core.App) {
 		close := func() { a.TableRename.Set(nil) }
 		ui.Column().Style(widgets.Gap(10)).Children(func() {
 			ui.Text(locales.TableRenameTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
-			ui.Text(locales.TableRenameHint(req.Table)).Style(welcomeHint)
+			ui.Text(locales.TableRenameHint(req.Table)).Style(widgets.WelcomeHint)
 			ui.TextInput(req.Name).OnSubmit(func() { renameTable(a, req) }).
 				Label(locales.TableNewName()).
 				Style(s.Width(s.Fill), s.Height(30), widgets.Fs(13))
@@ -80,7 +80,7 @@ func tableDialogs(a *core.App) {
 		close := func() { a.TableTrunc.Set(nil) }
 		ui.Column().Style(widgets.Gap(10)).Children(func() {
 			ui.Text(locales.TableTruncateTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
-			ui.Text(locales.TableTruncateMessage(req.Table)).Style(welcomeHint)
+			ui.Text(locales.TableTruncateMessage(req.Table)).Style(widgets.WelcomeHint)
 			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.PrimaryButton(locales.TableTruncate()).OnClick(func() { truncateTable(a, req) })
@@ -93,7 +93,7 @@ func tableDialogs(a *core.App) {
 		close := func() { a.TableDrop.Set(nil) }
 		ui.Column().Style(widgets.Gap(10)).Children(func() {
 			ui.Text(locales.TableDropTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
-			ui.Text(locales.TableDropMessage(req.Table)).Style(welcomeHint)
+			ui.Text(locales.TableDropMessage(req.Table)).Style(widgets.WelcomeHint)
 			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.Button(locales.TableDrop()).Style(s.TextColor(widgets.ColorDanger)).OnClick(func() { dropTable(a, req) })

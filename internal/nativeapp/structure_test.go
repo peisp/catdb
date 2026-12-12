@@ -212,7 +212,7 @@ func TestColumnTypeParts(t *testing.T) {
 func TestColumnRulesAndEmptyDefault(t *testing.T) {
 	a := liveApp(t)
 	tab := newQueryTab(a, "1", "", "", "", "", "", "")
-	tabByID(a, tab.Id).Kind = wtab.TabTable
+	core.TabByID(a, tab.Id).Kind = wtab.TabTable
 	tab.Table = newTableState("1", "db", "", "t", false)
 	tab.Table.Tab = tab
 

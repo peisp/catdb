@@ -99,7 +99,7 @@ func exportDialogs(a *core.App) {
 					return locales.ExportQueryHint()
 				}
 				return locales.ExportTableHint(name)
-			}).Style(welcomeHint)
+			}).Style(widgets.WelcomeHint)
 
 			ui.Text(locales.ExportFormat()).Style(fieldTypeStyle)
 			ui.Tabs(format, "CSV", "Excel", "JSON", "SQL").Style(widgets.TabRow)
@@ -185,7 +185,7 @@ func exportDialogs(a *core.App) {
 				default:
 					return locales.ImportCsvHint(table)
 				}
-			}).Style(welcomeHint)
+			}).Style(widgets.WelcomeHint)
 
 			ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Tabs(format, "CSV", "SQL", "Excel", "JSON").Style(widgets.TabRow)
@@ -253,12 +253,12 @@ func runExport(a *core.App, req *core.ExportRequest, format services.TransferFor
 		} else {
 			res, err = transfer.ExportTable(context.Background(), connID, db, schema, table, opts)
 		}
-		post(a, func() {
+		core.Post(a, func() {
 			if err != nil {
 				toastError(a, locales.ExportFailed(err.Error()))
 				return
 			}
-			toast(a, locales.ExportDone(strconv.FormatInt(res.RowsTotal, 10), path))
+			core.Toast(a, locales.ExportDone(strconv.FormatInt(res.RowsTotal, 10), path))
 		})
 	}()
 }
@@ -288,13 +288,13 @@ func runImport(a *core.App, tab *wtab.WorkspaceTab, format services.ImportFormat
 	transfer := a.Deps.Transfer
 	go func() {
 		res, err := transfer.ImportFile(context.Background(), connID, opts)
-		post(a, func() {
+		core.Post(a, func() {
 			if err != nil {
 				toastError(a, locales.ImportFailed(err.Error()))
 				done(err)
 				return
 			}
-			toast(a, fmt.Sprintf("%s / %s", locales.ImportDone(strconv.FormatInt(res.RowsAffected, 10)),
+			core.Toast(a, fmt.Sprintf("%s / %s", locales.ImportDone(strconv.FormatInt(res.RowsAffected, 10)),
 				locales.ImportStatements(strconv.FormatInt(res.StatementsRun, 10))))
 			loadTableData(a, t)
 			done(nil)

@@ -36,7 +36,7 @@ func TestExportTable(t *testing.T) {
 func TestExportQuery(t *testing.T) {
 	a, _, tt, _ := loadTableFor(t, editableBrowse())
 	newQueryTab(a, "1", "SELECT 1", "Query 1", "db", "", "", "")
-	qtab := activeTab(a)
+	qtab := core.ActiveTab(a)
 	openQueryExport(a, qtab)
 	req := a.ExportReq.Peek()
 	if req == nil || req.Sql != "SELECT 1" {
