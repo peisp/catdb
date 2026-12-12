@@ -500,7 +500,7 @@ func structureDialogs(a *core.App) {
 					OnChange(func() { sqlSig.Set(sqlText()) })
 			}
 			ui.TextArea(sqlSig).Lines(8, 20).ReadOnly(true).
-				Style(ddlText, s.Width(s.Fill), s.MinHeight(160), s.MaxHeight(340))
+				Style(widgets.DDLText, s.Width(s.Fill), s.MinHeight(160), s.MaxHeight(340))
 			ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Show(func() bool { return t.Altering.Get() }, func() {
 					ui.Spinner().Style(s.Width(12), s.Height(12))

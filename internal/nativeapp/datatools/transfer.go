@@ -1,4 +1,4 @@
-package nativeapp
+package datatools
 
 import (
 	"context"
@@ -39,7 +39,7 @@ var exportFormats = []struct {
 	{"SQL", services.FormatSQL, "sql"},
 }
 
-func openTableExport(a *core.App, tab *wtab.WorkspaceTab) {
+func OpenTableExport(a *core.App, tab *wtab.WorkspaceTab) {
 	if tab == nil || tab.Kind != wtab.TabTable || tab.Table == nil || a.Deps.Transfer == nil {
 		return
 	}
@@ -49,7 +49,7 @@ func openTableExport(a *core.App, tab *wtab.WorkspaceTab) {
 	a.ExportReq.Set(&core.ExportRequest{Tab: tab})
 }
 
-func openQueryExport(a *core.App, tab *wtab.WorkspaceTab) {
+func OpenQueryExport(a *core.App, tab *wtab.WorkspaceTab) {
 	if tab == nil || tab.Kind != wtab.TabQuery || a.Deps.Transfer == nil {
 		return
 	}
@@ -60,8 +60,8 @@ func openQueryExport(a *core.App, tab *wtab.WorkspaceTab) {
 	a.ExportReq.Set(&core.ExportRequest{Tab: tab, Sql: sql})
 }
 
-// exportDialogs are the table / query export and table import dialogs.
-func exportDialogs(a *core.App) {
+// ExportDialogs are the table / query export and table import dialogs.
+func ExportDialogs(a *core.App) {
 	ui.DialogFor(a.ExportReq, func(req *core.ExportRequest, panel ui.Element) {
 		panel.Style(s.Width(440))
 		format := ui.NewSignal(0)
@@ -89,7 +89,7 @@ func exportDialogs(a *core.App) {
 				return
 			}
 			a.ExportReq.Set(nil)
-			runExport(a, req, f.format, f.ext, path, header.Peek(), ddl.Peek())
+			RunExport(a, req, f.format, f.ext, path, header.Peek(), ddl.Peek())
 		}
 
 		ui.Column().Style(widgets.Gap(12)).Children(func() {
@@ -101,7 +101,7 @@ func exportDialogs(a *core.App) {
 				return locales.ExportTableHint(name)
 			}).Style(widgets.WelcomeHint)
 
-			ui.Text(locales.ExportFormat()).Style(fieldTypeStyle)
+			ui.Text(locales.ExportFormat()).Style(widgets.FieldTypeStyle)
 			ui.Tabs(format, "CSV", "Excel", "JSON", "SQL").Style(widgets.TabRow)
 
 			ui.Show(func() bool { return format.Get() == 0 || format.Get() == 1 }, func() {
@@ -162,7 +162,7 @@ func exportDialogs(a *core.App) {
 			if idx < 0 || idx >= len(importFormats) {
 				return
 			}
-			runImport(a, tab, importFormats[idx].format, path.Peek(), header.Peek(), func(err error) {
+			RunImport(a, tab, importFormats[idx].format, path.Peek(), header.Peek(), func(err error) {
 				busy.Set(false)
 				if err != nil {
 					return // the toast keeps the dialog open
@@ -174,7 +174,7 @@ func exportDialogs(a *core.App) {
 		ui.Column().Style(widgets.Gap(12)).Children(func() {
 			ui.Text(locales.ImportTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
 			ui.Text(func() string {
-				table := tableTitle(t.Db, t.Schema, t.Table)
+				table := core.TableTitle(t.Db, t.Schema, t.Table)
 				switch format.Get() {
 				case 1:
 					return locales.ImportSqlHint(t.Db)
@@ -224,7 +224,7 @@ func exportDialogs(a *core.App) {
 	})
 }
 
-func runExport(a *core.App, req *core.ExportRequest, format services.TransferFormat, ext, path string, header, ddl bool) {
+func RunExport(a *core.App, req *core.ExportRequest, format services.TransferFormat, ext, path string, header, ddl bool) {
 	t := req.Tab.Table
 	opts := services.ExportOptions{
 		Format:        format,
@@ -255,7 +255,7 @@ func runExport(a *core.App, req *core.ExportRequest, format services.TransferFor
 		}
 		core.Post(a, func() {
 			if err != nil {
-				toastError(a, locales.ExportFailed(err.Error()))
+				core.ToastError(a, locales.ExportFailed(err.Error()))
 				return
 			}
 			core.Toast(a, locales.ExportDone(strconv.FormatInt(res.RowsTotal, 10), path))
@@ -263,7 +263,7 @@ func runExport(a *core.App, req *core.ExportRequest, format services.TransferFor
 	}()
 }
 
-func runImport(a *core.App, tab *wtab.WorkspaceTab, format services.ImportFormat, path string, hasHeader bool, done func(error)) {
+func RunImport(a *core.App, tab *wtab.WorkspaceTab, format services.ImportFormat, path string, hasHeader bool, done func(error)) {
 	t := tab.Table
 	opts := services.ImportOptions{
 		Format:    format,
@@ -290,13 +290,13 @@ func runImport(a *core.App, tab *wtab.WorkspaceTab, format services.ImportFormat
 		res, err := transfer.ImportFile(context.Background(), connID, opts)
 		core.Post(a, func() {
 			if err != nil {
-				toastError(a, locales.ImportFailed(err.Error()))
+				core.ToastError(a, locales.ImportFailed(err.Error()))
 				done(err)
 				return
 			}
 			core.Toast(a, fmt.Sprintf("%s / %s", locales.ImportDone(strconv.FormatInt(res.RowsAffected, 10)),
 				locales.ImportStatements(strconv.FormatInt(res.StatementsRun, 10))))
-			loadTableData(a, t)
+			a.Actions.LoadTableData(t)
 			done(nil)
 		})
 	}()

@@ -98,18 +98,18 @@ func TestSidebarDividerResizes(t *testing.T) {
 	})
 	tt := tester(a)
 
-	tt.Drag(ui.Point{X: defaultSidebar, Y: 300}, ui.Point{X: 300, Y: 300})
+	tt.Drag(ui.Point{X: core.DefaultSidebar, Y: 300}, ui.Point{X: 300, Y: 300})
 	if got := a.SidebarWidth.Peek(); got != 300 {
 		t.Fatalf("dragged to %v, want 300", got)
 	}
 	tt.Drag(ui.Point{X: 300, Y: 300}, ui.Point{X: 100, Y: 300})
-	if got := a.SidebarWidth.Peek(); got != sidebarMin {
-		t.Fatalf("dragged past the minimum to %v, want %v", got, sidebarMin)
+	if got := a.SidebarWidth.Peek(); got != core.SidebarMin {
+		t.Fatalf("dragged past the minimum to %v, want %v", got, core.SidebarMin)
 	}
-	tt.PressButton(ui.Point{X: sidebarMin, Y: 300}, 0, 2)
-	tt.ReleaseButton(ui.Point{X: sidebarMin, Y: 300}, 0)
-	if got := a.SidebarWidth.Peek(); got != defaultSidebar {
-		t.Fatalf("double click left %v, want %v", got, defaultSidebar)
+	tt.PressButton(ui.Point{X: core.SidebarMin, Y: 300}, 0, 2)
+	tt.ReleaseButton(ui.Point{X: core.SidebarMin, Y: 300}, 0)
+	if got := a.SidebarWidth.Peek(); got != core.DefaultSidebar {
+		t.Fatalf("double click left %v, want %v", got, core.DefaultSidebar)
 	}
 }
 

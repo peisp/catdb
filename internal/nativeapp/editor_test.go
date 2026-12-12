@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/internal/dbdriver"
+	"catdb/internal/nativeapp/conneditor"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 	"catdb/locales"
@@ -13,8 +14,8 @@ import (
 
 func TestEditorDefaultsBuildDraft(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{})
-	ed := newConnectionEditor(a, "mysql", nil)
-	tt := ui.NewTester(ed.view, 760, 640)
+	ed := conneditor.NewConnectionEditor(a, "mysql", nil)
+	tt := ui.NewTester(ed.View, 760, 640)
 
 	for _, want := range []string{"Type", "mysql", "Name", "Group", "Environment", "General", "SSL", "Host", "Port", "User", "Password", "Database", "Test Connection", "Save"} {
 		if !tt.HasText(want) {
@@ -23,7 +24,7 @@ func TestEditorDefaultsBuildDraft(t *testing.T) {
 	}
 
 	tt.Type("My DB")
-	d := ed.draft()
+	d := ed.Draft()
 	if d.Name != "My DB" || d.Driver != "mysql" {
 		t.Fatalf("draft = %+v", d)
 	}
@@ -41,8 +42,8 @@ func TestEditorDefaultsBuildDraft(t *testing.T) {
 func TestEditorNumberFieldsAreTypedNotStepped(t *testing.T) {
 	conns := &fakeConnections{}
 	a := newTestApp(t, conns)
-	ed := newConnectionEditor(a, "mysql", nil)
-	tt := ui.NewTester(ed.view, 720, 600)
+	ed := conneditor.NewConnectionEditor(a, "mysql", nil)
+	tt := ui.NewTester(ed.View, 720, 600)
 
 	for _, stepper := range []string{"Decrease", "Increase", "−", "+"} {
 		if tt.HasText(stepper) {
@@ -50,18 +51,18 @@ func TestEditorNumberFieldsAreTypedNotStepped(t *testing.T) {
 		}
 	}
 
-	ed.name.Set("Local")
-	ed.field("port").text.Set("abc")
+	ed.Name.Set("Local")
+	ed.Field("port").Text.Set("abc")
 	tt.Frame()
 	if !tt.HasText(locales.ConnectionFormNumberInvalid()) {
 		t.Fatalf("missing the number error: %q", tt.Texts())
 	}
-	ed.save()
+	ed.Save()
 	if len(conns.saved) != 0 {
 		t.Fatalf("saved while the port was not a number: %+v", conns.saved)
 	}
 
-	ed.field("port").text.Set("3306")
+	ed.Field("port").Text.Set("3306")
 	tt.Frame()
 	if tt.HasText(locales.ConnectionFormNumberInvalid()) {
 		t.Fatalf("the number error outlived the fix: %q", tt.Texts())
@@ -73,10 +74,10 @@ func TestEditorEditingPrefillsAndKeepsSecretsBlank(t *testing.T) {
 	profile.Environment = "prod"
 	profile.SSL = &dbdriver.SSLConfig{Mode: "require", CACert: "ca.pem"}
 	a := newTestApp(t, &fakeConnections{groups: []storage.Group{{ID: "g1", Name: "Work"}}})
-	ed := newConnectionEditor(a, "", &profile)
-	ui.NewTester(ed.view, 760, 640)
+	ed := conneditor.NewConnectionEditor(a, "", &profile)
+	ui.NewTester(ed.View, 760, 640)
 
-	d := ed.draft()
+	d := ed.Draft()
 	if d.ID != "1" || d.Name != "Local" || d.GroupID != "g1" || d.Environment != "prod" {
 		t.Fatalf("draft = %+v", d)
 	}
@@ -91,8 +92,8 @@ func TestEditorEditingPrefillsAndKeepsSecretsBlank(t *testing.T) {
 func TestEditorClearsStoredPassword(t *testing.T) {
 	profile := testConn("1", "Local", "")
 	a := newTestApp(t, &fakeConnections{})
-	ed := newConnectionEditor(a, "", &profile)
-	tt := ui.NewTester(ed.view, 760, 640)
+	ed := conneditor.NewConnectionEditor(a, "", &profile)
+	tt := ui.NewTester(ed.View, 760, 640)
 
 	if !tt.HasText(locales.ConnectionFormPasswordKeepHint()) {
 		t.Fatalf("missing password hint: %q", tt.Texts())
@@ -100,7 +101,7 @@ func TestEditorClearsStoredPassword(t *testing.T) {
 	if err := tt.Click(locales.ConnectionFormPasswordClear()); err != nil {
 		t.Fatal(err)
 	}
-	if d := ed.draft(); !d.ClearPassword {
+	if d := ed.Draft(); !d.ClearPassword {
 		t.Fatal("clear flag not set on the draft")
 	}
 	if !tt.HasText(locales.ConnectionFormPasswordWillClear()) {
@@ -109,7 +110,7 @@ func TestEditorClearsStoredPassword(t *testing.T) {
 	if err := tt.Click(locales.ConnectionFormPasswordClearUndo()); err != nil {
 		t.Fatal(err)
 	}
-	if d := ed.draft(); d.ClearPassword {
+	if d := ed.Draft(); d.ClearPassword {
 		t.Fatal("clear flag not withdrawn")
 	}
 }
@@ -123,8 +124,8 @@ func TestEditorRailFollowsClick(t *testing.T) {
 		},
 	})
 	a := newTestApp(t, &fakeConnections{drivers: twoDrivers})
-	ed := newConnectionEditor(a, "mysql", nil)
-	tt := ui.NewTester(ed.view, 720, 600)
+	ed := conneditor.NewConnectionEditor(a, "mysql", nil)
+	tt := ui.NewTester(ed.View, 720, 600)
 
 	if !tt.Checked("mysql") || tt.Checked("postgres") {
 		t.Fatal("the initial driver is not the chosen one")
@@ -135,10 +136,10 @@ func TestEditorRailFollowsClick(t *testing.T) {
 	if !tt.Checked("postgres") || tt.Checked("mysql") {
 		t.Fatal("the rail did not follow the click")
 	}
-	if got := ed.draft().Driver; got != "postgres" {
+	if got := ed.Draft().Driver; got != "postgres" {
 		t.Fatalf("draft driver = %q, want postgres", got)
 	}
-	if got := ed.num("port"); got != 5432 {
+	if got := ed.Num("port"); got != 5432 {
 		t.Fatalf("the form did not switch to postgres: port = %v", got)
 	}
 	if got := tt.Untracked(); len(got) > 0 {
@@ -148,12 +149,12 @@ func TestEditorRailFollowsClick(t *testing.T) {
 
 func TestEditorTestMessageIsSelectable(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{})
-	ed := newConnectionEditor(a, "mysql", nil)
-	tt := ui.NewTester(ed.view, 720, 600)
+	ed := conneditor.NewConnectionEditor(a, "mysql", nil)
+	tt := ui.NewTester(ed.View, 720, 600)
 
 	msg := "dial tcp 127.0.0.1:3306: connect: connection refused"
-	ed.testState.Set(testFailed)
-	ed.testMessage.Set(msg)
+	ed.TestState.Set(conneditor.TestFailed)
+	ed.TestMessage.Set(msg)
 	tt.Frame()
 
 	r, ok := tt.Find(msg)
@@ -170,14 +171,14 @@ func TestEditorTestMessageIsSelectable(t *testing.T) {
 
 func TestEditorClearsTestResultOnEdit(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{})
-	ed := newConnectionEditor(a, "mysql", nil)
-	tt := ui.NewTester(ed.view, 720, 600)
-	ed.testState.Set(testOK)
-	ed.testMessage.Set(locales.ConnectionFormTestSuccess())
+	ed := conneditor.NewConnectionEditor(a, "mysql", nil)
+	tt := ui.NewTester(ed.View, 720, 600)
+	ed.TestState.Set(conneditor.TestOK)
+	ed.TestMessage.Set(locales.ConnectionFormTestSuccess())
 	tt.Frame()
-	ed.name.Set("edited")
+	ed.Name.Set("edited")
 	tt.Frame()
-	if ed.testState.Peek() != testIdle || ed.testMessage.Peek() != "" {
-		t.Fatalf("stale test result kept: state=%d message=%q", ed.testState.Peek(), ed.testMessage.Peek())
+	if ed.TestState.Peek() != conneditor.TestIdle || ed.TestMessage.Peek() != "" {
+		t.Fatalf("stale test result kept: state=%d message=%q", ed.TestState.Peek(), ed.TestMessage.Peek())
 	}
 }

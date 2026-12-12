@@ -12,7 +12,10 @@ import (
 
 	"catdb/bridge"
 	"catdb/internal/nativeapp/agent"
+	"catdb/internal/nativeapp/conneditor"
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/datatools"
+	"catdb/internal/nativeapp/settings"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/locales"
 )
@@ -45,7 +48,7 @@ var (
 	// Main pane. It takes what the sidebar leaves, as a row's growing child.
 	mainColumn = s.Of(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Direction(s.Vertical),
 		s.Background(widgets.ColorContent))
-	toolbarStyle = s.Of(s.Height(toolbarHeight), s.NoShrink(true), s.Align(s.Center), widgets.Gap(2), s.Background(widgets.ColorChrome),
+	toolbarStyle = s.Of(s.Height(core.ToolbarHeight), s.NoShrink(true), s.Align(s.Center), widgets.Gap(2), s.Background(widgets.ColorChrome),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
 	toolbarBtn = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(24), widgets.Pad(0, 10), s.Radius(6), widgets.Gap(5),
 		s.Background(s.Transparent), s.Hover(s.Background(widgets.ColorHoverFill)), s.Pressed(s.Background(widgets.ColorPressedFill)),
@@ -55,9 +58,9 @@ var (
 
 	// Workspace tab strip: 36px, chrome, the active tab joins the content
 	// surface (its bottom border covers the strip's hairline).
-	tabStrip = s.Of(s.Height(workspaceTabHeight), s.NoShrink(true), s.Align(s.Center), s.Background(widgets.ColorChrome),
+	tabStrip = s.Of(s.Height(core.WorkspaceTabHeight), s.NoShrink(true), s.Align(s.Center), s.Background(widgets.ColorChrome),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
-	tabBase = s.Of(s.Height(workspaceTabHeight), s.MinWidth(90), s.MaxWidth(220), widgets.Pad(0, 10), widgets.Gap(5), s.Align(s.Center))
+	tabBase = s.Of(s.Height(core.WorkspaceTabHeight), s.MinWidth(90), s.MaxWidth(220), widgets.Pad(0, 10), widgets.Gap(5), s.Align(s.Center))
 	// Only what the chosen tab adds to tabBase: s.When takes constants alone.
 	tabActive = s.Of(s.Background(widgets.ColorContent), s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorContent))
 	tabIcon   = s.Of(s.Width(13), s.Height(13), s.TextColor(widgets.ColorTextSecondary))
@@ -65,7 +68,7 @@ var (
 	welcomeBox  = s.Of(s.Grow(1), widgets.Pad(16, 20), widgets.Gap(10), s.MaxWidth(520), s.Align(s.Start))
 	detailTitle = s.Of(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
 
-	statusBarStyle = s.Of(s.Height(statusHeight), s.NoShrink(true), widgets.Pad(0, 18), widgets.Gap(8), s.Align(s.Center),
+	statusBarStyle = s.Of(s.Height(core.StatusHeight), s.NoShrink(true), widgets.Pad(0, 18), widgets.Gap(8), s.Align(s.Center),
 		s.Background(widgets.ColorChrome), s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator))
 	statusText = s.Of(widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
 	statusMono = s.Of(widgets.Fs(12), s.Font("monospace"), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
@@ -170,13 +173,13 @@ func sidebarDivider(a *core.App, closed *ui.Animated) {
 			}
 			switch k.Key {
 			case ui.KeyLeft:
-				a.SidebarWidth.Set(max(sidebarMin, a.SidebarWidth.Peek()-sidebarStep))
+				a.SidebarWidth.Set(max(core.SidebarMin, a.SidebarWidth.Peek()-core.SidebarStep))
 			case ui.KeyRight:
-				a.SidebarWidth.Set(min(sidebarMax, a.SidebarWidth.Peek()+sidebarStep))
+				a.SidebarWidth.Set(min(core.SidebarMax, a.SidebarWidth.Peek()+core.SidebarStep))
 			case ui.KeyHome:
-				a.SidebarWidth.Set(sidebarMin)
+				a.SidebarWidth.Set(core.SidebarMin)
 			case ui.KeyEnd:
-				a.SidebarWidth.Set(sidebarMax)
+				a.SidebarWidth.Set(core.SidebarMax)
 			default:
 				return false
 			}
@@ -194,7 +197,7 @@ func sidebarDivider(a *core.App, closed *ui.Animated) {
 				case ui.PointerPress:
 					el.Focus()
 					if ev.Clicks >= 2 {
-						a.SidebarWidth.Set(defaultSidebar)
+						a.SidebarWidth.Set(core.DefaultSidebar)
 						dragging.Set(false)
 						return
 					}
@@ -202,7 +205,7 @@ func sidebarDivider(a *core.App, closed *ui.Animated) {
 					dragging.Set(true)
 				case ui.PointerMove:
 					if dragging.Peek() {
-						a.SidebarWidth.Set(min(max(from+ev.Window.X-at, sidebarMin), sidebarMax))
+						a.SidebarWidth.Set(min(max(from+ev.Window.X-at, core.SidebarMin), core.SidebarMax))
 					}
 				case ui.PointerRelease, ui.PointerCancel:
 					dragging.Set(false)
@@ -478,18 +481,18 @@ func toolbar(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
 		return s.Of(toolbarStyle, s.PaddingLeft(left), s.PaddingRight(bar.Get().Right+8))
 	})).DragWindow().Children(func() {
 		toolbarButton(a, widgets.Icons.Unplug, locales.ToolbarNewConnection(), func() {
-			openConnectionEditor(a, "", "")
+			conneditor.Open(a, "", "")
 		})
-		toolbarButton(a, widgets.Icons.Transfer, locales.ToolbarDataTransfer(), func() { openDataTool(a, toolTransfer) })
-		toolbarButton(a, widgets.Icons.StructureSync, locales.ToolbarStructureSync(), func() { openDataTool(a, toolStructureSync) })
-		toolbarButton(a, widgets.Icons.DataSync, locales.ToolbarDataSync(), func() { openDataTool(a, toolDataSync) })
+		toolbarButton(a, widgets.Icons.Transfer, locales.ToolbarDataTransfer(), func() { datatools.OpenDataTool(a, datatools.ToolTransfer) })
+		toolbarButton(a, widgets.Icons.StructureSync, locales.ToolbarStructureSync(), func() { datatools.OpenDataTool(a, datatools.ToolStructureSync) })
+		toolbarButton(a, widgets.Icons.DataSync, locales.ToolbarDataSync(), func() { datatools.OpenDataTool(a, datatools.ToolDataSync) })
 		toolbarButton(a, widgets.Icons.NewQuery, locales.ToolbarNewQuery(), func() { newQueryForSelected(a) }).Disabled(func() bool {
 			_, ok := a.M.Selected()
 			return !ok
 		})
 		ui.Box().Style(toolbarSpace)
 		toolbarIconButton(a, widgets.Icons.Agent, locales.ToolbarAgent(), func() { agent.ToggleAgent(a) })
-		toolbarIconButton(a, widgets.Icons.Settings, locales.ToolbarSettings(), func() { openSettings(a) })
+		toolbarIconButton(a, widgets.Icons.Settings, locales.ToolbarSettings(), func() { settings.OpenSettings(a) })
 	})
 }
 
@@ -520,7 +523,7 @@ func welcome(a *core.App) {
 			return locales.WelcomeHintEmpty()
 		}).Style(widgets.WelcomeHint)
 		ui.PrimaryButton(locales.WelcomeNewConnection()).OnClick(func() {
-			openConnectionEditor(a, "", "")
+			conneditor.Open(a, "", "")
 		})
 	})
 }
@@ -575,7 +578,7 @@ func statusBar(a *core.App) {
 		ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
 			Label(locales.StatusViewRepo()).Tooltip(locales.StatusViewRepo()).
 			OnClick(func() {
-				if err := bridge.OpenURL(repoURL); err != nil {
+				if err := bridge.OpenURL(core.RepoURL); err != nil {
 					bridge.Logf("nativeapp: open repository: %v", err)
 				}
 			}).Children(func() { ui.Icon(widgets.Icons.Github).Style(s.Width(13), s.Height(13)) })

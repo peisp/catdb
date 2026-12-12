@@ -1,4 +1,4 @@
-package nativeapp
+package settings
 
 import (
 	"context"
@@ -18,42 +18,42 @@ import (
 
 var (
 	settingsRoot  = s.Of(s.Width(s.Fill), widgets.Pad(20), widgets.Gap(18), s.Background(widgets.ColorContent))
-	settingsTitle = s.Of(widgets.Fs(13), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
+	SettingsTitle = s.Of(widgets.Fs(13), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
 	settingsHint  = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary), s.LineHeight(1.35))
 	settingsCard  = s.Of(widgets.Gap(10), widgets.Pad(14), s.Radius(8), s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator),
 		s.Background(widgets.ColorChrome))
 )
 
-// settingsWindow is the native preferences window: appearance, language,
+// SettingsWindow is the native preferences window: appearance, language,
 // updates and about.
-type settingsWindow struct {
+type SettingsWindow struct {
 	app *core.App
 	win *mygo.Window
-	ctx *ui.Context
+	Ctx *ui.Context
 
 	themeIdx  *ui.Signal[int]
 	localeIdx *ui.Signal[int]
 	section   *ui.Signal[int]
 	status    *ui.Signal[string]
-	ai        *settingsAI
+	Ai        *settingsAI
 }
 
-func newSettingsWindow(a *core.App) *settingsWindow {
-	sw := &settingsWindow{
+func NewSettingsWindow(a *core.App) *SettingsWindow {
+	sw := &SettingsWindow{
 		app:       a,
 		themeIdx:  ui.NewSignal(themeIndex(string(mygo.Theme.Source()))),
 		localeIdx: ui.NewSignal(localeIndex(bridge.CurrentLocale())),
 		section:   ui.NewSignal(0),
 		status:    ui.NewSignal(""),
 	}
-	sw.ai = newSettingsAI(a, sw)
+	sw.Ai = newSettingsAI(a, sw)
 	return sw
 }
 
 // post runs fn on the settings window's UI thread.
-func (sw *settingsWindow) post(fn func()) {
-	if sw.ctx != nil {
-		sw.ctx.Post(fn)
+func (sw *SettingsWindow) post(fn func()) {
+	if sw.Ctx != nil {
+		sw.Ctx.Post(fn)
 	}
 }
 
@@ -86,38 +86,38 @@ func localeIndex(locale string) int {
 	return 0
 }
 
-// openSettingsAt opens the settings window on a section: 0 General,
+// OpenSettingsAt opens the settings window on a section: 0 General,
 // 1 AI, 2 Updates, 3 About.
-func openSettingsAt(a *core.App, section int) {
-	openSettings(a)
+func OpenSettingsAt(a *core.App, section int) {
+	OpenSettings(a)
 	if a.Settings != nil {
 		a.Settings.Reopen(section)
 	}
 }
 
-func openSettings(a *core.App) {
+func OpenSettings(a *core.App) {
 	if a.Settings != nil {
 		a.Settings.Focus()
 		return
 	}
-	sw := newSettingsWindow(a)
+	sw := NewSettingsWindow(a)
 	a.Settings = sw
 	sw.open()
 }
 
 // Focus brings the open window to the front.
-func (sw *settingsWindow) Focus() {
+func (sw *SettingsWindow) Focus() {
 	sw.win.Show()
 	sw.win.Focus()
 }
 
 // Reopen shows the window again, on a section.
-func (sw *settingsWindow) Reopen(section int) {
+func (sw *SettingsWindow) Reopen(section int) {
 	sw.section.Set(section)
 	sw.Focus()
 }
 
-func (sw *settingsWindow) open() {
+func (sw *SettingsWindow) open() {
 	sw.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:     locales.SettingsTitle(),
 		Width:     520,
@@ -137,9 +137,9 @@ func (sw *settingsWindow) open() {
 	})
 }
 
-func (sw *settingsWindow) view() {
+func (sw *SettingsWindow) view() {
 	c := ui.Current()
-	sw.ctx = c
+	sw.Ctx = c
 	c.Root().Style(s.Background(widgets.ColorContent))
 
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
@@ -152,19 +152,19 @@ func (sw *settingsWindow) view() {
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(widgets.Pad(0, 20, 20, 20), widgets.Gap(14)).Children(func() {
 				ui.Show(func() bool { return sw.section.Get() == 0 }, sw.generalCards, func() {})
-				ui.Show(func() bool { return sw.section.Get() == 1 }, func() { sw.ai.section() }, func() {})
+				ui.Show(func() bool { return sw.section.Get() == 1 }, func() { sw.Ai.Section() }, func() {})
 				ui.Show(func() bool { return sw.section.Get() == 2 }, sw.updatesCards, func() {})
 				ui.Show(func() bool { return sw.section.Get() == 3 }, sw.aboutCards, func() {})
 			})
 		})
 	})
-	sw.loadAI()
+	sw.LoadAI()
 }
 
 // generalCards is appearance and language.
-func (sw *settingsWindow) generalCards() {
+func (sw *SettingsWindow) generalCards() {
 	ui.Column().Style(settingsCard).Children(func() {
-		ui.Text(locales.SettingsAppearance()).Style(settingsTitle)
+		ui.Text(locales.SettingsAppearance()).Style(SettingsTitle)
 		ui.Tabs(sw.themeIdx,
 			locales.SettingsThemeLight(), locales.SettingsThemeDark(), locales.SettingsThemeSystem()).
 			Style(widgets.TabRow).
@@ -176,7 +176,7 @@ func (sw *settingsWindow) generalCards() {
 			})
 	})
 	ui.Column().Style(settingsCard).Children(func() {
-		ui.Text(locales.SettingsLanguage()).Style(settingsTitle)
+		ui.Text(locales.SettingsLanguage()).Style(SettingsTitle)
 		ui.Tabs(sw.localeIdx, "English", "中文（简体）").
 			Style(widgets.TabRow).
 			OnChange(func() {
@@ -195,9 +195,9 @@ func (sw *settingsWindow) generalCards() {
 }
 
 // updatesCards checks for updates.
-func (sw *settingsWindow) updatesCards() {
+func (sw *SettingsWindow) updatesCards() {
 	ui.Column().Style(settingsCard).Children(func() {
-		ui.Text(locales.SettingsUpdates()).Style(settingsTitle)
+		ui.Text(locales.SettingsUpdates()).Style(SettingsTitle)
 		ui.Text(locales.SettingsUpdatesHint()).Style(settingsHint)
 		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Button(locales.SettingsCheckUpdates()).OnClick(func() {
@@ -221,9 +221,9 @@ func (sw *settingsWindow) updatesCards() {
 }
 
 // aboutCards is the version and the repository link.
-func (sw *settingsWindow) aboutCards() {
+func (sw *SettingsWindow) aboutCards() {
 	ui.Column().Style(settingsCard).Children(func() {
-		ui.Text(locales.SettingsAbout()).Style(settingsTitle)
+		ui.Text(locales.SettingsAbout()).Style(SettingsTitle)
 		version := mygo.App.Version()
 		if version == "" {
 			version = "dev"
@@ -231,7 +231,7 @@ func (sw *settingsWindow) aboutCards() {
 		ui.Text("catdb " + version).Style(settingsHint)
 		ui.Box().Style(s.Direction(s.Horizontal), s.Align(s.Center), widgets.Gap(4)).
 			Role(ui.RoleButton).Focusable().Label("GitHub").OnClick(func() {
-			if err := bridge.OpenURL(repoURL); err != nil {
+			if err := bridge.OpenURL(core.RepoURL); err != nil {
 				log.Printf("settings: open repo: %v", err)
 			}
 		}).Children(func() {

@@ -95,7 +95,7 @@ func newTableState(connID, db, schema, table string, isView bool) *wtab.TableSta
 func newTableTab(a *core.App, connID, db, schema, table string, isView bool) *wtab.WorkspaceTab {
 	a.TabSeq++
 	ts := newTableState(connID, db, schema, table, isView)
-	title := tableTitle(db, schema, table)
+	title := core.TableTitle(db, schema, table)
 	tab := &wtab.WorkspaceTab{
 		Kind:   wtab.TabTable,
 		Id:     "tab-" + strconv.Itoa(a.TabSeq),
@@ -240,7 +240,7 @@ func renameTable(a *core.App, req *core.TableRenameRequest) {
 		_, err := meta.RenameTable(context.Background(), req.ConnID, req.Db, req.Schema, req.Table, name)
 		core.Post(a, func() {
 			if err != nil {
-				toastError(a, locales.TableRenameFailed(err.Error()))
+				core.ToastError(a, locales.TableRenameFailed(err.Error()))
 				return
 			}
 			if req.Tab != nil {
@@ -285,7 +285,7 @@ func dropTable(a *core.App, req *core.TableDropRequest) {
 		_, err := meta.DropTable(context.Background(), req.ConnID, req.Db, req.Schema, req.Table)
 		core.Post(a, func() {
 			if err != nil {
-				toastError(a, locales.TableDropFailed(err.Error()))
+				core.ToastError(a, locales.TableDropFailed(err.Error()))
 				return
 			}
 			if req.Tab != nil {
@@ -328,7 +328,7 @@ func truncateTable(a *core.App, req *core.TableTruncateRequest) {
 		_, err := meta.TruncateTable(context.Background(), req.ConnID, req.Db, req.Schema, req.Table)
 		core.Post(a, func() {
 			if err != nil {
-				toastError(a, locales.TableTruncateFailed(err.Error()))
+				core.ToastError(a, locales.TableTruncateFailed(err.Error()))
 				return
 			}
 			if t := tableTabState(a, req.ConnID, req.Db, req.Schema, req.Table); t != nil {
@@ -526,7 +526,7 @@ func countTableRows(a *core.App, t *wtab.TableState) {
 		core.Post(a, func() {
 			t.Counting.Set(false)
 			if err != nil {
-				toastError(a, locales.ResultFooterCountFailed(err.Error()))
+				core.ToastError(a, locales.ResultFooterCountFailed(err.Error()))
 				return
 			}
 			t.Total.Set(n)
@@ -633,7 +633,7 @@ func saveTableChanges(a *core.App, t *wtab.TableState) {
 		core.Post(a, func() {
 			t.Applying.Set(false)
 			if firstErr != nil {
-				toastError(a, locales.CommonSaveFailed(firstErr.Error()))
+				core.ToastError(a, locales.CommonSaveFailed(firstErr.Error()))
 				loadTableData(a, t)
 				return
 			}
@@ -713,17 +713,6 @@ func openTableTabAt(a *core.App, connID, db, schema, table string, isView bool) 
 		}
 	}
 	newTableTab(a, connID, db, schema, table, isView)
-}
-
-// tableTitle is the tab title of a table, used by tests.
-func tableTitle(db, schema, table string) string {
-	switch {
-	case db != "":
-		return db + "." + table
-	case schema != "":
-		return schema + "." + table
-	}
-	return table
 }
 
 // cellKey is the inline editor's identity for a cell.
@@ -965,7 +954,7 @@ func insertTableRow(a *core.App, tab *wtab.WorkspaceTab, drafts []*ui.Signal[str
 		core.Post(a, func() {
 			t.Inserting.Set(false)
 			if err != nil {
-				toastError(a, locales.TableInsertFailed(err.Error()))
+				core.ToastError(a, locales.TableInsertFailed(err.Error()))
 				return
 			}
 			a.AddRow.Set(nil)

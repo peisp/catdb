@@ -1,4 +1,4 @@
-package nativeapp
+package conneditor
 
 import (
 	"context"
@@ -30,7 +30,7 @@ var (
 	editorRoot   = s.Of(s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(s.Fill), s.Background(widgets.ColorContent))
 	editorMain   = s.Of(s.Direction(s.Vertical), s.Grow(1), s.MinWidth(0))
 	editorHeader = s.Of(s.NoShrink(true), widgets.Pad(2, 24, 10, 24), widgets.Gap(10))
-	editorTabs   = s.Of(s.Height(tabStripHeight), s.NoShrink(true), s.Align(s.Stretch), widgets.Gap(2), widgets.Pad(0, 12),
+	editorTabs   = s.Of(s.Height(core.TabStripHeight), s.NoShrink(true), s.Align(s.Stretch), widgets.Gap(2), widgets.Pad(0, 12),
 		s.Background(widgets.ColorChrome), s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
 	editorBody      = s.Of(s.Grow(1), s.MinHeight(0), s.MinWidth(0))
 	editorPaneStyle = s.Of(s.Grow(1), widgets.Pad(10, 24, 16, 24))
@@ -55,16 +55,16 @@ var (
 const editorTitleBarHeight = 40
 
 // fieldValue is one driver-schema field and the signal its control writes.
-type editorField struct {
+type EditorField struct {
 	def     dbdriver.ConnParamField
-	text    *ui.Signal[string] // text, number and select fields
+	Text    *ui.Signal[string] // text, number and select fields
 	flag    *ui.Signal[bool]
 	cleared *ui.Signal[bool] // password fields only
 }
 
-func (f *editorField) isSecret() bool { return f.def.Type == "password" }
+func (f *EditorField) isSecret() bool { return f.def.Type == "password" }
 
-type connectionEditor struct {
+type ConnectionEditor struct {
 	app     *core.App
 	win     *mygo.Window
 	ctx     *ui.Context
@@ -76,20 +76,20 @@ type connectionEditor struct {
 	targetID     string
 
 	driverName string
-	fields     []*editorField
+	fields     []*EditorField
 	groupKeys  []string
 	envKeys    []string
 	envLabels  []string
 
 	driver    *ui.Signal[string]
-	name      *ui.Signal[string]
+	Name      *ui.Signal[string]
 	group     *ui.Signal[string]
 	envLabel  *ui.Signal[string]
 	groupIdx  *ui.Signal[int]
 	nameError *ui.Signal[string]
 
-	testState   *ui.Signal[int]
-	testMessage *ui.Signal[string]
+	TestState   *ui.Signal[int]
+	TestMessage *ui.Signal[string]
 	testMs      *ui.Signal[int]
 	saving      *ui.Signal[bool]
 
@@ -97,32 +97,32 @@ type connectionEditor struct {
 }
 
 const (
-	testIdle = iota
+	TestIdle = iota
 	testRunning
-	testOK
-	testFailed
+	TestOK
+	TestFailed
 	testCanceled
 )
 
 var driverOrder = []string{"mysql", "mariadb", "postgres", "sqlite"}
 
-// newConnectionEditor loads what the window needs. It runs on the main thread
+// NewConnectionEditor loads what the window needs. It runs on the main thread
 // (the window is created right after).
-func newConnectionEditor(a *core.App, driver string, profile *storage.ConnectionProfile) *connectionEditor {
+func NewConnectionEditor(a *core.App, driver string, profile *storage.ConnectionProfile) *ConnectionEditor {
 	ctx := context.Background()
-	ed := &connectionEditor{
+	ed := &ConnectionEditor{
 		app:         a,
 		profile:     profile,
 		drivers:     a.Deps.Connections.ListDrivers(ctx),
 		groups:      a.M.Groups.Peek(),
 		driver:      ui.NewSignal(""),
-		name:        ui.NewSignal(""),
+		Name:        ui.NewSignal(""),
 		group:       ui.NewSignal(""),
 		envLabel:    ui.NewSignal(""),
 		groupIdx:    ui.NewSignal(0),
 		nameError:   ui.NewSignal(""),
-		testState:   ui.NewSignal(testIdle),
-		testMessage: ui.NewSignal(""),
+		TestState:   ui.NewSignal(TestIdle),
+		TestMessage: ui.NewSignal(""),
 		testMs:      ui.NewSignal(0),
 		saving:      ui.NewSignal(false),
 	}
@@ -134,7 +134,7 @@ func newConnectionEditor(a *core.App, driver string, profile *storage.Connection
 	if profile != nil {
 		ed.targetID = profile.ID
 		ed.targetDriver = profile.Driver
-		ed.name.Set(profile.Name)
+		ed.Name.Set(profile.Name)
 		ed.envLabel.Set(core.EnvLabel(profile.Environment))
 		ed.group.Set(ed.groupNameByID(profile.GroupID))
 		driver = profile.Driver
@@ -150,7 +150,7 @@ func newConnectionEditor(a *core.App, driver string, profile *storage.Connection
 	return ed
 }
 
-func (ed *connectionEditor) firstDriver() string {
+func (ed *ConnectionEditor) firstDriver() string {
 	rank := func(n string) int {
 		for i, d := range driverOrder {
 			if d == n {
@@ -168,7 +168,7 @@ func (ed *connectionEditor) firstDriver() string {
 }
 
 // driverInfo finds the schema of a driver by name.
-func (ed *connectionEditor) driverInfo(name string) (services.DriverInfo, bool) {
+func (ed *ConnectionEditor) driverInfo(name string) (services.DriverInfo, bool) {
 	for _, d := range ed.drivers {
 		if d.Name == name {
 			return d, true
@@ -179,7 +179,7 @@ func (ed *connectionEditor) driverInfo(name string) (services.DriverInfo, bool) 
 
 // resetFields builds the field signals for driverName, seeding the profile's
 // values when it belongs to the same driver. Main thread only.
-func (ed *connectionEditor) resetFields(driverName string) {
+func (ed *ConnectionEditor) resetFields(driverName string) {
 	ed.driverName = driverName
 	ed.driver.Set(driverName)
 	ed.fields = nil
@@ -193,12 +193,12 @@ func (ed *connectionEditor) resetFields(driverName string) {
 	groupSet := map[string]bool{}
 	for i := range info.Schema {
 		def := info.Schema[i]
-		fv := &editorField{def: def}
+		fv := &EditorField{def: def}
 		switch def.Type {
 		case "bool":
 			fv.flag = ui.NewSignal(ed.initialBool(def))
 		default:
-			fv.text = ui.NewSignal(ed.initialText(def))
+			fv.Text = ui.NewSignal(ed.initialText(def))
 		}
 		if fv.isSecret() {
 			fv.cleared = ui.NewSignal(false)
@@ -217,7 +217,7 @@ func (ed *connectionEditor) resetFields(driverName string) {
 	ed.groupIdx.Set(0)
 }
 
-func (ed *connectionEditor) sortGroupKeys() {
+func (ed *ConnectionEditor) sortGroupKeys() {
 	rank := func(g string) int {
 		for i, k := range []string{"general", "advanced", "ssl", "ssh"} {
 			if k == g {
@@ -237,7 +237,7 @@ func (ed *connectionEditor) sortGroupKeys() {
 
 // initialText reads the schema default or, for the saved profile's driver,
 // the profile's value. Secrets always start blank.
-func (ed *connectionEditor) initialText(def dbdriver.ConnParamField) string {
+func (ed *ConnectionEditor) initialText(def dbdriver.ConnParamField) string {
 	if def.Type == "password" {
 		return ""
 	}
@@ -252,7 +252,7 @@ func (ed *connectionEditor) initialText(def dbdriver.ConnParamField) string {
 	return def.Default
 }
 
-func (ed *connectionEditor) initialBool(def dbdriver.ConnParamField) bool {
+func (ed *ConnectionEditor) initialBool(def dbdriver.ConnParamField) bool {
 	if v, ok := ed.profileValue(def.Key); ok {
 		if b, isBool := v.(bool); isBool {
 			return b
@@ -262,7 +262,7 @@ func (ed *connectionEditor) initialBool(def dbdriver.ConnParamField) bool {
 }
 
 // profileValue returns the saved profile's value for a schema key.
-func (ed *connectionEditor) profileValue(key string) (any, bool) {
+func (ed *ConnectionEditor) profileValue(key string) (any, bool) {
 	p := ed.profile
 	if p == nil {
 		return nil, false
@@ -316,7 +316,7 @@ func (ed *connectionEditor) profileValue(key string) (any, bool) {
 	return nil, false
 }
 
-func (ed *connectionEditor) groupNameByID(id string) string {
+func (ed *ConnectionEditor) groupNameByID(id string) string {
 	for _, g := range ed.groups {
 		if g.ID == id {
 			return g.Name
@@ -325,7 +325,7 @@ func (ed *connectionEditor) groupNameByID(id string) string {
 	return locales.ConnectionFormUngrouped()
 }
 
-func (ed *connectionEditor) field(key string) *editorField {
+func (ed *ConnectionEditor) Field(key string) *EditorField {
 	for _, f := range ed.fields {
 		if f.def.Key == key {
 			return f
@@ -334,21 +334,21 @@ func (ed *connectionEditor) field(key string) *editorField {
 	return nil
 }
 
-func (ed *connectionEditor) str(key string) string {
-	f := ed.field(key)
-	if f == nil || f.text == nil {
+func (ed *ConnectionEditor) str(key string) string {
+	f := ed.Field(key)
+	if f == nil || f.Text == nil {
 		return ""
 	}
-	return f.text.Peek()
+	return f.Text.Peek()
 }
 
-// num reads a numeric field, 0 while it holds no number.
-func (ed *connectionEditor) num(key string) float64 {
-	f := ed.field(key)
-	if f == nil || f.text == nil {
+// Num reads a numeric field, 0 while it holds no number.
+func (ed *ConnectionEditor) Num(key string) float64 {
+	f := ed.Field(key)
+	if f == nil || f.Text == nil {
 		return 0
 	}
-	v, err := strconv.ParseFloat(strings.TrimSpace(f.text.Peek()), 64)
+	v, err := strconv.ParseFloat(strings.TrimSpace(f.Text.Peek()), 64)
 	if err != nil {
 		return 0
 	}
@@ -357,8 +357,8 @@ func (ed *connectionEditor) num(key string) float64 {
 
 // numberError is what a numeric field shows below it while it is not the
 // whole number the connection takes, "" while it is.
-func (ed *connectionEditor) numberError(f *editorField) string {
-	s := strings.TrimSpace(f.text.Get())
+func (ed *ConnectionEditor) numberError(f *EditorField) string {
+	s := strings.TrimSpace(f.Text.Get())
 	if s == "" {
 		if f.def.Required {
 			return locales.ConnectionFormNumberRequired()
@@ -372,27 +372,27 @@ func (ed *connectionEditor) numberError(f *editorField) string {
 	return ""
 }
 
-func (ed *connectionEditor) boolean(key string) bool {
-	f := ed.field(key)
+func (ed *ConnectionEditor) boolean(key string) bool {
+	f := ed.Field(key)
 	if f == nil || f.flag == nil {
 		return false
 	}
 	return f.flag.Peek()
 }
 
-func (ed *connectionEditor) isCleared(key string) bool {
-	f := ed.field(key)
+func (ed *ConnectionEditor) isCleared(key string) bool {
+	f := ed.Field(key)
 	return f != nil && f.cleared != nil && f.cleared.Peek()
 }
 
-// draft assembles the service's JSON shape from the current controls.
-func (ed *connectionEditor) draft() services.ConnectionDraft {
+// Draft assembles the service's JSON shape from the current controls.
+func (ed *ConnectionEditor) Draft() services.ConnectionDraft {
 	d := services.ConnectionDraft{
-		Name:     strings.TrimSpace(ed.name.Peek()),
+		Name:     strings.TrimSpace(ed.Name.Peek()),
 		Driver:   ed.driverName,
 		GroupID:  ed.groupID(),
 		Host:     ed.str("host"),
-		Port:     int(ed.num("port")),
+		Port:     int(ed.Num("port")),
 		User:     ed.str("user"),
 		Database: ed.str("database"),
 	}
@@ -430,39 +430,39 @@ func (ed *connectionEditor) draft() services.ConnectionDraft {
 			ServerName: ed.str("ssl.serverName"),
 		}
 	}
-	if ed.field("sshTunnel.host") != nil && (ed.str("sshTunnel.host") != "" || ed.str("sshTunnel.user") != "") {
+	if ed.Field("sshTunnel.host") != nil && (ed.str("sshTunnel.host") != "" || ed.str("sshTunnel.user") != "") {
 		d.SSHTunnel = &dbdriver.SSHConfig{
 			Host:           ed.str("sshTunnel.host"),
-			Port:           int(ed.num("sshTunnel.port")),
+			Port:           int(ed.Num("sshTunnel.port")),
 			User:           ed.str("sshTunnel.user"),
 			PrivateKey:     ed.str("sshTunnel.privateKey"),
 			UseAgent:       ed.boolean("sshTunnel.useAgent"),
 			KnownHostsPath: ed.str("sshTunnel.knownHostsPath"),
 		}
 	}
-	if ed.field("password") != nil {
+	if ed.Field("password") != nil {
 		d.Password = (ed.str("password"))
 		d.ClearPassword = ed.isCleared("password")
 	}
-	if ed.field("sshTunnel.password") != nil {
+	if ed.Field("sshTunnel.password") != nil {
 		d.SSHPassword = ed.str("sshTunnel.password")
 		d.ClearSSHPassword = ed.isCleared("sshTunnel.password")
 	}
-	if ed.field("sshTunnel.privateKeyPass") != nil {
+	if ed.Field("sshTunnel.privateKeyPass") != nil {
 		d.SSHKeyPassword = ed.str("sshTunnel.privateKeyPass")
 		d.ClearSSHKeyPassword = ed.isCleared("sshTunnel.privateKeyPass")
 	}
 	return d
 }
 
-func (ed *connectionEditor) fieldString(f *editorField) string {
+func (ed *ConnectionEditor) fieldString(f *EditorField) string {
 	if f.flag != nil {
 		return strconv.FormatBool(f.flag.Peek())
 	}
-	return strings.TrimSpace(f.text.Peek())
+	return strings.TrimSpace(f.Text.Peek())
 }
 
-func (ed *connectionEditor) groupID() string {
+func (ed *ConnectionEditor) groupID() string {
 	name := ed.group.Peek()
 	if name == "" || name == locales.ConnectionFormUngrouped() {
 		return ""
@@ -475,7 +475,7 @@ func (ed *connectionEditor) groupID() string {
 	return ""
 }
 
-func (ed *connectionEditor) envKey() string {
+func (ed *ConnectionEditor) envKey() string {
 	label := ed.envLabel.Peek()
 	for i, l := range ed.envLabels {
 		if l == label {
@@ -485,20 +485,20 @@ func (ed *connectionEditor) envKey() string {
 	return ""
 }
 
-func (ed *connectionEditor) post(fn func()) {
+func (ed *ConnectionEditor) post(fn func()) {
 	if ed.ctx != nil {
 		ed.ctx.Post(fn)
 	}
 }
 
-func (ed *connectionEditor) toast(message string) {
+func (ed *ConnectionEditor) toast(message string) {
 	if ed.ctx != nil {
 		ed.ctx.Toast(message)
 	}
 }
 
 // selectDriver switches the form to another driver (new connections only).
-func (ed *connectionEditor) selectDriver(name string) {
+func (ed *ConnectionEditor) selectDriver(name string) {
 	if ed.profile != nil || name == ed.driverName {
 		return
 	}
@@ -506,16 +506,16 @@ func (ed *connectionEditor) selectDriver(name string) {
 }
 
 // test runs the draft against the server, with a cancelable context.
-func (ed *connectionEditor) test() {
-	if ed.testState.Peek() == testRunning {
+func (ed *ConnectionEditor) test() {
+	if ed.TestState.Peek() == testRunning {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	ed.cancelTest = cancel
-	ed.testState.Set(testRunning)
-	ed.testMessage.Set(locales.ConnectionFormTesting())
+	ed.TestState.Set(testRunning)
+	ed.TestMessage.Set(locales.ConnectionFormTesting())
 	ed.testMs.Set(0)
-	d := ed.draft()
+	d := ed.Draft()
 	go func() {
 		start := time.Now()
 		err := ed.app.Deps.Connections.TestConnection(ctx, d)
@@ -526,31 +526,31 @@ func (ed *connectionEditor) test() {
 			ed.testMs.Set(ms)
 			switch {
 			case canceled:
-				ed.testState.Set(testCanceled)
-				ed.testMessage.Set(locales.ConnectionFormTestCanceled())
+				ed.TestState.Set(testCanceled)
+				ed.TestMessage.Set(locales.ConnectionFormTestCanceled())
 			case err != nil:
-				ed.testState.Set(testFailed)
-				ed.testMessage.Set(err.Error())
+				ed.TestState.Set(TestFailed)
+				ed.TestMessage.Set(err.Error())
 			default:
-				ed.testState.Set(testOK)
-				ed.testMessage.Set(locales.ConnectionFormTestSuccess())
+				ed.TestState.Set(TestOK)
+				ed.TestMessage.Set(locales.ConnectionFormTestSuccess())
 			}
 		})
 	}()
 }
 
-func (ed *connectionEditor) cancelRunningTest() {
+func (ed *ConnectionEditor) cancelRunningTest() {
 	if ed.cancelTest != nil {
 		ed.cancelTest()
 	}
 }
 
-// save validates the draft and stores it, closing the window on success.
-func (ed *connectionEditor) save() {
+// Save validates the draft and stores it, closing the window on success.
+func (ed *ConnectionEditor) Save() {
 	if ed.saving.Peek() {
 		return
 	}
-	if strings.TrimSpace(ed.name.Peek()) == "" {
+	if strings.TrimSpace(ed.Name.Peek()) == "" {
 		ed.nameError.Set(locales.ConnectionFormNameRequired())
 		return
 	}
@@ -567,7 +567,7 @@ func (ed *connectionEditor) save() {
 		}
 	}
 	ed.saving.Set(true)
-	d := ed.draft()
+	d := ed.Draft()
 	go func() {
 		saved, err := ed.app.Deps.Connections.SaveConnection(context.Background(), d)
 		ed.post(func() {
@@ -576,26 +576,26 @@ func (ed *connectionEditor) save() {
 				ed.toast(err.Error())
 				return
 			}
-			onConnectionSaved(ed.app, saved)
+			ed.app.Actions.OnConnectionSaved(saved)
 			ed.Close()
 		})
 	}()
 }
 
-func (ed *connectionEditor) Close() {
+func (ed *ConnectionEditor) Close() {
 	if ed.win != nil {
 		ed.win.Close()
 	}
 }
 
-func (ed *connectionEditor) Focus() {
+func (ed *ConnectionEditor) Focus() {
 	if ed.win != nil {
 		ed.win.Show()
 		ed.win.Focus()
 	}
 }
 
-func (ed *connectionEditor) Matches(driver, id string) bool {
+func (ed *ConnectionEditor) Matches(driver, id string) bool {
 	if id != "" {
 		return ed.targetID == id
 	}
@@ -603,7 +603,7 @@ func (ed *connectionEditor) Matches(driver, id string) bool {
 }
 
 // open creates the native child window. Called on the main thread.
-func (ed *connectionEditor) open() {
+func (ed *ConnectionEditor) open() {
 	title := locales.WindowNewConnection()
 	if ed.profile != nil {
 		title = locales.WindowEditConnection()
@@ -628,12 +628,12 @@ func (ed *connectionEditor) open() {
 		TitleBarStyle:   mygo.TitleBarHiddenInset,
 		TitleBarHeight:  editorTitleBarHeight,
 		AutoHideMenuBar: runtime.GOOS != "darwin",
-		Content:         ui.View(ed.view),
+		Content:         ui.View(ed.View),
 	})
 	ed.win.OnClosed(func() { editorClosed(ed.app, ed) })
 }
 
-func (ed *connectionEditor) view() {
+func (ed *ConnectionEditor) View() {
 	c := ui.Current()
 	ed.ctx = c
 	c.Root().Style(s.Background(widgets.ColorContent))
@@ -659,12 +659,12 @@ func (ed *connectionEditor) view() {
 		var b strings.Builder
 		b.WriteString(ed.driver.Get())
 		b.WriteByte(0)
-		b.WriteString(ed.name.Get())
+		b.WriteString(ed.Name.Get())
 		b.WriteString(ed.group.Get())
 		b.WriteString(ed.envLabel.Get())
 		for _, f := range ed.fields {
-			if f.text != nil {
-				b.WriteString(f.text.Get())
+			if f.Text != nil {
+				b.WriteString(f.Text.Get())
 			}
 			if f.flag != nil {
 				if f.flag.Get() {
@@ -683,19 +683,19 @@ func (ed *connectionEditor) view() {
 		}
 		return b.String()
 	}, func(_, _ string) {
-		if ed.testState.Peek() == testOK || ed.testState.Peek() == testFailed {
-			ed.testState.Set(testIdle)
-			ed.testMessage.Set("")
+		if ed.TestState.Peek() == TestOK || ed.TestState.Peek() == TestFailed {
+			ed.TestState.Set(TestIdle)
+			ed.TestMessage.Set("")
 			ed.testMs.Set(0)
 		}
 	}, func(a, b string) bool { return a == b })
-	ui.Shortcut(ui.Cmd, ui.KeyS, ed.save)
+	ui.Shortcut(ui.Cmd, ui.KeyS, ed.Save)
 	ui.Shortcut(0, ui.KeyEscape, ed.Close)
 	// Return runs the dialog's default action, as in a macOS sheet.
-	ui.Shortcut(0, ui.KeyEnter, ed.save)
+	ui.Shortcut(0, ui.KeyEnter, ed.Save)
 }
 
-func (ed *connectionEditor) driverRail(bar ui.Reader[ui.TitleBar]) {
+func (ed *ConnectionEditor) driverRail(bar ui.Reader[ui.TitleBar]) {
 	ui.Column().Style(editorRail).Children(func() {
 		// Room for the window controls, which float over the rail.
 		ui.Box().Style(s.Dynamic(func() s.Attr {
@@ -753,14 +753,14 @@ func (ed *connectionEditor) driverRail(bar ui.Reader[ui.TitleBar]) {
 	})
 }
 
-func (ed *connectionEditor) headerForm() {
+func (ed *ConnectionEditor) headerForm() {
 	groupNames := []string{locales.ConnectionFormUngrouped()}
 	for _, g := range ed.groups {
 		groupNames = append(groupNames, g.Name)
 	}
 	ui.Form(func() {
 		ui.Field(locales.ConnectionFormName()+" *", func() {
-			ui.TextInput(ed.name).Placeholder("My Database").Focus()
+			ui.TextInput(ed.Name).Placeholder("My Database").Focus()
 		}).Error(ed.nameError)
 		ui.Field(locales.ConnectionFormGroup(), func() {
 			ui.Select(ed.group, groupNames)
@@ -771,7 +771,7 @@ func (ed *connectionEditor) headerForm() {
 	})
 }
 
-func (ed *connectionEditor) fieldsArea() {
+func (ed *ConnectionEditor) fieldsArea() {
 	if len(ed.groupKeys) == 0 {
 		ui.Column().Style(s.Grow(1), widgets.Pad(20)).Children(func() {
 			ui.Text(locales.ConnectionFormNoDrivers()).Style(editorHint)
@@ -798,7 +798,7 @@ func (ed *connectionEditor) fieldsArea() {
 	ui.TabPanels(ed.groupIdx, panels...).Style(s.Grow(1), s.MinHeight(0))
 }
 
-func (ed *connectionEditor) fieldsPane(groupKey string) {
+func (ed *ConnectionEditor) fieldsPane(groupKey string) {
 	ui.ScrollView().Style(editorPaneStyle, s.Grow(1)).Children(func() {
 		ui.Form(func() {
 			for _, f := range ed.fields {
@@ -815,7 +815,7 @@ func (ed *connectionEditor) fieldsPane(groupKey string) {
 	})
 }
 
-func (ed *connectionEditor) fieldRow(f *editorField) {
+func (ed *ConnectionEditor) fieldRow(f *EditorField) {
 	label := fieldLabel(f.def)
 	if f.def.Required {
 		label += " *"
@@ -823,13 +823,13 @@ func (ed *connectionEditor) fieldRow(f *editorField) {
 	field := ui.Field(label, func() {
 		switch f.def.Type {
 		case "select":
-			ui.Select(f.text, f.def.Options)
+			ui.Select(f.Text, f.def.Options)
 		case "bool":
 			ui.Checkbox(f.flag, "")
 		case "password":
 			ed.secretField(f)
 		default:
-			ui.TextInput(f.text)
+			ui.TextInput(f.Text)
 		}
 	})
 	if f.def.Type == "number" {
@@ -843,9 +843,9 @@ func (ed *connectionEditor) fieldRow(f *editorField) {
 
 // secretField draws a password input with the "saved in the keychain" hint
 // and, when editing, the clear/undo affordance.
-func (ed *connectionEditor) secretField(f *editorField) {
+func (ed *ConnectionEditor) secretField(f *EditorField) {
 	ui.Column().Style(widgets.Gap(4), s.Width(s.Fill)).Children(func() {
-		ui.TextInput(f.text).Password(true)
+		ui.TextInput(f.Text).Password(true)
 		if ed.profile == nil {
 			if help := fieldHelp(f.def); help != "" {
 				ui.Text(help).Style(editorHint)
@@ -867,22 +867,22 @@ func (ed *connectionEditor) secretField(f *editorField) {
 			}).Style(linkButton).OnClick(func() {
 				f.cleared.Set(!f.cleared.Peek())
 				if f.cleared.Peek() {
-					f.text.Set("")
+					f.Text.Set("")
 				}
 			})
 		})
 	})
 }
 
-func (ed *connectionEditor) actionBar() {
+func (ed *ConnectionEditor) actionBar() {
 	ui.Column().Style(editorAction).Children(func() {
-		ui.Show(func() bool { return ed.testState.Get() != testIdle }, func() {
+		ui.Show(func() bool { return ed.TestState.Get() != TestIdle }, func() {
 			ed.testStatusRow()
 		}, func() {})
 		ui.Row().Style(actionButtons).Children(func() {
 			// Testing is secondary: it stays at the leading edge, away from
 			// the dialog's own Cancel and Save.
-			ui.Show(func() bool { return ed.testState.Get() == testRunning }, func() {
+			ui.Show(func() bool { return ed.TestState.Get() == testRunning }, func() {
 				ui.Button(locales.ConnectionFormCancelTest()).OnClick(ed.cancelRunningTest)
 			}, func() {
 				ui.Button(locales.ConnectionFormTestConn()).Disabled(func() bool {
@@ -896,21 +896,21 @@ func (ed *connectionEditor) actionBar() {
 					return locales.CommonSave() + "…"
 				}
 				return locales.CommonSave()
-			}).Disabled(func() bool { return ed.saving.Get() }).OnClick(ed.save)
+			}).Disabled(func() bool { return ed.saving.Get() }).OnClick(ed.Save)
 		})
 	})
 }
 
-func (ed *connectionEditor) testStatusRow() {
+func (ed *ConnectionEditor) testStatusRow() {
 	ui.Row().Style(editorStatus).Children(func() {
-		ui.Show(func() bool { return ed.testState.Get() == testRunning }, func() {
+		ui.Show(func() bool { return ed.TestState.Get() == testRunning }, func() {
 			ui.Spinner().Label(locales.ConnectionFormTesting()).Style(s.Width(12), s.Height(12))
 		}, func() {
 			ui.Box().Style(statusDot, s.Background(func() s.Color {
-				switch ed.testState.Get() {
-				case testOK:
+				switch ed.TestState.Get() {
+				case TestOK:
 					return widgets.ColorSuccess
-				case testFailed:
+				case TestFailed:
 					return widgets.ColorDanger
 				default:
 					return widgets.ColorTextTertiary
@@ -919,22 +919,22 @@ func (ed *connectionEditor) testStatusRow() {
 		})
 		// A failed test's message is copied into a search or a ticket: it
 		// can be selected and copied like any text.
-		ui.Text(func() string { return ed.testMessage.Get() }).
+		ui.Text(func() string { return ed.TestMessage.Get() }).
 			Style(widgets.Fs(12), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true)).
-			Tooltip(func() string { return ed.testMessage.Get() }).
+			Tooltip(func() string { return ed.TestMessage.Get() }).
 			Selectable()
 		ui.Show(func() bool {
-			return ed.testState.Get() == testOK && ed.testMs.Get() > 0
+			return ed.TestState.Get() == TestOK && ed.testMs.Get() > 0
 		}, func() {
 			ui.Text(func() string { return fmt.Sprintf("%d ms", ed.testMs.Get()) }).
 				Style(widgets.Fs(11), s.Font("monospace"), s.TextColor(widgets.ColorTextSecondary))
 		}, func() {})
 		ui.Box().Style(s.Grow(1))
-		ui.Show(func() bool { return ed.testState.Get() != testRunning }, func() {
+		ui.Show(func() bool { return ed.TestState.Get() != testRunning }, func() {
 			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().Label(locales.CommonClose()).
 				OnClick(func() {
-					ed.testState.Set(testIdle)
-					ed.testMessage.Set("")
+					ed.TestState.Set(TestIdle)
+					ed.TestMessage.Set("")
 				}).Children(func() { ui.Icon(widgets.Icons.Close).Style(s.Width(12), s.Height(12)) })
 		}, func() {})
 	})

@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/internal/dbdriver"
+	"catdb/internal/nativeapp/conneditor"
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/storage"
@@ -234,7 +235,7 @@ func loadNode(a *core.App, n *core.TreeNode) {
 			delete(t.LoadingKeys, n.Key)
 			if err != nil {
 				// A failed branch must not blank the whole tree.
-				toastError(a, locales.ObjectTreeLoadFailed(err.Error()))
+				core.ToastError(a, locales.ObjectTreeLoadFailed(err.Error()))
 				return
 			}
 			if n.Count != nil {
@@ -339,8 +340,8 @@ func treeMenu(a *core.App, n *core.TreeNode) func(*ui.Menu) {
 			return
 		default:
 			if n.Kind == core.TreeDatabase && a.Drivers[a.Tree.Driver].Capabilities.DatabaseEditor && a.Tree.ConnID != "" {
-				m.Item(locales.CtxTreeNewDatabase()).OnClick(func() { askNewDatabase(a, a.Tree.ConnID) })
-				m.Item(locales.CtxTreeEditDatabase()).OnClick(func() { askEditDatabase(a, a.Tree.ConnID, n.Db) })
+				m.Item(locales.CtxTreeNewDatabase()).OnClick(func() { conneditor.AskNewDatabase(a, a.Tree.ConnID) })
+				m.Item(locales.CtxTreeEditDatabase()).OnClick(func() { conneditor.AskEditDatabase(a, a.Tree.ConnID, n.Db) })
 				m.Separator()
 			}
 			if n.Kind == core.TreeDatabase || n.Kind == core.TreeSchema {
@@ -425,7 +426,7 @@ func objectTree(a *core.App) {
 			}, func() {
 				ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
 					Label(locales.ObjectTreeNewDatabase()).Tooltip(locales.ObjectTreeNewDatabase()).
-					OnClick(func() { askNewDatabase(a, t.ConnID) }).Children(func() {
+					OnClick(func() { conneditor.AskNewDatabase(a, t.ConnID) }).Children(func() {
 					ui.Icon(widgets.Icons.Plus).Style(s.Width(13), s.Height(13))
 				})
 			}, func() {})

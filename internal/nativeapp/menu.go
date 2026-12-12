@@ -5,12 +5,11 @@ import (
 	"github.com/egoist/mygo/plugins/updater"
 
 	"catdb/bridge"
+	"catdb/internal/nativeapp/conneditor"
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/settings"
 	"catdb/locales"
 )
-
-// repoURL is the project's home, opened from Help → Documentation.
-const repoURL = "https://github.com/peisp/catdb"
 
 // buildMenu builds the native application menu in the current locale. It runs
 // on the UI thread and again whenever the language changes.
@@ -24,7 +23,7 @@ func buildMenu(a *core.App) {
 			{Role: mygo.RoleAbout},
 			updater.MenuItem(),
 			mygo.Separator(),
-			{Label: locales.MenuSettings(), Accelerator: "CmdOrCtrl+,", Click: click(func() { openSettings(a) })},
+			{Label: locales.MenuSettings(), Accelerator: "CmdOrCtrl+,", Click: click(func() { settings.OpenSettings(a) })},
 			mygo.Separator(),
 			{Role: mygo.RoleHide},
 			{Role: mygo.RoleHideOthers},
@@ -34,7 +33,7 @@ func buildMenu(a *core.App) {
 		}},
 		{Label: locales.MenuFile(), Submenu: []*mygo.MenuItem{
 			{Label: locales.MenuNewConnection(), Accelerator: "CmdOrCtrl+N", Click: click(func() {
-				openConnectionEditor(a, "", "")
+				conneditor.Open(a, "", "")
 			})},
 			{Label: locales.MenuNewQuery(), Accelerator: "CmdOrCtrl+T", Click: click(func() { newQueryForSelected(a) })},
 			mygo.Separator(),
@@ -69,7 +68,7 @@ func buildMenu(a *core.App) {
 		}},
 		{Label: locales.MenuHelp(), Submenu: []*mygo.MenuItem{
 			{Label: locales.MenuDocumentation(), Click: click(func() {
-				if err := bridge.OpenURL(repoURL); err != nil {
+				if err := bridge.OpenURL(core.RepoURL); err != nil {
 					bridge.Logf("nativeapp: open documentation: %v", err)
 				}
 			})},

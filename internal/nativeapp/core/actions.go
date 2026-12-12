@@ -1,6 +1,10 @@
 package core
 
 import (
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
 	"catdb/internal/dbdriver"
 	wtab "catdb/internal/nativeapp/tab"
 	"catdb/locales"
@@ -86,4 +90,23 @@ func TabByID(a *App, id string) *wtab.WorkspaceTab {
 		}
 	}
 	return nil
+}
+
+// ToastError shows a failure long enough to read, in the theme's danger
+// color.
+func ToastError(a *App, message string) {
+	if c := a.Ctx; c != nil {
+		c.AddToast(ui.Toast{Title: message, Type: "error", Timeout: 6 * time.Second})
+	}
+}
+
+// TableTitle is the tab title of a table, used by tests.
+func TableTitle(db, schema, table string) string {
+	switch {
+	case db != "":
+		return db + "." + table
+	case schema != "":
+		return schema + "." + table
+	}
+	return table
 }

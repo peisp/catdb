@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/datatools"
 	"catdb/internal/services"
 	"catdb/locales"
 )
@@ -15,7 +16,7 @@ func TestExportTable(t *testing.T) {
 	a, _, tt, tab := loadTableFor(t, editableBrowse())
 	ft := a.Deps.Transfer.(*fakeTransfer)
 	ft.exportRes = services.ExportResult{RowsTotal: 2}
-	runExport(a, &core.ExportRequest{Tab: tab}, services.FormatCSV, "csv", "/tmp/out.csv", true, false)
+	datatools.RunExport(a, &core.ExportRequest{Tab: tab}, services.FormatCSV, "csv", "/tmp/out.csv", true, false)
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
@@ -37,13 +38,13 @@ func TestExportQuery(t *testing.T) {
 	a, _, tt, _ := loadTableFor(t, editableBrowse())
 	newQueryTab(a, "1", "SELECT 1", "Query 1", "db", "", "", "")
 	qtab := core.ActiveTab(a)
-	openQueryExport(a, qtab)
+	datatools.OpenQueryExport(a, qtab)
 	req := a.ExportReq.Peek()
 	if req == nil || req.Sql != "SELECT 1" {
 		t.Fatalf("request = %+v", req)
 	}
 	ft := a.Deps.Transfer.(*fakeTransfer)
-	runExport(a, req, services.FormatJSON, "json", "/tmp/out.json", false, false)
+	datatools.RunExport(a, req, services.FormatJSON, "json", "/tmp/out.json", false, false)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -61,7 +62,7 @@ func TestImportCSV(t *testing.T) {
 	ft := a.Deps.Transfer.(*fakeTransfer)
 	ft.importRes = services.ImportResult{RowsAffected: 3, StatementsRun: 3}
 	doneCalled := false
-	runImport(a, tab, services.ImportCSV, "/tmp/in.csv", true, func(err error) {
+	datatools.RunImport(a, tab, services.ImportCSV, "/tmp/in.csv", true, func(err error) {
 		doneCalled = err == nil
 	})
 	deadline := time.Now().Add(2 * time.Second)
@@ -85,7 +86,7 @@ func TestImportCSV(t *testing.T) {
 
 func TestExportDialogOpens(t *testing.T) {
 	a, _, tt, tab := loadTableFor(t, editableBrowse())
-	openTableExport(a, tab)
+	datatools.OpenTableExport(a, tab)
 	tt.Frame()
 	for _, want := range []string{locales.ExportTitle(), "CSV", "Excel", "JSON", "SQL"} {
 		if !tt.HasText(want) {
@@ -131,7 +132,7 @@ func TestImportExcelAndJSONOptions(t *testing.T) {
 		{services.ImportJSON, false},
 	} {
 		done := false
-		runImport(a, tab, tc.format, "/tmp/in."+string(tc.format), tc.hasHeader, func(err error) {
+		datatools.RunImport(a, tab, tc.format, "/tmp/in."+string(tc.format), tc.hasHeader, func(err error) {
 			done = err == nil
 		})
 		deadline := time.Now().Add(2 * time.Second)

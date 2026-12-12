@@ -9,12 +9,13 @@ import (
 	"catdb/internal/llm"
 	"catdb/internal/llmconfig"
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/settings"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 	"catdb/locales"
 )
 
-func settingsAIApp(t *testing.T) (*core.App, *fakeAgentSettings, *settingsWindow, *ui.Tester) {
+func settingsAIApp(t *testing.T) (*core.App, *fakeAgentSettings, *settings.SettingsWindow, *ui.Tester) {
 	t.Helper()
 	f := &fakeAgentSettings{
 		providers: []llmconfig.ProviderConfig{
@@ -27,28 +28,28 @@ func settingsAIApp(t *testing.T) (*core.App, *fakeAgentSettings, *settingsWindow
 	return settingsAIAppWith(t, f)
 }
 
-func settingsAIAppWith(t *testing.T, f *fakeAgentSettings) (*core.App, *fakeAgentSettings, *settingsWindow, *ui.Tester) {
+func settingsAIAppWith(t *testing.T, f *fakeAgentSettings) (*core.App, *fakeAgentSettings, *settings.SettingsWindow, *ui.Tester) {
 	t.Helper()
 	a := newTestApp(t, &fakeConnections{
 		conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")},
 	})
 	a.Deps.AgentSettings = f
-	sw := newSettingsWindow(a)
+	sw := settings.NewSettingsWindow(a)
 	// Render only the AI section: the full settings view touches the updater
 	// plugin, which unit tests do not start.
 	tt := ui.NewTester(func() {
-		sw.ctx = ui.Current()
-		ui.Column().Children(sw.ai.section)
-		sw.loadAI()
+		sw.Ctx = ui.Current()
+		ui.Column().Children(sw.Ai.Section)
+		sw.LoadAI()
 	}, 560, 900)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if sw.ai.loaded.Peek() {
+		if sw.Ai.Loaded.Peek() {
 			break
 		}
 	}
-	if !sw.ai.loaded.Peek() {
+	if !sw.Ai.Loaded.Peek() {
 		t.Fatal("AI settings did not load")
 	}
 	tt.Frame()
@@ -63,24 +64,24 @@ func TestSettingsAIListsProviders(t *testing.T) {
 			t.Fatalf("missing %q in settings: %q", want, tt.Texts())
 		}
 	}
-	if sw.ai.currentID != "p2" {
-		t.Fatalf("selected provider = %q, want the default p2", sw.ai.currentID)
+	if sw.Ai.CurrentID != "p2" {
+		t.Fatalf("selected provider = %q, want the default p2", sw.Ai.CurrentID)
 	}
-	if sw.ai.model.Peek() != "deepseek-chat" {
-		t.Fatalf("form model = %q", sw.ai.model.Peek())
+	if sw.Ai.Model.Peek() != "deepseek-chat" {
+		t.Fatalf("form model = %q", sw.Ai.Model.Peek())
 	}
 }
 
 func TestSettingsAISavesProviderAndDefaults(t *testing.T) {
 	_, f, sw, tt := settingsAIApp(t)
-	ai := sw.ai
+	ai := sw.Ai
 
-	ai.newProvider()
-	ai.name.Set("Local")
-	ai.base.Set("http://localhost:11434/v1")
-	ai.model.Set("llama3")
-	ai.key.Set("sk-test")
-	ai.saveProvider()
+	ai.NewProvider()
+	ai.Name.Set("Local")
+	ai.Base.Set("http://localhost:11434/v1")
+	ai.Model.Set("llama3")
+	ai.Key.Set("sk-test")
+	ai.SaveProvider()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -98,9 +99,9 @@ func TestSettingsAISavesProviderAndDefaults(t *testing.T) {
 		t.Fatalf("keys = %+v", f.keys)
 	}
 
-	ai.defaultPick.Set("Claude · Anthropic")
-	ai.defaultModel.Set("claude-y")
-	ai.saveDefaults()
+	ai.DefaultPick.Set("Claude · Anthropic")
+	ai.DefaultModel.Set("claude-y")
+	ai.SaveDefaults()
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -115,16 +116,16 @@ func TestSettingsAISavesProviderAndDefaults(t *testing.T) {
 
 func TestSettingsAISavesLimits(t *testing.T) {
 	_, f, sw, tt := settingsAIApp(t)
-	ai := sw.ai
-	ai.privacy.Set(false)
-	ai.maxIter.Set("5")
-	ai.stmtTimeout.Set("30")
-	ai.txTimeout.Set("120")
-	ai.resultRows.Set("10")
-	ai.tokenBudget.Set("1000")
-	ai.compactAuto.Set(false)
-	ai.compactThreshold.Set("0.5")
-	ai.saveLimits()
+	ai := sw.Ai
+	ai.Privacy.Set(false)
+	ai.MaxIter.Set("5")
+	ai.StmtTimeout.Set("30")
+	ai.TxTimeout.Set("120")
+	ai.ResultRows.Set("10")
+	ai.TokenBudget.Set("1000")
+	ai.CompactAuto.Set(false)
+	ai.CompactThreshold.Set("0.5")
+	ai.SaveLimits()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -145,8 +146,8 @@ func TestSettingsAISavesLimits(t *testing.T) {
 
 func TestSettingsAIDeletesProvider(t *testing.T) {
 	_, f, sw, tt := settingsAIApp(t)
-	sw.ai.deleting = "DeepSeek"
-	sw.ai.deleteProvider()
+	sw.Ai.Deleting = "DeepSeek"
+	sw.Ai.DeleteProvider()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -177,39 +178,39 @@ func TestSettingsAuditListAndPaging(t *testing.T) {
 		}},
 	}
 	_, _, sw, tt := settingsAIAppWith(t, f)
-	ai := sw.ai
+	ai := sw.Ai
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(ai.auditEntries.Peek()) > 0 {
+		if len(ai.AuditEntries.Peek()) > 0 {
 			break
 		}
 	}
-	entries := ai.auditEntries.Peek()
+	entries := ai.AuditEntries.Peek()
 	if len(entries) != 1 || entries[0].ID != "a1" {
 		t.Fatalf("audit entries = %+v", entries)
 	}
 	if !tt.HasText("Agent Audit") || !tt.HasText(locales.AgentSettingsAuditColSql()) {
 		t.Fatalf("audit section not rendered: %q", tt.Texts())
 	}
-	if !ai.auditHasMore.Peek() {
+	if !ai.AuditHasMore.Peek() {
 		t.Fatal("has more should be true")
 	}
 
-	ai.loadAudit(1)
+	ai.LoadAudit(1)
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if ai.auditPage == 1 && !ai.auditLoading.Peek() {
+		if ai.AuditPage == 1 && !ai.AuditLoading.Peek() {
 			break
 		}
 	}
-	t.Logf("after load: page=%d entries=%d loading=%v queries=%+v", ai.auditPage, len(ai.auditEntries.Peek()), ai.auditLoading.Peek(), f.auditQueries)
-	if ai.auditPage != 1 || len(ai.auditEntries.Peek()) != 1 || ai.auditEntries.Peek()[0].ID != "a2" {
-		t.Fatalf("page 2 = %d %+v queries=%+v", ai.auditPage, ai.auditEntries.Peek(), f.auditQueries)
+	t.Logf("after load: page=%d entries=%d loading=%v queries=%+v", ai.AuditPage, len(ai.AuditEntries.Peek()), ai.AuditLoading.Peek(), f.auditQueries)
+	if ai.AuditPage != 1 || len(ai.AuditEntries.Peek()) != 1 || ai.AuditEntries.Peek()[0].ID != "a2" {
+		t.Fatalf("page 2 = %d %+v queries=%+v", ai.AuditPage, ai.AuditEntries.Peek(), f.auditQueries)
 	}
 	lastQuery := f.auditQueries[len(f.auditQueries)-1]
-	if lastQuery.Offset != auditPageSize || lastQuery.Limit != auditPageSize {
+	if lastQuery.Offset != settings.AuditPageSize || lastQuery.Limit != settings.AuditPageSize {
 		t.Fatalf("query = %+v", lastQuery)
 	}
 }
@@ -221,18 +222,18 @@ func TestSettingsAuditFilterAndClear(t *testing.T) {
 		runtime:   llmconfig.DefaultSettings(),
 	}
 	_, _, sw, tt := settingsAIAppWith(t, f)
-	ai := sw.ai
+	ai := sw.Ai
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if !ai.auditLoading.Peek() {
+		if !ai.AuditLoading.Peek() {
 			break
 		}
 	}
 	before := len(f.auditQueries)
-	ai.auditPick.Set("Local MySQL")
-	ai.pickAuditConn()
+	ai.AuditPick.Set("Local MySQL")
+	ai.PickAuditConn()
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -240,25 +241,25 @@ func TestSettingsAuditFilterAndClear(t *testing.T) {
 			break
 		}
 	}
-	if ai.auditConnID != "1" {
-		t.Fatalf("audit conn = %q", ai.auditConnID)
+	if ai.AuditConnID != "1" {
+		t.Fatalf("audit conn = %q", ai.AuditConnID)
 	}
 	last := f.auditQueries[len(f.auditQueries)-1]
 	if last.ConnID != "1" {
 		t.Fatalf("query conn = %q queries=%+v", last.ConnID, f.auditQueries)
 	}
 
-	ai.retention.Set("7")
-	ai.clearAudit()
+	ai.Retention.Set("7")
+	ai.ClearAudit()
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if ai.runtime.AuditRetentionDays == 7 {
+		if ai.Runtime.AuditRetentionDays == 7 {
 			break
 		}
 	}
-	if ai.runtime.AuditRetentionDays != 7 || !f.runtimeSaved {
-		t.Fatalf("retention = %d saved=%v", ai.runtime.AuditRetentionDays, f.runtimeSaved)
+	if ai.Runtime.AuditRetentionDays != 7 || !f.runtimeSaved {
+		t.Fatalf("retention = %d saved=%v", ai.Runtime.AuditRetentionDays, f.runtimeSaved)
 	}
 }
 
@@ -273,23 +274,23 @@ func TestSettingsPricingRowsAndSave(t *testing.T) {
 		runtime:   runtime,
 	}
 	_, _, sw, tt := settingsAIAppWith(t, f)
-	ai := sw.ai
-	if len(ai.pricing.Peek()) != 1 {
-		t.Fatalf("pricing rows = %d", len(ai.pricing.Peek()))
+	ai := sw.Ai
+	if len(ai.Pricing.Peek()) != 1 {
+		t.Fatalf("pricing rows = %d", len(ai.Pricing.Peek()))
 	}
 	if !tt.HasText("Model Pricing") {
 		t.Fatalf("pricing section missing: %q", tt.Texts())
 	}
-	row := ai.pricing.Peek()[0]
-	if row.input.Peek() != "3" || row.output.Peek() != "15" {
-		t.Fatalf("row prices = %s/%s", row.input.Peek(), row.output.Peek())
+	row := ai.Pricing.Peek()[0]
+	if row.Input.Peek() != "3" || row.Output.Peek() != "15" {
+		t.Fatalf("row prices = %s/%s", row.Input.Peek(), row.Output.Peek())
 	}
-	row.cache.Set("0.5")
-	ai.addPricingRow()
-	next := ai.pricing.Peek()[1]
-	next.model.Set("local")
-	next.input.Set("1.5")
-	ai.savePricing()
+	row.Cache.Set("0.5")
+	ai.AddPricingRow()
+	next := ai.Pricing.Peek()[1]
+	next.Model.Set("local")
+	next.Input.Set("1.5")
+	ai.SavePricing()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -317,10 +318,10 @@ func TestSettingsAISaveKeepsModels(t *testing.T) {
 		runtime:  llmconfig.DefaultSettings(),
 	}
 	_, f, sw, tt := settingsAIAppWith(t, f)
-	ai := sw.ai
-	ai.loadProvider(f.providers[0])
-	ai.model.Set("claude-y")
-	ai.saveProvider()
+	ai := sw.Ai
+	ai.LoadProvider(f.providers[0])
+	ai.Model.Set("claude-y")
+	ai.SaveProvider()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -351,23 +352,23 @@ func TestSettingsAIFetchModels(t *testing.T) {
 		},
 	}
 	_, _, sw, tt := settingsAIAppWith(t, f)
-	ai := sw.ai
-	ai.loadProvider(f.providers[0])
-	ai.fetchModels()
+	ai := sw.Ai
+	ai.LoadProvider(f.providers[0])
+	ai.FetchModels()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(ai.models.Peek()) == 2 {
+		if len(ai.Models.Peek()) == 2 {
 			break
 		}
 	}
-	if got := modelIDs(ai.models.Peek()); len(got) != 2 || got[0] != "a" {
+	if got := settings.ModelIDs(ai.Models.Peek()); len(got) != 2 || got[0] != "a" {
 		t.Fatalf("models = %+v", got)
 	}
-	if ai.model.Peek() != "a" {
-		t.Fatalf("default model = %q", ai.model.Peek())
+	if ai.Model.Peek() != "a" {
+		t.Fatalf("default model = %q", ai.Model.Peek())
 	}
-	if summary := modelSummary(ai.models.Peek(), "a"); summary == "" {
+	if summary := settings.ModelSummary(ai.Models.Peek(), "a"); summary == "" {
 		t.Fatal("model summary is empty")
 	}
 }

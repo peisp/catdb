@@ -8,7 +8,9 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"catdb/internal/nativeapp/conneditor"
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/datatools"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/storage"
 	"catdb/locales"
@@ -30,7 +32,7 @@ func connMenu(a *core.App, conn storage.ConnectionProfile) func(*ui.Menu) {
 		})
 		m.Separator()
 		m.Item(locales.CtxConnEdit()).OnClick(func() {
-			openConnectionEditor(a, conn.Driver, conn.ID)
+			conneditor.Open(a, conn.Driver, conn.ID)
 		})
 		m.Submenu(locales.CtxConnMoveToGroup(), func(sm *ui.Menu) {
 			sm.Item(locales.ConnectionFormUngrouped()).Radio(conn.GroupID == "").
@@ -107,10 +109,10 @@ func dialogs(a *core.App) {
 	tabDialogs(a)
 	launchAuthDialogs(a)
 	tableDialogs(a)
-	dbDialogs(a)
-	exportDialogs(a)
+	conneditor.DBDialogs(a)
+	datatools.ExportDialogs(a)
 	structureDialogs(a)
-	dataToolDialogs(a)
+	datatools.DataToolDialogs(a)
 	cellViewDialogs(a)
 	cellEditDialogs(a)
 	savedQueryDialogs(a)
@@ -140,7 +142,7 @@ func dialogs(a *core.App) {
 				group.Name = value
 			}
 			if _, err := a.Deps.Connections.SaveGroup(context.Background(), group); err != nil {
-				toastError(a, locales.GroupSaveFailed(err.Error()))
+				core.ToastError(a, locales.GroupSaveFailed(err.Error()))
 				return
 			}
 			close()
@@ -164,7 +166,7 @@ func dialogs(a *core.App) {
 		close := func() { a.GroupDelete.Set(nil) }
 		remove := func() {
 			if err := a.Deps.Connections.DeleteGroup(context.Background(), g.ID); err != nil {
-				toastError(a, locales.GroupDeleteFailed(err.Error()))
+				core.ToastError(a, locales.GroupDeleteFailed(err.Error()))
 				return
 			}
 			close()
@@ -198,7 +200,7 @@ func dialogs(a *core.App) {
 		close := func() { a.ConnDelete.Set(nil) }
 		remove := func() {
 			if err := a.Deps.Connections.DeleteConnection(context.Background(), c.ID); err != nil {
-				toastError(a, err.Error())
+				core.ToastError(a, err.Error())
 				return
 			}
 			if a.M.Sel.Peek() == c.ID {
@@ -225,7 +227,7 @@ func dialogs(a *core.App) {
 func moveConnection(a *core.App, id, groupID string) {
 	go func() {
 		if err := a.Deps.Connections.MoveConnection(context.Background(), id, groupID); err != nil {
-			core.Post(a, func() { toastError(a, err.Error()) })
+			core.Post(a, func() { core.ToastError(a, err.Error()) })
 			return
 		}
 		core.Post(a, func() { refresh(a) })

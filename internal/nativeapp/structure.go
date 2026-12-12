@@ -279,7 +279,7 @@ func previewStructureEdit(a *core.App, t *wtab.TableState) {
 		core.Post(a, func() {
 			t.Planning.Set(false)
 			if err != nil {
-				toastError(a, locales.StructurePlanFailed(err.Error()))
+				core.ToastError(a, locales.StructurePlanFailed(err.Error()))
 				return
 			}
 			if len(plan.All) == 0 {
@@ -313,7 +313,7 @@ func previewCreateTable(a *core.App, t *wtab.TableState) {
 		core.Post(a, func() {
 			t.Planning.Set(false)
 			if err != nil {
-				toastError(a, locales.StructureCreateFailed(err.Error()))
+				core.ToastError(a, locales.StructureCreateFailed(err.Error()))
 				return
 			}
 			if strings.TrimSpace(sqlText) == "" {
@@ -375,7 +375,7 @@ func applyAlterPreview(a *core.App, st *core.AlterPreviewState, section string) 
 			t.Altering.Set(false)
 			if st.Create {
 				if firstErr != nil {
-					toastError(a, locales.StructureCreateFailed(firstErr.Error()))
+					core.ToastError(a, locales.StructureCreateFailed(firstErr.Error()))
 					return
 				}
 				name := strings.TrimSpace(t.Name.Peek())
@@ -388,7 +388,7 @@ func applyAlterPreview(a *core.App, st *core.AlterPreviewState, section string) 
 			}
 			if firstErr != nil {
 				t.ResumeDraft = nil
-				toastError(a, locales.StructureApplyFailed(strconv.Itoa(executed), strconv.Itoa(len(stmts)), firstErr.Error()))
+				core.ToastError(a, locales.StructureApplyFailed(strconv.Itoa(executed), strconv.Itoa(len(stmts)), firstErr.Error()))
 				return
 			}
 			core.Toast(a, locales.StructureApplied(strconv.Itoa(executed)))

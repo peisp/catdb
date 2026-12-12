@@ -133,7 +133,7 @@ func saveResultChanges(a *core.App, t *wtab.WorkspaceTab) {
 		core.Post(a, func() {
 			t.ResultApplying.Set(false)
 			if firstErr != nil {
-				toastError(a, locales.CommonSaveFailed(firstErr.Error()))
+				core.ToastError(a, locales.CommonSaveFailed(firstErr.Error()))
 				return
 			}
 			// Update the loaded rows so the grid shows what was saved. The

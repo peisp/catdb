@@ -12,6 +12,7 @@ import (
 
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/datatools"
 	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/locales"
@@ -253,7 +254,7 @@ func queryToolbar(a *core.App, t *wtab.WorkspaceTab) {
 			}
 			a.SaveSQL.Set(t)
 		})
-		widgets.ButtonWhen(locales.ExportButton(), running, func() { openQueryExport(a, t) })
+		widgets.ButtonWhen(locales.ExportButton(), running, func() { datatools.OpenQueryExport(a, t) })
 		if caps.Transactions {
 			ui.Show(func() bool { return t.TxOn.Get() }, func() {
 				ui.Text(locales.WorkspaceTxActive()).Style(viewStatus)

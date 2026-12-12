@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/internal/dbdriver"
+	"catdb/internal/nativeapp/conneditor"
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/services"
 	"catdb/internal/storage"
@@ -58,7 +59,7 @@ func waitDBEditor(t *testing.T, tt *ui.Tester, open func() bool) {
 func TestDatabaseEditorCreate(t *testing.T) {
 	a, meta, tt := dbEditorApp(t)
 	meta.dbBuild = "CREATE DATABASE `app` CHARACTER SET = utf8mb4"
-	askNewDatabase(a, "1")
+	conneditor.AskNewDatabase(a, "1")
 	waitDBEditor(t, tt, func() bool { return a.DBEditor.Peek() != nil })
 	tt.Frame()
 
@@ -85,7 +86,7 @@ func TestDatabaseEditorCreate(t *testing.T) {
 
 	req.Name.Set("app")
 	req.Err.Set("")
-	submitDBEditor(a, req)
+	conneditor.SubmitDBEditor(a, req)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -105,7 +106,7 @@ func TestDatabaseEditorEditSendsChangedOptionsOnly(t *testing.T) {
 	a, meta, tt := dbEditorApp(t)
 	meta.dbValues = map[string]string{"charset": "utf8mb4", "collation": "utf8mb4_bin"}
 	meta.dbBuild = "ALTER DATABASE `app` CHARACTER SET = latin1"
-	askEditDatabase(a, "1", "app")
+	conneditor.AskEditDatabase(a, "1", "app")
 	waitDBEditor(t, tt, func() bool { return a.DBEditor.Peek() != nil })
 
 	req := a.DBEditor.Peek()
@@ -121,7 +122,7 @@ func TestDatabaseEditorEditSendsChangedOptionsOnly(t *testing.T) {
 
 	req.SetField(req.FieldByKey("charset"), "latin1")
 	req.SyncDependents()
-	submitDBEditor(a, req)
+	conneditor.SubmitDBEditor(a, req)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -143,12 +144,12 @@ func TestDatabaseEditorEditSendsChangedOptionsOnly(t *testing.T) {
 
 func TestDatabaseEditorRejectsInvalidNames(t *testing.T) {
 	a, meta, tt := dbEditorApp(t)
-	askNewDatabase(a, "1")
+	conneditor.AskNewDatabase(a, "1")
 	waitDBEditor(t, tt, func() bool { return a.DBEditor.Peek() != nil })
 	req := a.DBEditor.Peek()
 	for _, name := range []string{"", "a b", "a.b", "a`b"} {
 		req.Name.Set(name)
-		submitDBEditor(a, req)
+		conneditor.SubmitDBEditor(a, req)
 		if meta.dbCreateReq != "" {
 			t.Fatalf("created with invalid name %q", name)
 		}

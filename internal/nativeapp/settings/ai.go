@@ -1,4 +1,4 @@
-package nativeapp
+package settings
 
 import (
 	"context"
@@ -24,89 +24,89 @@ import (
 // The Agent panel keeps its compact inline setup; this is the full editor.
 type settingsAI struct {
 	app *core.App
-	sw  *settingsWindow
+	sw  *SettingsWindow
 
 	providers []llmconfig.ProviderConfig
 	labels    *ui.Signal[[]string]
 	pick      *ui.Signal[string]
-	currentID string
+	CurrentID string
 	preferID  string
 
-	name     *ui.Signal[string]
-	base     *ui.Signal[string]
-	model    *ui.Signal[string]
-	key      *ui.Signal[string]
-	models   *ui.Signal[[]llm.ModelInfo]
+	Name     *ui.Signal[string]
+	Base     *ui.Signal[string]
+	Model    *ui.Signal[string]
+	Key      *ui.Signal[string]
+	Models   *ui.Signal[[]llm.ModelInfo]
 	fetching *ui.Signal[bool]
 	typeIdx  *ui.Signal[int]
 	hasKey   *ui.Signal[bool]
 	status   *ui.Signal[string]
-	loaded   *ui.Signal[bool]
+	Loaded   *ui.Signal[bool]
 	deleteAt *ui.Signal[bool]
-	deleting string
+	Deleting string
 
-	defaultPick  *ui.Signal[string]
-	defaultModel *ui.Signal[string]
+	DefaultPick  *ui.Signal[string]
+	DefaultModel *ui.Signal[string]
 
-	privacy          *ui.Signal[bool]
-	maxIter          *ui.Signal[string]
-	stmtTimeout      *ui.Signal[string]
-	txTimeout        *ui.Signal[string]
-	resultRows       *ui.Signal[string]
-	tokenBudget      *ui.Signal[string]
-	compactAuto      *ui.Signal[bool]
-	compactThreshold *ui.Signal[string]
-	runtime          llmconfig.AgentSettings
+	Privacy          *ui.Signal[bool]
+	MaxIter          *ui.Signal[string]
+	StmtTimeout      *ui.Signal[string]
+	TxTimeout        *ui.Signal[string]
+	ResultRows       *ui.Signal[string]
+	TokenBudget      *ui.Signal[string]
+	CompactAuto      *ui.Signal[bool]
+	CompactThreshold *ui.Signal[string]
+	Runtime          llmconfig.AgentSettings
 
-	auditEntries *ui.Signal[[]storage.AgentAuditEntry]
-	auditHasMore *ui.Signal[bool]
-	auditLoading *ui.Signal[bool]
-	auditPick    *ui.Signal[string]
-	auditConnID  string
-	auditPage    int
+	AuditEntries *ui.Signal[[]storage.AgentAuditEntry]
+	AuditHasMore *ui.Signal[bool]
+	AuditLoading *ui.Signal[bool]
+	AuditPick    *ui.Signal[string]
+	AuditConnID  string
+	AuditPage    int
 	auditStatus  *ui.Signal[string]
 	clearAt      *ui.Signal[bool]
-	retention    *ui.Signal[string]
+	Retention    *ui.Signal[string]
 
-	pricing   *ui.Signal[[]*pricingRow]
+	Pricing   *ui.Signal[[]*pricingRow]
 	pricingAt int
 }
 
-func newSettingsAI(a *core.App, sw *settingsWindow) *settingsAI {
+func newSettingsAI(a *core.App, sw *SettingsWindow) *settingsAI {
 	return &settingsAI{
 		app:              a,
 		sw:               sw,
 		labels:           ui.NewSignalFunc[[]string](nil, slices.Equal[[]string]),
 		pick:             ui.NewSignal(""),
-		name:             ui.NewSignal(""),
-		base:             ui.NewSignal(""),
-		model:            ui.NewSignal(""),
-		key:              ui.NewSignal(""),
-		models:           ui.NewSignalFunc[[]llm.ModelInfo](nil, equalModelInfos),
+		Name:             ui.NewSignal(""),
+		Base:             ui.NewSignal(""),
+		Model:            ui.NewSignal(""),
+		Key:              ui.NewSignal(""),
+		Models:           ui.NewSignalFunc[[]llm.ModelInfo](nil, equalModelInfos),
 		fetching:         ui.NewSignal(false),
 		typeIdx:          ui.NewSignal(0),
 		hasKey:           ui.NewSignal(false),
 		status:           ui.NewSignal(""),
-		loaded:           ui.NewSignal(false),
+		Loaded:           ui.NewSignal(false),
 		deleteAt:         ui.NewSignal(false),
-		defaultPick:      ui.NewSignal(""),
-		defaultModel:     ui.NewSignal(""),
-		privacy:          ui.NewSignal(true),
-		maxIter:          ui.NewSignal(""),
-		stmtTimeout:      ui.NewSignal(""),
-		txTimeout:        ui.NewSignal(""),
-		resultRows:       ui.NewSignal(""),
-		tokenBudget:      ui.NewSignal(""),
-		compactAuto:      ui.NewSignal(true),
-		compactThreshold: ui.NewSignal(""),
-		retention:        ui.NewSignal(""),
-		auditEntries:     ui.NewSignalFunc[[]storage.AgentAuditEntry](nil, sameAuditEntries),
-		auditHasMore:     ui.NewSignal(false),
-		auditLoading:     ui.NewSignal(false),
-		auditPick:        ui.NewSignal(""),
+		DefaultPick:      ui.NewSignal(""),
+		DefaultModel:     ui.NewSignal(""),
+		Privacy:          ui.NewSignal(true),
+		MaxIter:          ui.NewSignal(""),
+		StmtTimeout:      ui.NewSignal(""),
+		TxTimeout:        ui.NewSignal(""),
+		ResultRows:       ui.NewSignal(""),
+		TokenBudget:      ui.NewSignal(""),
+		CompactAuto:      ui.NewSignal(true),
+		CompactThreshold: ui.NewSignal(""),
+		Retention:        ui.NewSignal(""),
+		AuditEntries:     ui.NewSignalFunc[[]storage.AgentAuditEntry](nil, sameAuditEntries),
+		AuditHasMore:     ui.NewSignal(false),
+		AuditLoading:     ui.NewSignal(false),
+		AuditPick:        ui.NewSignal(""),
 		auditStatus:      ui.NewSignal(""),
 		clearAt:          ui.NewSignal(false),
-		pricing:          ui.NewSignalFunc[[]*pricingRow](nil, func(a, b []*pricingRow) bool { return len(a) == len(b) }),
+		Pricing:          ui.NewSignalFunc[[]*pricingRow](nil, func(a, b []*pricingRow) bool { return len(a) == len(b) }),
 	}
 }
 
@@ -122,16 +122,16 @@ func providerLabel(p llmconfig.ProviderConfig) string {
 
 func (ai *settingsAI) current() *llmconfig.ProviderConfig {
 	for i := range ai.providers {
-		if ai.providers[i].ID == ai.currentID {
+		if ai.providers[i].ID == ai.CurrentID {
 			return &ai.providers[i]
 		}
 	}
 	return nil
 }
 
-// loadAI fetches providers, defaults and runtime settings, then fills the UI.
-func (sw *settingsWindow) loadAI() {
-	ai := sw.ai
+// LoadAI fetches providers, defaults and runtime settings, then fills the UI.
+func (sw *SettingsWindow) LoadAI() {
+	ai := sw.Ai
 	if ai == nil || sw.app.Deps.AgentSettings == nil {
 		return
 	}
@@ -146,28 +146,28 @@ func (sw *settingsWindow) loadAI() {
 				ai.status.Set(locales.SettingsAiLoadFailed(err.Error()))
 				return
 			}
-			ai.runtime = runtime
+			ai.Runtime = runtime
 			ai.fillLimits(runtime)
-			ai.retention.Set(strconv.Itoa(runtime.AuditRetentionDays))
+			ai.Retention.Set(strconv.Itoa(runtime.AuditRetentionDays))
 			ai.fillPricing(runtime.Pricing)
 			ai.setProviders(providers, def)
-			ai.loaded.Set(true)
+			ai.Loaded.Set(true)
 			ai.reloadAuditConns()
-			ai.loadAudit(0)
+			ai.LoadAudit(0)
 		})
 	}()
 }
 
 // fillLimits copies the runtime settings into the form signals.
 func (ai *settingsAI) fillLimits(v llmconfig.AgentSettings) {
-	ai.privacy.Set(v.PrivacySendRowData)
-	ai.maxIter.Set(strconv.Itoa(v.MaxIterations))
-	ai.stmtTimeout.Set(strconv.Itoa(v.StmtTimeoutSec))
-	ai.txTimeout.Set(strconv.Itoa(v.TxIdleTimeoutSec))
-	ai.resultRows.Set(strconv.Itoa(v.LLMResultRows))
-	ai.tokenBudget.Set(strconv.Itoa(v.SessionTokenBudget))
-	ai.compactAuto.Set(v.CompactAuto)
-	ai.compactThreshold.Set(strconv.FormatFloat(v.CompactThreshold, 'f', 2, 64))
+	ai.Privacy.Set(v.PrivacySendRowData)
+	ai.MaxIter.Set(strconv.Itoa(v.MaxIterations))
+	ai.StmtTimeout.Set(strconv.Itoa(v.StmtTimeoutSec))
+	ai.TxTimeout.Set(strconv.Itoa(v.TxIdleTimeoutSec))
+	ai.ResultRows.Set(strconv.Itoa(v.LLMResultRows))
+	ai.TokenBudget.Set(strconv.Itoa(v.SessionTokenBudget))
+	ai.CompactAuto.Set(v.CompactAuto)
+	ai.CompactThreshold.Set(strconv.FormatFloat(v.CompactThreshold, 'f', 2, 64))
 }
 
 // setProviders refreshes the list and selects the default (or the first)
@@ -193,29 +193,29 @@ func (ai *settingsAI) setProviders(providers []llmconfig.ProviderConfig, def ser
 	}
 	if target >= 0 {
 		ai.pick.Set(labels[target])
-		ai.loadProvider(providers[target])
-		ai.defaultPick.Set(labels[target])
+		ai.LoadProvider(providers[target])
+		ai.DefaultPick.Set(labels[target])
 	} else {
-		ai.currentID = ""
+		ai.CurrentID = ""
 		ai.pick.Set("")
-		ai.defaultPick.Set("")
-		ai.name.Set("")
-		ai.base.Set("")
-		ai.model.Set("")
-		ai.key.Set("")
+		ai.DefaultPick.Set("")
+		ai.Name.Set("")
+		ai.Base.Set("")
+		ai.Model.Set("")
+		ai.Key.Set("")
 		ai.hasKey.Set(false)
 	}
-	ai.defaultModel.Set(def.Model)
+	ai.DefaultModel.Set(def.Model)
 }
 
-// loadProvider fills the form from p (without a service round-trip).
-func (ai *settingsAI) loadProvider(p llmconfig.ProviderConfig) {
-	ai.currentID = p.ID
-	ai.name.Set(p.Name)
-	ai.base.Set(p.BaseURL)
-	ai.model.Set(p.DefaultModel)
-	ai.models.Set(append([]llm.ModelInfo(nil), p.Models...))
-	ai.key.Set("")
+// LoadProvider fills the form from p (without a service round-trip).
+func (ai *settingsAI) LoadProvider(p llmconfig.ProviderConfig) {
+	ai.CurrentID = p.ID
+	ai.Name.Set(p.Name)
+	ai.Base.Set(p.BaseURL)
+	ai.Model.Set(p.DefaultModel)
+	ai.Models.Set(append([]llm.ModelInfo(nil), p.Models...))
+	ai.Key.Set("")
 	if p.Type == llmconfig.TypeOpenAICompat {
 		ai.typeIdx.Set(1)
 	} else {
@@ -237,33 +237,33 @@ func (ai *settingsAI) selectProvider() {
 	label := ai.pick.Peek()
 	for _, p := range ai.providers {
 		if providerLabel(p) == label {
-			ai.loadProvider(p)
+			ai.LoadProvider(p)
 			return
 		}
 	}
 }
 
-// newProvider clears the form for a new provider.
-func (ai *settingsAI) newProvider() {
-	ai.currentID = ""
+// NewProvider clears the form for a new provider.
+func (ai *settingsAI) NewProvider() {
+	ai.CurrentID = ""
 	ai.pick.Set("")
-	ai.name.Set("")
-	ai.base.Set("")
-	ai.model.Set("")
-	ai.key.Set("")
-	ai.models.Set(nil)
+	ai.Name.Set("")
+	ai.Base.Set("")
+	ai.Model.Set("")
+	ai.Key.Set("")
+	ai.Models.Set(nil)
 	ai.typeIdx.Set(0)
 	ai.hasKey.Set(false)
 	ai.status.Set("")
 }
 
-func (ai *settingsAI) saveProvider() {
+func (ai *settingsAI) SaveProvider() {
 	svc := ai.sw.app.Deps.AgentSettings
 	if svc == nil {
 		return
 	}
-	name := strings.TrimSpace(ai.name.Peek())
-	model := strings.TrimSpace(ai.model.Peek())
+	name := strings.TrimSpace(ai.Name.Peek())
+	model := strings.TrimSpace(ai.Model.Peek())
 	if name == "" || model == "" {
 		ai.status.Set(locales.SettingsAiRequired())
 		return
@@ -272,7 +272,7 @@ func (ai *settingsAI) saveProvider() {
 	if ai.typeIdx.Peek() == 1 {
 		typ = llmconfig.TypeOpenAICompat
 	}
-	models := append([]llm.ModelInfo(nil), ai.models.Peek()...)
+	models := append([]llm.ModelInfo(nil), ai.Models.Peek()...)
 	found := false
 	for _, m := range models {
 		if m.ID == model {
@@ -283,10 +283,10 @@ func (ai *settingsAI) saveProvider() {
 		models = append(models, llm.ModelInfo{ID: model})
 	}
 	p := llmconfig.ProviderConfig{
-		ID: ai.currentID, Name: name, Type: typ,
-		BaseURL: strings.TrimSpace(ai.base.Peek()), DefaultModel: model, Models: models,
+		ID: ai.CurrentID, Name: name, Type: typ,
+		BaseURL: strings.TrimSpace(ai.Base.Peek()), DefaultModel: model, Models: models,
 	}
-	key := strings.TrimSpace(ai.key.Peek())
+	key := strings.TrimSpace(ai.Key.Peek())
 	ai.status.Set(locales.CommonSaving())
 	go func() {
 		saved, err := svc.SaveProvider(context.Background(), p)
@@ -298,7 +298,7 @@ func (ai *settingsAI) saveProvider() {
 				ai.status.Set(locales.SettingsAiSaveFailed(err.Error()))
 				return
 			}
-			ai.key.Set("")
+			ai.Key.Set("")
 			ai.status.Set(locales.AgentProviderSaved())
 			ai.preferID = saved.ID
 			ai.sw.reloadAI()
@@ -311,11 +311,11 @@ func (ai *settingsAI) testProvider() {
 	if svc == nil {
 		return
 	}
-	if ai.currentID == "" {
+	if ai.CurrentID == "" {
 		ai.status.Set(locales.AgentSaveFirst())
 		return
 	}
-	id, model := ai.currentID, strings.TrimSpace(ai.model.Peek())
+	id, model := ai.CurrentID, strings.TrimSpace(ai.Model.Peek())
 	ai.status.Set(locales.AgentTesting())
 	go func() {
 		err := svc.TestProvider(context.Background(), id, model)
@@ -329,12 +329,12 @@ func (ai *settingsAI) testProvider() {
 	}()
 }
 
-func (ai *settingsAI) deleteProvider() {
+func (ai *settingsAI) DeleteProvider() {
 	svc := ai.sw.app.Deps.AgentSettings
-	if svc == nil || ai.currentID == "" {
+	if svc == nil || ai.CurrentID == "" {
 		return
 	}
-	id := ai.currentID
+	id := ai.CurrentID
 	ai.deleteAt.Set(false)
 	ai.status.Set(locales.CommonSaving())
 	go func() {
@@ -351,7 +351,7 @@ func (ai *settingsAI) deleteProvider() {
 }
 
 // reloadAI refreshes providers/defaults after a mutation.
-func (sw *settingsWindow) reloadAI() {
+func (sw *SettingsWindow) reloadAI() {
 	if sw.app.Deps.AgentSettings == nil {
 		return
 	}
@@ -360,16 +360,16 @@ func (sw *settingsWindow) reloadAI() {
 		ctx := context.Background()
 		providers, _ := svc.ListProviders(ctx)
 		def, _ := svc.GetDefaults(ctx)
-		sw.post(func() { sw.ai.setProviders(providers, def) })
+		sw.post(func() { sw.Ai.setProviders(providers, def) })
 	}()
 }
 
-func (ai *settingsAI) saveDefaults() {
+func (ai *settingsAI) SaveDefaults() {
 	svc := ai.sw.app.Deps.AgentSettings
 	if svc == nil {
 		return
 	}
-	label := ai.defaultPick.Peek()
+	label := ai.DefaultPick.Peek()
 	id := ""
 	for _, p := range ai.providers {
 		if providerLabel(p) == label {
@@ -380,7 +380,7 @@ func (ai *settingsAI) saveDefaults() {
 	if id == "" {
 		return
 	}
-	model := strings.TrimSpace(ai.defaultModel.Peek())
+	model := strings.TrimSpace(ai.DefaultModel.Peek())
 	if model == "" {
 		return
 	}
@@ -406,19 +406,19 @@ func intField(sig *ui.Signal[string], fallback int) int {
 	return n
 }
 
-func (ai *settingsAI) saveLimits() {
+func (ai *settingsAI) SaveLimits() {
 	svc := ai.sw.app.Deps.AgentSettings
 	if svc == nil {
 		return
 	}
-	next := ai.runtime
-	next.MaxIterations = intField(ai.maxIter, next.MaxIterations)
-	next.StmtTimeoutSec = intField(ai.stmtTimeout, next.StmtTimeoutSec)
-	next.TxIdleTimeoutSec = intField(ai.txTimeout, next.TxIdleTimeoutSec)
-	next.LLMResultRows = intField(ai.resultRows, next.LLMResultRows)
-	next.SessionTokenBudget = intField(ai.tokenBudget, next.SessionTokenBudget)
-	next.CompactAuto = ai.compactAuto.Peek()
-	if v, err := strconv.ParseFloat(strings.TrimSpace(ai.compactThreshold.Peek()), 64); err == nil {
+	next := ai.Runtime
+	next.MaxIterations = intField(ai.MaxIter, next.MaxIterations)
+	next.StmtTimeoutSec = intField(ai.StmtTimeout, next.StmtTimeoutSec)
+	next.TxIdleTimeoutSec = intField(ai.TxTimeout, next.TxIdleTimeoutSec)
+	next.LLMResultRows = intField(ai.ResultRows, next.LLMResultRows)
+	next.SessionTokenBudget = intField(ai.TokenBudget, next.SessionTokenBudget)
+	next.CompactAuto = ai.CompactAuto.Peek()
+	if v, err := strconv.ParseFloat(strings.TrimSpace(ai.CompactThreshold.Peek()), 64); err == nil {
 		if v < 0 {
 			v = 0
 		} else if v > 1 {
@@ -426,7 +426,7 @@ func (ai *settingsAI) saveLimits() {
 		}
 		next.CompactThreshold = v
 	}
-	next.PrivacySendRowData = ai.privacy.Peek()
+	next.PrivacySendRowData = ai.Privacy.Peek()
 	go func() {
 		err := svc.SetAgentSettings(context.Background(), next)
 		ai.sw.post(func() {
@@ -434,16 +434,16 @@ func (ai *settingsAI) saveLimits() {
 				ai.status.Set(locales.SettingsAiSaveFailed(err.Error()))
 				return
 			}
-			ai.runtime = next
+			ai.Runtime = next
 			ai.status.Set(locales.SettingsAiLimitsSaved())
 		})
 	}()
 }
 
-// section draws the AI cards. It is called from the settings window's view.
-func (ai *settingsAI) section() {
+// Section draws the AI cards. It is called from the settings window's view.
+func (ai *settingsAI) Section() {
 	ui.Column().Style(settingsCard).Children(func() {
-		ui.Text(locales.SettingsAiProviders()).Style(settingsTitle)
+		ui.Text(locales.SettingsAiProviders()).Style(SettingsTitle)
 		ui.Text(locales.SettingsAiProvidersHint()).Style(settingsHint)
 
 		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
@@ -451,41 +451,41 @@ func (ai *settingsAI) section() {
 				Style(s.Grow(1)).
 				OnChange(ai.selectProvider)
 			ui.Button(locales.SettingsAiNew()).Style(s.Height(24), widgets.Fs(11)).
-				OnClick(ai.newProvider)
+				OnClick(ai.NewProvider)
 			ui.Button(locales.SettingsAiDelete()).Style(s.Height(24), widgets.Fs(11)).
-				Disabled(func() bool { return ai.currentID == "" }).
-				OnClick(func() { ai.deleting = ai.name.Peek(); ai.deleteAt.Set(true) })
+				Disabled(func() bool { return ai.CurrentID == "" }).
+				OnClick(func() { ai.Deleting = ai.Name.Peek(); ai.deleteAt.Set(true) })
 		})
 
 		aiRow(locales.AgentProviderType(), func() {
 			ui.Tabs(ai.typeIdx, "Anthropic", "OpenAI-compatible").Style(widgets.TabRow)
 		})
 		aiRow(locales.AgentProviderName(), func() {
-			ui.TextInput(ai.name).Style(s.Grow(1), s.Height(24), widgets.Fs(12))
+			ui.TextInput(ai.Name).Style(s.Grow(1), s.Height(24), widgets.Fs(12))
 		})
 		aiRow(locales.AgentProviderBase(), func() {
-			ui.TextInput(ai.base).Placeholder("https://api.openai.com/v1").
+			ui.TextInput(ai.Base).Placeholder("https://api.openai.com/v1").
 				Style(s.Grow(1), s.Height(24), widgets.Fs(12))
 		})
 		aiRow(locales.AgentProviderModel(), func() {
-			ui.TextInput(ai.model).Style(s.Grow(1), s.Height(24), widgets.Fs(12))
+			ui.TextInput(ai.Model).Style(s.Grow(1), s.Height(24), widgets.Fs(12))
 			ui.Show(func() bool { return ai.fetching.Get() }, func() {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
 			}, func() {})
 			ui.Button(locales.SettingsAiFetchModels()).Style(s.Height(24), widgets.Fs(11)).
 				Disabled(func() bool { return ai.fetching.Get() }).
-				OnClick(ai.fetchModels)
+				OnClick(ai.FetchModels)
 		})
-		ui.Show(func() bool { return len(ai.models.Get()) > 0 }, func() {
+		ui.Show(func() bool { return len(ai.Models.Get()) > 0 }, func() {
 			aiRow(locales.SettingsAiModels(), func() {
-				ui.Select(ai.model, func() []string { return modelIDs(ai.models.Get()) }).
+				ui.Select(ai.Model, func() []string { return ModelIDs(ai.Models.Get()) }).
 					Style(s.Grow(1), s.Height(24), widgets.Fs(12))
-				ui.Text(func() string { return modelSummary(ai.models.Get(), ai.model.Get()) }).
+				ui.Text(func() string { return ModelSummary(ai.Models.Get(), ai.Model.Get()) }).
 					Style(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
 			})
 		}, func() {})
 		aiRow(locales.AgentProviderKey(), func() {
-			ui.TextInput(ai.key).Password(true).Placeholder(locales.AgentProviderKeyHint()).
+			ui.TextInput(ai.Key).Password(true).Placeholder(locales.AgentProviderKeyHint()).
 				Style(s.Grow(1), s.Height(24), widgets.Fs(12))
 		})
 		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
@@ -497,59 +497,59 @@ func (ai *settingsAI) section() {
 			}).Style(agent.AgentKeyHint)
 			ui.Box().Style(s.Grow(1))
 			ui.Button(locales.AgentTest()).Style(s.Height(24), widgets.Fs(11)).OnClick(ai.testProvider)
-			ui.PrimaryButton(locales.AgentSave()).Style(s.Height(24), widgets.Fs(11)).OnClick(ai.saveProvider)
+			ui.PrimaryButton(locales.AgentSave()).Style(s.Height(24), widgets.Fs(11)).OnClick(ai.SaveProvider)
 		})
 	})
 
 	ui.Column().Style(settingsCard).Children(func() {
-		ui.Text(locales.SettingsAiDefaults()).Style(settingsTitle)
+		ui.Text(locales.SettingsAiDefaults()).Style(SettingsTitle)
 		ui.Text(locales.SettingsAiDefaultsHint()).Style(settingsHint)
 		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Select(ai.defaultPick, func() []string { return ai.labels.Get() }).
+			ui.Select(ai.DefaultPick, func() []string { return ai.labels.Get() }).
 				Style(s.Grow(1)).
 				OnChange(func() {
 					for _, p := range ai.providers {
-						if providerLabel(p) == ai.defaultPick.Peek() && ai.defaultModel.Peek() == "" {
-							ai.defaultModel.Set(p.DefaultModel)
+						if providerLabel(p) == ai.DefaultPick.Peek() && ai.DefaultModel.Peek() == "" {
+							ai.DefaultModel.Set(p.DefaultModel)
 						}
 					}
 				})
-			ui.TextInput(ai.defaultModel).Placeholder(locales.AgentProviderModel()).
+			ui.TextInput(ai.DefaultModel).Placeholder(locales.AgentProviderModel()).
 				Style(s.Width(180), s.Height(24), widgets.Fs(12))
-			ui.Button(locales.CommonSave()).Style(s.Height(24), widgets.Fs(11)).OnClick(ai.saveDefaults)
+			ui.Button(locales.CommonSave()).Style(s.Height(24), widgets.Fs(11)).OnClick(ai.SaveDefaults)
 		})
 	})
 
 	ui.Column().Style(settingsCard).Children(func() {
-		ui.Text(locales.SettingsAiLimits()).Style(settingsTitle)
+		ui.Text(locales.SettingsAiLimits()).Style(SettingsTitle)
 		ui.Text(locales.SettingsAiLimitsHint()).Style(settingsHint)
 		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Switch(ai.privacy, locales.SettingsAiPrivacy()).Style(s.Grow(1))
+			ui.Switch(ai.Privacy, locales.SettingsAiPrivacy()).Style(s.Grow(1))
 		})
 		ui.Text(locales.SettingsAiPrivacyHint()).Style(settingsHint)
 		aiRow(locales.SettingsAiMaxIterations(), func() {
-			ui.TextInput(ai.maxIter).Style(s.Width(90), s.Height(24), widgets.Fs(12))
+			ui.TextInput(ai.MaxIter).Style(s.Width(90), s.Height(24), widgets.Fs(12))
 		})
 		aiRow(locales.SettingsAiStmtTimeout(), func() {
-			ui.TextInput(ai.stmtTimeout).Style(s.Width(90), s.Height(24), widgets.Fs(12))
+			ui.TextInput(ai.StmtTimeout).Style(s.Width(90), s.Height(24), widgets.Fs(12))
 		})
 		aiRow(locales.SettingsAiTxTimeout(), func() {
-			ui.TextInput(ai.txTimeout).Style(s.Width(90), s.Height(24), widgets.Fs(12))
+			ui.TextInput(ai.TxTimeout).Style(s.Width(90), s.Height(24), widgets.Fs(12))
 		})
 		aiRow(locales.SettingsAiResultRows(), func() {
-			ui.TextInput(ai.resultRows).Style(s.Width(90), s.Height(24), widgets.Fs(12))
+			ui.TextInput(ai.ResultRows).Style(s.Width(90), s.Height(24), widgets.Fs(12))
 		})
 		aiRow(locales.SettingsAiTokenBudget(), func() {
-			ui.TextInput(ai.tokenBudget).Style(s.Width(90), s.Height(24), widgets.Fs(12))
+			ui.TextInput(ai.TokenBudget).Style(s.Width(90), s.Height(24), widgets.Fs(12))
 		})
 		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Switch(ai.compactAuto, locales.SettingsAiCompactAuto()).Style(s.Grow(1))
-			ui.TextInput(ai.compactThreshold).Placeholder("0.70").
+			ui.Switch(ai.CompactAuto, locales.SettingsAiCompactAuto()).Style(s.Grow(1))
+			ui.TextInput(ai.CompactThreshold).Placeholder("0.70").
 				Style(s.Width(70), s.Height(24), widgets.Fs(12))
 		})
 		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string { return ai.status.Get() }).Style(settingsHint, s.Grow(1))
-			ui.Button(locales.CommonSave()).Style(s.Height(24), widgets.Fs(11)).OnClick(ai.saveLimits)
+			ui.Button(locales.CommonSave()).Style(s.Height(24), widgets.Fs(11)).OnClick(ai.SaveLimits)
 		})
 	})
 
@@ -560,10 +560,10 @@ func (ai *settingsAI) section() {
 		ui.Column().Style(s.Width(380), widgets.Gap(10)).Children(func() {
 			ui.Text(locales.SettingsAiDeleteTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold),
 				s.TextColor(widgets.ColorTextPrimary))
-			ui.Text(locales.SettingsAiDeleteConfirm(ai.deleting)).Style(widgets.WelcomeHint)
+			ui.Text(locales.SettingsAiDeleteConfirm(ai.Deleting)).Style(widgets.WelcomeHint)
 			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(func() { ai.deleteAt.Set(false) })
-				ui.Button(locales.CommonDelete()).Style(s.TextColor(widgets.ColorDanger)).OnClick(ai.deleteProvider)
+				ui.Button(locales.CommonDelete()).Style(s.TextColor(widgets.ColorDanger)).OnClick(ai.DeleteProvider)
 			})
 		})
 	})
@@ -582,9 +582,9 @@ func equalModelInfos(a, b []llm.ModelInfo) bool {
 	return slices.Equal(a, b)
 }
 
-// fetchModels asks the provider's API for its model list using the form's
+// FetchModels asks the provider's API for its model list using the form's
 // draft config and key, then offers those models for the default pick.
-func (ai *settingsAI) fetchModels() {
+func (ai *settingsAI) FetchModels() {
 	svc := ai.sw.app.Deps.AgentSettings
 	if svc == nil || ai.fetching.Peek() {
 		return
@@ -594,8 +594,8 @@ func (ai *settingsAI) fetchModels() {
 		typ = llmconfig.TypeOpenAICompat
 	}
 	req := services.FetchModelsRequest{
-		ID: ai.currentID, Type: typ,
-		BaseURL: strings.TrimSpace(ai.base.Peek()), Key: ai.key.Peek(),
+		ID: ai.CurrentID, Type: typ,
+		BaseURL: strings.TrimSpace(ai.Base.Peek()), Key: ai.Key.Peek(),
 	}
 	ai.fetching.Set(true)
 	ai.status.Set(locales.SettingsAiFetchingModels())
@@ -607,17 +607,17 @@ func (ai *settingsAI) fetchModels() {
 				ai.status.Set(locales.SettingsAiFetchModelsFailed(err.Error()))
 				return
 			}
-			ai.models.Set(models)
-			if _, ok := modelByID(models, ai.model.Peek()); !ok && len(models) > 0 {
-				ai.model.Set(models[0].ID)
+			ai.Models.Set(models)
+			if _, ok := modelByID(models, ai.Model.Peek()); !ok && len(models) > 0 {
+				ai.Model.Set(models[0].ID)
 			}
 			ai.status.Set(locales.SettingsAiModelsFetched(strconv.Itoa(len(models))))
 		})
 	}()
 }
 
-// modelIDs is the model picker's option list.
-func modelIDs(models []llm.ModelInfo) []string {
+// ModelIDs is the model picker's option list.
+func ModelIDs(models []llm.ModelInfo) []string {
 	out := make([]string, 0, len(models))
 	for _, m := range models {
 		out = append(out, m.ID)
@@ -635,8 +635,8 @@ func modelByID(models []llm.ModelInfo, id string) (llm.ModelInfo, bool) {
 	return llm.ModelInfo{}, false
 }
 
-// modelSummary describes the chosen model's context and tool support.
-func modelSummary(models []llm.ModelInfo, id string) string {
+// ModelSummary describes the chosen model's context and tool support.
+func ModelSummary(models []llm.ModelInfo, id string) string {
 	m, ok := modelByID(models, id)
 	if !ok {
 		return ""

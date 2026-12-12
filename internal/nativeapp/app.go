@@ -24,25 +24,6 @@ import (
 	"catdb/locales"
 )
 
-const (
-	windowWidth  = 1200
-	windowHeight = 760
-	minWidth     = 600
-	minHeight    = 500
-
-	toolbarHeight  = 55
-	tabStripHeight = 36
-	// workspaceTabHeight is taller than the connection editor's tabs, so
-	// that the strip's scroll bar, along its bottom edge, clears the tabs'
-	// two lines of text.
-	workspaceTabHeight = 42
-	statusHeight       = 24
-	defaultSidebar     = 210
-	sidebarMin         = 180
-	sidebarMax         = 480
-	sidebarStep        = 10
-)
-
 // Start loads the saved connections and opens the window. It runs on the
 // framework's main thread.
 func Start(a *core.App) {
@@ -76,16 +57,16 @@ func openMainWindow(a *core.App) *mygo.Window {
 
 	w := mygo.NewWindow(mygo.WindowOptions{
 		Title:     "catdb",
-		Width:     windowWidth,
-		Height:    windowHeight,
-		MinWidth:  minWidth,
-		MinHeight: minHeight,
+		Width:     core.WindowWidth,
+		Height:    core.WindowHeight,
+		MinWidth:  core.MinWidth,
+		MinHeight: core.MinHeight,
 		// Puts the window back where the user left it.
 		StateKey: "main",
 		// Draws the view under the system's window controls; the toolbar is
 		// the merged title bar.
 		TitleBarStyle:  mygo.TitleBarHiddenInset,
-		TitleBarHeight: toolbarHeight,
+		TitleBarHeight: core.ToolbarHeight,
 		// The sidebar shows the desktop material through it on macOS.
 		Vibrancy: vibrancy,
 		// The menu hides behind Alt on Windows/Linux: the shell has its own
@@ -124,14 +105,6 @@ func fetch(a *core.App, ctx context.Context) ([]storage.ConnectionProfile, []sto
 		return nil, nil, nil, err
 	}
 	return conns, groups, a.Deps.Connections.ConnectedIDs(ctx), nil
-}
-
-// toastError shows a failure long enough to read, in the theme's danger
-// color.
-func toastError(a *core.App, message string) {
-	if c := a.Ctx; c != nil {
-		c.AddToast(ui.Toast{Title: message, Type: "error", Timeout: 6 * time.Second})
-	}
 }
 
 // toastSuccess confirms an action that has no visible result of its own,
@@ -220,7 +193,7 @@ func connectSelected(a *core.App) {
 			a.M.Connecting.Set(false)
 			if err != nil {
 				a.M.ConnErr.Set(err.Error())
-				toastError(a, locales.DetailFailed(err.Error()))
+				core.ToastError(a, locales.DetailFailed(err.Error()))
 				return
 			}
 			a.M.Live.Add(conn.ID)
@@ -247,7 +220,7 @@ func disconnectSelected(a *core.App) {
 			a.M.Connecting.Set(false)
 			if err != nil {
 				a.M.ConnErr.Set(err.Error())
-				toastError(a, locales.DetailFailed(err.Error()))
+				core.ToastError(a, locales.DetailFailed(err.Error()))
 				return
 			}
 			a.M.Live.Delete(conn.ID)
@@ -286,7 +259,7 @@ func cycleTheme(a *core.App) {
 	}[a.ThemePref.Peek()]
 	if err := a.Deps.Settings.SetTheme(context.Background(), next); err != nil {
 		log.Printf("nativeapp: set theme: %v", err)
-		toastError(a, err.Error())
+		core.ToastError(a, err.Error())
 	}
 }
 
@@ -323,37 +296,6 @@ func loadDrivers(a *core.App) {
 	a.Drivers = make(map[string]services.DriverInfo, len(a.DriverList))
 	for _, d := range a.DriverList {
 		a.Drivers[d.Name] = d
-	}
-}
-
-// openConnectionEditor opens (or re-focuses) the connection editor window.
-func openConnectionEditor(a *core.App, driver, id string) {
-	if a.Editor != nil {
-		if a.Editor.Matches(driver, id) {
-			a.Editor.Focus()
-			return
-		}
-		a.Editor.Close()
-		a.Editor = nil
-	}
-	var profile *storage.ConnectionProfile
-	if id != "" {
-		p, err := a.Deps.Connections.GetConnection(context.Background(), id)
-		if err != nil {
-			toastError(a, err.Error())
-			return
-		}
-		profile = &p
-	}
-	ed := newConnectionEditor(a, driver, profile)
-	a.Editor = ed
-	ed.open()
-}
-
-// editorClosed forgets a closed editor window.
-func editorClosed(a *core.App, ed *connectionEditor) {
-	if a.Editor == ed {
-		a.Editor = nil
 	}
 }
 
@@ -396,7 +338,7 @@ func HandleLaunch(a *core.App, out services.LaunchOutcome) {
 			if name == "" {
 				name = e.Slug
 			}
-			toastError(a, locales.LaunchFailed(name, e.Detail))
+			core.ToastError(a, locales.LaunchFailed(name, e.Detail))
 		}
 		a.PendingLaunch = &out
 		refresh(a)
@@ -442,7 +384,7 @@ func New(deps Deps) *core.App {
 		Deps:          deps,
 		M:             core.NewModel(),
 		Collapsed:     ui.NewSignal(false),
-		SidebarWidth:  ui.NewSignal[float32](defaultSidebar),
+		SidebarWidth:  ui.NewSignal[float32](core.DefaultSidebar),
 		ThemePref:     ui.NewSignal(string(mygo.Theme.Source())),
 		AgentOpen:     ui.NewSignal(false),
 		AgentWidth:    ui.NewSignal[float32](380),

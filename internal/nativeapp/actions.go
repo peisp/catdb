@@ -4,6 +4,8 @@ import (
 	wtab "catdb/internal/nativeapp/tab"
 
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/settings"
+	"catdb/internal/storage"
 )
 
 // shellActions is the app's cross-feature surface for the feature packages.
@@ -14,5 +16,17 @@ func (s shellActions) NewQueryTab(connID, sql, title, db, schema, savedID, saved
 }
 
 func (s shellActions) OpenSettingsAt(section int) {
-	openSettingsAt(s.a, section)
+	settings.OpenSettingsAt(s.a, section)
+}
+
+func (s shellActions) OnConnectionSaved(saved storage.ConnectionProfile) {
+	onConnectionSaved(s.a, saved)
+}
+
+func (s shellActions) ReloadTreeRoots() {
+	loadTreeRoots(s.a)
+}
+
+func (s shellActions) LoadTableData(t *wtab.TableState) {
+	loadTableData(s.a, t)
 }

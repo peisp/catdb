@@ -36,7 +36,7 @@ func tableDialogs(a *core.App) {
 						ui.Row().Style(widgets.Gap(10), s.Align(s.Center)).Children(func() {
 							ui.Column().Style(s.Width(160), widgets.Gap(1)).Children(func() {
 								ui.Text(c.Name).Style(fieldNameStyle)
-								ui.Text(c.NativeType).Style(fieldTypeStyle)
+								ui.Text(c.NativeType).Style(widgets.FieldTypeStyle)
 							})
 							ui.TextInput(drafts[i]).
 								Placeholder(locales.TableInsertPlaceholder()).
@@ -104,5 +104,4 @@ func tableDialogs(a *core.App) {
 
 var (
 	fieldNameStyle = s.Of(widgets.Fs(12), s.Font("monospace"), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true), s.MaxLines(1))
-	fieldTypeStyle = s.Of(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true), s.MaxLines(1))
 )

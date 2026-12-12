@@ -11,6 +11,7 @@ import (
 
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/datatools"
 	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/services"
@@ -38,7 +39,6 @@ var (
 		s.Padding(0), s.Radius(0), s.BorderWidth(0), s.Background(s.Transparent))
 	sectionTitle = s.Of(widgets.Fs(13), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
 	sectionBox   = s.Of(widgets.Pad(10), s.Radius(6), s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator), s.Background(widgets.ColorChrome))
-	ddlText      = s.Of(widgets.Fs(12), s.Font("monospace"), s.TextColor(widgets.ColorTextPrimary))
 	structEmpty  = s.Of(widgets.Fs(12), s.TextColor(widgets.ColorTextTertiary))
 )
 
@@ -113,7 +113,7 @@ func tableViewBar(a *core.App, t *wtab.TableState) {
 			})
 			ui.Box().Style(widgets.ButtonStyle).Disabled(func() bool {
 				return t.Applying.Get() || t.Browse.Get() == nil
-			}).OnClick(func() { openTableExport(a, t.Tab) }).Children(func() {
+			}).OnClick(func() { datatools.OpenTableExport(a, t.Tab) }).Children(func() {
 				ui.Text(locales.ExportButton()).Style(s.NoWrap(true))
 			})
 			ui.Show(func() bool { return t.Applying.Get() }, func() {
@@ -834,7 +834,7 @@ func ddlSidePanel(a *core.App, ddl *ui.Signal[string], loading *ui.Signal[bool],
 			return !loading.Get() && errText.Get() == "" && ddl.Get() != ""
 		}, func() {
 			ui.ScrollView().Style(s.Grow(1)).Children(func() {
-				ui.Text(func() string { return ddl.Get() }).Style(ddlText, widgets.Pad(10, 12)).Selectable()
+				ui.Text(func() string { return ddl.Get() }).Style(widgets.DDLText, widgets.Pad(10, 12)).Selectable()
 			})
 		}, func() {})
 	})
@@ -892,7 +892,7 @@ func ddlSection(a *core.App, t *wtab.TableState) {
 			return
 		}
 		ui.TextArea(t.Ddl).Lines(4, 16).ReadOnly(true).
-			Style(ddlText, s.Width(s.Fill), s.MinHeight(120), s.MaxHeight(260))
+			Style(widgets.DDLText, s.Width(s.Fill), s.MinHeight(120), s.MaxHeight(260))
 	})
 }
 

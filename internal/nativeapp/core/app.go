@@ -128,4 +128,32 @@ type App struct {
 type Actions interface {
 	NewQueryTab(connID, sql, title, db, schema, savedID, savedName string) *wtab.WorkspaceTab
 	OpenSettingsAt(section int)
+	// OnConnectionSaved reflects a saved profile in the shell (sidebar, tree).
+	OnConnectionSaved(saved storage.ConnectionProfile)
+	// ReloadTreeRoots loads the tree again, e.g. after a database was created.
+	ReloadTreeRoots()
+	// LoadTableData reloads a table tab, e.g. after an import.
+	LoadTableData(t *wtab.TableState)
 }
+
+const (
+	WindowWidth  = 1200
+	WindowHeight = 760
+	MinWidth     = 600
+	MinHeight    = 500
+
+	ToolbarHeight  = 55
+	TabStripHeight = 36
+	// WorkspaceTabHeight is taller than the connection editor's tabs, so
+	// that the strip's scroll bar, along its bottom edge, clears the tabs'
+	// two lines of text.
+	WorkspaceTabHeight = 42
+	StatusHeight       = 24
+	DefaultSidebar     = 210
+	SidebarMin         = 180
+	SidebarMax         = 480
+	SidebarStep        = 10
+)
+
+// RepoURL is the project's home, opened from Help → Documentation.
+const RepoURL = "https://github.com/peisp/catdb"

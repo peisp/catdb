@@ -1,4 +1,4 @@
-package nativeapp
+package settings
 
 import (
 	"context"
@@ -19,7 +19,7 @@ import (
 	"catdb/locales"
 )
 
-const auditPageSize = 50
+const AuditPageSize = 50
 
 // --- audit log ---------------------------------------------------------------
 
@@ -46,10 +46,10 @@ func (ai *settingsAI) auditConnLabels() []string {
 	return out
 }
 
-// pickAuditConn resolves the label to a connection id and reloads page one.
-func (ai *settingsAI) pickAuditConn() {
-	label := ai.auditPick.Peek()
-	ai.auditConnID = ""
+// PickAuditConn resolves the label to a connection id and reloads page one.
+func (ai *settingsAI) PickAuditConn() {
+	label := ai.AuditPick.Peek()
+	ai.AuditConnID = ""
 	if label != ai.auditAllLabel() {
 		for _, c := range ai.app.M.Conns.Peek() {
 			name := c.Name
@@ -57,44 +57,44 @@ func (ai *settingsAI) pickAuditConn() {
 				name = c.ID
 			}
 			if name == label || name+" · "+c.ID == label {
-				ai.auditConnID = c.ID
+				ai.AuditConnID = c.ID
 				break
 			}
 		}
 	}
-	ai.loadAudit(0)
+	ai.LoadAudit(0)
 }
 
 // reloadAuditConns resets the filter after the settings window opens.
 func (ai *settingsAI) reloadAuditConns() {
-	ai.auditPick.Set(ai.auditAllLabel())
+	ai.AuditPick.Set(ai.auditAllLabel())
 }
 
 // auditQuery builds the service query for a page.
 func (ai *settingsAI) auditQuery(page int) services.AuditQuery {
-	return services.AuditQuery{ConnID: ai.auditConnID, Offset: page * auditPageSize, Limit: auditPageSize}
+	return services.AuditQuery{ConnID: ai.AuditConnID, Offset: page * AuditPageSize, Limit: AuditPageSize}
 }
 
-// loadAudit fetches one page, most recent first.
-func (ai *settingsAI) loadAudit(page int) {
+// LoadAudit fetches one page, most recent first.
+func (ai *settingsAI) LoadAudit(page int) {
 	svc := ai.sw.app.Deps.AgentSettings
-	if svc == nil || ai.auditLoading.Peek() {
+	if svc == nil || ai.AuditLoading.Peek() {
 		return
 	}
-	ai.auditLoading.Set(true)
+	ai.AuditLoading.Set(true)
 	ai.auditStatus.Set("")
 	q := ai.auditQuery(page)
 	go func() {
 		res, err := svc.ListAudit(context.Background(), q)
 		ai.sw.post(func() {
-			ai.auditLoading.Set(false)
+			ai.AuditLoading.Set(false)
 			if err != nil {
 				ai.auditStatus.Set(locales.AgentSettingsAuditLoadFailed(err.Error()))
 				return
 			}
-			ai.auditEntries.Set(res.Entries)
-			ai.auditHasMore.Set(res.HasMore)
-			ai.auditPage = page
+			ai.AuditEntries.Set(res.Entries)
+			ai.AuditHasMore.Set(res.HasMore)
+			ai.AuditPage = page
 		})
 	}()
 }
@@ -129,22 +129,22 @@ func (ai *settingsAI) exportAudit(format string) {
 	}()
 }
 
-// clearAudit saves the retention window (which also prunes older rows) and
+// ClearAudit saves the retention window (which also prunes older rows) and
 // reloads the list.
-func (ai *settingsAI) clearAudit() {
+func (ai *settingsAI) ClearAudit() {
 	svc := ai.sw.app.Deps.AgentSettings
 	if svc == nil {
 		return
 	}
-	days := intField(ai.retention, ai.runtime.AuditRetentionDays)
+	days := intField(ai.Retention, ai.Runtime.AuditRetentionDays)
 	if days < 1 {
 		days = 1
 	} else if days > 30 {
 		days = 30
 	}
-	ai.retention.Set(strconv.Itoa(days))
+	ai.Retention.Set(strconv.Itoa(days))
 	ai.clearAt.Set(false)
-	next := ai.runtime
+	next := ai.Runtime
 	next.AuditRetentionDays = days
 	go func() {
 		err := svc.SetAgentSettings(context.Background(), next)
@@ -153,9 +153,9 @@ func (ai *settingsAI) clearAudit() {
 				ai.auditStatus.Set(locales.AgentSettingsAuditClearFailed(err.Error()))
 				return
 			}
-			ai.runtime = next
+			ai.Runtime = next
 			ai.auditStatus.Set(locales.AgentSettingsAuditCleared())
-			ai.loadAudit(0)
+			ai.LoadAudit(0)
 		})
 	}()
 }
@@ -201,16 +201,16 @@ func auditCell(e storage.AgentAuditEntry, col int) string {
 // auditSection draws the audit table and its filters/export/retention row.
 func (ai *settingsAI) auditSection() {
 	ui.Column().Style(settingsCard).Children(func() {
-		ui.Text(locales.AgentSettingsAuditTitle()).Style(settingsTitle)
+		ui.Text(locales.AgentSettingsAuditTitle()).Style(SettingsTitle)
 		ui.Text(locales.AgentSettingsAuditHint()).Style(settingsHint)
 
 		ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Children(func() {
-			ui.Select(ai.auditPick, func() []string { return ai.auditConnLabels() }).
+			ui.Select(ai.AuditPick, func() []string { return ai.auditConnLabels() }).
 				Style(s.Width(180), s.Height(24), widgets.Fs(11)).
 				Label(locales.AgentSettingsAuditFilterAllConns()).
-				OnChange(ai.pickAuditConn)
+				OnChange(ai.PickAuditConn)
 			ui.Button(locales.AgentSettingsAuditRefresh()).Style(s.Height(24), widgets.Fs(11)).
-				OnClick(func() { ai.loadAudit(ai.auditPage) })
+				OnClick(func() { ai.LoadAudit(ai.AuditPage) })
 			ui.Button(locales.AgentSettingsAuditExportJson()).Style(s.Height(24), widgets.Fs(11)).
 				OnClick(func() { ai.exportAudit("json") })
 			ui.Button(locales.AgentSettingsAuditExportCsv()).Style(s.Height(24), widgets.Fs(11)).
@@ -218,14 +218,14 @@ func (ai *settingsAI) auditSection() {
 		})
 
 		ui.Show(func() bool {
-			return len(ai.auditEntries.Get()) == 0 && !ai.auditLoading.Get()
+			return len(ai.AuditEntries.Get()) == 0 && !ai.AuditLoading.Get()
 		}, func() {
 			ui.Text(locales.AgentSettingsAuditEmpty()).Style(settingsHint)
 		}, func() {})
 
 		ui.Box().Style(s.Height(300), s.Width(s.Fill), s.NoShrink(true),
 			s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator), s.Radius(6)).Children(func() {
-			ui.Table(ai.auditEntries, func(e storage.AgentAuditEntry) string { return e.ID },
+			ui.Table(ai.AuditEntries, func(e storage.AgentAuditEntry) string { return e.ID },
 				[]ui.TableColumn{
 					{Title: locales.AgentSettingsAuditColTime(), Width: 120},
 					{Title: locales.AgentSettingsAuditColConn(), Width: 110},
@@ -248,17 +248,17 @@ func (ai *settingsAI) auditSection() {
 
 		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Button(locales.AgentSettingsAuditPrev()).Style(s.Height(22), widgets.Fs(11)).
-				Disabled(func() bool { return ai.auditPage == 0 }).
-				OnClick(func() { ai.loadAudit(ai.auditPage - 1) })
+				Disabled(func() bool { return ai.AuditPage == 0 }).
+				OnClick(func() { ai.LoadAudit(ai.AuditPage - 1) })
 			ui.Text(func() string {
-				return locales.AgentSettingsAuditPage(strconv.Itoa(ai.auditPage + 1))
+				return locales.AgentSettingsAuditPage(strconv.Itoa(ai.AuditPage + 1))
 			}).Style(settingsHint)
 			ui.Button(locales.AgentSettingsAuditNext()).Style(s.Height(22), widgets.Fs(11)).
-				Disabled(func() bool { return !ai.auditHasMore.Get() }).
-				OnClick(func() { ai.loadAudit(ai.auditPage + 1) })
+				Disabled(func() bool { return !ai.AuditHasMore.Get() }).
+				OnClick(func() { ai.LoadAudit(ai.AuditPage + 1) })
 			ui.Box().Style(s.Grow(1))
 			ui.Text(locales.AgentSettingsAuditKeepDays()).Style(settingsHint)
-			ui.TextInput(ai.retention).Style(s.Width(46), s.Height(22), widgets.Fs(11))
+			ui.TextInput(ai.Retention).Style(s.Width(46), s.Height(22), widgets.Fs(11))
 			ui.Button(locales.AgentSettingsAuditClear()).Style(s.Height(22), widgets.Fs(11)).
 				OnClick(func() { ai.clearAt.Set(true) })
 		})
@@ -269,11 +269,11 @@ func (ai *settingsAI) auditSection() {
 		ui.Column().Style(s.Width(420), widgets.Gap(10)).Children(func() {
 			ui.Text(locales.AgentSettingsAuditClearConfirmTitle()).Style(widgets.Fs(15),
 				s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
-			ui.Text(locales.AgentSettingsAuditClearConfirm(ai.retention.Peek())).Style(widgets.WelcomeHint)
+			ui.Text(locales.AgentSettingsAuditClearConfirm(ai.Retention.Peek())).Style(widgets.WelcomeHint)
 			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(func() { ai.clearAt.Set(false) })
 				ui.Button(locales.AgentSettingsAuditClear()).Style(s.TextColor(widgets.ColorDanger)).
-					OnClick(ai.clearAudit)
+					OnClick(ai.ClearAudit)
 			})
 		})
 	})
@@ -284,10 +284,10 @@ func (ai *settingsAI) auditSection() {
 // pricingRow is one editable model + unit prices per 1M tokens.
 type pricingRow struct {
 	key    string
-	model  *ui.Signal[string]
-	input  *ui.Signal[string]
-	output *ui.Signal[string]
-	cache  *ui.Signal[string]
+	Model  *ui.Signal[string]
+	Input  *ui.Signal[string]
+	Output *ui.Signal[string]
+	Cache  *ui.Signal[string]
 }
 
 func newPricingRow(key, model string, p llmconfig.ModelPricing) *pricingRow {
@@ -296,10 +296,10 @@ func newPricingRow(key, model string, p llmconfig.ModelPricing) *pricingRow {
 	}
 	return &pricingRow{
 		key:    key,
-		model:  ui.NewSignal(model),
-		input:  num(p.InputPer1M),
-		output: num(p.OutputPer1M),
-		cache:  num(p.CacheReadPer1M),
+		Model:  ui.NewSignal(model),
+		Input:  num(p.InputPer1M),
+		Output: num(p.OutputPer1M),
+		Cache:  num(p.CacheReadPer1M),
 	}
 }
 
@@ -314,24 +314,24 @@ func (ai *settingsAI) fillPricing(pricing map[string]llmconfig.ModelPricing) {
 	for i, m := range models {
 		rows = append(rows, newPricingRow("p"+strconv.Itoa(i), m, pricing[m]))
 	}
-	ai.pricing.Set(rows)
+	ai.Pricing.Set(rows)
 	ai.pricingAt = len(rows)
 }
 
-func (ai *settingsAI) addPricingRow() {
-	rows := append(ai.pricing.Peek(), newPricingRow("p"+strconv.Itoa(ai.pricingAt), "", llmconfig.ModelPricing{}))
+func (ai *settingsAI) AddPricingRow() {
+	rows := append(ai.Pricing.Peek(), newPricingRow("p"+strconv.Itoa(ai.pricingAt), "", llmconfig.ModelPricing{}))
 	ai.pricingAt++
-	ai.pricing.Set(rows)
+	ai.Pricing.Set(rows)
 }
 
 func (ai *settingsAI) removePricingRow(remove *pricingRow) {
-	out := make([]*pricingRow, 0, len(ai.pricing.Peek()))
-	for _, r := range ai.pricing.Peek() {
+	out := make([]*pricingRow, 0, len(ai.Pricing.Peek()))
+	for _, r := range ai.Pricing.Peek() {
 		if r != remove {
 			out = append(out, r)
 		}
 	}
-	ai.pricing.Set(out)
+	ai.Pricing.Set(out)
 }
 
 func priceValue(sig *ui.Signal[string]) float64 {
@@ -342,21 +342,21 @@ func priceValue(sig *ui.Signal[string]) float64 {
 	return v
 }
 
-func (ai *settingsAI) savePricing() {
+func (ai *settingsAI) SavePricing() {
 	svc := ai.sw.app.Deps.AgentSettings
 	if svc == nil {
 		return
 	}
-	next := ai.runtime
+	next := ai.Runtime
 	next.Pricing = map[string]llmconfig.ModelPricing{}
-	for _, r := range ai.pricing.Peek() {
-		model := strings.TrimSpace(r.model.Peek())
+	for _, r := range ai.Pricing.Peek() {
+		model := strings.TrimSpace(r.Model.Peek())
 		if model == "" {
 			continue
 		}
 		next.Pricing[model] = llmconfig.ModelPricing{
-			InputPer1M: priceValue(r.input), OutputPer1M: priceValue(r.output),
-			CacheReadPer1M: priceValue(r.cache),
+			InputPer1M: priceValue(r.Input), OutputPer1M: priceValue(r.Output),
+			CacheReadPer1M: priceValue(r.Cache),
 		}
 	}
 	ai.status.Set(locales.CommonSaving())
@@ -367,7 +367,7 @@ func (ai *settingsAI) savePricing() {
 				ai.status.Set(locales.SettingsAiSaveFailed(err.Error()))
 				return
 			}
-			ai.runtime = next
+			ai.Runtime = next
 			ai.status.Set(locales.AgentSettingsPricingSaved())
 		})
 	}()
@@ -376,7 +376,7 @@ func (ai *settingsAI) savePricing() {
 // pricingSection draws the per-model price table used for cost estimates.
 func (ai *settingsAI) pricingSection() {
 	ui.Column().Style(settingsCard).Children(func() {
-		ui.Text(locales.AgentSettingsPricingTitle()).Style(settingsTitle)
+		ui.Text(locales.AgentSettingsPricingTitle()).Style(SettingsTitle)
 		ui.Text(locales.AgentSettingsPricingHint()).Style(settingsHint)
 		ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Text(locales.AgentSettingsPricingModel()).Style(priceCol)
@@ -385,13 +385,13 @@ func (ai *settingsAI) pricingSection() {
 			ui.Text(locales.AgentSettingsPricingCacheRead()).Style(priceNum)
 			ui.Text(locales.AgentSettingsPricingPerMillion()).Style(settingsHint)
 		})
-		ui.For(ai.pricing, func(r *pricingRow) string { return r.key }, func(r *pricingRow) {
+		ui.For(ai.Pricing, func(r *pricingRow) string { return r.key }, func(r *pricingRow) {
 			ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.TextInput(r.model).Placeholder(locales.AgentSettingsPricingModelPlaceholder()).
+				ui.TextInput(r.Model).Placeholder(locales.AgentSettingsPricingModelPlaceholder()).
 					Style(priceCol, s.Height(24), widgets.Fs(11))
-				ui.TextInput(r.input).Style(priceNum, s.Height(24), widgets.Fs(11))
-				ui.TextInput(r.output).Style(priceNum, s.Height(24), widgets.Fs(11))
-				ui.TextInput(r.cache).Style(priceNum, s.Height(24), widgets.Fs(11))
+				ui.TextInput(r.Input).Style(priceNum, s.Height(24), widgets.Fs(11))
+				ui.TextInput(r.Output).Style(priceNum, s.Height(24), widgets.Fs(11))
+				ui.TextInput(r.Cache).Style(priceNum, s.Height(24), widgets.Fs(11))
 				ui.Box().Style(widgets.IconButton, s.Width(20), s.Height(20)).Role(ui.RoleButton).Focusable().
 					Label(locales.AgentSettingsPricingRemove()).
 					OnClick(func() { ai.removePricingRow(r) }).Children(func() {
@@ -400,14 +400,14 @@ func (ai *settingsAI) pricingSection() {
 			})
 		})
 		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Show(func() bool { return len(ai.pricing.Get()) == 0 }, func() {
+			ui.Show(func() bool { return len(ai.Pricing.Get()) == 0 }, func() {
 				ui.Text(locales.AgentSettingsPricingEmpty()).Style(settingsHint)
 			}, func() {})
 			ui.Box().Style(s.Grow(1))
 			ui.Button(locales.AgentSettingsPricingAddRow()).Style(s.Height(24), widgets.Fs(11)).
-				OnClick(ai.addPricingRow)
+				OnClick(ai.AddPricingRow)
 			ui.Button(locales.CommonSave()).Style(s.Height(24), widgets.Fs(11)).
-				OnClick(ai.savePricing)
+				OnClick(ai.SavePricing)
 		})
 	})
 }

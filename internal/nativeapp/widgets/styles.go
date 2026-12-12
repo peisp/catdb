@@ -13,3 +13,7 @@ var WelcomeHint = s.Of(Fs(12), s.TextColor(ColorTextSecondary), s.LineHeight(1.5
 var GridCell = s.Of(Fs(12), s.Font("monospace"), s.TextColor(ColorTextPrimary), s.NoWrap(true))
 
 var GridRowNum = s.Of(Fs(11), s.Font("monospace"), s.TextColor(ColorTextTertiary), s.NoWrap(true))
+
+var FieldTypeStyle = s.Of(Fs(10), s.TextColor(ColorTextTertiary), s.NoWrap(true), s.MaxLines(1))
+
+var DDLText = s.Of(Fs(12), s.Font("monospace"), s.TextColor(ColorTextPrimary))

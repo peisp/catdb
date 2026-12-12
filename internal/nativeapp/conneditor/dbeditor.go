@@ -1,4 +1,4 @@
-package nativeapp
+package conneditor
 
 import (
 	"context"
@@ -45,7 +45,7 @@ func openDatabaseEditor(a *core.App, connID, db string) {
 		}
 		core.Post(a, func() {
 			if err != nil {
-				toastError(a, locales.DatabaseLoadFailed(err.Error()))
+				core.ToastError(a, locales.DatabaseLoadFailed(err.Error()))
 				return
 			}
 			for _, def := range fields {
@@ -70,11 +70,11 @@ func openDatabaseEditor(a *core.App, connID, db string) {
 	}()
 }
 
-// askNewDatabase opens the editor for a new database on the given connection.
-func askNewDatabase(a *core.App, connID string) { openDatabaseEditor(a, connID, "") }
+// AskNewDatabase opens the editor for a new database on the given connection.
+func AskNewDatabase(a *core.App, connID string) { openDatabaseEditor(a, connID, "") }
 
-// askEditDatabase opens the editor prefilled with db's options.
-func askEditDatabase(a *core.App, connID, db string) { openDatabaseEditor(a, connID, db) }
+// AskEditDatabase opens the editor prefilled with db's options.
+func AskEditDatabase(a *core.App, connID, db string) { openDatabaseEditor(a, connID, db) }
 
 // refreshDBPreview renders the driver's DDL for the current form. Results of
 // older requests are dropped by the sequence number.
@@ -136,7 +136,7 @@ func validDatabaseName(name string) bool {
 	return true
 }
 
-func submitDBEditor(a *core.App, req *core.DBEditorRequest) {
+func SubmitDBEditor(a *core.App, req *core.DBEditorRequest) {
 	if req == nil || req.Busy.Peek() || a.Deps.Metadata == nil {
 		return
 	}
@@ -177,7 +177,7 @@ func submitDBEditor(a *core.App, req *core.DBEditorRequest) {
 			a.DBEditor.Set(nil)
 			if mode == "create" {
 				core.Toast(a, locales.DatabaseCreated(name))
-				loadTreeRoots(a)
+				a.Actions.ReloadTreeRoots()
 			} else {
 				core.Toast(a, locales.DatabaseUpdated(name))
 			}
@@ -185,8 +185,8 @@ func submitDBEditor(a *core.App, req *core.DBEditorRequest) {
 	}()
 }
 
-// dbDialogs installs the database editor dialog.
-func dbDialogs(a *core.App) {
+// DBDialogs installs the database editor dialog.
+func DBDialogs(a *core.App) {
 	ui.DialogFor(a.DBEditor, func(req *core.DBEditorRequest, panel ui.Element) {
 		panel.Style(s.Width(560))
 		close := func() { a.DBEditor.Set(nil) }
@@ -225,7 +225,7 @@ func dbDialogs(a *core.App) {
 
 			ui.Text(locales.DatabasePreview()).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary))
 			ui.TextArea(req.Ddl).Lines(6, 12).ReadOnly(true).
-				Style(ddlText, s.Width(s.Fill), s.MinHeight(120), s.MaxHeight(260))
+				Style(widgets.DDLText, s.Width(s.Fill), s.MinHeight(120), s.MaxHeight(260))
 
 			ui.Show(func() bool { return req.Err.Get() != "" }, func() {
 				ui.Text(func() string { return req.Err.Get() }).Style(widgets.Fs(11),
@@ -241,7 +241,7 @@ func dbDialogs(a *core.App) {
 				ui.PrimaryButton(okLabel).Disabled(func() bool {
 					return req.Busy.Get() || (req.Mode == "edit" && !req.Dirty.Get())
 				}).
-					OnClick(func() { submitDBEditor(a, req) })
+					OnClick(func() { SubmitDBEditor(a, req) })
 			})
 		})
 	})
