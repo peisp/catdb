@@ -141,6 +141,11 @@ type Actions interface {
 	RefreshTree()
 	// ReloadTableTabs reloads the table-overview tabs of a database/schema.
 	ReloadTableTabs(connID, db, schema string)
+	ToggleSidebar()
+	ConnectSelected()
+	DisconnectSelected()
+	// Refresh reloads the connection list and the tree.
+	Refresh()
 }
 
 const (

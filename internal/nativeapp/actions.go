@@ -50,3 +50,19 @@ func (s shellActions) RefreshTree() {
 func (s shellActions) ReloadTableTabs(connID, db, schema string) {
 	dbtables.ReloadTableTabs(s.a, connID, db, schema)
 }
+
+func (s shellActions) ToggleSidebar() {
+	toggleSidebar(s.a)
+}
+
+func (s shellActions) ConnectSelected() {
+	connectSelected(s.a)
+}
+
+func (s shellActions) DisconnectSelected() {
+	disconnectSelected(s.a)
+}
+
+func (s shellActions) Refresh() {
+	refresh(s.a)
+}

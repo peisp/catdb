@@ -1,4 +1,4 @@
-package nativeapp
+package workspace
 
 import (
 	"strconv"
@@ -32,8 +32,8 @@ var (
 	emptyWork = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), widgets.Gap(10), widgets.Pad(24))
 )
 
-// workspace is the tab strip and the active query tab.
-func workspace(a *core.App) {
+// Workspace is the tab strip and the active query tab.
+func Workspace(a *core.App) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(tabStrip).Children(func() {
 			// The strip scrolls sideways when the tabs outgrow it, so later
@@ -86,10 +86,10 @@ func tabItem(a *core.App, t *wtab.WorkspaceTab) {
 		ContextMenu(func(m *ui.Menu) {
 			m.Item(locales.TabClose()).OnClick(func() { query.RequestCloseTab(a, t) })
 			m.Separator()
-			m.Item(locales.TabMoveLeft()).Disabled(!canMoveTab(a, t, -1)).
-				OnClick(func() { moveTab(a, t, -1) })
-			m.Item(locales.TabMoveRight()).Disabled(!canMoveTab(a, t, 1)).
-				OnClick(func() { moveTab(a, t, 1) })
+			m.Item(locales.TabMoveLeft()).Disabled(!CanMoveTab(a, t, -1)).
+				OnClick(func() { MoveTab(a, t, -1) })
+			m.Item(locales.TabMoveRight()).Disabled(!CanMoveTab(a, t, 1)).
+				OnClick(func() { MoveTab(a, t, 1) })
 			m.Separator()
 			m.Item(locales.TabCloseOthers()).OnClick(func() { query.CloseOtherTabs(a, t) })
 			m.Item(locales.TabCloseLeft()).OnClick(func() { query.CloseTabsLeft(a, t) })
@@ -188,7 +188,7 @@ func tabTooltip(a *core.App, t *wtab.WorkspaceTab) string {
 
 // --- dialogs -----------------------------------------------------------------
 
-func tabDialogs(a *core.App) {
+func TabDialogs(a *core.App) {
 	ui.DialogFor(a.BulkClose, func(r *core.BulkCloseRequest, panel ui.Element) {
 		panel.Style(s.Width(400))
 		close := func() { a.BulkClose.Set(nil) }
@@ -254,8 +254,8 @@ func tabDialogs(a *core.App) {
 	})
 }
 
-// copyGridSelection copies what the active tab's grid has chosen (Cmd+C).
-func copyGridSelection(a *core.App) {
+// CopyGridSelection copies what the active tab's grid has chosen (Cmd+C).
+func CopyGridSelection(a *core.App) {
 	t := core.ActiveTab(a)
 	if t == nil {
 		return
@@ -299,15 +299,15 @@ func tabNeighbor(a *core.App, t *wtab.WorkspaceTab, delta int) (int, int) {
 	return -1, -1
 }
 
-// canMoveTab reports whether a same-connection tab lies in that direction.
-func canMoveTab(a *core.App, t *wtab.WorkspaceTab, delta int) bool {
+// CanMoveTab reports whether a same-connection tab lies in that direction.
+func CanMoveTab(a *core.App, t *wtab.WorkspaceTab, delta int) bool {
 	idx, _ := tabNeighbor(a, t, delta)
 	return idx >= 0
 }
 
-// moveTab swaps a tab with the next tab of its connection, so the tab strip
+// MoveTab swaps a tab with the next tab of its connection, so the tab strip
 // order follows.
-func moveTab(a *core.App, t *wtab.WorkspaceTab, delta int) {
+func MoveTab(a *core.App, t *wtab.WorkspaceTab, delta int) {
 	idx, j := tabNeighbor(a, t, delta)
 	if idx < 0 {
 		return

@@ -16,6 +16,7 @@ import (
 	"catdb/internal/nativeapp/query"
 	wtab "catdb/internal/nativeapp/tab"
 	objtree "catdb/internal/nativeapp/tree"
+	wspace "catdb/internal/nativeapp/workspace"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 	"catdb/locales"
@@ -827,15 +828,15 @@ func TestMoveTabs(t *testing.T) {
 	first := query.NewQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
 	second := query.NewQueryTab(a, "1", "SELECT 2", "", "", "", "", "")
 	third := query.NewQueryTab(a, "1", "SELECT 3", "", "", "", "", "")
-	if canMoveTab(a, first, -1) {
+	if wspace.CanMoveTab(a, first, -1) {
 		t.Fatal("the first tab cannot move left")
 	}
-	moveTab(a, third, -1)
+	wspace.MoveTab(a, third, -1)
 	tabs := query.VisibleTabs(a)
 	if len(tabs) != 3 || tabs[0] != first || tabs[1] != third || tabs[2] != second {
 		t.Fatalf("order = %v %v %v", tabs[0].Id, tabs[1].Id, tabs[2].Id)
 	}
-	if !canMoveTab(a, third, -1) || canMoveTab(a, third, 1) == false {
+	if !wspace.CanMoveTab(a, third, -1) || wspace.CanMoveTab(a, third, 1) == false {
 		t.Fatal("neighbour checks are off")
 	}
 }

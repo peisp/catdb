@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	sidepane "catdb/internal/nativeapp/sidebar"
 	"catdb/internal/storage"
 )
 
@@ -16,7 +17,7 @@ func TestMoveConnectionToGroup(t *testing.T) {
 	}
 	a := newTestApp(t, conns)
 	tt := tester(a)
-	moveConnection(a, "1", "g1")
+	sidepane.MoveConnection(a, "1", "g1")
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)

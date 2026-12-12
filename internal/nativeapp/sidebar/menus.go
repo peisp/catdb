@@ -1,4 +1,4 @@
-package nativeapp
+package sidebar
 
 import (
 	"context"
@@ -10,29 +10,23 @@ import (
 
 	"catdb/internal/nativeapp/conneditor"
 	"catdb/internal/nativeapp/core"
-	"catdb/internal/nativeapp/datatools"
-	"catdb/internal/nativeapp/query"
-	"catdb/internal/nativeapp/structureview"
-	tbl "catdb/internal/nativeapp/table"
 	objtree "catdb/internal/nativeapp/tree"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/storage"
 	"catdb/locales"
 )
 
-// --- context menus ---------------------------------------------------------
-
 // connMenu is the connection row's menu.
 func connMenu(a *core.App, conn storage.ConnectionProfile) func(*ui.Menu) {
 	return func(m *ui.Menu) {
 		live := a.M.Live.PeekHas(conn.ID)
 		m.Item(locales.CtxConnConnect()).Disabled(live).OnClick(func() {
-			selectConn(a, conn.ID)
-			connectSelected(a)
+			a.Actions.SelectConn(conn.ID)
+			a.Actions.ConnectSelected()
 		})
 		m.Item(locales.CtxConnDisconnect()).Disabled(!live).OnClick(func() {
-			selectConn(a, conn.ID)
-			disconnectSelected(a)
+			a.Actions.SelectConn(conn.ID)
+			a.Actions.DisconnectSelected()
 		})
 		m.Separator()
 		m.Item(locales.CtxConnEdit()).OnClick(func() {
@@ -40,11 +34,11 @@ func connMenu(a *core.App, conn storage.ConnectionProfile) func(*ui.Menu) {
 		})
 		m.Submenu(locales.CtxConnMoveToGroup(), func(sm *ui.Menu) {
 			sm.Item(locales.ConnectionFormUngrouped()).Radio(conn.GroupID == "").
-				OnClick(func() { moveConnection(a, conn.ID, "") })
+				OnClick(func() { MoveConnection(a, conn.ID, "") })
 			for _, g := range a.M.Groups.Peek() {
 				g := g
 				sm.Item(g.Name).Radio(conn.GroupID == g.ID).
-					OnClick(func() { moveConnection(a, conn.ID, g.ID) })
+					OnClick(func() { MoveConnection(a, conn.ID, g.ID) })
 			}
 		})
 		m.Separator()
@@ -88,8 +82,6 @@ func blankMenu(a *core.App, m *ui.Menu) {
 	})
 }
 
-// --- group and delete dialogs ---------------------------------------------
-
 func groupByID(a *core.App, id string) (storage.Group, bool) {
 	for _, g := range a.M.Groups.Peek() {
 		if g.ID == id {
@@ -109,18 +101,9 @@ func nextGroupOrder(a *core.App) int {
 	return order
 }
 
-func dialogs(a *core.App) {
-	tabDialogs(a)
-	launchAuthDialogs(a)
-	tbl.TableDialogs(a)
-	conneditor.DBDialogs(a)
-	datatools.ExportDialogs(a)
-	structureview.StructureDialogs(a)
-	datatools.DataToolDialogs(a)
-	cellViewDialogs(a)
-	cellEditDialogs(a)
-	query.SavedQueryDialogs(a)
-	objtree.TreeDBFilterDialogs(a)
+// Dialogs mounts the sidebar's own dialogs: group create/rename, group
+// delete and connection delete.
+func Dialogs(a *core.App) {
 
 	ui.DialogFor(a.GroupEdit, func(g *core.GroupEdit, panel ui.Element) {
 		panel.Style(s.Width(380))
@@ -150,7 +133,7 @@ func dialogs(a *core.App) {
 				return
 			}
 			close()
-			refresh(a)
+			a.Actions.Refresh()
 		}
 		ui.Column().Style(widgets.Gap(12)).Children(func() {
 			ui.Text(title).Style(widgets.Fs(15), s.FontWeight(s.Semibold))
@@ -174,7 +157,7 @@ func dialogs(a *core.App) {
 				return
 			}
 			close()
-			refresh(a)
+			a.Actions.Refresh()
 		}
 		count := 0
 		for _, c := range a.M.Conns.Peek() {
@@ -214,7 +197,7 @@ func dialogs(a *core.App) {
 				objtree.ClearTree(a)
 			}
 			close()
-			refresh(a)
+			a.Actions.Refresh()
 		}
 		ui.Column().Style(widgets.Gap(12)).Children(func() {
 			ui.Text(locales.ConnectionMenuDeleteTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold))
@@ -227,13 +210,13 @@ func dialogs(a *core.App) {
 	})
 }
 
-// moveConnection puts a connection in another group, or ungroups it.
-func moveConnection(a *core.App, id, groupID string) {
+// MoveConnection puts a connection in another group, or ungroups it.
+func MoveConnection(a *core.App, id, groupID string) {
 	go func() {
 		if err := a.Deps.Connections.MoveConnection(context.Background(), id, groupID); err != nil {
 			core.Post(a, func() { core.ToastError(a, err.Error()) })
 			return
 		}
-		core.Post(a, func() { refresh(a) })
+		core.Post(a, func() { a.Actions.Refresh() })
 	}()
 }

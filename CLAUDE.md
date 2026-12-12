@@ -37,7 +37,7 @@
 - **无前端构建链**：旧 Vue / Vite / Node 工程已删除；native UI 直接由 Go 绘制，没有 TypeScript 绑定。
 - **多语言**：MyGo catalog（`locales/en.json` + `locales/zh-CN.json`，`go tool mygo generate` 生成 `locales/catalog_gen.go`），运行时用 `mygo.App.SetLocale` 切换；规约见下方「多语言（i18n）」。
 - **UI 规范**：不维护自建设计 token，外观一律用 MyGo 的推荐值——默认主题跟随桌面外观/强调色/对比度/字号（`mygo.Theme.SetSource`），颜色只用 `style.Palette`，控件只用 MyGo `ui` / `style`，SQL 编辑器用 `editor.DefaultTheme`。`DESIGN.md` 已退役。
-- **SQL 编辑器**：native 用 `ui/editor`（SQL 高亮，主题在 `internal/nativeapp/query.go`）
+- **SQL 编辑器**：native 用 `ui/editor`（SQL 高亮，主题用 `editor.DefaultTheme`，编辑器视图在 `internal/nativeapp/query/view.go`）
 - **自动更新**：MyGo 的 `plugins/updater`（签名更新 / 后台检查），发布配置在 `mygo.json` 的 `updates`；旧 `UpdateService` 不再作为 native 主路径
 - **表格渲染**：native 表格统一用 `ui.Table`（查询结果、表数据、结构列表）
 - **MySQL 驱动**：`github.com/go-sql-driver/mysql`
@@ -67,7 +67,22 @@ go vet ./...
 ```
 bridge/             # 防腐层：只服务不能 import 框架的 services（对话框、主题应用、菜单重建、单实例/主窗口登记）；剪贴板/Toast/Post 用 ui.Current()
 internal/
-  nativeapp/        # 原生主窗口与全部视图（含子包）：窗口、侧栏、工具栏、状态栏、菜单、主题、Agent 面板
+  nativeapp/        # 原生主窗口的装配层：New/Start、窗口、菜单、工具栏、状态栏、对话框聚合、启动鉴权
+    core/           # App/Deps、服务接口、全部状态类型（连接侧栏 model、对象树、Tab 模型在 tab/）、跨功能动作 Actions
+    tab/            # Tab 与表的状态模型及其纯逻辑（结果复制/行内编辑），不依赖 core
+    widgets/        # 主题别名、数据网格助手、图标、共用小部件与样式
+    sidebar/        # 连接侧栏视图、分组/连接右键菜单与其对话框
+    workspace/      # Tab 条、空状态、Tab 关闭/移动、Tab 级对话框
+    query/          # 查询 Tab：运行/事务/保存/补全/建议/结果行内编辑与视图
+    table/          # 表 Tab 的逻辑与结构编辑（列/索引/外键/表选项）
+    tableview/      # 表 Tab 的视图（数据网格、单元格编辑、结构侧栏）
+    structureview/  # 结构编辑视图
+    tables/         # 数据库表总览 Tab
+    tree/           # 对象树
+    agent/          # Agent 面板
+    settings/       # 设置窗口（外观/AI/审计/定价）
+    conneditor/     # 连接编辑器与数据库编辑器
+    datatools/      # 数据工具与导入导出
   dbdriver/         # 统一抽象接口（Driver/Connection/Querier/Metadata/Dialect/Editor）—— 接口是承重墙，改前先看 ARCHITECTURE.md
   registry/         # 编译期驱动注册表
   core/             # 连接/会话管理器、查询引擎、动态扫描器、元数据、DDL 生成
@@ -79,6 +94,10 @@ plugins/
   plugins_all.go    # build-tag 控制的匿名导入聚合
   mysqldrv/ postgresdrv/ sqlitedrv/ dmdrv/  # 编译期驱动插件
 ```
+
+`internal/nativeapp/` 的子包**只允许单向依赖**：`tab` ← `widgets` ← `core` ← 各功能包 ← `sidebar`/`workspace` ← 根包。`tab` 不 import `core`（core 因 App 字段引用它）；`core` 不 import 任何功能包。功能包之间按功能树直接 import（例如 `tableview` → `table` → `query`），不能成环；环由编译器发现。**跨功能动作**（打开查询 Tab、显示设置、刷新对象树、选择连接等）统一走 `core.Actions` 接口，由根包 `actions.go` 实现——不要为了让功能包调用根包函数而给 `App` 加方法。
+
+这样分包是为了构建缓存：Go 的缓存按包存编译归档，改一个文件只重编它所在的包。拆开后改侧栏不再重编整个工作区，单次构建的缓存增量从约 120 MB 降到 15–35 MB。
 
 ## 铁律（违反会埋雷，务必遵守）
 
@@ -92,7 +111,7 @@ plugins/
 8. **密码绝不明文落盘**：连接配置（host/port/user/options）存 SQLite，密码只进 keyring。代码评审看到明文密码持久化直接拒绝。
 9. **多窗口并发隔离**：事务/独占操作走会话管理器分离的独立连接并绑定窗口 ID，事务期间该物理连接不被其他窗口借调。不要把未提交事务放在共享连接池上裸跑。
 10. **平台与构建**：交付目标是 Windows + macOS（**macOS 13 起**：MyGo 1.0 的默认最低版本，Go 程序本身就要求 13）。MyGo 自绘 UI 在 Linux（OpenGL/Vulkan）和手机端同样能跑，但**不为非交付目标写平台特例**。硬约束是 `CGO_ENABLED=0`：依赖必须是纯 Go（`modernc.org/sqlite`，禁止 cgo 的 SQLite），这样任何机器都能交叉编译。本项目窗口全是 native UI，发布构建带 `-tags=mygo_nowebview`（`GOFLAGS=-tags=mygo_nowebview go tool mygo build`，见 `Taskfile.yml`），别让 WebKit 进产物。
-11. **UI 外观用 MyGo 的推荐值**：不自建主题色板/字阶/控件样式。外观由 `mygo.Theme.SetSource` 指定（light/dark/system，窗口不调 `SetTheme`），颜色只用 `style.Palette` 的 token（`internal/nativeapp/theme.go` 里的 `color*` 是它们的语义别名），控件与对话框用 MyGo `ui`，SQL 配色用 `editor.DefaultTheme`；尺寸用主题的 `Radius/FontSize/Spacing` 与 `Theme.Space/Rem`（`internal/nativeapp/theme.go` 的 `fs/gap/pad/tracking` 已按主题取值，新样式沿用它，别写裸字号/间距）。`DESIGN.md` 已退役，不新增/不引用自建 token；需要新外观先看 MyGo 的 `docs/ui/`。
+11. **UI 外观用 MyGo 的推荐值**：不自建主题色板/字阶/控件样式。外观由 `mygo.Theme.SetSource` 指定（light/dark/system，窗口不调 `SetTheme`），颜色只用 `style.Palette` 的 token（`internal/nativeapp/widgets/theme.go` 里的 `color*` 是它们的语义别名），控件与对话框用 MyGo `ui`，SQL 配色用 `editor.DefaultTheme`；尺寸用主题的 `Radius/FontSize/Spacing` 与 `Theme.Space/Rem`（`internal/nativeapp/widgets/theme.go` 的 `fs/gap/pad/tracking` 已按主题取值，新样式沿用它，别写裸字号/间距）。`DESIGN.md` 已退役，不新增/不引用自建 token；需要新外观先看 MyGo 的 `docs/ui/`。
 12. **数据库差异只落在两处**：针对特定数据库类型的行为/SQL 方言/quirk，只能写在 ① `dbdriver` 接口层的通用原语（由 `Capabilities`/`Dialect`/可选扩展接口如 `DatabaseRouter` 驱动，例：`NamespacedQuerier`）或 ② 对应驱动插件内部。`core`/`services`/`agent` 等通用层**禁止**出现 `if driver == "mysql"` 式分支或手写方言 SQL——发现通用层缺能力时，先在接口层补通用原语，再让驱动实现契约。目标：新数据库接入只需实现驱动契约，通用层零改动。
 
 ## 多语言（i18n）
