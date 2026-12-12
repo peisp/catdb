@@ -11,6 +11,7 @@ import (
 
 	"catdb/internal/nativeapp/core"
 	wtab "catdb/internal/nativeapp/tab"
+	"catdb/internal/nativeapp/widgets"
 	"catdb/locales"
 )
 
@@ -54,7 +55,7 @@ func sqlFragmentInput(a *core.App, t *wtab.TableState, value *ui.Signal[string],
 	ui.Popover(input.Element, state.Open, func(panel ui.Element) {
 		panel.Style(s.MinWidth(180), s.MaxWidth(360), s.Padding(4))
 		ui.ScrollView().Style(s.MaxHeight(220), s.NoShrink(true)).Children(func() {
-			ui.Column().Style(gap(1)).Children(func() {
+			ui.Column().Style(widgets.Gap(1)).Children(func() {
 				ui.For(state.Items, func(it wtab.SQLSuggestion) string { return it.Word }, func(it wtab.SQLSuggestion) {
 					word := it.Word
 					active := func() bool {
@@ -65,12 +66,12 @@ func sqlFragmentInput(a *core.App, t *wtab.TableState, value *ui.Signal[string],
 						}
 						return false
 					}
-					ui.Row().Style(s.Height(22), s.NoShrink(true), pad(0, 6), s.Radius(4), gap(8),
+					ui.Row().Style(s.Height(22), s.NoShrink(true), widgets.Pad(0, 6), s.Radius(4), widgets.Gap(8),
 						s.Align(s.Center), s.Cursor(s.CursorPointer),
-						s.Hover(s.Background(colorHoverFill)),
+						s.Hover(s.Background(widgets.ColorHoverFill)),
 						s.Background(func() s.Color {
 							if active() {
-								return colorSelectionSoft
+								return widgets.ColorSelectionSoft
 							}
 							return s.Transparent
 						})).
@@ -78,7 +79,7 @@ func sqlFragmentInput(a *core.App, t *wtab.TableState, value *ui.Signal[string],
 						Children(func() {
 							ui.Text(it.Word).Style(gridCell)
 							ui.Box().Style(s.Grow(1))
-							ui.Text(sqlSuggestionKind(it.Kind)).Style(fs(10), s.TextColor(colorTextTertiary))
+							ui.Text(sqlSuggestionKind(it.Kind)).Style(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary))
 						})
 				})
 			})

@@ -24,28 +24,29 @@ import (
 	"catdb/internal/llmconfig"
 	"catdb/internal/nativeapp/core"
 	wtab "catdb/internal/nativeapp/tab"
+	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 	"catdb/locales"
 )
 
 var (
-	agentHeader = s.Of(s.Height(48), s.NoShrink(true), pad(0, 12), gap(6), s.Align(s.Center),
-		s.Background(colorChrome), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorSeparator))
-	agentBar = s.Of(s.Height(36), s.NoShrink(true), pad(0, 12), gap(6), s.Align(s.Center),
-		s.Background(colorContent), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorSeparator))
-	agentBody      = s.Of(s.Grow(1), s.MinHeight(0), pad(12), gap(10), s.Background(colorContent))
-	agentRole      = s.Of(fs(10), s.FontWeight(s.Semibold), s.TextColor(colorTextSecondary))
-	agentText      = s.Of(fs(13), s.TextColor(colorTextPrimary), s.LineHeight(1.45))
-	agentMono      = s.Of(fs(11), s.Font("monospace"), s.TextColor(colorTextSecondary), s.LineHeight(1.4))
-	agentCardStyle = s.Of(gap(8), pad(12), s.Radius(8), s.BorderWidth(1), s.BorderColor(colorSeparator),
-		s.Background(colorChrome))
-	agentCardTitle = s.Of(fs(12), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
-	agentComposer  = s.Of(s.NoShrink(true), pad(10, 12), gap(8), s.Align(s.End),
-		s.Background(colorChrome), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colorSeparator))
-	agentStatusBar = s.Of(s.Height(24), s.NoShrink(true), pad(0, 12), gap(8), s.Align(s.Center),
-		s.Background(colorChrome), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colorSeparator))
-	agentMsgBody = s.Of(gap(4), pad(10, 12), s.Radius(8), s.Width(s.Fill))
+	agentHeader = s.Of(s.Height(48), s.NoShrink(true), widgets.Pad(0, 12), widgets.Gap(6), s.Align(s.Center),
+		s.Background(widgets.ColorChrome), s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
+	agentBar = s.Of(s.Height(36), s.NoShrink(true), widgets.Pad(0, 12), widgets.Gap(6), s.Align(s.Center),
+		s.Background(widgets.ColorContent), s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
+	agentBody      = s.Of(s.Grow(1), s.MinHeight(0), widgets.Pad(12), widgets.Gap(10), s.Background(widgets.ColorContent))
+	agentRole      = s.Of(widgets.Fs(10), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextSecondary))
+	agentText      = s.Of(widgets.Fs(13), s.TextColor(widgets.ColorTextPrimary), s.LineHeight(1.45))
+	agentMono      = s.Of(widgets.Fs(11), s.Font("monospace"), s.TextColor(widgets.ColorTextSecondary), s.LineHeight(1.4))
+	agentCardStyle = s.Of(widgets.Gap(8), widgets.Pad(12), s.Radius(8), s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator),
+		s.Background(widgets.ColorChrome))
+	agentCardTitle = s.Of(widgets.Fs(12), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
+	agentComposer  = s.Of(s.NoShrink(true), widgets.Pad(10, 12), widgets.Gap(8), s.Align(s.End),
+		s.Background(widgets.ColorChrome), s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator))
+	agentStatusBar = s.Of(s.Height(24), s.NoShrink(true), widgets.Pad(0, 12), widgets.Gap(8), s.Align(s.Center),
+		s.Background(widgets.ColorChrome), s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator))
+	agentMsgBody = s.Of(widgets.Gap(4), widgets.Pad(10, 12), s.Radius(8), s.Width(s.Fill))
 )
 
 // agentMsgView is one message parsed from storage.AgentMessage.Content.
@@ -271,7 +272,7 @@ func agentPane(a *core.App) {
 	if panel(a) == nil {
 		return
 	}
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(colorContent)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(widgets.ColorContent)).Children(func() {
 		panel(a).view()
 	})
 }
@@ -380,7 +381,7 @@ func (w *agentPanel) view() {
 		w.setupCard()
 		w.sessionBar()
 		w.readOnlyBanner()
-		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Background(colorContent)).Children(func() {
+		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Background(widgets.ColorContent)).Children(func() {
 			ui.Column().Style(agentBody).Children(func() {
 				ui.For(w.messages, func(m agentMsgView) string { return m.id }, w.messageRow)
 				ui.For(w.toolSteps, func(st agentToolStep) string { return st.id }, w.toolStepRow)
@@ -409,16 +410,16 @@ var agentMarkdown markdown.Options
 
 func (w *agentPanel) header() {
 	ui.Row().Style(agentHeader).Children(func() {
-		ui.Column().Style(gap(1), s.MinWidth(0), s.MaxWidth(150)).Children(func() {
-			ui.Text(locales.AgentTitle()).Style(fs(14), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary), s.NoWrap(true))
-			ui.Row().Style(gap(4), s.Align(s.Center)).Children(func() {
-				ui.Text(w.connName).Style(fs(11), s.TextColor(colorTextSecondary), s.NoWrap(true))
-				ui.Text(func() string { return envLabel(w.connEnv()) }).Style(fs(10),
+		ui.Column().Style(widgets.Gap(1), s.MinWidth(0), s.MaxWidth(150)).Children(func() {
+			ui.Text(locales.AgentTitle()).Style(widgets.Fs(14), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true))
+			ui.Row().Style(widgets.Gap(4), s.Align(s.Center)).Children(func() {
+				ui.Text(w.connName).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
+				ui.Text(func() string { return envLabel(w.connEnv()) }).Style(widgets.Fs(10),
 					s.TextColor(func() s.Color {
 						if w.prod() {
-							return colorDanger
+							return widgets.ColorDanger
 						}
-						return colorTextTertiary
+						return widgets.ColorTextTertiary
 					}), s.NoWrap(true)).Tooltip(func() string {
 					if w.prod() {
 						return locales.AgentEnvProdTooltip()
@@ -429,7 +430,7 @@ func (w *agentPanel) header() {
 		})
 		ui.Box().Style(s.Grow(1))
 		ui.Tabs(w.mode, locales.AgentModeAsk(), locales.AgentModeAgent()).
-			Style(tabRow).
+			Style(widgets.TabRow).
 			OnChange(func() {
 				id := w.currentID.Peek()
 				if id == "" || w.app.Deps.Agent == nil {
@@ -445,20 +446,20 @@ func (w *agentPanel) header() {
 			})
 		ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().Label(locales.AgentProvider()).
 			Tooltip(locales.AgentProvider()).OnClick(func() { w.setupOpen.Set(!w.setupOpen.Peek()) }).Children(func() {
-			ui.Icon(icons.settings).Style(s.Width(14), s.Height(14))
+			ui.Icon(widgets.Icons.Settings).Style(s.Width(14), s.Height(14))
 		})
 		ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().Label(locales.CommonClose()).
 			Tooltip(locales.CommonClose()).OnClick(func() { closeAgent(w.app) }).Children(func() {
-			ui.Icon(icons.close).Style(s.Width(13), s.Height(13))
+			ui.Icon(widgets.Icons.Close).Style(s.Width(13), s.Height(13))
 		})
 	})
 }
 
 func (w *agentPanel) setupCard() {
 	ui.Show(func() bool { return w.setupOpen.Get() }, func() {
-		ui.Column().Style(pad(10, 12), gap(6), s.Background(colorChrome),
-			s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorSeparator)).Children(func() {
-			ui.Row().Style(gap(6), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(widgets.Pad(10, 12), widgets.Gap(6), s.Background(widgets.ColorChrome),
+			s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator)).Children(func() {
+			ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Children(func() {
 				ui.Text(locales.AgentProvider()).Style(agentCardTitle)
 				ui.Box().Style(s.Grow(1))
 				ui.Show(func() bool { return w.hasSaved }, func() {
@@ -466,14 +467,14 @@ func (w *agentPanel) setupCard() {
 				}, func() {})
 			})
 			field := func(label string, build func() *ui.TextInputElement) {
-				ui.Column().Style(gap(2)).Children(func() {
-					ui.Text(label).Style(s.NoWrap(true), fs(11), s.TextColor(colorTextSecondary))
-					build().Style(s.Width(s.Fill), s.Height(24), fs(12))
+				ui.Column().Style(widgets.Gap(2)).Children(func() {
+					ui.Text(label).Style(s.NoWrap(true), widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary))
+					build().Style(s.Width(s.Fill), s.Height(24), widgets.Fs(12))
 				})
 			}
-			ui.Row().Style(gap(6), s.Align(s.Center)).Children(func() {
-				ui.Text(locales.AgentProviderType()).Style(s.Width(58), s.NoWrap(true), fs(11), s.TextColor(colorTextSecondary))
-				ui.Tabs(w.provType, "Anthropic", "OpenAI-compatible").Style(tabRow)
+			ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Text(locales.AgentProviderType()).Style(s.Width(58), s.NoWrap(true), widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary))
+				ui.Tabs(w.provType, "Anthropic", "OpenAI-compatible").Style(widgets.TabRow)
 			})
 			field(locales.AgentProviderName(), func() *ui.TextInputElement {
 				return ui.TextInput(w.provName)
@@ -487,14 +488,14 @@ func (w *agentPanel) setupCard() {
 			field(locales.AgentProviderKey(), func() *ui.TextInputElement {
 				return ui.TextInput(w.provKey).Password(true).Placeholder(locales.AgentProviderKeyHint())
 			})
-			ui.Row().Style(gap(6), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Children(func() {
 				ui.Text(locales.AgentProviderHint()).Style(agentKeyHint)
 				ui.Box().Style(s.Grow(1))
-				ui.Button(locales.AgentTest()).Style(s.Height(24), fs(11)).OnClick(w.testProvider)
-				ui.PrimaryButton(locales.AgentSave()).Style(s.Height(24), fs(11)).OnClick(w.saveProvider)
+				ui.Button(locales.AgentTest()).Style(s.Height(24), widgets.Fs(11)).OnClick(w.testProvider)
+				ui.PrimaryButton(locales.AgentSave()).Style(s.Height(24), widgets.Fs(11)).OnClick(w.saveProvider)
 			})
 			ui.Row().Style(s.Justify(s.End)).Children(func() {
-				ui.Button(locales.AgentOpenSettings()).Style(s.Height(22), fs(11)).
+				ui.Button(locales.AgentOpenSettings()).Style(s.Height(22), widgets.Fs(11)).
 					OnClick(func() { openSettingsAt(w.app, 1) })
 			})
 		})
@@ -504,14 +505,14 @@ func (w *agentPanel) setupCard() {
 func (w *agentPanel) sessionBar() {
 	ui.Row().Style(agentBar).Children(func() {
 		ui.Show(func() bool { return w.draft.Get() }, func() {
-			ui.Text(locales.AgentNewChat()).Style(fs(12), s.TextColor(colorTextPrimary), s.Grow(1))
+			ui.Text(locales.AgentNewChat()).Style(widgets.Fs(12), s.TextColor(widgets.ColorTextPrimary), s.Grow(1))
 			w.historyButton()
-			ui.Button(locales.AgentNewChat()).Style(s.Height(24), fs(11)).OnClick(w.newSession)
+			ui.Button(locales.AgentNewChat()).Style(s.Height(24), widgets.Fs(11)).OnClick(w.newSession)
 		}, func() {})
 		ui.Show(func() bool { return !w.draft.Get() && len(w.sessions.Get()) == 0 }, func() {
 			ui.Text(locales.AgentNoSessions()).Style(welcomeHint)
 			ui.Box().Style(s.Grow(1))
-			ui.Button(locales.AgentNewChat()).Style(s.Height(24), fs(11)).OnClick(w.newSession)
+			ui.Button(locales.AgentNewChat()).Style(s.Height(24), widgets.Fs(11)).OnClick(w.newSession)
 		}, func() {})
 		ui.Show(func() bool { return !w.draft.Get() && len(w.sessions.Get()) > 0 }, func() {
 			ui.Select(w.sessionName, w.names).Style(s.Grow(1), s.MinWidth(80)).OnChange(w.selectSession)
@@ -541,8 +542,8 @@ func (w *agentPanel) sessionBar() {
 				m.Separator()
 				m.Item(locales.AgentDeleteSession()).Danger().OnClick(func() { w.remove.Set(sess) })
 				m.Item(locales.AgentClearAll()).Danger().OnClick(func() { w.clearAll.Set(true) })
-			}).Style(s.Width(26), s.Height(24), fs(14))
-			ui.Button(locales.AgentNewChat()).Style(s.Height(24), fs(11)).OnClick(w.newSession)
+			}).Style(s.Width(26), s.Height(24), widgets.Fs(14))
+			ui.Button(locales.AgentNewChat()).Style(s.Height(24), widgets.Fs(11)).OnClick(w.newSession)
 		}, func() {})
 	})
 }
@@ -555,7 +556,7 @@ func (w *agentPanel) historyButton() {
 			w.historyQuery.Set("")
 			w.historyOpen.Set(true)
 		}).Children(func() {
-		ui.Icon(icons.history).Style(s.Width(13), s.Height(13))
+		ui.Icon(widgets.Icons.History).Style(s.Width(13), s.Height(13))
 	})
 }
 
@@ -581,11 +582,11 @@ func (w *agentPanel) compactSession(sess *storage.AgentSession) {
 }
 
 func (w *agentPanel) messageRow(m agentMsgView) {
-	bg := colorChrome
+	bg := widgets.ColorChrome
 	role := locales.AgentRole()
 	switch m.role {
 	case "user":
-		bg, role = colorAccentSoft, locales.AgentYou()
+		bg, role = widgets.ColorAccentSoft, locales.AgentYou()
 	case "assistant":
 		role = locales.AgentAssistant()
 	case "tool":
@@ -594,19 +595,19 @@ func (w *agentPanel) messageRow(m agentMsgView) {
 		role = locales.AgentNotice()
 	}
 	ui.Column().Style(agentMsgBody, s.Background(bg)).Children(func() {
-		ui.Row().Style(gap(6), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Text(role).Style(agentRole)
 			if m.role == "user" && !strings.HasPrefix(m.id, "local-") && m.id != "" {
 				ui.Box().Style(iconButton, s.Width(16), s.Height(16), s.Radius(3)).Role(ui.RoleButton).Focusable().
 					Label(locales.AgentEditMessage()).Tooltip(locales.AgentEditMessage()).
 					Disabled(func() bool { return w.running.Get() }).
 					OnClick(func() { w.beginEdit(m) }).Children(func() {
-					ui.Icon(icons.pencil).Style(s.Width(10), s.Height(10))
+					ui.Icon(widgets.Icons.Pencil).Style(s.Width(10), s.Height(10))
 				})
 			}
 		})
 		if m.thinking != "" {
-			ui.Text(m.thinking).Style(fs(11), s.TextColor(colorTextTertiary), s.LineHeight(1.4))
+			ui.Text(m.thinking).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextTertiary), s.LineHeight(1.4))
 		}
 		if m.text != "" {
 			if m.role == "assistant" {
@@ -633,29 +634,29 @@ func (w *agentPanel) messageRow(m agentMsgView) {
 			}
 		}
 		if len(m.mentions) > 0 {
-			ui.Row().Style(gap(4), s.Wrap(true)).Children(func() {
+			ui.Row().Style(widgets.Gap(4), s.Wrap(true)).Children(func() {
 				for _, name := range m.mentions {
 					ui.Text("@" + name).Style(agentMentionTag)
 				}
 			})
 		}
 		if m.notice != "" {
-			ui.Text(locales.Say(m.notice, map[string]any{"n": fmt.Sprint(m.count)})).Style(fs(11), s.TextColor(colorTextSecondary))
+			ui.Text(locales.Say(m.notice, map[string]any{"n": fmt.Sprint(m.count)})).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary))
 		}
 	})
 }
 
 func (w *agentPanel) liveRow() {
 	ui.Show(func() bool { return w.running.Get() || w.live.Get() != "" }, func() {
-		ui.Column().Style(agentMsgBody, s.Background(colorChrome)).Children(func() {
-			ui.Row().Style(gap(6), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(agentMsgBody, s.Background(widgets.ColorChrome)).Children(func() {
+			ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Children(func() {
 				ui.Text(locales.AgentAssistant()).Style(agentRole)
 				ui.Show(func() bool { return w.running.Get() }, func() {
 					ui.Spinner().Style(s.Width(10), s.Height(10))
 				}, func() {})
 			})
 			ui.Show(func() bool { return w.thinking.Get() != "" }, func() {
-				ui.Text(func() string { return w.thinking.Get() }).Style(fs(11), s.TextColor(colorTextTertiary))
+				ui.Text(func() string { return w.thinking.Get() }).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextTertiary))
 			}, func() {})
 			ui.Show(func() bool { return w.live.Get() == "" }, func() {
 				ui.Text(locales.AgentThinking()).Style(agentText)
@@ -668,8 +669,8 @@ func (w *agentPanel) liveRow() {
 
 func (w *agentPanel) cardsArea() {
 	ui.Show(func() bool { return len(w.cards.Get()) > 0 }, func() {
-		ui.ScrollView().Style(s.MaxHeight(240), s.NoShrink(true), pad(8, 16), s.Background(colorContent)).Children(func() {
-			ui.Column().Style(gap(8)).Children(func() {
+		ui.ScrollView().Style(s.MaxHeight(240), s.NoShrink(true), widgets.Pad(8, 16), s.Background(widgets.ColorContent)).Children(func() {
+			ui.Column().Style(widgets.Gap(8)).Children(func() {
 				ui.For(w.cards, func(c agentCard) string { return c.id }, w.cardRow)
 			})
 		})
@@ -679,7 +680,7 @@ func (w *agentPanel) cardsArea() {
 func (w *agentPanel) cardRow(c agentCard) {
 	cardStyle := agentCardStyle
 	if c.warning != "" && c.status == "" {
-		cardStyle = s.Of(agentCardStyle, s.BorderColor(colorDanger))
+		cardStyle = s.Of(agentCardStyle, s.BorderColor(widgets.ColorDanger))
 	}
 	ui.Column().Style(cardStyle).Children(func() {
 		if c.kind == "plan" {
@@ -689,27 +690,27 @@ func (w *agentPanel) cardRow(c agentCard) {
 				ui.Text(stmt).Style(agentMono).Selectable()
 			}
 			if c.impact != "" {
-				ui.Text(c.impact).Style(fs(11), s.TextColor(colorTextSecondary))
+				ui.Text(c.impact).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary))
 			}
 			if c.status != "" {
 				w.cardStatusLine(c)
 				return
 			}
-			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.AgentReject()).OnClick(func() { w.decide(c, false, "", "") })
 				ui.PrimaryButton(locales.AgentApprovePlan()).OnClick(func() { w.decide(c, true, "once", "") })
 			})
 			return
 		}
 		ui.Text(locales.AgentApproval()).Style(agentCardTitle)
-		ui.Text(c.sql).Style(agentMono, s.TextColor(colorTextPrimary)).Selectable()
-		ui.Text(c.class+" · "+c.verb).Style(fs(11), s.TextColor(colorTextSecondary))
+		ui.Text(c.sql).Style(agentMono, s.TextColor(widgets.ColorTextPrimary)).Selectable()
+		ui.Text(c.class+" · "+c.verb).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary))
 		if c.warning != "" {
 			text := c.warning
 			if c.warning == "no-where-clause" {
 				text = locales.AgentWarnNoWhere()
 			}
-			ui.Text(text).Style(fs(11), s.TextColor(colorDanger), s.LineHeight(1.35))
+			ui.Text(text).Style(widgets.Fs(11), s.TextColor(widgets.ColorDanger), s.LineHeight(1.35))
 		}
 		if c.explain != "" {
 			ui.Text(c.explain).Style(agentMono).Selectable()
@@ -721,8 +722,8 @@ func (w *agentPanel) cardRow(c agentCard) {
 		reason := w.reasonFor(c.id)
 		ui.TextInput(reason).Placeholder(locales.AgentReasonPlaceholder()).
 			Label(locales.AgentReasonPlaceholder()).
-			Style(s.Width(s.Fill), s.Height(24), fs(11))
-		ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+			Style(s.Width(s.Fill), s.Height(24), widgets.Fs(11))
+		ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 			ui.Button(locales.AgentReject()).OnClick(func() {
 				w.decide(c, false, "", strings.TrimSpace(reason.Peek()))
 			})
@@ -743,27 +744,27 @@ func (w *agentPanel) cardStatusLine(c agentCard) {
 			text = locales.AgentRejectedReason(c.reason)
 		}
 	}
-	ui.Text(text).Style(fs(11), s.TextColor(func() s.Color {
+	ui.Text(text).Style(widgets.Fs(11), s.TextColor(func() s.Color {
 		if c.status == "rejected" {
-			return colorDanger
+			return widgets.ColorDanger
 		}
-		return colorTextSecondary
+		return widgets.ColorTextSecondary
 	}))
 }
 
 func (w *agentPanel) txBar() {
 	ui.Show(func() bool { return len(w.txStmts.Get()) > 0 }, func() {
-		ui.Column().Style(s.Background(colorAccentSoft), s.BorderWidth(1, 0, 1, 0),
-			s.BorderColor(colorSeparator)).Children(func() {
+		ui.Column().Style(s.Background(widgets.ColorAccentSoft), s.BorderWidth(1, 0, 1, 0),
+			s.BorderColor(widgets.ColorSeparator)).Children(func() {
 			var rows int64
 			for _, st := range w.txStmts.Peek() {
 				rows += st.Rows
 			}
-			ui.Row().Style(pad(8, 16), gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(widgets.Pad(8, 16), widgets.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Box().Style(iconButton, s.Width(18), s.Height(18), s.Radius(4)).Role(ui.RoleButton).Focusable().
 					Label(locales.AgentTxDetails()).OnClick(func() { w.txOpen.Set(!w.txOpen.Peek()) }).
 					Children(func() {
-						ui.Icon(icons.chevronDown).Style(s.Width(10), s.Height(10), s.Dynamic(func() s.Attr {
+						ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(10), s.Height(10), s.Dynamic(func() s.Attr {
 							if w.txOpen.Get() {
 								return s.Rotate(0)
 							}
@@ -782,15 +783,15 @@ func (w *agentPanel) txBar() {
 				ui.PrimaryButton(locales.AgentCommit()).Disabled(func() bool { return w.txBusy.Get() }).
 					OnClick(func() { w.tx(true) })
 			})
-			ui.Text(locales.AgentTxBlockHint()).Style(fs(10), s.TextColor(colorTextSecondary), pad(0, 16, 6, 16))
+			ui.Text(locales.AgentTxBlockHint()).Style(widgets.Fs(10), s.TextColor(widgets.ColorTextSecondary), widgets.Pad(0, 16, 6, 16))
 			ui.Show(func() bool { return w.txOpen.Get() }, func() {
-				ui.ScrollView().Style(s.MaxHeight(150), pad(0, 16, 8, 16)).Children(func() {
-					ui.Column().Style(gap(4)).Children(func() {
+				ui.ScrollView().Style(s.MaxHeight(150), widgets.Pad(0, 16, 8, 16)).Children(func() {
+					ui.Column().Style(widgets.Gap(4)).Children(func() {
 						ui.For(w.txStmts, func(st agentTxStmt) string { return st.SQL },
 							func(st agentTxStmt) {
-								ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+								ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 									ui.Text(st.SQL).Style(agentMono, s.Grow(1), s.MaxLines(2))
-									ui.Text(locales.AgentTxRows(fmt.Sprint(st.Rows))).Style(fs(10), s.TextColor(colorTextTertiary))
+									ui.Text(locales.AgentTxRows(fmt.Sprint(st.Rows))).Style(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary))
 								})
 							})
 					})
@@ -801,25 +802,25 @@ func (w *agentPanel) txBar() {
 }
 
 func (w *agentPanel) composerBar() {
-	ui.Column().Style(gap(6)).Children(func() {
+	ui.Column().Style(widgets.Gap(6)).Children(func() {
 		ui.Show(func() bool { return w.editMsg.Get() != nil }, func() {
-			ui.Row().Style(gap(6), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Children(func() {
 				ui.Text(locales.AgentEditing()).Style(agentKeyHint)
 				ui.Box().Style(s.Grow(1))
-				ui.Button(locales.AgentEditCancel()).Style(s.Height(22), fs(11)).OnClick(w.cancelEdit)
+				ui.Button(locales.AgentEditCancel()).Style(s.Height(22), widgets.Fs(11)).OnClick(w.cancelEdit)
 			})
 		}, func() {})
-		ui.Row().Style(gap(4), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		ui.Row().Style(widgets.Gap(4), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			ui.Box().Style(agentChip).Role(ui.RoleButton).Focusable().
 				Label(locales.AgentScope()).Tooltip(locales.AgentScope()).
 				Menu(w.scopeMenu).Children(func() {
-				ui.Text(w.scopeLabel).Style(fs(11), s.TextColor(colorTextSecondary),
+				ui.Text(w.scopeLabel).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary),
 					s.NoWrap(true), s.MaxLines(1), s.MaxWidth(150))
 			})
 			ui.Box().Style(agentChip).Role(ui.RoleButton).Focusable().
 				Label(locales.AgentMention()).Tooltip(locales.AgentMentionHint()).
 				Menu(w.mentionMenu).Children(func() {
-				ui.Text("@ "+locales.AgentMention()).Style(fs(11), s.TextColor(colorTextSecondary), s.NoWrap(true))
+				ui.Text("@ "+locales.AgentMention()).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
 			})
 			ui.For(w.mentions, func(name string) string { return name }, w.mentionTag)
 		})
@@ -866,7 +867,7 @@ func (w *agentPanel) composerBar() {
 				panel.Style(s.Width(240), s.MaxHeight(220))
 				w.mentionSuggestPanel(input, panel)
 			}, ui.Placement{Side: ui.SideTop, Align: s.Start, Offset: 6})
-			ui.Column().Style(gap(6), s.Justify(s.End)).Children(func() {
+			ui.Column().Style(widgets.Gap(6), s.Justify(s.End)).Children(func() {
 				ui.PrimaryButton(func() string {
 					if w.editMsg.Get() != nil {
 						return locales.AgentResend()
@@ -886,28 +887,28 @@ func (w *agentPanel) composerBar() {
 
 func (w *agentPanel) mentionTag(name string) {
 	ui.Row().Style(agentTag).Children(func() {
-		ui.Text("@"+name).Style(fs(11), s.TextColor(colorTextPrimary), s.NoWrap(true), s.MaxLines(1))
+		ui.Text("@"+name).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true), s.MaxLines(1))
 		ui.Box().Style(iconButton, s.Width(14), s.Height(14), s.Radius(3)).Role(ui.RoleButton).Focusable().
 			Label(locales.AgentMentionRemove(name)).OnClick(func() { w.removeMention(name) }).Children(func() {
-			ui.Icon(icons.close).Style(s.Width(8), s.Height(8))
+			ui.Icon(widgets.Icons.Close).Style(s.Width(8), s.Height(8))
 		})
 	})
 }
 
 func (w *agentPanel) statusBar() {
 	ui.Row().Style(agentStatusBar).Children(func() {
-		ui.Text(func() string { return w.status.Get() }).Style(fs(11), s.TextColor(colorTextSecondary), s.NoWrap(true))
+		ui.Text(func() string { return w.status.Get() }).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
 		ui.Box().Style(s.Grow(1))
 		ui.Show(func() bool { return w.watermarkOK.Get() }, func() {
-			ui.Box().Style(s.Width(44), s.Height(5), s.Radius(2.5), s.Background(colorHoverFill),
+			ui.Box().Style(s.Width(44), s.Height(5), s.Radius(2.5), s.Background(widgets.ColorHoverFill),
 				s.Overflow(s.Clip)).Tooltip(func() string {
 				return locales.AgentWatermarkTooltip(fmt.Sprint(int(w.watermark.Get() * 100)))
 			}).Children(func() {
 				ui.Box().Style(s.Height(5), s.Background(func() s.Color {
 					if w.watermark.Get() > 0.7 {
-						return colorDanger
+						return widgets.ColorDanger
 					}
-					return colorAccent
+					return widgets.ColorAccent
 				}), s.Width(func() float32 {
 					v := w.watermark.Get()
 					if v > 1 {
@@ -918,19 +919,19 @@ func (w *agentPanel) statusBar() {
 			})
 		}, func() {})
 		ui.Show(func() bool { return w.tokens.Get() != "" }, func() {
-			ui.Text(func() string { return w.tokens.Get() }).Style(fs(11), s.TextColor(colorTextTertiary), s.NoWrap(true))
+			ui.Text(func() string { return w.tokens.Get() }).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
 		}, func() {})
 	})
 }
 
 var (
-	agentKeyHint = s.Of(fs(11), s.TextColor(colorTextTertiary), s.NoWrap(true))
-	agentChip    = s.Of(s.Height(20), pad(0, 7), s.Radius(4), s.Background(colorHoverFill),
-		gap(4), s.Align(s.Center), s.NoShrink(true))
-	agentTag = s.Of(s.Height(20), pad(0, 6), s.Radius(4), gap(4), s.Align(s.Center),
-		s.Background(colorContent), s.BorderWidth(1), s.BorderColor(colorSeparator), s.NoShrink(true))
-	agentMentionTag = s.Of(fs(11), s.TextColor(colorTextSecondary), pad(0, 5),
-		s.Radius(3), s.Background(colorHoverFill), s.NoWrap(true))
+	agentKeyHint = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
+	agentChip    = s.Of(s.Height(20), widgets.Pad(0, 7), s.Radius(4), s.Background(widgets.ColorHoverFill),
+		widgets.Gap(4), s.Align(s.Center), s.NoShrink(true))
+	agentTag = s.Of(s.Height(20), widgets.Pad(0, 6), s.Radius(4), widgets.Gap(4), s.Align(s.Center),
+		s.Background(widgets.ColorContent), s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator), s.NoShrink(true))
+	agentMentionTag = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary), widgets.Pad(0, 5),
+		s.Radius(3), s.Background(widgets.ColorHoverFill), s.NoWrap(true))
 )
 
 // --- data -------------------------------------------------------------------
@@ -939,13 +940,13 @@ var (
 // whose answer failed the delivery check.
 func (w *agentPanel) turnHintBar() {
 	ui.Show(func() bool { return w.turnHint.Get() != "" }, func() {
-		ui.Row().Style(pad(6, 12), gap(8), s.Align(s.Center), s.Background(colorChrome),
-			s.BorderWidth(1, 0, 0, 0), s.BorderColor(colorSeparator)).Children(func() {
-			ui.Text(func() string { return w.turnHint.Get() }).Style(fs(11), s.TextColor(colorTextSecondary),
+		ui.Row().Style(widgets.Pad(6, 12), widgets.Gap(8), s.Align(s.Center), s.Background(widgets.ColorChrome),
+			s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator)).Children(func() {
+			ui.Text(func() string { return w.turnHint.Get() }).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary),
 				s.Grow(1), s.LineHeight(1.35), s.MaxLines(3))
 			ui.Box().Style(iconButton, s.Width(20), s.Height(20), s.Radius(4)).Role(ui.RoleButton).Focusable().
 				Label(locales.CommonClose()).OnClick(func() { w.turnHint.Set("") }).Children(func() {
-				ui.Icon(icons.close).Style(s.Width(10), s.Height(10))
+				ui.Icon(widgets.Icons.Close).Style(s.Width(10), s.Height(10))
 			})
 		})
 	}, func() {})
@@ -1206,10 +1207,10 @@ func (w *agentPanel) prod() bool { return w.connEnv() == "prod" }
 // before they ask for a write.
 func (w *agentPanel) readOnlyBanner() {
 	ui.Show(func() bool { return w.prod() && w.mode.Get() == 1 }, func() {
-		ui.Row().Style(pad(4, 12), gap(6), s.Align(s.Center), s.Background(colorChrome),
-			s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorSeparator)).Children(func() {
-			ui.Icon(icons.lock).Style(s.Width(11), s.Height(11), s.TextColor(colorDanger))
-			ui.Text(locales.AgentEnvReadOnly()).Style(fs(11), s.TextColor(colorDanger), s.NoWrap(true))
+		ui.Row().Style(widgets.Pad(4, 12), widgets.Gap(6), s.Align(s.Center), s.Background(widgets.ColorChrome),
+			s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator)).Children(func() {
+			ui.Icon(widgets.Icons.Lock).Style(s.Width(11), s.Height(11), s.TextColor(widgets.ColorDanger))
+			ui.Text(locales.AgentEnvReadOnly()).Style(widgets.Fs(11), s.TextColor(widgets.ColorDanger), s.NoWrap(true))
 		})
 	}, func() {})
 }
@@ -1516,22 +1517,22 @@ func (w *agentPanel) traceDialog() {
 	ui.DialogFor(w.traceOpen, func(_ bool, panel ui.Element) {
 		panel.Style(s.Width(760))
 		close := func() { w.traceOpen.Set(false) }
-		ui.Column().Style(gap(10)).Children(func() {
-			ui.Text(locales.AgentTraceTitle()).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+		ui.Column().Style(widgets.Gap(10)).Children(func() {
+			ui.Text(locales.AgentTraceTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
 			ui.Text(locales.AgentTraceHint()).Style(welcomeHint)
 			ui.Show(func() bool { return w.traceBusy.Get() }, func() {
 				ui.Spinner().Style(s.Width(14), s.Height(14))
 			}, func() {})
 			ui.Show(func() bool { return !w.traceBusy.Get() && w.traceBody.Get() != "" }, func() {
-				ui.ScrollView().Style(s.MaxHeight(440), s.Width(s.Fill), s.Background(colorChrome), pad(8)).Children(func() {
+				ui.ScrollView().Style(s.MaxHeight(440), s.Width(s.Fill), s.Background(widgets.ColorChrome), widgets.Pad(8)).Children(func() {
 					ui.Text(func() string { return traceText(w.traceBody.Get()) }).
-						Style(s.Font("monospace"), fs(11), s.TextColor(colorTextPrimary)).Selectable()
+						Style(s.Font("monospace"), widgets.Fs(11), s.TextColor(widgets.ColorTextPrimary)).Selectable()
 				})
 			}, func() {})
 			ui.Show(func() bool { return !w.traceBusy.Get() && w.traceBody.Get() == "" }, func() {
 				ui.Text(locales.AgentTraceEmpty()).Style(welcomeHint)
 			}, func() {})
-			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.AgentTraceCopy()).Disabled(func() bool {
 					return w.traceBody.Get() == ""
 				}).OnClick(func() {
@@ -2125,7 +2126,7 @@ func (w *agentPanel) resultTable(r agentResult) {
 		return out
 	}, nil)
 	ui.Column().Style(agentCardStyle).Children(func() {
-		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(locales.AgentResultRows(fmt.Sprint(len(r.rows)))).Style(agentCardTitle)
 			if r.truncated {
 				ui.Text(locales.AgentTruncated()).Style(agentKeyHint)
@@ -2137,7 +2138,7 @@ func (w *agentPanel) resultTable(r agentResult) {
 					ui.Current().Clipboard().SetText(agentRowsTSV(r.columns, rows.Peek()))
 					toast(w.app, locales.CommonCopied())
 				}).Children(func() {
-				ui.Icon(icons.copy).Style(s.Width(11), s.Height(11))
+				ui.Icon(widgets.Icons.Copy).Style(s.Width(11), s.Height(11))
 			})
 		})
 		ui.Table(rows, func(x agentRow) int { return x.index }, cols, func(x agentRow, col int) {
@@ -2229,8 +2230,8 @@ func (w *agentPanel) historyRow(sess storage.AgentSession) {
 	if title == "" {
 		title = locales.AgentUntitled()
 	}
-	row := ui.Row().Style(pad(6, 8), gap(6), s.Align(s.Center), s.Radius(5),
-		s.When(active, s.Background(colorAccentSoft))).
+	row := ui.Row().Style(widgets.Pad(6, 8), widgets.Gap(6), s.Align(s.Center), s.Radius(5),
+		s.When(active, s.Background(widgets.ColorAccentSoft))).
 		Role(ui.RoleButton).Focusable().Label(title).
 		OnClick(func() { w.chooseSession(sess.ID) }).
 		ContextMenu(func(m *ui.Menu) {
@@ -2239,14 +2240,14 @@ func (w *agentPanel) historyRow(sess storage.AgentSession) {
 			m.Item(locales.AgentDeleteSession()).Danger().OnClick(func() { w.remove.Set(&s) })
 		})
 	row.Children(func() {
-		ui.Column().Style(gap(1), s.Grow(1), s.MinWidth(0)).Children(func() {
-			ui.Text(title).Style(fs(12), s.TextColor(colorTextPrimary), s.NoWrap(true), s.MaxLines(1))
+		ui.Column().Style(widgets.Gap(1), s.Grow(1), s.MinWidth(0)).Children(func() {
+			ui.Text(title).Style(widgets.Fs(12), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true), s.MaxLines(1))
 			if sess.Mode == "agent" {
-				ui.Text(locales.AgentModeAgent()).Style(fs(10), s.TextColor(colorTextTertiary))
+				ui.Text(locales.AgentModeAgent()).Style(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary))
 			}
 		})
 		if stamp := formatSessionTime(sess.UpdatedAt); stamp != "" {
-			ui.Text(stamp).Style(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true))
+			ui.Text(stamp).Style(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
 		}
 	})
 }
@@ -2318,12 +2319,12 @@ func (w *agentPanel) clearSessions() {
 func (w *agentPanel) sessionDialogs() {
 	ui.DialogFor(w.historyOpen, func(_ bool, panel ui.Element) {
 		panel.Style(s.Width(460))
-		ui.Column().Style(gap(10), s.Height(430)).Children(func() {
-			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text(locales.AgentHistoryTitle()).Style(fs(15), s.FontWeight(s.Semibold),
-					s.TextColor(colorTextPrimary))
+		ui.Column().Style(widgets.Gap(10), s.Height(430)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(locales.AgentHistoryTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold),
+					s.TextColor(widgets.ColorTextPrimary))
 				ui.Box().Style(s.Grow(1))
-				ui.Button(locales.AgentClearAll()).Style(s.Height(22), fs(11)).
+				ui.Button(locales.AgentClearAll()).Style(s.Height(22), widgets.Fs(11)).
 					Disabled(func() bool { return len(w.sessions.Get()) == 0 }).
 					OnClick(func() {
 						w.historyOpen.Set(false)
@@ -2335,7 +2336,7 @@ func (w *agentPanel) sessionDialogs() {
 				Label(locales.AgentSearchSessions())
 			input.Style(s.Width(s.Fill)).Focus()
 			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-				ui.Column().Style(gap(2)).Children(func() {
+				ui.Column().Style(widgets.Gap(2)).Children(func() {
 					ui.For(func() []storage.AgentSession { return w.filteredSessions() },
 						func(sess storage.AgentSession) string { return sess.ID }, w.historyRow)
 					ui.Show(func() bool { return len(w.filteredSessions()) == 0 }, func() {
@@ -2348,20 +2349,20 @@ func (w *agentPanel) sessionDialogs() {
 					}, func() {})
 				})
 			})
-			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonClose()).OnClick(func() { w.historyOpen.Set(false) })
 			})
 		})
 	})
 
 	ui.DialogFor(w.clearAll, func(bool, ui.Element) {
-		ui.Column().Style(s.Width(420), gap(10)).Children(func() {
-			ui.Text(locales.AgentClearAllTitle()).Style(fs(15), s.FontWeight(s.Semibold),
-				s.TextColor(colorTextPrimary))
+		ui.Column().Style(s.Width(420), widgets.Gap(10)).Children(func() {
+			ui.Text(locales.AgentClearAllTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold),
+				s.TextColor(widgets.ColorTextPrimary))
 			ui.Text(locales.AgentClearAllConfirm()).Style(welcomeHint)
-			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(func() { w.clearAll.Set(false) })
-				ui.Button(locales.CommonDelete()).Style(s.TextColor(colorDanger)).OnClick(w.clearSessions)
+				ui.Button(locales.CommonDelete()).Style(s.TextColor(widgets.ColorDanger)).OnClick(w.clearSessions)
 			})
 		})
 	})
@@ -2383,10 +2384,10 @@ func (w *agentPanel) sessionDialogs() {
 			w.loadSessions(sess.ID)
 			w.sessionName.Set(w.labelOf(sess.ID))
 		}
-		ui.Column().Style(gap(10)).Children(func() {
-			ui.Text(locales.AgentRenameTitle()).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+		ui.Column().Style(widgets.Gap(10)).Children(func() {
+			ui.Text(locales.AgentRenameTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
 			ui.TextInput(name).Style(s.Width(s.Fill))
-			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.PrimaryButton(locales.AgentSave()).OnClick(save)
 			})
@@ -2414,12 +2415,12 @@ func (w *agentPanel) sessionDialogs() {
 			w.loadSessions("")
 			w.loadMessages()
 		}
-		ui.Column().Style(gap(10)).Children(func() {
-			ui.Text(locales.AgentDeleteTitle()).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+		ui.Column().Style(widgets.Gap(10)).Children(func() {
+			ui.Text(locales.AgentDeleteTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
 			ui.Text(locales.AgentDeleteMessage(displayTitle(sess.Title))).Style(welcomeHint)
-			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
-				ui.Button(locales.AgentDelete()).Style(s.TextColor(colorDanger)).OnClick(del)
+				ui.Button(locales.AgentDelete()).Style(s.TextColor(widgets.ColorDanger)).OnClick(del)
 			})
 		})
 	})
@@ -2445,8 +2446,8 @@ func (w *agentPanel) sessionDialogs() {
 			w.loadSessions(sess.ID)
 			w.sessionName.Set(w.labelOf(sess.ID))
 		}
-		ui.Column().Style(gap(10)).Children(func() {
-			ui.Text(locales.AgentModelTitle()).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+		ui.Column().Style(widgets.Gap(10)).Children(func() {
+			ui.Text(locales.AgentModelTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
 			ui.Text(locales.AgentModelHint()).Style(welcomeHint)
 			provider := sess.ProviderID
 			if provider == "" {
@@ -2454,7 +2455,7 @@ func (w *agentPanel) sessionDialogs() {
 			}
 			ui.Combobox(model, func() []string { return w.providerModels(provider) }).
 				Placeholder(locales.AgentModel()).Style(s.Width(s.Fill))
-			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.PrimaryButton(locales.AgentSave()).OnClick(save)
 			})
@@ -2507,14 +2508,14 @@ func agentErrorText(slug, detail string) string {
 // instead of letting the status line overwrite it.
 func (w *agentPanel) errorBar() {
 	ui.Show(func() bool { return w.errBar.Get() != "" }, func() {
-		ui.Row().Style(pad(6, 12), gap(8), s.Align(s.Center), s.Background(colorChrome),
-			s.BorderWidth(1, 0, 0, 0), s.BorderColor(colorSeparator)).Children(func() {
-			ui.Text(func() string { return w.errBar.Get() }).Style(fs(11), s.TextColor(colorDanger),
+		ui.Row().Style(widgets.Pad(6, 12), widgets.Gap(8), s.Align(s.Center), s.Background(widgets.ColorChrome),
+			s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator)).Children(func() {
+			ui.Text(func() string { return w.errBar.Get() }).Style(widgets.Fs(11), s.TextColor(widgets.ColorDanger),
 				s.Grow(1), s.LineHeight(1.35), s.MaxLines(3)).Selectable()
 			ui.Box().Style(iconButton, s.Width(20), s.Height(20), s.Radius(4)).Role(ui.RoleButton).Focusable().
 				Label(locales.CommonClose()).Tooltip(locales.CommonClose()).
 				OnClick(func() { w.errBar.Set("") }).Children(func() {
-				ui.Icon(icons.close).Style(s.Width(10), s.Height(10))
+				ui.Icon(widgets.Icons.Close).Style(s.Width(10), s.Height(10))
 			})
 		})
 	}, func() {})
@@ -2523,13 +2524,13 @@ func (w *agentPanel) errorBar() {
 // sqlBlock shows a ```sql block with the default copy header plus the two
 // ways into the editor: insert at the cursor, or a new query tab.
 func (w *agentPanel) sqlBlock(b *markdown.CodeBlockView) {
-	ui.Column().Style(gap(4)).Children(func() {
+	ui.Column().Style(widgets.Gap(4)).Children(func() {
 		markdown.DefaultCodeBlock(b)
-		ui.Row().Style(gap(6), s.Justify(s.End)).Children(func() {
-			ui.Button(locales.AgentSqlInsert()).Style(s.Height(20), fs(10)).
+		ui.Row().Style(widgets.Gap(6), s.Justify(s.End)).Children(func() {
+			ui.Button(locales.AgentSqlInsert()).Style(s.Height(20), widgets.Fs(10)).
 				Disabled(func() bool { return b.Open() }).
 				OnClick(func() { w.insertAgentSQL(b.Code()) })
-			ui.Button(locales.AgentSqlNewTab()).Style(s.Height(20), fs(10)).
+			ui.Button(locales.AgentSqlNewTab()).Style(s.Height(20), widgets.Fs(10)).
 				Disabled(func() bool { return b.Open() }).
 				OnClick(func() { w.openAgentSQL(b.Code()) })
 		})
@@ -2608,15 +2609,15 @@ func (w *agentPanel) toolCard(id, name, summary, args, result string, isError, r
 	open := w.toolOpenFor(id)
 	style := agentCardStyle
 	if isError {
-		style = s.Of(agentCardStyle, s.BorderColor(colorDanger))
+		style = s.Of(agentCardStyle, s.BorderColor(widgets.ColorDanger))
 	}
 	ui.Column().Style(style).Children(func() {
-		ui.Row().Style(gap(6), s.Align(s.Center)).Role(ui.RoleButton).Focusable().
+		ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Role(ui.RoleButton).Focusable().
 			Label(name).OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
 			if running {
 				ui.Spinner().Style(s.Width(10), s.Height(10))
 			} else {
-				ui.Icon(icons.chevronDown).Style(s.Width(10), s.Height(10), s.Rotate(func() float32 {
+				ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(10), s.Height(10), s.Rotate(func() float32 {
 					if open.Get() {
 						return 0
 					}
@@ -2625,7 +2626,7 @@ func (w *agentPanel) toolCard(id, name, summary, args, result string, isError, r
 			}
 			ui.Text(name).Style(agentCardTitle)
 			if summary != "" {
-				ui.Text(summary).Style(fs(11), s.TextColor(colorTextSecondary), s.NoWrap(true), s.MaxLines(1))
+				ui.Text(summary).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true), s.MaxLines(1))
 			}
 			ui.Box().Style(s.Grow(1))
 			if name == "run_sql" {
@@ -2636,7 +2637,7 @@ func (w *agentPanel) toolCard(id, name, summary, args, result string, isError, r
 							ui.Current().Clipboard().SetText(sql)
 							toast(w.app, locales.CommonCopied())
 						}).Children(func() {
-						ui.Icon(icons.copy).Style(s.Width(11), s.Height(11))
+						ui.Icon(widgets.Icons.Copy).Style(s.Width(11), s.Height(11))
 					})
 				}
 			}
@@ -2811,19 +2812,19 @@ func (w *agentPanel) updateMentionSuggest(input *ui.TextAreaElement) {
 
 // mentionSuggestPanel lists the matching tables under the composer.
 func (w *agentPanel) mentionSuggestPanel(input *ui.TextAreaElement, panel ui.Element) {
-	ui.Column().Style(gap(1)).Children(func() {
+	ui.Column().Style(widgets.Gap(1)).Children(func() {
 		ui.For(func() []string { return w.atOptions.Get() }, func(name string) string { return name },
 			func(name string) {
 				idx := slices.Index(w.atOptions.Peek(), name)
-				ui.Row().Style(pad(3, 6), gap(4), s.Align(s.Center), s.Radius(4),
-					s.When(func() bool { return idx == w.atIndex.Get() }, s.Background(colorAccentSoft)),
-					s.Hover(s.Background(colorHoverFill))).
+				ui.Row().Style(widgets.Pad(3, 6), widgets.Gap(4), s.Align(s.Center), s.Radius(4),
+					s.When(func() bool { return idx == w.atIndex.Get() }, s.Background(widgets.ColorAccentSoft)),
+					s.Hover(s.Background(widgets.ColorHoverFill))).
 					Role(ui.RoleButton).Focusable().Label(name).
 					OnClick(func() {
 						w.atIndex.Set(idx)
 						w.chooseMention(input)
 					}).Children(func() {
-					ui.Text("@"+name).Style(fs(12), s.TextColor(colorTextPrimary), s.NoWrap(true))
+					ui.Text("@"+name).Style(widgets.Fs(12), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true))
 				})
 			})
 	})

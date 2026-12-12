@@ -1,0 +1,34 @@
+package widgets
+
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"catdb/locales"
+)
+
+// ButtonStyle is the look of the small labeled buttons the views share.
+var ButtonStyle = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(24), Pad(0, 8), s.Radius(4), Gap(5),
+	s.Background(s.Transparent), s.Hover(s.Background(ColorHoverFill)), s.Pressed(s.Background(ColorPressedFill)),
+	s.Disabled(s.Opacity(0.4)), Fs(12), s.TextColor(ColorTextPrimary))
+
+func Button(label string, onClick func()) {
+	ui.Box().Style(ButtonStyle).Role(ui.RoleButton).Focusable().Label(label).OnClick(onClick).Children(func() {
+		ui.Text(label).Style(s.NoWrap(true))
+	})
+}
+
+// ButtonWhen is Button with a disabled binding.
+func ButtonWhen(label string, disabled func() bool, onClick func()) {
+	ui.Box().Style(ButtonStyle).Role(ui.RoleButton).Focusable().Label(label).
+		Disabled(disabled).OnClick(onClick).Children(func() {
+		ui.Text(label).Style(s.NoWrap(true))
+	})
+}
+
+func YesNo(v bool) string {
+	if v {
+		return locales.CommonYes()
+	}
+	return locales.CommonNo()
+}

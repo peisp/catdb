@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/widgets"
 	"catdb/locales"
 )
 
@@ -197,12 +198,12 @@ func dbDialogs(a *core.App) {
 		if req.Mode == "edit" {
 			okLabel = locales.CommonSave()
 		}
-		ui.Column().Style(gap(10)).Children(func() {
-			ui.Text(title).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+		ui.Column().Style(widgets.Gap(10)).Children(func() {
+			ui.Text(title).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
 
-			ui.Row().Style(gap(10), s.Align(s.Center)).Children(func() {
-				ui.Text(locales.DatabaseName()).Style(s.Width(90), fs(12),
-					s.TextColor(colorTextSecondary), s.NoWrap(true))
+			ui.Row().Style(widgets.Gap(10), s.Align(s.Center)).Children(func() {
+				ui.Text(locales.DatabaseName()).Style(s.Width(90), widgets.Fs(12),
+					s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
 				ui.TextInput(req.Name).
 					Placeholder(locales.DatabaseNamePlaceholder()).
 					Disabled(req.Mode == "edit").
@@ -212,9 +213,9 @@ func dbDialogs(a *core.App) {
 
 			for _, f := range req.Fields {
 				f := f
-				ui.Row().Style(gap(10), s.Align(s.Center)).Children(func() {
-					ui.Text(trOr("databaseEditor.field."+f.Def.Key, f.Def.Label)).Style(s.Width(90), fs(12),
-						s.TextColor(colorTextSecondary), s.NoWrap(true))
+				ui.Row().Style(widgets.Gap(10), s.Align(s.Center)).Children(func() {
+					ui.Text(trOr("databaseEditor.field."+f.Def.Key, f.Def.Label)).Style(s.Width(90), widgets.Fs(12),
+						s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
 					ui.Select(f.Pick, func() []string { return req.Choices(f) }).
 						Disabled(req.Mode == "edit" && f.Def.FixedOnAlter).
 						Style(s.Grow(1)).
@@ -222,16 +223,16 @@ func dbDialogs(a *core.App) {
 				})
 			}
 
-			ui.Text(locales.DatabasePreview()).Style(fs(11), s.TextColor(colorTextSecondary))
+			ui.Text(locales.DatabasePreview()).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary))
 			ui.TextArea(req.Ddl).Lines(6, 12).ReadOnly(true).
 				Style(ddlText, s.Width(s.Fill), s.MinHeight(120), s.MaxHeight(260))
 
 			ui.Show(func() bool { return req.Err.Get() != "" }, func() {
-				ui.Text(func() string { return req.Err.Get() }).Style(fs(11),
-					s.TextColor(colorDanger), s.LineHeight(1.35))
+				ui.Text(func() string { return req.Err.Get() }).Style(widgets.Fs(11),
+					s.TextColor(widgets.ColorDanger), s.LineHeight(1.35))
 			}, func() {})
 
-			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Show(func() bool { return req.Busy.Get() }, func() {
 					ui.Spinner().Style(s.Width(12), s.Height(12))
 				}, func() {})

@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/storage"
 	"catdb/locales"
 )
@@ -145,11 +146,11 @@ func dialogs(a *core.App) {
 			close()
 			refresh(a)
 		}
-		ui.Column().Style(gap(12)).Children(func() {
-			ui.Text(title).Style(fs(15), s.FontWeight(s.Semibold))
+		ui.Column().Style(widgets.Gap(12)).Children(func() {
+			ui.Text(title).Style(widgets.Fs(15), s.FontWeight(s.Semibold))
 			input := ui.TextInput(name).Placeholder(locales.GroupNamePlaceholder()).OnSubmit(save).Label(locales.GroupNameLabel())
 			input.Focus()
-			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.PrimaryButton(locales.CommonSave()).Disabled(func() bool {
 					return strings.TrimSpace(name.Get()) == ""
@@ -175,19 +176,19 @@ func dialogs(a *core.App) {
 				count++
 			}
 		}
-		ui.Column().Style(gap(12)).Children(func() {
-			ui.Text(locales.GroupDeleteTitle()).Style(fs(15), s.FontWeight(s.Semibold))
+		ui.Column().Style(widgets.Gap(12)).Children(func() {
+			ui.Text(locales.GroupDeleteTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold))
 			if count > 0 {
 				ui.Text(locales.GroupDeleteNotEmpty(strconv.Itoa(count))).Style(welcomeHint)
-				ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+				ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 					ui.PrimaryButton(locales.CommonClose()).OnClick(close)
 				})
 				return
 			}
 			ui.Text(locales.GroupDeleteConfirm(g.Name)).Style(welcomeHint)
-			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
-				ui.Button(locales.CommonDelete()).Style(s.TextColor(colorDanger)).OnClick(remove)
+				ui.Button(locales.CommonDelete()).Style(s.TextColor(widgets.ColorDanger)).OnClick(remove)
 			})
 		})
 	})
@@ -209,12 +210,12 @@ func dialogs(a *core.App) {
 			close()
 			refresh(a)
 		}
-		ui.Column().Style(gap(12)).Children(func() {
-			ui.Text(locales.ConnectionMenuDeleteTitle()).Style(fs(15), s.FontWeight(s.Semibold))
+		ui.Column().Style(widgets.Gap(12)).Children(func() {
+			ui.Text(locales.ConnectionMenuDeleteTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold))
 			ui.Text(locales.ConnectionMenuDeleteConfirm(c.Name)).Style(welcomeHint)
-			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
-				ui.Button(locales.CommonDelete()).Style(s.TextColor(colorDanger)).OnClick(remove)
+				ui.Button(locales.CommonDelete()).Style(s.TextColor(widgets.ColorDanger)).OnClick(remove)
 			})
 		})
 	})

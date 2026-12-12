@@ -12,6 +12,7 @@ import (
 	"catdb/bridge"
 	"catdb/internal/nativeapp/core"
 	wtab "catdb/internal/nativeapp/tab"
+	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/services"
 	"catdb/locales"
 )
@@ -91,8 +92,8 @@ func exportDialogs(a *core.App) {
 			runExport(a, req, f.format, f.ext, path, header.Peek(), ddl.Peek())
 		}
 
-		ui.Column().Style(gap(12)).Children(func() {
-			ui.Text(locales.ExportTitle()).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+		ui.Column().Style(widgets.Gap(12)).Children(func() {
+			ui.Text(locales.ExportTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
 			ui.Text(func() string {
 				if req.Sql != "" {
 					return locales.ExportQueryHint()
@@ -101,7 +102,7 @@ func exportDialogs(a *core.App) {
 			}).Style(welcomeHint)
 
 			ui.Text(locales.ExportFormat()).Style(fieldTypeStyle)
-			ui.Tabs(format, "CSV", "Excel", "JSON", "SQL").Style(tabRow)
+			ui.Tabs(format, "CSV", "Excel", "JSON", "SQL").Style(widgets.TabRow)
 
 			ui.Show(func() bool { return format.Get() == 0 || format.Get() == 1 }, func() {
 				ui.Checkbox(header, locales.ExportIncludeHeader())
@@ -110,7 +111,7 @@ func exportDialogs(a *core.App) {
 				ui.Checkbox(ddl, locales.ExportIncludeDDL())
 			}, func() {})
 
-			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.PrimaryButton(locales.ExportButton()).OnClick(run)
 			})
@@ -170,8 +171,8 @@ func exportDialogs(a *core.App) {
 			})
 		}
 
-		ui.Column().Style(gap(12)).Children(func() {
-			ui.Text(locales.ImportTitle()).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+		ui.Column().Style(widgets.Gap(12)).Children(func() {
+			ui.Text(locales.ImportTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
 			ui.Text(func() string {
 				table := tableTitle(t.Db, t.Schema, t.Table)
 				switch format.Get() {
@@ -186,30 +187,30 @@ func exportDialogs(a *core.App) {
 				}
 			}).Style(welcomeHint)
 
-			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
-				ui.Tabs(format, "CSV", "SQL", "Excel", "JSON").Style(tabRow)
+			ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Tabs(format, "CSV", "SQL", "Excel", "JSON").Style(widgets.TabRow)
 				ui.Box().Style(s.Grow(1))
 				ui.Show(func() bool { return format.Get() == 0 || format.Get() == 2 }, func() {
 					ui.Checkbox(header, locales.ImportHasHeader())
 				}, func() {})
 			})
 
-			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(func() string {
 					if p := path.Get(); p != "" {
 						return p
 					}
 					return locales.ImportNoFile()
-				}).Style(fs(12), s.TextColor(func() s.Color {
+				}).Style(widgets.Fs(12), s.TextColor(func() s.Color {
 					if path.Get() == "" {
-						return colorTextTertiary
+						return widgets.ColorTextTertiary
 					}
-					return colorTextPrimary
+					return widgets.ColorTextPrimary
 				}), s.NoWrap(true), s.MaxLines(1), s.Grow(1))
 				ui.Button(locales.ImportChoose()).OnClick(pick)
 			})
 
-			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Show(func() bool { return busy.Get() }, func() {
 					ui.Spinner().Style(s.Width(12), s.Height(12))
 				}, func() {})

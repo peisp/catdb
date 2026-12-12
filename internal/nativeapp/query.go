@@ -16,6 +16,7 @@ import (
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/core"
 	wtab "catdb/internal/nativeapp/tab"
+	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/services"
 	"catdb/internal/sqlformat"
 	"catdb/internal/storage"
@@ -86,7 +87,7 @@ func newQueryTab(a *core.App, connID, sql, title, db, schema, savedID, savedName
 		Shape:          ui.NewSignal(0),
 		Picked:         ui.NewSet[int](),
 		Cells:          ui.NewSignal(ui.ColumnRange{}),
-		Aligns:         ui.NewSignalFunc[map[string]s.Alignment](nil, equalAligns),
+		Aligns:         ui.NewSignalFunc[map[string]s.Alignment](nil, widgets.EqualAligns),
 		Layout:         ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
 		ColPick:        ui.NewSignal(""),
 		DirtyRev:       ui.NewSignal(0),
@@ -1034,12 +1035,12 @@ func savedQueryDialogs(a *core.App) {
 		name := ui.NewSignal(n.Label)
 		close := func() { a.SavedRename.Set(nil) }
 		save := func() { renameSavedQuery(a, n, name.Peek()) }
-		ui.Column().Style(gap(12)).Children(func() {
-			ui.Text(locales.SavedQueryRenameTitle()).Style(fs(15), s.FontWeight(s.Semibold))
+		ui.Column().Style(widgets.Gap(12)).Children(func() {
+			ui.Text(locales.SavedQueryRenameTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold))
 			input := ui.TextInput(name).Placeholder(locales.SavedQueryName()).OnSubmit(save).
 				Label(locales.SavedQueryName())
 			input.Focus()
-			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.PrimaryButton(locales.CommonSave()).Disabled(func() bool {
 					return strings.TrimSpace(name.Get()) == ""
@@ -1051,12 +1052,12 @@ func savedQueryDialogs(a *core.App) {
 	ui.DialogFor(a.SavedDelete, func(n *core.TreeNode, panel ui.Element) {
 		panel.Style(s.Width(420))
 		close := func() { a.SavedDelete.Set(nil) }
-		ui.Column().Style(gap(12)).Children(func() {
-			ui.Text(locales.SavedQueryDeleteTitle()).Style(fs(15), s.FontWeight(s.Semibold))
+		ui.Column().Style(widgets.Gap(12)).Children(func() {
+			ui.Text(locales.SavedQueryDeleteTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold))
 			ui.Text(locales.SavedQueryDeleteConfirm(n.Label)).Style(welcomeHint)
-			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
-				ui.Button(locales.CommonDelete()).Style(s.TextColor(colorDanger)).OnClick(func() {
+				ui.Button(locales.CommonDelete()).Style(s.TextColor(widgets.ColorDanger)).OnClick(func() {
 					deleteSavedQuery(a, n)
 				})
 			})

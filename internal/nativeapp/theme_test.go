@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"catdb/internal/nativeapp/widgets"
 )
 
 // TestStylesFollowThemeMetrics: text sized with fs and gaps with gap follow
@@ -12,9 +14,9 @@ import (
 func TestStylesFollowThemeMetrics(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c := ui.Current()
-		ui.Column().Style(gap(8), pad(16)).Children(func() {
-			ui.Text("body").Style(fs(13))
-			ui.Text("mini").Style(fs(11))
+		ui.Column().Style(widgets.Gap(8), widgets.Pad(16)).Children(func() {
+			ui.Text("body").Style(widgets.Fs(13))
+			ui.Text("mini").Style(widgets.Fs(11))
 			ui.Button("scale").OnClick(func() {
 				th := *ui.LightTheme()
 				th.FontSize = 26

@@ -13,6 +13,7 @@ import (
 	"catdb/bridge"
 	"catdb/internal/llmconfig"
 	wtab "catdb/internal/nativeapp/tab"
+	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 	"catdb/locales"
@@ -203,16 +204,16 @@ func (ai *settingsAI) auditSection() {
 		ui.Text(locales.AgentSettingsAuditTitle()).Style(settingsTitle)
 		ui.Text(locales.AgentSettingsAuditHint()).Style(settingsHint)
 
-		ui.Row().Style(gap(6), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Select(ai.auditPick, func() []string { return ai.auditConnLabels() }).
-				Style(s.Width(180), s.Height(24), fs(11)).
+				Style(s.Width(180), s.Height(24), widgets.Fs(11)).
 				Label(locales.AgentSettingsAuditFilterAllConns()).
 				OnChange(ai.pickAuditConn)
-			ui.Button(locales.AgentSettingsAuditRefresh()).Style(s.Height(24), fs(11)).
+			ui.Button(locales.AgentSettingsAuditRefresh()).Style(s.Height(24), widgets.Fs(11)).
 				OnClick(func() { ai.loadAudit(ai.auditPage) })
-			ui.Button(locales.AgentSettingsAuditExportJson()).Style(s.Height(24), fs(11)).
+			ui.Button(locales.AgentSettingsAuditExportJson()).Style(s.Height(24), widgets.Fs(11)).
 				OnClick(func() { ai.exportAudit("json") })
-			ui.Button(locales.AgentSettingsAuditExportCsv()).Style(s.Height(24), fs(11)).
+			ui.Button(locales.AgentSettingsAuditExportCsv()).Style(s.Height(24), widgets.Fs(11)).
 				OnClick(func() { ai.exportAudit("csv") })
 		})
 
@@ -223,7 +224,7 @@ func (ai *settingsAI) auditSection() {
 		}, func() {})
 
 		ui.Box().Style(s.Height(300), s.Width(s.Fill), s.NoShrink(true),
-			s.BorderWidth(1), s.BorderColor(colorSeparator), s.Radius(6)).Children(func() {
+			s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator), s.Radius(6)).Children(func() {
 			ui.Table(ai.auditEntries, func(e storage.AgentAuditEntry) string { return e.ID },
 				[]ui.TableColumn{
 					{Title: locales.AgentSettingsAuditColTime(), Width: 120},
@@ -239,39 +240,39 @@ func (ai *settingsAI) auditSection() {
 					if col == 1 {
 						text = ai.connName(e.ConnID)
 					}
-					ui.Text(text).Style(fs(11), s.Font("monospace"), s.NoWrap(true)).
+					ui.Text(text).Style(widgets.Fs(11), s.Font("monospace"), s.NoWrap(true)).
 						Tooltip(e.SQL)
 				}).RowHeight(24).
 				Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
 		})
 
-		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button(locales.AgentSettingsAuditPrev()).Style(s.Height(22), fs(11)).
+		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Button(locales.AgentSettingsAuditPrev()).Style(s.Height(22), widgets.Fs(11)).
 				Disabled(func() bool { return ai.auditPage == 0 }).
 				OnClick(func() { ai.loadAudit(ai.auditPage - 1) })
 			ui.Text(func() string {
 				return locales.AgentSettingsAuditPage(strconv.Itoa(ai.auditPage + 1))
 			}).Style(settingsHint)
-			ui.Button(locales.AgentSettingsAuditNext()).Style(s.Height(22), fs(11)).
+			ui.Button(locales.AgentSettingsAuditNext()).Style(s.Height(22), widgets.Fs(11)).
 				Disabled(func() bool { return !ai.auditHasMore.Get() }).
 				OnClick(func() { ai.loadAudit(ai.auditPage + 1) })
 			ui.Box().Style(s.Grow(1))
 			ui.Text(locales.AgentSettingsAuditKeepDays()).Style(settingsHint)
-			ui.TextInput(ai.retention).Style(s.Width(46), s.Height(22), fs(11))
-			ui.Button(locales.AgentSettingsAuditClear()).Style(s.Height(22), fs(11)).
+			ui.TextInput(ai.retention).Style(s.Width(46), s.Height(22), widgets.Fs(11))
+			ui.Button(locales.AgentSettingsAuditClear()).Style(s.Height(22), widgets.Fs(11)).
 				OnClick(func() { ai.clearAt.Set(true) })
 		})
 		ui.Text(func() string { return ai.auditStatus.Get() }).Style(settingsHint)
 	})
 
 	ui.DialogFor(ai.clearAt, func(bool, ui.Element) {
-		ui.Column().Style(s.Width(420), gap(10)).Children(func() {
-			ui.Text(locales.AgentSettingsAuditClearConfirmTitle()).Style(fs(15),
-				s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+		ui.Column().Style(s.Width(420), widgets.Gap(10)).Children(func() {
+			ui.Text(locales.AgentSettingsAuditClearConfirmTitle()).Style(widgets.Fs(15),
+				s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
 			ui.Text(locales.AgentSettingsAuditClearConfirm(ai.retention.Peek())).Style(welcomeHint)
-			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(func() { ai.clearAt.Set(false) })
-				ui.Button(locales.AgentSettingsAuditClear()).Style(s.TextColor(colorDanger)).
+				ui.Button(locales.AgentSettingsAuditClear()).Style(s.TextColor(widgets.ColorDanger)).
 					OnClick(ai.clearAudit)
 			})
 		})
@@ -377,7 +378,7 @@ func (ai *settingsAI) pricingSection() {
 	ui.Column().Style(settingsCard).Children(func() {
 		ui.Text(locales.AgentSettingsPricingTitle()).Style(settingsTitle)
 		ui.Text(locales.AgentSettingsPricingHint()).Style(settingsHint)
-		ui.Row().Style(gap(6), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Text(locales.AgentSettingsPricingModel()).Style(priceCol)
 			ui.Text(locales.AgentSettingsPricingInput()).Style(priceNum)
 			ui.Text(locales.AgentSettingsPricingOutput()).Style(priceNum)
@@ -385,27 +386,27 @@ func (ai *settingsAI) pricingSection() {
 			ui.Text(locales.AgentSettingsPricingPerMillion()).Style(settingsHint)
 		})
 		ui.For(ai.pricing, func(r *pricingRow) string { return r.key }, func(r *pricingRow) {
-			ui.Row().Style(gap(6), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Children(func() {
 				ui.TextInput(r.model).Placeholder(locales.AgentSettingsPricingModelPlaceholder()).
-					Style(priceCol, s.Height(24), fs(11))
-				ui.TextInput(r.input).Style(priceNum, s.Height(24), fs(11))
-				ui.TextInput(r.output).Style(priceNum, s.Height(24), fs(11))
-				ui.TextInput(r.cache).Style(priceNum, s.Height(24), fs(11))
+					Style(priceCol, s.Height(24), widgets.Fs(11))
+				ui.TextInput(r.input).Style(priceNum, s.Height(24), widgets.Fs(11))
+				ui.TextInput(r.output).Style(priceNum, s.Height(24), widgets.Fs(11))
+				ui.TextInput(r.cache).Style(priceNum, s.Height(24), widgets.Fs(11))
 				ui.Box().Style(iconButton, s.Width(20), s.Height(20)).Role(ui.RoleButton).Focusable().
 					Label(locales.AgentSettingsPricingRemove()).
 					OnClick(func() { ai.removePricingRow(r) }).Children(func() {
-					ui.Icon(icons.close).Style(s.Width(10), s.Height(10))
+					ui.Icon(widgets.Icons.Close).Style(s.Width(10), s.Height(10))
 				})
 			})
 		})
-		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Show(func() bool { return len(ai.pricing.Get()) == 0 }, func() {
 				ui.Text(locales.AgentSettingsPricingEmpty()).Style(settingsHint)
 			}, func() {})
 			ui.Box().Style(s.Grow(1))
-			ui.Button(locales.AgentSettingsPricingAddRow()).Style(s.Height(24), fs(11)).
+			ui.Button(locales.AgentSettingsPricingAddRow()).Style(s.Height(24), widgets.Fs(11)).
 				OnClick(ai.addPricingRow)
-			ui.Button(locales.CommonSave()).Style(s.Height(24), fs(11)).
+			ui.Button(locales.CommonSave()).Style(s.Height(24), widgets.Fs(11)).
 				OnClick(ai.savePricing)
 		})
 	})

@@ -15,6 +15,7 @@ import (
 
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 	"catdb/locales"
@@ -26,27 +27,27 @@ import (
 // band (a hidden title bar), so the rail and the form run to the top edge
 // under the system's window controls.
 var (
-	editorRoot   = s.Of(s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(s.Fill), s.Background(colorContent))
+	editorRoot   = s.Of(s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(s.Fill), s.Background(widgets.ColorContent))
 	editorMain   = s.Of(s.Direction(s.Vertical), s.Grow(1), s.MinWidth(0))
-	editorHeader = s.Of(s.NoShrink(true), pad(2, 24, 10, 24), gap(10))
-	editorTabs   = s.Of(s.Height(tabStripHeight), s.NoShrink(true), s.Align(s.Stretch), gap(2), pad(0, 12),
-		s.Background(colorChrome), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorSeparator))
+	editorHeader = s.Of(s.NoShrink(true), widgets.Pad(2, 24, 10, 24), widgets.Gap(10))
+	editorTabs   = s.Of(s.Height(tabStripHeight), s.NoShrink(true), s.Align(s.Stretch), widgets.Gap(2), widgets.Pad(0, 12),
+		s.Background(widgets.ColorChrome), s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
 	editorBody      = s.Of(s.Grow(1), s.MinHeight(0), s.MinWidth(0))
-	editorPaneStyle = s.Of(s.Grow(1), pad(10, 24, 16, 24))
-	editorAction    = s.Of(s.NoShrink(true), pad(10, 16), gap(8), s.Background(colorChrome),
-		s.BorderWidth(1, 0, 0, 0), s.BorderColor(colorSeparator))
-	editorRail = s.Of(s.Width(152), s.NoShrink(true), pad(0, 8, 16, 8), gap(2),
-		s.Background(colorSidebar), s.BorderWidth(0, 1, 0, 0), s.BorderColor(colorSeparator))
-	railLabel = s.Of(fs(11), tracking(0.5), s.TextColor(colorTextSecondary), s.Opacity(0.75),
-		s.NoWrap(true), pad(0, 6, 6, 6))
-	railItem   = s.Of(s.Height(26), pad(0, 6), s.Radius(6), gap(8), s.Align(s.Center))
-	railName   = s.Of(fs(13), s.NoWrap(true), s.Grow(1))
-	editorHint = s.Of(fs(11), s.TextColor(colorTextSecondary), s.LineHeight(1.35))
-	linkButton = s.Of(s.Height(18), pad(0, 2), s.Background(s.Transparent), s.BorderWidth(0),
-		fs(11), s.TextColor(colorAccent), s.Hover(s.Opacity(0.8)))
+	editorPaneStyle = s.Of(s.Grow(1), widgets.Pad(10, 24, 16, 24))
+	editorAction    = s.Of(s.NoShrink(true), widgets.Pad(10, 16), widgets.Gap(8), s.Background(widgets.ColorChrome),
+		s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator))
+	editorRail = s.Of(s.Width(152), s.NoShrink(true), widgets.Pad(0, 8, 16, 8), widgets.Gap(2),
+		s.Background(widgets.ColorSidebar), s.BorderWidth(0, 1, 0, 0), s.BorderColor(widgets.ColorSeparator))
+	railLabel = s.Of(widgets.Fs(11), widgets.Tracking(0.5), s.TextColor(widgets.ColorTextSecondary), s.Opacity(0.75),
+		s.NoWrap(true), widgets.Pad(0, 6, 6, 6))
+	railItem   = s.Of(s.Height(26), widgets.Pad(0, 6), s.Radius(6), widgets.Gap(8), s.Align(s.Center))
+	railName   = s.Of(widgets.Fs(13), s.NoWrap(true), s.Grow(1))
+	editorHint = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary), s.LineHeight(1.35))
+	linkButton = s.Of(s.Height(18), widgets.Pad(0, 2), s.Background(s.Transparent), s.BorderWidth(0),
+		widgets.Fs(11), s.TextColor(widgets.ColorAccent), s.Hover(s.Opacity(0.8)))
 	statusDot     = s.Of(s.Width(6), s.Height(6), s.Radius(3))
-	editorStatus  = s.Of(s.NoShrink(true), gap(8), s.Align(s.Center), pad(0, 2, 4, 2))
-	actionButtons = s.Of(s.Direction(s.Horizontal), s.Width(s.Fill), gap(8), s.Align(s.Center))
+	editorStatus  = s.Of(s.NoShrink(true), widgets.Gap(8), s.Align(s.Center), widgets.Pad(0, 2, 4, 2))
+	actionButtons = s.Of(s.Direction(s.Horizontal), s.Width(s.Fill), widgets.Gap(8), s.Align(s.Center))
 )
 
 // editorTitleBarHeight is the band left for the window controls above the
@@ -635,7 +636,7 @@ func (ed *connectionEditor) open() {
 func (ed *connectionEditor) view() {
 	c := ui.Current()
 	ed.ctx = c
-	c.Root().Style(s.Background(colorContent))
+	c.Root().Style(s.Background(widgets.ColorContent))
 
 	bar := c.TitleBar()
 	ui.Box().Style(editorRoot).Children(func() {
@@ -646,7 +647,7 @@ func (ed *connectionEditor) view() {
 				return s.Of(s.Height(bar.Get().Bottom), s.NoShrink(true))
 			})).DragWindow()
 			ui.Column().Style(editorHeader).Children(func() { ed.headerForm() })
-			ui.Divider().Style(s.Background(colorSeparator))
+			ui.Divider().Style(s.Background(widgets.ColorSeparator))
 			ui.Column().Style(editorBody).Children(func() {
 				ui.DynamicOn(func() string { return ed.driver.Get() }, func(string) { ed.fieldsArea() })
 			})
@@ -715,7 +716,7 @@ func (ed *connectionEditor) driverRail(bar ui.Reader[ui.TitleBar]) {
 			return len(driverOrder)
 		}
 		sort.SliceStable(sorted, func(i, j int) bool { return rank(sorted[i].Name) < rank(sorted[j].Name) })
-		ui.Column().Style(gap(2)).Role(ui.RoleRadioGroup).
+		ui.Column().Style(widgets.Gap(2)).Role(ui.RoleRadioGroup).
 			Label(locales.ConnectionFormDriverType()).Children(func() {
 			for _, d := range sorted {
 				name := d.Name
@@ -724,21 +725,21 @@ func (ed *connectionEditor) driverRail(bar ui.Reader[ui.TitleBar]) {
 				// it keeps the accent-soft chip look while the form has the focus.
 				chosen := func() bool { return ed.driver.Get() == name }
 				item := ui.Row().Style(railItem,
-					s.When(chosen, s.Background(colorAccentSoft)),
-					s.When(func() bool { return !chosen() }, s.Hover(s.Background(colorHoverFill))),
+					s.When(chosen, s.Background(widgets.ColorAccentSoft)),
+					s.When(func() bool { return !chosen() }, s.Hover(s.Background(widgets.ColorHoverFill))),
 					s.When(func() bool { return locked }, s.Opacity(0.35)),
 				).Focusable().Role(ui.RoleRadio).Label(name).Children(func() {
-					ui.Icon(icons.database).Style(s.Width(14), s.Height(14), s.TextColor(func() s.Color {
+					ui.Icon(widgets.Icons.Database).Style(s.Width(14), s.Height(14), s.TextColor(func() s.Color {
 						if chosen() {
-							return colorAccent
+							return widgets.ColorAccent
 						}
-						return colorTextSecondary
+						return widgets.ColorTextSecondary
 					}))
 					ui.Text(name).Style(railName, s.TextColor(func() s.Color {
 						if chosen() {
-							return colorTextPrimary
+							return widgets.ColorTextPrimary
 						}
-						return colorTextSecondary
+						return widgets.ColorTextSecondary
 					}))
 				})
 				item.Checked(chosen)
@@ -772,7 +773,7 @@ func (ed *connectionEditor) headerForm() {
 
 func (ed *connectionEditor) fieldsArea() {
 	if len(ed.groupKeys) == 0 {
-		ui.Column().Style(s.Grow(1), pad(20)).Children(func() {
+		ui.Column().Style(s.Grow(1), widgets.Pad(20)).Children(func() {
 			ui.Text(locales.ConnectionFormNoDrivers()).Style(editorHint)
 		})
 		return
@@ -843,7 +844,7 @@ func (ed *connectionEditor) fieldRow(f *editorField) {
 // secretField draws a password input with the "saved in the keychain" hint
 // and, when editing, the clear/undo affordance.
 func (ed *connectionEditor) secretField(f *editorField) {
-	ui.Column().Style(gap(4), s.Width(s.Fill)).Children(func() {
+	ui.Column().Style(widgets.Gap(4), s.Width(s.Fill)).Children(func() {
 		ui.TextInput(f.text).Password(true)
 		if ed.profile == nil {
 			if help := fieldHelp(f.def); help != "" {
@@ -851,7 +852,7 @@ func (ed *connectionEditor) secretField(f *editorField) {
 			}
 			return
 		}
-		ui.Row().Style(gap(4), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(widgets.Gap(4), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string {
 				if f.cleared.Get() {
 					return locales.ConnectionFormPasswordWillClear()
@@ -908,25 +909,25 @@ func (ed *connectionEditor) testStatusRow() {
 			ui.Box().Style(statusDot, s.Background(func() s.Color {
 				switch ed.testState.Get() {
 				case testOK:
-					return colorSuccess
+					return widgets.ColorSuccess
 				case testFailed:
-					return colorDanger
+					return widgets.ColorDanger
 				default:
-					return colorTextTertiary
+					return widgets.ColorTextTertiary
 				}
 			}))
 		})
 		// A failed test's message is copied into a search or a ticket: it
 		// can be selected and copied like any text.
 		ui.Text(func() string { return ed.testMessage.Get() }).
-			Style(fs(12), s.TextColor(colorTextPrimary), s.NoWrap(true)).
+			Style(widgets.Fs(12), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true)).
 			Tooltip(func() string { return ed.testMessage.Get() }).
 			Selectable()
 		ui.Show(func() bool {
 			return ed.testState.Get() == testOK && ed.testMs.Get() > 0
 		}, func() {
 			ui.Text(func() string { return fmt.Sprintf("%d ms", ed.testMs.Get()) }).
-				Style(fs(11), s.Font("monospace"), s.TextColor(colorTextSecondary))
+				Style(widgets.Fs(11), s.Font("monospace"), s.TextColor(widgets.ColorTextSecondary))
 		}, func() {})
 		ui.Box().Style(s.Grow(1))
 		ui.Show(func() bool { return ed.testState.Get() != testRunning }, func() {
@@ -934,7 +935,7 @@ func (ed *connectionEditor) testStatusRow() {
 				OnClick(func() {
 					ed.testState.Set(testIdle)
 					ed.testMessage.Set("")
-				}).Children(func() { ui.Icon(icons.close).Style(s.Width(12), s.Height(12)) })
+				}).Children(func() { ui.Icon(widgets.Icons.Close).Style(s.Width(12), s.Height(12)) })
 		}, func() {})
 	})
 }

@@ -12,6 +12,7 @@ import (
 	"catdb/internal/llm"
 	"catdb/internal/llmconfig"
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 	"catdb/locales"
@@ -444,49 +445,49 @@ func (ai *settingsAI) section() {
 		ui.Text(locales.SettingsAiProviders()).Style(settingsTitle)
 		ui.Text(locales.SettingsAiProvidersHint()).Style(settingsHint)
 
-		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Select(ai.pick, func() []string { return ai.labels.Get() }).
 				Style(s.Grow(1)).
 				OnChange(ai.selectProvider)
-			ui.Button(locales.SettingsAiNew()).Style(s.Height(24), fs(11)).
+			ui.Button(locales.SettingsAiNew()).Style(s.Height(24), widgets.Fs(11)).
 				OnClick(ai.newProvider)
-			ui.Button(locales.SettingsAiDelete()).Style(s.Height(24), fs(11)).
+			ui.Button(locales.SettingsAiDelete()).Style(s.Height(24), widgets.Fs(11)).
 				Disabled(func() bool { return ai.currentID == "" }).
 				OnClick(func() { ai.deleting = ai.name.Peek(); ai.deleteAt.Set(true) })
 		})
 
 		aiRow(locales.AgentProviderType(), func() {
-			ui.Tabs(ai.typeIdx, "Anthropic", "OpenAI-compatible").Style(tabRow)
+			ui.Tabs(ai.typeIdx, "Anthropic", "OpenAI-compatible").Style(widgets.TabRow)
 		})
 		aiRow(locales.AgentProviderName(), func() {
-			ui.TextInput(ai.name).Style(s.Grow(1), s.Height(24), fs(12))
+			ui.TextInput(ai.name).Style(s.Grow(1), s.Height(24), widgets.Fs(12))
 		})
 		aiRow(locales.AgentProviderBase(), func() {
 			ui.TextInput(ai.base).Placeholder("https://api.openai.com/v1").
-				Style(s.Grow(1), s.Height(24), fs(12))
+				Style(s.Grow(1), s.Height(24), widgets.Fs(12))
 		})
 		aiRow(locales.AgentProviderModel(), func() {
-			ui.TextInput(ai.model).Style(s.Grow(1), s.Height(24), fs(12))
+			ui.TextInput(ai.model).Style(s.Grow(1), s.Height(24), widgets.Fs(12))
 			ui.Show(func() bool { return ai.fetching.Get() }, func() {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
 			}, func() {})
-			ui.Button(locales.SettingsAiFetchModels()).Style(s.Height(24), fs(11)).
+			ui.Button(locales.SettingsAiFetchModels()).Style(s.Height(24), widgets.Fs(11)).
 				Disabled(func() bool { return ai.fetching.Get() }).
 				OnClick(ai.fetchModels)
 		})
 		ui.Show(func() bool { return len(ai.models.Get()) > 0 }, func() {
 			aiRow(locales.SettingsAiModels(), func() {
 				ui.Select(ai.model, func() []string { return modelIDs(ai.models.Get()) }).
-					Style(s.Grow(1), s.Height(24), fs(12))
+					Style(s.Grow(1), s.Height(24), widgets.Fs(12))
 				ui.Text(func() string { return modelSummary(ai.models.Get(), ai.model.Get()) }).
-					Style(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true))
+					Style(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
 			})
 		}, func() {})
 		aiRow(locales.AgentProviderKey(), func() {
 			ui.TextInput(ai.key).Password(true).Placeholder(locales.AgentProviderKeyHint()).
-				Style(s.Grow(1), s.Height(24), fs(12))
+				Style(s.Grow(1), s.Height(24), widgets.Fs(12))
 		})
-		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string {
 				if ai.hasKey.Get() {
 					return locales.AgentProviderSavedKey()
@@ -494,15 +495,15 @@ func (ai *settingsAI) section() {
 				return ""
 			}).Style(agentKeyHint)
 			ui.Box().Style(s.Grow(1))
-			ui.Button(locales.AgentTest()).Style(s.Height(24), fs(11)).OnClick(ai.testProvider)
-			ui.PrimaryButton(locales.AgentSave()).Style(s.Height(24), fs(11)).OnClick(ai.saveProvider)
+			ui.Button(locales.AgentTest()).Style(s.Height(24), widgets.Fs(11)).OnClick(ai.testProvider)
+			ui.PrimaryButton(locales.AgentSave()).Style(s.Height(24), widgets.Fs(11)).OnClick(ai.saveProvider)
 		})
 	})
 
 	ui.Column().Style(settingsCard).Children(func() {
 		ui.Text(locales.SettingsAiDefaults()).Style(settingsTitle)
 		ui.Text(locales.SettingsAiDefaultsHint()).Style(settingsHint)
-		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Select(ai.defaultPick, func() []string { return ai.labels.Get() }).
 				Style(s.Grow(1)).
 				OnChange(func() {
@@ -513,41 +514,41 @@ func (ai *settingsAI) section() {
 					}
 				})
 			ui.TextInput(ai.defaultModel).Placeholder(locales.AgentProviderModel()).
-				Style(s.Width(180), s.Height(24), fs(12))
-			ui.Button(locales.CommonSave()).Style(s.Height(24), fs(11)).OnClick(ai.saveDefaults)
+				Style(s.Width(180), s.Height(24), widgets.Fs(12))
+			ui.Button(locales.CommonSave()).Style(s.Height(24), widgets.Fs(11)).OnClick(ai.saveDefaults)
 		})
 	})
 
 	ui.Column().Style(settingsCard).Children(func() {
 		ui.Text(locales.SettingsAiLimits()).Style(settingsTitle)
 		ui.Text(locales.SettingsAiLimitsHint()).Style(settingsHint)
-		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Switch(ai.privacy, locales.SettingsAiPrivacy()).Style(s.Grow(1))
 		})
 		ui.Text(locales.SettingsAiPrivacyHint()).Style(settingsHint)
 		aiRow(locales.SettingsAiMaxIterations(), func() {
-			ui.TextInput(ai.maxIter).Style(s.Width(90), s.Height(24), fs(12))
+			ui.TextInput(ai.maxIter).Style(s.Width(90), s.Height(24), widgets.Fs(12))
 		})
 		aiRow(locales.SettingsAiStmtTimeout(), func() {
-			ui.TextInput(ai.stmtTimeout).Style(s.Width(90), s.Height(24), fs(12))
+			ui.TextInput(ai.stmtTimeout).Style(s.Width(90), s.Height(24), widgets.Fs(12))
 		})
 		aiRow(locales.SettingsAiTxTimeout(), func() {
-			ui.TextInput(ai.txTimeout).Style(s.Width(90), s.Height(24), fs(12))
+			ui.TextInput(ai.txTimeout).Style(s.Width(90), s.Height(24), widgets.Fs(12))
 		})
 		aiRow(locales.SettingsAiResultRows(), func() {
-			ui.TextInput(ai.resultRows).Style(s.Width(90), s.Height(24), fs(12))
+			ui.TextInput(ai.resultRows).Style(s.Width(90), s.Height(24), widgets.Fs(12))
 		})
 		aiRow(locales.SettingsAiTokenBudget(), func() {
-			ui.TextInput(ai.tokenBudget).Style(s.Width(90), s.Height(24), fs(12))
+			ui.TextInput(ai.tokenBudget).Style(s.Width(90), s.Height(24), widgets.Fs(12))
 		})
-		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Switch(ai.compactAuto, locales.SettingsAiCompactAuto()).Style(s.Grow(1))
 			ui.TextInput(ai.compactThreshold).Placeholder("0.70").
-				Style(s.Width(70), s.Height(24), fs(12))
+				Style(s.Width(70), s.Height(24), widgets.Fs(12))
 		})
-		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string { return ai.status.Get() }).Style(settingsHint, s.Grow(1))
-			ui.Button(locales.CommonSave()).Style(s.Height(24), fs(11)).OnClick(ai.saveLimits)
+			ui.Button(locales.CommonSave()).Style(s.Height(24), widgets.Fs(11)).OnClick(ai.saveLimits)
 		})
 	})
 
@@ -555,13 +556,13 @@ func (ai *settingsAI) section() {
 	ai.auditSection()
 
 	ui.DialogFor(ai.deleteAt, func(bool, ui.Element) {
-		ui.Column().Style(s.Width(380), gap(10)).Children(func() {
-			ui.Text(locales.SettingsAiDeleteTitle()).Style(fs(15), s.FontWeight(s.Semibold),
-				s.TextColor(colorTextPrimary))
+		ui.Column().Style(s.Width(380), widgets.Gap(10)).Children(func() {
+			ui.Text(locales.SettingsAiDeleteTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold),
+				s.TextColor(widgets.ColorTextPrimary))
 			ui.Text(locales.SettingsAiDeleteConfirm(ai.deleting)).Style(welcomeHint)
-			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(func() { ai.deleteAt.Set(false) })
-				ui.Button(locales.CommonDelete()).Style(s.TextColor(colorDanger)).OnClick(ai.deleteProvider)
+				ui.Button(locales.CommonDelete()).Style(s.TextColor(widgets.ColorDanger)).OnClick(ai.deleteProvider)
 			})
 		})
 	})
@@ -569,8 +570,8 @@ func (ai *settingsAI) section() {
 
 // aiRow lays out a label and its control.
 func aiRow(label string, build func()) {
-	ui.Row().Style(gap(10), s.Align(s.Center)).Children(func() {
-		ui.Text(label).Style(s.Width(110), fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
+	ui.Row().Style(widgets.Gap(10), s.Align(s.Center)).Children(func() {
+		ui.Text(label).Style(s.Width(110), widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
 		ui.Row().Style(s.Grow(1)).Children(build)
 	})
 }

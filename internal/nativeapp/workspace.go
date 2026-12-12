@@ -13,39 +13,37 @@ import (
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/core"
 	wtab "catdb/internal/nativeapp/tab"
+	"catdb/internal/nativeapp/widgets"
 	"catdb/locales"
 )
 
 var (
 	// The tab strip caps a tab's width; its lines end with an ellipsis
 	// where they do not fit, and its tooltip names what it shows in full.
-	tabText = s.Of(fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true), s.MaxLines(1),
+	tabText = s.Of(widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true), s.MaxLines(1),
 		s.SingleLine(true), s.LineHeight(1.15))
 	// A table tab names its database above the table, in a smaller, muted
 	// line, as the sidebar tree nests them.
-	tabScopeText = s.Of(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true), s.MaxLines(1),
+	tabScopeText = s.Of(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true), s.MaxLines(1),
 		s.SingleLine(true), s.LineHeight(1.1))
 	tabTitles = s.Of(s.Direction(s.Vertical), s.Align(s.Start), s.Justify(s.Center), s.MinWidth(0))
 	tabClose  = s.Of(s.Width(16), s.Height(16), s.Radius(3), s.Align(s.Center), s.Justify(s.Center),
-		s.TextColor(colorTextTertiary), s.Hover(s.Background(colorHoverFill)))
-	dirtyDot = s.Of(s.Width(6), s.Height(6), s.Radius(3), s.Background(colorAccent))
-	queryBar = s.Of(s.Height(36), s.NoShrink(true), pad(0, 8), gap(2), s.Align(s.Center),
-		s.Background(colorChrome), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorSeparator))
-	viewBtn = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(24), pad(0, 8), s.Radius(4), gap(5),
-		s.Background(s.Transparent), s.Hover(s.Background(colorHoverFill)), s.Pressed(s.Background(colorPressedFill)),
-		s.Disabled(s.Opacity(0.4)), fs(12), s.TextColor(colorTextPrimary))
-	viewStatus        = s.Of(fs(11), s.TextColor(colorTextSecondary), s.NoWrap(true))
-	resultFooterStyle = s.Of(s.Height(28), s.NoShrink(true), pad(0, 10), gap(8), s.Align(s.Center),
-		s.Background(colorChrome), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colorSeparator))
-	resultHintBox = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), gap(8), pad(20))
-	resultHint    = s.Of(fs(12), s.TextColor(colorTextSecondary), s.LineHeight(1.45), s.MaxWidth(420), s.TextAlign(s.Center))
-	resultError   = s.Of(resultHint, s.TextColor(colorDanger))
-	gridCell      = s.Of(fs(12), s.Font("monospace"), s.TextColor(colorTextPrimary), s.NoWrap(true))
+		s.TextColor(widgets.ColorTextTertiary), s.Hover(s.Background(widgets.ColorHoverFill)))
+	dirtyDot = s.Of(s.Width(6), s.Height(6), s.Radius(3), s.Background(widgets.ColorAccent))
+	queryBar = s.Of(s.Height(36), s.NoShrink(true), widgets.Pad(0, 8), widgets.Gap(2), s.Align(s.Center),
+		s.Background(widgets.ColorChrome), s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
+	viewStatus        = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
+	resultFooterStyle = s.Of(s.Height(28), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(8), s.Align(s.Center),
+		s.Background(widgets.ColorChrome), s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator))
+	resultHintBox = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), widgets.Gap(8), widgets.Pad(20))
+	resultHint    = s.Of(widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.LineHeight(1.45), s.MaxWidth(420), s.TextAlign(s.Center))
+	resultError   = s.Of(resultHint, s.TextColor(widgets.ColorDanger))
+	gridCell      = s.Of(widgets.Fs(12), s.Font("monospace"), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true))
 	// NULLs are italic and faded rather than a color of their own, so a
 	// chosen cell shows them in its text color too.
 	gridNull   = s.Of(gridCell, s.Italic(true), s.Opacity(0.6))
-	gridRowNum = s.Of(fs(11), s.Font("monospace"), s.TextColor(colorTextTertiary), s.NoWrap(true))
-	emptyWork  = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), gap(10), pad(24))
+	gridRowNum = s.Of(widgets.Fs(11), s.Font("monospace"), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
+	emptyWork  = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), widgets.Gap(10), widgets.Pad(24))
 )
 
 // workspace is the tab strip and the active query tab.
@@ -64,7 +62,7 @@ func workspace(a *core.App) {
 			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
 				Label(locales.MenuNewQuery()).Tooltip(locales.MenuNewQuery()).
 				OnClick(func() { newQueryForSelected(a) }).Children(func() {
-				ui.Icon(icons.plus).Style(s.Width(14), s.Height(14))
+				ui.Icon(widgets.Icons.Plus).Style(s.Width(14), s.Height(14))
 			})
 		})
 		ui.Show(func() bool { return activeTab(a) != nil }, func() {
@@ -120,26 +118,26 @@ func tabItem(a *core.App, t *wtab.WorkspaceTab) {
 		}).
 		OnClick(func() { activateTab(a, t.Id) })
 	row.Children(func() {
-		icon := icons.newQuery
+		icon := widgets.Icons.NewQuery
 		switch t.Kind {
 		case wtab.TabTable:
-			icon = icons.structureSync
+			icon = widgets.Icons.StructureSync
 		case wtab.TabTables:
-			icon = icons.database
+			icon = widgets.Icons.Database
 		}
 		ui.Icon(icon).Style(tabIcon)
 		if t.Kind == wtab.TabTable && t.Table != nil {
 			ui.Column().Style(tabTitles).Children(func() {
 				ui.Show(func() bool { scope, _ := tabLines(a, t); return scope != "" }, func() {
 					ui.Text(func() string { scope, _ := tabLines(a, t); return scope }).
-						Style(tabScopeText, s.When(active, s.TextColor(colorTextSecondary)))
+						Style(tabScopeText, s.When(active, s.TextColor(widgets.ColorTextSecondary)))
 				}, func() {})
 				ui.Text(func() string { _, name := tabLines(a, t); return name }).Style(tabText, s.When(active,
-					s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary)))
+					s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary)))
 			})
 		} else {
 			ui.Text(func() string { return t.Title.Get() }).Style(tabText, s.When(active,
-				s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary)))
+				s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary)))
 		}
 		ui.Show(func() bool { return t.Dirty() }, func() {
 			ui.Box().Style(dirtyDot)
@@ -147,7 +145,7 @@ func tabItem(a *core.App, t *wtab.WorkspaceTab) {
 		ui.Box().Style(tabClose).Role(ui.RoleButton).Focusable().
 			Label(locales.CommonClose()).Tooltip(locales.CommonClose()).
 			OnClick(func() { requestCloseTab(a, t) }).Children(func() {
-			ui.Icon(icons.close).Style(s.Width(11), s.Height(11))
+			ui.Icon(widgets.Icons.Close).Style(s.Width(11), s.Height(11))
 		})
 	})
 	// A tab that becomes active scrolls into view: a new tab opens at the
@@ -223,21 +221,21 @@ func queryToolbar(a *core.App, t *wtab.WorkspaceTab) {
 	running := func() bool { return t.Status.Get() == int(queryRunning) }
 	caps := driverCaps(a, t.ConnID)
 	ui.Row().Style(queryBar).Children(func() {
-		viewButtonWhen(a, locales.WorkspaceRun(), running, func() { runQuery(a, t, false) })
-		viewButtonWhen(a, locales.WorkspaceRunSelection(), func() bool {
+		widgets.ButtonWhen(locales.WorkspaceRun(), running, func() { runQuery(a, t, false) })
+		widgets.ButtonWhen(locales.WorkspaceRunSelection(), func() bool {
 			return running() || t.State.SelectedText() == ""
 		}, func() { runQuery(a, t, true) })
 		ui.Show(func() bool { return running() || t.Fetching.Get() }, func() {
-			ui.Box().Style(viewBtn).OnClick(func() { cancelQueryWork(a, t) }).Children(func() {
+			ui.Box().Style(widgets.ButtonStyle).OnClick(func() { cancelQueryWork(a, t) }).Children(func() {
 				ui.Text(locales.WorkspaceCancel()).Style(s.NoWrap(true))
 			})
 		}, func() {})
 		if caps.ExplainPlan {
-			viewButtonWhen(a, locales.MenuExplain(), running, func() { explainQuery(a, t) })
+			widgets.ButtonWhen(locales.MenuExplain(), running, func() { explainQuery(a, t) })
 		}
-		viewButtonWhen(a, locales.WorkspaceFormat(), running, func() { formatQuery(a, t) })
+		widgets.ButtonWhen(locales.WorkspaceFormat(), running, func() { formatQuery(a, t) })
 		ui.Select(t.NsPick, func() []string { return namespaceOptions(a, t) }).
-			Style(s.Width(150), s.Height(22), fs(11)).
+			Style(s.Width(150), s.Height(22), widgets.Fs(11)).
 			Label(locales.WorkspaceNamespace()).
 			Disabled(func() bool { return t.TxOn.Get() || running() }).
 			OnChange(func() { pickNamespace(a, t) })
@@ -245,26 +243,26 @@ func queryToolbar(a *core.App, t *wtab.WorkspaceTab) {
 			return caps.Schemas && t.Db != "" && len(t.NsSchemas.Get()) > 0
 		}, func() {
 			ui.Select(t.NsSchemaPick, func() []string { return schemaOptions(a, t) }).
-				Style(s.Width(130), s.Height(22), fs(11)).
+				Style(s.Width(130), s.Height(22), widgets.Fs(11)).
 				Label(locales.WorkspaceSchema()).
 				Disabled(func() bool { return t.TxOn.Get() || running() }).
 				OnChange(func() { pickNamespaceSchema(a, t) })
 		}, func() {})
-		viewButtonWhen(a, locales.WorkspaceSaveSql(), running, func() {
+		widgets.ButtonWhen(locales.WorkspaceSaveSql(), running, func() {
 			if t.SavedID != "" {
 				saveQueryAs(a, t, t.SavedName)
 				return
 			}
 			a.SaveSQL.Set(t)
 		})
-		viewButtonWhen(a, locales.ExportButton(), running, func() { openQueryExport(a, t) })
+		widgets.ButtonWhen(locales.ExportButton(), running, func() { openQueryExport(a, t) })
 		if caps.Transactions {
 			ui.Show(func() bool { return t.TxOn.Get() }, func() {
 				ui.Text(locales.WorkspaceTxActive()).Style(viewStatus)
-				viewButtonWhen(a, locales.WorkspaceCommit(), running, func() { commitTransaction(a, t) })
-				viewButtonWhen(a, locales.WorkspaceRollback(), running, func() { rollbackTransaction(a, t) })
+				widgets.ButtonWhen(locales.WorkspaceCommit(), running, func() { commitTransaction(a, t) })
+				widgets.ButtonWhen(locales.WorkspaceRollback(), running, func() { rollbackTransaction(a, t) })
 			}, func() {
-				viewButtonWhen(a, locales.WorkspaceManualTx(), running, func() { beginTransaction(a, t) })
+				widgets.ButtonWhen(locales.WorkspaceManualTx(), running, func() { beginTransaction(a, t) })
 			})
 		}
 		ui.Box().Style(s.Grow(1))
@@ -274,9 +272,9 @@ func queryToolbar(a *core.App, t *wtab.WorkspaceTab) {
 		ui.Text(func() string { return queryStatusText(t) }).Style(viewStatus, s.MaxWidth(420),
 			s.TextColor(func() s.Color {
 				if t.Status.Get() == int(queryError) {
-					return colorDanger
+					return widgets.ColorDanger
 				}
-				return colorTextSecondary
+				return widgets.ColorTextSecondary
 			})).Tooltip(func() string {
 			if t.Status.Get() == int(queryError) {
 				return t.Message.Get()
@@ -294,20 +292,6 @@ func driverCaps(a *core.App, connID string) dbdriver.Capabilities {
 		return dbdriver.Capabilities{}
 	}
 	return a.Drivers[conn.Driver].Capabilities
-}
-
-func viewButton(a *core.App, label string, onClick func()) {
-	ui.Box().Style(viewBtn).Role(ui.RoleButton).Focusable().Label(label).OnClick(onClick).Children(func() {
-		ui.Text(label).Style(s.NoWrap(true))
-	})
-}
-
-// viewButtonWhen is viewButton with a disabled binding.
-func viewButtonWhen(a *core.App, label string, disabled func() bool, onClick func()) {
-	ui.Box().Style(viewBtn).Role(ui.RoleButton).Focusable().Label(label).
-		Disabled(disabled).OnClick(onClick).Children(func() {
-		ui.Text(label).Style(s.NoWrap(true))
-	})
 }
 
 func queryStatusText(t *wtab.WorkspaceTab) string {
@@ -343,7 +327,7 @@ func queryStatusText(t *wtab.WorkspaceTab) string {
 
 func resultPane(a *core.App, t *wtab.WorkspaceTab) {
 	status := func() queryStatus { return queryStatus(t.Status.Get()) }
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical), s.Background(colorContent),
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical), s.Background(widgets.ColorContent),
 		s.MinHeight(0)).Children(func() {
 		ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Show(func() bool { return status() == queryRunning }, func() {
@@ -365,7 +349,7 @@ func resultPane(a *core.App, t *wtab.WorkspaceTab) {
 			ui.Show(func() bool {
 				return status() == queryDone && !t.IsResult.Get()
 			}, func() {
-				ui.Column().Style(resultHintBox, gap(4)).Children(func() {
+				ui.Column().Style(resultHintBox, widgets.Gap(4)).Children(func() {
 					ui.Text(func() string {
 						return locales.WorkspaceAffectedCount(fmt.Sprint(t.Affected.Get()))
 					}).Style(resultHint)
@@ -396,7 +380,7 @@ func resultPane(a *core.App, t *wtab.WorkspaceTab) {
 			}, func() {})
 		})
 		ui.Show(func() bool { return status() == queryDone && t.PendingResultCount() > 0 }, func() {
-			ui.Row().Style(resultFooterStyle, s.NoShrink(true), s.Background(colorAccentSoft)).Children(func() {
+			ui.Row().Style(resultFooterStyle, s.NoShrink(true), s.Background(widgets.ColorAccentSoft)).Children(func() {
 				ui.Text(func() string {
 					return locales.CommonCellsChanged(fmt.Sprint(t.PendingResultCount()))
 				}).Style(viewStatus)
@@ -404,10 +388,10 @@ func resultPane(a *core.App, t *wtab.WorkspaceTab) {
 				ui.Show(func() bool { return t.ResultApplying.Get() }, func() {
 					ui.Spinner().Style(s.Width(12), s.Height(12))
 				}, func() {})
-				ui.Button(locales.CommonDiscard()).Style(s.Height(22), fs(11)).
+				ui.Button(locales.CommonDiscard()).Style(s.Height(22), widgets.Fs(11)).
 					Disabled(func() bool { return t.ResultApplying.Get() }).
 					OnClick(func() { revertResultCells(a, t) })
-				ui.PrimaryButton(locales.CommonSave()).Style(s.Height(22), fs(11)).
+				ui.PrimaryButton(locales.CommonSave()).Style(s.Height(22), widgets.Fs(11)).
 					Disabled(func() bool { return t.ResultApplying.Get() }).
 					OnClick(func() { saveResultChanges(a, t) })
 			})
@@ -422,25 +406,25 @@ func resultPane(a *core.App, t *wtab.WorkspaceTab) {
 
 func resultGrid(a *core.App, t *wtab.WorkspaceTab) {
 	cols := t.Columns.Peek()
-	visible := make([]gridColumn, len(cols))
+	visible := make([]widgets.GridColumn, len(cols))
 	for i, c := range cols {
-		visible[i] = gridColumnFor(c, "c"+fmt.Sprint(i), t.Aligns.Peek())
+		visible[i] = widgets.GridColumnFor(c, "c"+fmt.Sprint(i), t.Aligns.Peek())
 	}
 	paged := ui.NewMemoFunc(func() []wtab.QueryRow { return t.PageRows() }, nil)
-	table := gridView(paged, gridSpec[wtab.QueryRow, int]{
+	table := widgets.GridView(paged, widgets.GridSpec[wtab.QueryRow, int]{
 		Key:     func(r wtab.QueryRow) int { return r.Index },
 		Columns: visible,
 		Cell: func(r wtab.QueryRow, col int, frame ui.Element) {
 			idx := col - 1
 			align := s.End
 			if idx >= 0 && idx < len(cols) {
-				align = gridAlign(t.Aligns.Peek(), "c"+fmt.Sprint(idx), cols[idx])
+				align = widgets.GridAlign(t.Aligns.Peek(), "c"+fmt.Sprint(idx), cols[idx])
 			}
 			if idx >= 0 {
 				id := "c" + fmt.Sprint(idx)
 				frame.Style(s.Background(func() s.Color {
 					if t.ColPick.Get() == id {
-						return colorSelectionSoft
+						return widgets.ColorSelectionSoft
 					}
 					return s.Transparent
 				}))
@@ -478,7 +462,7 @@ func resultGrid(a *core.App, t *wtab.WorkspaceTab) {
 					ui.Text(func() string { return cell.Text.Get() }).Style(gridCell, s.Grow(1), s.TextAlign(align),
 						s.Background(func() s.Color {
 							if cell.Dirty() {
-								return colorAccentSoft
+								return widgets.ColorAccentSoft
 							}
 							return s.Transparent
 						}),
@@ -597,7 +581,7 @@ func resultGrid(a *core.App, t *wtab.WorkspaceTab) {
 			copyWithToast(a, t.ResultColumnText(col-1, false))
 		})
 		m.Separator()
-		gridHeaderAlignMenu(m, t.Aligns.Peek(), id, cols[col-1], func(name string) {
+		widgets.GridHeaderAlignMenu(m, t.Aligns.Peek(), id, cols[col-1], func(name string) {
 			alignResultColumn(t, id, name)
 		})
 	})
@@ -616,9 +600,9 @@ func alignResultColumn(t *wtab.WorkspaceTab, id, name string) {
 	if name == "" {
 		delete(aligns, id)
 	} else {
-		aligns[id] = gridAlignValue(name)
+		aligns[id] = widgets.GridAlignValue(name)
 	}
-	if equalAligns(aligns, t.Aligns.Peek()) {
+	if widgets.EqualAligns(aligns, t.Aligns.Peek()) {
 		return
 	}
 	t.Aligns.Set(aligns)
@@ -636,19 +620,19 @@ func resultFooter(a *core.App, t *wtab.WorkspaceTab) {
 		goResultPage(a, t, n)
 	}
 	ui.Row().Style(resultFooterStyle).Children(func() {
-		ui.Select(t.SizeName, sizes).Style(s.Width(80), s.Height(22), fs(11)).
+		ui.Select(t.SizeName, sizes).Style(s.Width(80), s.Height(22), widgets.Fs(11)).
 			OnChange(func() { resultSizeChanged(a, t) })
 		ui.Box().Style(iconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
 			Label(locales.ResultFooterPrevPage()).Tooltip(locales.ResultFooterPrevPage()).
 			Disabled(func() bool { return t.Page.Get() <= 1 || t.PageSize.Get() == wtab.TableAllRows }).
 			OnClick(func() { goResultPage(a, t, t.Page.Peek()-1) }).Children(func() {
-			ui.Icon(icons.chevronDown).Style(s.Width(12), s.Height(12), s.Rotate(90))
+			ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(12), s.Height(12), s.Rotate(90))
 		})
 		page := ui.TextInput(t.PageText)
 		page.OnSubmit(commitPage)
 		page.OnFocusLeave(commitPage)
 		page.Label(locales.TablePageLabel())
-		page.Style(s.Width(44), s.Height(22), fs(11), s.TextAlign(s.Center))
+		page.Style(s.Width(44), s.Height(22), widgets.Fs(11), s.TextAlign(s.Center))
 		page.Disabled(func() bool { return t.PageSize.Get() == wtab.TableAllRows })
 		ui.Show(func() bool {
 			return t.ExactTotal.Get() > 0 && t.PageSize.Get() != wtab.TableAllRows && t.PageSize.Get() > 0
@@ -663,7 +647,7 @@ func resultFooter(a *core.App, t *wtab.WorkspaceTab) {
 			Label(locales.ResultFooterNextPage()).Tooltip(locales.ResultFooterNextPage()).
 			Disabled(func() bool { return t.PageSize.Get() == wtab.TableAllRows || !t.HasNextResultPage() }).
 			OnClick(func() { goResultPage(a, t, t.Page.Peek()+1) }).Children(func() {
-			ui.Icon(icons.chevronDown).Style(s.Width(12), s.Height(12), s.Rotate(270))
+			ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(12), s.Height(12), s.Rotate(270))
 		})
 		ui.Box().Style(statusSep)
 		ui.Text(func() string { return queryStatusText(t) }).Style(viewStatus)
@@ -676,10 +660,10 @@ func resultFooter(a *core.App, t *wtab.WorkspaceTab) {
 			ui.Box().Style(statusSep)
 		}, func() {})
 		ui.Show(func() bool { return t.ExactTotal.Get() < 0 && t.LastSQL.Get() != "" }, func() {
-			viewButton(a, locales.WorkspaceCountRows(), func() { countResultRows(a, t) })
+			widgets.Button(locales.WorkspaceCountRows(), func() { countResultRows(a, t) })
 		}, func() {})
 		ui.Show(func() bool { return t.PageSize.Get() == wtab.TableAllRows && t.More.Get() }, func() {
-			ui.Button(locales.WorkspaceLoadMore()).Style(s.Height(22), fs(11)).
+			ui.Button(locales.WorkspaceLoadMore()).Style(s.Height(22), widgets.Fs(11)).
 				Disabled(func() bool { return t.Fetching.Get() }).
 				OnClick(func() { fetchMore(a, t) })
 		}, func() {})
@@ -692,12 +676,12 @@ func tabDialogs(a *core.App) {
 	ui.DialogFor(a.BulkClose, func(r *core.BulkCloseRequest, panel ui.Element) {
 		panel.Style(s.Width(400))
 		close := func() { a.BulkClose.Set(nil) }
-		ui.Column().Style(gap(12)).Children(func() {
-			ui.Text(locales.TabBulkCloseTitle()).Style(fs(15), s.FontWeight(s.Semibold))
+		ui.Column().Style(widgets.Gap(12)).Children(func() {
+			ui.Text(locales.TabBulkCloseTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold))
 			ui.Text(locales.TabBulkCloseBody(strconv.Itoa(r.Dirty))).Style(welcomeHint)
-			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
-				ui.Button(locales.TabDiscardAndClose()).Style(s.TextColor(colorDanger)).
+				ui.Button(locales.TabDiscardAndClose()).Style(s.TextColor(widgets.ColorDanger)).
 					OnClick(func() { confirmBulkClose(a, r) })
 			})
 		})
@@ -706,12 +690,12 @@ func tabDialogs(a *core.App) {
 	ui.DialogFor(a.CloseTab, func(t *wtab.WorkspaceTab, panel ui.Element) {
 		panel.Style(s.Width(400))
 		close := func() { a.CloseTab.Set(nil) }
-		ui.Column().Style(gap(12)).Children(func() {
-			ui.Text(locales.WorkspaceCloseTitle()).Style(fs(15), s.FontWeight(s.Semibold))
+		ui.Column().Style(widgets.Gap(12)).Children(func() {
+			ui.Text(locales.WorkspaceCloseTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold))
 			ui.Text(locales.WorkspaceCloseMessage(t.Title.Peek())).Style(welcomeHint)
-			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
-				ui.Button(locales.WorkspaceDiscard()).Style(s.TextColor(colorDanger)).OnClick(func() {
+				ui.Button(locales.WorkspaceDiscard()).Style(s.TextColor(widgets.ColorDanger)).OnClick(func() {
 					close()
 					closeTabNow(a, t)
 				})
@@ -740,11 +724,11 @@ func tabDialogs(a *core.App) {
 			a.SaveSQL.Set(nil)
 		}
 		save := func() { saveQueryAs(a, t, name.Peek()) }
-		ui.Column().Style(gap(12)).Children(func() {
-			ui.Text(locales.WorkspaceSaveTitle()).Style(fs(15), s.FontWeight(s.Semibold))
+		ui.Column().Style(widgets.Gap(12)).Children(func() {
+			ui.Text(locales.WorkspaceSaveTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold))
 			input := ui.TextInput(name).Placeholder(locales.WorkspaceSaveName()).OnSubmit(save).Label(locales.WorkspaceSaveName())
 			input.Focus()
-			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.PrimaryButton(locales.CommonSave()).Disabled(func() bool {
 					return strings.TrimSpace(name.Get()) == ""
@@ -838,7 +822,7 @@ func copyGridSelection(a *core.App) {
 // lastSQLButton shows the statement behind the result, truncated; a click
 // opens it whole with a Copy button.
 func lastSQLButton(a *core.App, t *wtab.WorkspaceTab) {
-	ui.Box().Style(viewBtn, s.Height(22), s.MaxWidth(340)).Role(ui.RoleButton).Focusable().
+	ui.Box().Style(widgets.ButtonStyle, s.Height(22), s.MaxWidth(340)).Role(ui.RoleButton).Focusable().
 		Label(locales.WorkspaceViewSql()).Tooltip(func() string { return t.LastSQL.Get() }).
 		OnClick(func() { openCellView(a, locales.WorkspaceLastSql(), 0, t.LastSQL.Peek()) }).
 		Children(func() {

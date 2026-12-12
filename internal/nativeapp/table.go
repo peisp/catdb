@@ -16,6 +16,7 @@ import (
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/core"
 	wtab "catdb/internal/nativeapp/tab"
+	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/services"
 	"catdb/locales"
 )
@@ -49,7 +50,7 @@ func newTableState(connID, db, schema, table string, isView bool) *wtab.TableSta
 		Sort:          ui.NewSignalFunc[[]ui.SortOrder](nil, equalSortOrders),
 		Layout:        ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
 		Hidden:        ui.NewSignalFunc[[]string](nil, core.EqualSlices[string]),
-		Aligns:        ui.NewSignalFunc[map[string]s.Alignment](nil, equalAligns),
+		Aligns:        ui.NewSignalFunc[map[string]s.Alignment](nil, widgets.EqualAligns),
 		ColPick:       ui.NewSignal(""),
 		ColumnsOpen:   ui.NewSignal(false),
 		ColSearch:     ui.NewSignal(""),
@@ -1272,7 +1273,7 @@ func loadTableLayout(a *core.App, t *wtab.TableState) {
 			t.SavedLayout = g
 			t.Layout.Set(ui.TableLayout{Order: g.Order, Widths: g.Widths})
 			t.Hidden.Set(g.Hidden)
-			t.Aligns.Set(gridAlignments(g.Align))
+			t.Aligns.Set(widgets.GridAlignments(g.Align))
 			t.GridRev.Update(func(v int) int { return v + 1 })
 		})
 	}()
@@ -1288,7 +1289,7 @@ func saveTableLayout(a *core.App, t *wtab.TableState, l ui.TableLayout) {
 		Order:  l.Order,
 		Widths: l.Widths,
 		Hidden: t.Hidden.Peek(),
-		Align:  gridAlignNames(t.Aligns.Peek()),
+		Align:  widgets.GridAlignNames(t.Aligns.Peek()),
 	}
 	if reflect.DeepEqual(g, t.SavedLayout) {
 		return
@@ -1315,7 +1316,7 @@ func alignTableColumn(a *core.App, t *wtab.TableState, id, name string) {
 	if name == "" {
 		delete(aligns, id)
 	} else {
-		aligns[id] = gridAlignValue(name)
+		aligns[id] = widgets.GridAlignValue(name)
 	}
 	t.Aligns.Set(aligns)
 	t.GridRev.Update(func(v int) int { return v + 1 })

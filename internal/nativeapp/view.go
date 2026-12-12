@@ -12,6 +12,7 @@ import (
 
 	"catdb/bridge"
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/widgets"
 	"catdb/locales"
 )
 
@@ -22,16 +23,16 @@ var (
 	// Sidebar: 24px rows, 11px section labels. Over the window material it
 	// draws no background; the divider beside it is its right edge.
 	sidebarColumn   = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical))
-	sidebarHeader   = s.Of(s.Height(28), s.NoShrink(true), pad(0, 8, 0, 10), gap(2), s.Align(s.Center))
-	sidebarTitle    = s.Of(fs(11), tracking(0.5), s.TextColor(colorTextSecondary), s.Opacity(0.75), s.NoWrap(true), s.Grow(1))
-	groupHeader     = s.Of(pad(6, 10, 2, 10), gap(2))
-	groupLabelStyle = s.Of(fs(11), s.TextColor(colorTextSecondary), s.Opacity(0.75), s.NoWrap(true))
-	groupEmpty      = s.Of(fs(11), s.TextColor(colorTextTertiary), s.PaddingLeft(space(12)), s.NoWrap(true))
+	sidebarHeader   = s.Of(s.Height(28), s.NoShrink(true), widgets.Pad(0, 8, 0, 10), widgets.Gap(2), s.Align(s.Center))
+	sidebarTitle    = s.Of(widgets.Fs(11), widgets.Tracking(0.5), s.TextColor(widgets.ColorTextSecondary), s.Opacity(0.75), s.NoWrap(true), s.Grow(1))
+	groupHeader     = s.Of(widgets.Pad(6, 10, 2, 10), widgets.Gap(2))
+	groupLabelStyle = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary), s.Opacity(0.75), s.NoWrap(true))
+	groupEmpty      = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextTertiary), s.PaddingLeft(widgets.Space(12)), s.NoWrap(true))
 	// No hover layer: a state style would replace the chosen row's accent fill
 	// (Finder's source lists do not highlight rows on hover either).
-	connRowStyle = s.Of(s.Height(24), pad(0, 10, 0, 10), gap(6), s.Radius(6), s.Align(s.Center))
-	connName     = s.Of(fs(13), s.TextColor(colorTextPrimary), s.NoWrap(true), s.Grow(1))
-	connDriver   = s.Of(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true))
+	connRowStyle = s.Of(s.Height(24), widgets.Pad(0, 10, 0, 10), widgets.Gap(6), s.Radius(6), s.Align(s.Center))
+	connName     = s.Of(widgets.Fs(13), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true), s.Grow(1))
+	connDriver   = s.Of(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
 	liveDot      = s.Of(s.Width(6), s.Height(6), s.Radius(3))
 
 	// sidebarMotion closes and opens the sidebar, and turns the toggle's
@@ -41,38 +42,38 @@ var (
 	sidebarIconMotion = &ui.Transition{Pose: true, Animation: sidebarMotion}
 
 	iconButton = s.Of(s.Width(24), s.Height(24), s.Radius(6), s.Align(s.Center), s.Justify(s.Center),
-		s.TextColor(colorTextSecondary), s.Hover(s.Background(colorHoverFill)),
-		s.Pressed(s.Background(colorPressedFill)), s.Disabled(s.Opacity(0.4)))
+		s.TextColor(widgets.ColorTextSecondary), s.Hover(s.Background(widgets.ColorHoverFill)),
+		s.Pressed(s.Background(widgets.ColorPressedFill)), s.Disabled(s.Opacity(0.4)))
 
 	// Main pane. It takes what the sidebar leaves, as a row's growing child.
 	mainColumn = s.Of(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Direction(s.Vertical),
-		s.Background(colorContent))
-	toolbarStyle = s.Of(s.Height(toolbarHeight), s.NoShrink(true), s.Align(s.Center), gap(2), s.Background(colorChrome),
-		s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorSeparator))
-	toolbarBtn = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(24), pad(0, 10), s.Radius(6), gap(5),
-		s.Background(s.Transparent), s.Hover(s.Background(colorHoverFill)), s.Pressed(s.Background(colorPressedFill)),
-		s.Disabled(s.Opacity(0.4)), fs(12), s.TextColor(colorTextPrimary))
+		s.Background(widgets.ColorContent))
+	toolbarStyle = s.Of(s.Height(toolbarHeight), s.NoShrink(true), s.Align(s.Center), widgets.Gap(2), s.Background(widgets.ColorChrome),
+		s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
+	toolbarBtn = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(24), widgets.Pad(0, 10), s.Radius(6), widgets.Gap(5),
+		s.Background(s.Transparent), s.Hover(s.Background(widgets.ColorHoverFill)), s.Pressed(s.Background(widgets.ColorPressedFill)),
+		s.Disabled(s.Opacity(0.4)), widgets.Fs(12), s.TextColor(widgets.ColorTextPrimary))
 	toolbarIcon  = s.Of(s.Width(14), s.Height(14))
 	toolbarSpace = s.Grow(1)
 
 	// Workspace tab strip: 36px, chrome, the active tab joins the content
 	// surface (its bottom border covers the strip's hairline).
-	tabStrip = s.Of(s.Height(workspaceTabHeight), s.NoShrink(true), s.Align(s.Center), s.Background(colorChrome),
-		s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorSeparator))
-	tabBase = s.Of(s.Height(workspaceTabHeight), s.MinWidth(90), s.MaxWidth(220), pad(0, 10), gap(5), s.Align(s.Center))
+	tabStrip = s.Of(s.Height(workspaceTabHeight), s.NoShrink(true), s.Align(s.Center), s.Background(widgets.ColorChrome),
+		s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
+	tabBase = s.Of(s.Height(workspaceTabHeight), s.MinWidth(90), s.MaxWidth(220), widgets.Pad(0, 10), widgets.Gap(5), s.Align(s.Center))
 	// Only what the chosen tab adds to tabBase: s.When takes constants alone.
-	tabActive = s.Of(s.Background(colorContent), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorContent))
-	tabIcon   = s.Of(s.Width(13), s.Height(13), s.TextColor(colorTextSecondary))
+	tabActive = s.Of(s.Background(widgets.ColorContent), s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorContent))
+	tabIcon   = s.Of(s.Width(13), s.Height(13), s.TextColor(widgets.ColorTextSecondary))
 
-	welcomeBox  = s.Of(s.Grow(1), pad(16, 20), gap(10), s.MaxWidth(520), s.Align(s.Start))
-	welcomeHint = s.Of(fs(12), s.TextColor(colorTextSecondary), s.LineHeight(1.5))
-	detailTitle = s.Of(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+	welcomeBox  = s.Of(s.Grow(1), widgets.Pad(16, 20), widgets.Gap(10), s.MaxWidth(520), s.Align(s.Start))
+	welcomeHint = s.Of(widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.LineHeight(1.5))
+	detailTitle = s.Of(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
 
-	statusBarStyle = s.Of(s.Height(statusHeight), s.NoShrink(true), pad(0, 18), gap(8), s.Align(s.Center),
-		s.Background(colorChrome), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colorSeparator))
-	statusText = s.Of(fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
-	statusMono = s.Of(fs(12), s.Font("monospace"), s.TextColor(colorTextSecondary), s.NoWrap(true))
-	statusSep  = s.Of(s.Width(1), s.Height(12), s.Background(colorSeparator), s.NoShrink(true))
+	statusBarStyle = s.Of(s.Height(statusHeight), s.NoShrink(true), widgets.Pad(0, 18), widgets.Gap(8), s.Align(s.Center),
+		s.Background(widgets.ColorChrome), s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator))
+	statusText = s.Of(widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
+	statusMono = s.Of(widgets.Fs(12), s.Font("monospace"), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
+	statusSep  = s.Of(s.Width(1), s.Height(12), s.Background(widgets.ColorSeparator), s.NoShrink(true))
 )
 
 // view makes the window's interface once, as the window opens.
@@ -90,7 +91,7 @@ func view(a *core.App) {
 		if vibrant.Get() {
 			return s.Background(s.Transparent)
 		}
-		return s.Background(colorContent)
+		return s.Background(widgets.ColorContent)
 	}))
 
 	// closed is how far the sidebar has closed, from 0 to its width: the
@@ -159,11 +160,11 @@ func sidebarDivider(a *core.App, closed *ui.Animated) {
 		s.Height(s.Fill), s.NoShrink(true),
 		s.Background(func() s.Color {
 			if dragging.Get() {
-				return colorAccent
+				return widgets.ColorAccent
 			}
-			return colorSeparator
+			return widgets.ColorSeparator
 		}),
-		s.Hover(s.Background(colorAccent)),
+		s.Hover(s.Background(widgets.ColorAccent)),
 		s.Cursor(s.CursorResizeEW),
 	).Focusable().Role(ui.RoleSplitter).Label(locales.SidebarTitle()).
 		Disabled(func() bool { return a.Collapsed.Get() }).
@@ -240,13 +241,13 @@ func sidebarToggle(a *core.App, bar ui.Reader[ui.TitleBar], vibrant ui.Reader[bo
 			s.Top(10),
 			s.Width(35), s.Height(35), s.Radius(17.5),
 			s.Align(s.Center), s.Justify(s.Center),
-			s.TextColor(colorTextPrimary),
+			s.TextColor(widgets.ColorTextPrimary),
 		)
 	})).Material(face).
 		Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).OnClick(func() { toggleSidebar(a) }).Children(func() {
 		// The icon turns over as the sidebar changes sides, as the control
 		// says which way it goes.
-		ui.Icon(icons.sidebar).Style(s.Dynamic(func() s.Attr {
+		ui.Icon(widgets.Icons.Sidebar).Style(s.Dynamic(func() s.Attr {
 			if a.Collapsed.Get() {
 				return s.Of(s.Width(18), s.Height(18), s.Rotate(180), ui.Animate(sidebarIconMotion))
 			}
@@ -261,7 +262,7 @@ func sidebar(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool]) {
 		if vibrant.Get() {
 			return sidebarColumn
 		}
-		return s.Of(sidebarColumn, s.Background(colorSidebar))
+		return s.Of(sidebarColumn, s.Background(widgets.ColorSidebar))
 	})).Children(func() {
 		// Room for the traffic lights and the floating toggle: the sidebar
 		// content starts below the title bar band, not below the whole
@@ -273,7 +274,7 @@ func sidebar(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool]) {
 			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
 				Label(locales.SidebarRefresh()).Tooltip(locales.SidebarRefresh()).
 				Disabled(func() bool { return a.M.Loading.Get() }).
-				OnClick(func() { refresh(a) }).Children(func() { ui.Icon(icons.refresh).Style(s.Width(14), s.Height(14)) })
+				OnClick(func() { refresh(a) }).Children(func() { ui.Icon(widgets.Icons.Refresh).Style(s.Width(14), s.Height(14)) })
 		})
 
 		ui.Show(func() bool {
@@ -291,27 +292,27 @@ func sidebar(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool]) {
 		})
 
 		ui.Show(func() bool { return a.M.Connecting.Get() }, func() {
-			ui.Row().Style(pad(4, 10), gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			ui.Row().Style(widgets.Pad(4, 10), widgets.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
 				ui.Text(locales.DetailConnecting()).Style(viewStatus)
 			})
 		}, func() {})
 
 		ui.Show(func() bool { return a.M.ConnErr.Get() != "" }, func() {
-			ui.Column().Style(pad(8, 10), gap(6), s.NoShrink(true),
-				s.BorderWidth(1, 0, 0, 0), s.BorderColor(colorSeparator)).Children(func() {
+			ui.Column().Style(widgets.Pad(8, 10), widgets.Gap(6), s.NoShrink(true),
+				s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator)).Children(func() {
 				ui.Text(func() string {
 					return locales.DetailFailed(a.M.ConnErr.Get())
-				}).Style(fs(11), s.TextColor(colorDanger), s.LineHeight(1.35)).Selectable()
-				ui.Row().Style(gap(6)).Children(func() {
+				}).Style(widgets.Fs(11), s.TextColor(widgets.ColorDanger), s.LineHeight(1.35)).Selectable()
+				ui.Row().Style(widgets.Gap(6)).Children(func() {
 					label := locales.DetailConnect()
 					action := func() { connectSelected(a) }
 					if conn, ok := a.M.Selected(); ok && a.M.Live.PeekHas(conn.ID) {
 						label = locales.DetailDisconnect()
 						action = func() { disconnectSelected(a) }
 					}
-					ui.Button(label).Style(s.Height(22), fs(11)).OnClick(action)
-					ui.Button(locales.CommonClose()).Style(s.Height(22), fs(11)).OnClick(func() {
+					ui.Button(label).Style(s.Height(22), widgets.Fs(11)).OnClick(action)
+					ui.Button(locales.CommonClose()).Style(s.Height(22), widgets.Fs(11)).OnClick(func() {
 						a.M.ConnErr.Set("")
 					})
 				})
@@ -319,11 +320,11 @@ func sidebar(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool]) {
 		}, func() {})
 
 		ui.Show(func() bool { return a.M.LoadErr.Get() != "" }, func() {
-			ui.Column().Style(pad(8, 10), gap(6)).Children(func() {
+			ui.Column().Style(widgets.Pad(8, 10), widgets.Gap(6)).Children(func() {
 				ui.Text(func() string {
 					return locales.SidebarLoadFailed(a.M.LoadErr.Get())
-				}).Style(fs(11), s.TextColor(colorDanger), s.LineHeight(1.35))
-				ui.Button(locales.SidebarRetry()).Style(s.Height(22), fs(11)).OnClick(func() { refresh(a) })
+				}).Style(widgets.Fs(11), s.TextColor(widgets.ColorDanger), s.LineHeight(1.35))
+				ui.Button(locales.SidebarRetry()).Style(s.Height(22), widgets.Fs(11)).OnClick(func() { refresh(a) })
 			})
 		}, func() {})
 	})
@@ -338,7 +339,7 @@ func connectionList(a *core.App, active ui.Reader[bool]) {
 	ui.ScrollView().Style(s.Grow(1)).ContextMenu(func(m *ui.Menu) { blankMenu(a, m) }).
 		OnDrop(func(id connDrag, _ ui.Point) { moveConnection(a, string(id), "") }).
 		Children(func() {
-			ui.Column().Style(pad(2, 4, 8, 4)).Children(func() {
+			ui.Column().Style(widgets.Pad(2, 4, 8, 4)).Children(func() {
 				ui.For(func() []core.SidebarRow { return a.M.Rows() },
 					func(r core.SidebarRow) string { return r.Key },
 					func(r core.SidebarRow) {
@@ -357,7 +358,7 @@ func groupRow(a *core.App, r core.SidebarRow) {
 	groupID := strings.TrimPrefix(r.Key, "g:")
 	ui.Column().Style(groupHeader, s.Background(func() s.Color {
 		if hot.Get() {
-			return colorAccentSoft
+			return widgets.ColorAccentSoft
 		}
 		return s.Transparent
 	}), s.Radius(4)).
@@ -386,8 +387,8 @@ func connRow(a *core.App, r core.SidebarRow, active ui.Reader[bool]) {
 	selected := func() bool { return a.M.Sel.Get() == id }
 	highlighted := func() bool { return selected() && row.Focused() && active.Get() }
 	row.Style(
-		s.When(highlighted, s.Background(colorSelectionFocused)),
-		s.When(func() bool { return selected() && !highlighted() }, s.Background(colorSelectionUnfocused)),
+		s.When(highlighted, s.Background(widgets.ColorSelectionFocused)),
+		s.When(func() bool { return selected() && !highlighted() }, s.Background(widgets.ColorSelectionUnfocused)),
 		s.When(func() bool { return dragging.Get() }, s.Opacity(0.5)),
 	)
 
@@ -422,18 +423,18 @@ func connRow(a *core.App, r core.SidebarRow, active ui.Reader[bool]) {
 			switch {
 			case highlighted():
 				if a.M.Live.Has(id) {
-					return colorTextOnAccent
+					return widgets.ColorTextOnAccent
 				}
-				return colorTextOnAccentMuted
+				return widgets.ColorTextOnAccentMuted
 			case a.M.Live.Has(id):
-				return colorAccent
+				return widgets.ColorAccent
 			default:
-				return colorTextTertiary
+				return widgets.ColorTextTertiary
 			}
 		}))
-		ui.Icon(icons.database).Style(s.Width(14), s.Height(14), s.TextColor(label(colorTextSecondary, colorTextOnAccentMuted)))
-		ui.Text(r.Conn.Name).Style(connName, s.TextColor(label(colorTextPrimary, colorTextOnAccent)))
-		ui.Text(r.Conn.Driver).Style(connDriver, s.TextColor(label(colorTextTertiary, colorTextOnAccentMuted)))
+		ui.Icon(widgets.Icons.Database).Style(s.Width(14), s.Height(14), s.TextColor(label(widgets.ColorTextSecondary, widgets.ColorTextOnAccentMuted)))
+		ui.Text(r.Conn.Name).Style(connName, s.TextColor(label(widgets.ColorTextPrimary, widgets.ColorTextOnAccent)))
+		ui.Text(r.Conn.Driver).Style(connDriver, s.TextColor(label(widgets.ColorTextTertiary, widgets.ColorTextOnAccentMuted)))
 	})
 }
 
@@ -480,19 +481,19 @@ func toolbar(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
 		// On Windows the window controls live in this band at the right edge.
 		return s.Of(toolbarStyle, s.PaddingLeft(left), s.PaddingRight(bar.Get().Right+8))
 	})).DragWindow().Children(func() {
-		toolbarButton(a, icons.unplug, locales.ToolbarNewConnection(), func() {
+		toolbarButton(a, widgets.Icons.Unplug, locales.ToolbarNewConnection(), func() {
 			openConnectionEditor(a, "", "")
 		})
-		toolbarButton(a, icons.transfer, locales.ToolbarDataTransfer(), func() { openDataTool(a, toolTransfer) })
-		toolbarButton(a, icons.structureSync, locales.ToolbarStructureSync(), func() { openDataTool(a, toolStructureSync) })
-		toolbarButton(a, icons.dataSync, locales.ToolbarDataSync(), func() { openDataTool(a, toolDataSync) })
-		toolbarButton(a, icons.newQuery, locales.ToolbarNewQuery(), func() { newQueryForSelected(a) }).Disabled(func() bool {
+		toolbarButton(a, widgets.Icons.Transfer, locales.ToolbarDataTransfer(), func() { openDataTool(a, toolTransfer) })
+		toolbarButton(a, widgets.Icons.StructureSync, locales.ToolbarStructureSync(), func() { openDataTool(a, toolStructureSync) })
+		toolbarButton(a, widgets.Icons.DataSync, locales.ToolbarDataSync(), func() { openDataTool(a, toolDataSync) })
+		toolbarButton(a, widgets.Icons.NewQuery, locales.ToolbarNewQuery(), func() { newQueryForSelected(a) }).Disabled(func() bool {
 			_, ok := a.M.Selected()
 			return !ok
 		})
 		ui.Box().Style(toolbarSpace)
-		toolbarIconButton(a, icons.agent, locales.ToolbarAgent(), func() { toggleAgent(a) })
-		toolbarIconButton(a, icons.settings, locales.ToolbarSettings(), func() { openSettings(a) })
+		toolbarIconButton(a, widgets.Icons.Agent, locales.ToolbarAgent(), func() { toggleAgent(a) })
+		toolbarIconButton(a, widgets.Icons.Settings, locales.ToolbarSettings(), func() { openSettings(a) })
 	})
 }
 
@@ -581,10 +582,10 @@ func statusBar(a *core.App) {
 				if err := bridge.OpenURL(repoURL); err != nil {
 					bridge.Logf("nativeapp: open repository: %v", err)
 				}
-			}).Children(func() { ui.Icon(icons.github).Style(s.Width(13), s.Height(13)) })
+			}).Children(func() { ui.Icon(widgets.Icons.Github).Style(s.Width(13), s.Height(13)) })
 		ui.Box().Style(statusSep)
 		ui.Box().Role(ui.RoleButton).Focusable().
-			Style(statusMono, s.Radius(4), pad(0, 6), s.Hover(s.Background(colorHoverFill))).
+			Style(statusMono, s.Radius(4), widgets.Pad(0, 6), s.Hover(s.Background(widgets.ColorHoverFill))).
 			Label(locales.StatusCheckUpdates()).Tooltip(func() string {
 			if v := a.UpdateVersion.Get(); v != "" {
 				return locales.StatusUpdateAvailable(v)
@@ -592,7 +593,7 @@ func statusBar(a *core.App) {
 			return locales.StatusCheckUpdates()
 		}).OnClick(func() { checkUpdates(a) }).Children(func() {
 			ui.Show(func() bool { return a.UpdateVersion.Get() != "" }, func() {
-				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(colorAccent))
+				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(widgets.ColorAccent))
 			}, func() {})
 			ui.Text(versionLabel()).Style(statusMono)
 		})
@@ -628,11 +629,11 @@ func themeButton(a *core.App) {
 		ui.Icon(func() *ui.SVG {
 			switch a.ThemePref.Get() {
 			case bridge.ThemeLight:
-				return icons.sun
+				return widgets.Icons.Sun
 			case bridge.ThemeDark:
-				return icons.moon
+				return widgets.Icons.Moon
 			default:
-				return icons.monitor
+				return widgets.Icons.Monitor
 			}
 		}).Style(s.Width(13), s.Height(13))
 	})

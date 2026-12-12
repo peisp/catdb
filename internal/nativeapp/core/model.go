@@ -176,7 +176,7 @@ type settingsService interface {
 
 func EqualSlices[T any](a, b []T) bool { return reflect.DeepEqual(a, b) }
 
-// model is everything the window shows, in signals: only what changes runs
+// Model is everything the window shows, in signals: only what changes runs
 // bindings again.
 type Model struct {
 	Conns   *ui.Signal[[]storage.ConnectionProfile]
@@ -206,19 +206,19 @@ func NewModel() *Model {
 	}
 }
 
-// set replaces the snapshot. Main thread only.
+// Set replaces the snapshot. Main thread only.
 func (m *Model) Set(conns []storage.ConnectionProfile, groups []storage.Group, liveIDs []string) {
 	m.Conns.Set(conns)
 	m.Groups.Set(groups)
 	m.Live.Replace(liveIDs...)
 }
 
-// selected returns the selected connection profile. Bindings may read it.
+// Selected returns the selected connection profile. Bindings may read it.
 func (m *Model) Selected() (storage.ConnectionProfile, bool) {
 	return m.Lookup(m.Sel.Get())
 }
 
-// lookup finds a connection by ID without following any signal, for a
+// Lookup finds a connection by ID without following any signal, for a
 // component body that is rebuilt by its caller.
 func (m *Model) Lookup(id string) (storage.ConnectionProfile, bool) {
 	if id == "" {
@@ -232,7 +232,7 @@ func (m *Model) Lookup(id string) (storage.ConnectionProfile, bool) {
 	return storage.ConnectionProfile{}, false
 }
 
-// groupName returns the group's display name, or the ungrouped label.
+// GroupName returns the group's display name, or the ungrouped label.
 func (m *Model) GroupName(id string) string {
 	if id == "" {
 		return locales.SidebarUngrouped()
@@ -252,7 +252,7 @@ const (
 	rowConn
 )
 
-// sidebarRow is one line of the connection list: a group header or a
+// SidebarRow is one line of the connection list: a group header or a
 // connection.
 type SidebarRow struct {
 	Kind  rowKind
@@ -262,7 +262,7 @@ type SidebarRow struct {
 	Conn  storage.ConnectionProfile
 }
 
-// rows flattens groups and connections for the sidebar. Ungrouped comes first,
+// Rows flattens groups and connections for the sidebar. Ungrouped comes first,
 // then the saved groups in their stored order, matching the Vue sidebar.
 func (m *Model) Rows() []SidebarRow {
 	conns := m.Conns.Get()

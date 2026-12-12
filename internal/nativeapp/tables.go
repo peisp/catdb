@@ -12,6 +12,7 @@ import (
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/core"
 	wtab "catdb/internal/nativeapp/tab"
+	"catdb/internal/nativeapp/widgets"
 	"catdb/locales"
 )
 
@@ -134,32 +135,32 @@ func tablesPane(a *core.App, tab *wtab.WorkspaceTab) {
 	})
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(queryBar).Children(func() {
-			viewButton(a, locales.TablesNewTable(), func() {
+			widgets.Button(locales.TablesNewTable(), func() {
 				newCreateTableTab(a, t.ConnID, t.Db, t.Schema)
 			})
 			ui.Show(func() bool { return t.Chosen.Get() != "" }, func() {
-				viewButton(a, locales.CtxOpen(), func() {
+				widgets.Button(locales.CtxOpen(), func() {
 					openTableTabAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek(), false)
 				})
-				viewButton(a, locales.StructureEdit(), func() {
+				widgets.Button(locales.StructureEdit(), func() {
 					openTableStructure(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
 				})
-				viewButton(a, locales.TableRename(), func() {
+				widgets.Button(locales.TableRename(), func() {
 					askRenameTableAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
 				})
-				viewButton(a, locales.TableTruncate(), func() {
+				widgets.Button(locales.TableTruncate(), func() {
 					askTruncateTableAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
 				})
-				viewButton(a, locales.TableDrop(), func() {
+				widgets.Button(locales.TableDrop(), func() {
 					askDropTableAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
 				})
 			}, func() {})
-			ui.Box().Style(viewBtn).Role(ui.RoleButton).Focusable().
+			ui.Box().Style(widgets.ButtonStyle).Role(ui.RoleButton).Focusable().
 				Label(locales.StructureDdl()).Tooltip(locales.StructureDdl()).
 				Disabled(func() bool { return t.Chosen.Get() == "" }).
 				Style(s.Background(func() s.Color {
 					if t.DDLOpen.Get() {
-						return colorAccentSoft
+						return widgets.ColorAccentSoft
 					}
 					return s.Transparent
 				})).
@@ -170,7 +171,7 @@ func tablesPane(a *core.App, tab *wtab.WorkspaceTab) {
 				Label(locales.ObjectTreeRefreshTree()).Tooltip(locales.ObjectTreeRefreshTree()).
 				Disabled(func() bool { return t.Loading.Get() }).
 				OnClick(func() { loadTables(a, t) }).Children(func() {
-				ui.Icon(icons.refresh).Style(s.Width(14), s.Height(14))
+				ui.Icon(widgets.Icons.Refresh).Style(s.Width(14), s.Height(14))
 			})
 			ui.Box().Style(s.Grow(1))
 			ui.Text(func() string {
@@ -184,13 +185,13 @@ func tablesPane(a *core.App, tab *wtab.WorkspaceTab) {
 		ui.Row().Style(filterBar).Children(func() {
 			ui.Text(locales.TablesFilterLabel()).Style(filterLabel)
 			ui.TextInput(t.Filter).Placeholder(locales.TablesFilter()).
-				Label(locales.TablesFilter()).Style(s.Grow(1), s.Height(24), fs(12))
+				Label(locales.TablesFilter()).Style(s.Grow(1), s.Height(24), widgets.Fs(12))
 			ui.Box().Style(iconButton, s.Width(18), s.Height(18), s.Radius(3)).
 				Role(ui.RoleButton).Focusable().
 				Label(locales.TablesClearFilter()).Tooltip(locales.TablesClearFilter()).
 				Disabled(func() bool { return t.Filter.Get() == "" }).
 				OnClick(func() { t.Filter.Set("") }).Children(func() {
-				ui.Icon(icons.close).Style(s.Width(9), s.Height(9))
+				ui.Icon(widgets.Icons.Close).Style(s.Width(9), s.Height(9))
 			})
 		})
 		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
@@ -275,7 +276,7 @@ type overviewRow struct {
 }
 
 func tablesGrid(a *core.App, t *wtab.TablesState) {
-	cols := []gridColumn{
+	cols := []widgets.GridColumn{
 		{Table: ui.TableColumn{ID: "name", Width: 220, MinWidth: 100, Align: s.Start},
 			Meta: dbdriver.ColumnMeta{Name: locales.TablesName(), NativeType: "varchar", LogicalType: dbdriver.TypeString}},
 		{Table: ui.TableColumn{ID: "engine", Width: 100, Align: s.Start},
@@ -293,24 +294,24 @@ func tablesGrid(a *core.App, t *wtab.TablesState) {
 		{Table: ui.TableColumn{ID: "updated", Width: 160, MinWidth: 80, Align: s.Start},
 			Meta: dbdriver.ColumnMeta{Name: locales.TablesUpdated(), NativeType: "datetime", LogicalType: dbdriver.TypeDateTime}},
 	}
-	sortState := gridSort{
-		order: func(id string) (int, bool) {
+	sortState := widgets.GridSort{
+		Order: func(id string) (int, bool) {
 			o := t.Sort.Peek()
 			if o.Column == id {
 				return 1, o.Descending
 			}
 			return 0, false
 		},
-		total: func() int {
+		Total: func() int {
 			if t.Sort.Peek().Column == "" {
 				return 0
 			}
 			return 1
 		},
-		choose: func(id string, desc, _ bool) {
+		Choose: func(id string, desc, _ bool) {
 			t.Sort.Set(ui.SortOrder{Column: id, Descending: desc})
 		},
-		clear: func() { t.Sort.Set(ui.SortOrder{}) },
+		Clear: func() { t.Sort.Set(ui.SortOrder{}) },
 	}
 	rows := ui.NewMemoFunc(func() []overviewRow {
 		tables := t.SortedTables()
@@ -320,7 +321,7 @@ func tablesGrid(a *core.App, t *wtab.TablesState) {
 		}
 		return out
 	}, nil)
-	gridView(rows, gridSpec[overviewRow, string]{
+	widgets.GridView(rows, widgets.GridSpec[overviewRow, string]{
 		Key:     func(r overviewRow) string { return r.info.Name },
 		Columns: cols,
 		Cell: func(r overviewRow, col int, _ ui.Element) {

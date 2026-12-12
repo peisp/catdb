@@ -6,6 +6,7 @@ import (
 
 	"catdb/bridge"
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/widgets"
 	"catdb/locales"
 )
 
@@ -62,20 +63,20 @@ func resolveLaunchAuth(a *core.App, ok bool) {
 func launchAuthDialogs(a *core.App) {
 	ui.DialogFor(a.LaunchAuth, func(req *core.LaunchAuthRequest, panel ui.Element) {
 		panel.Style(s.Width(400))
-		ui.Column().Style(gap(10)).Children(func() {
-			ui.Text(locales.LaunchAuthTitle(req.Name)).Style(fs(15),
-				s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+		ui.Column().Style(widgets.Gap(10)).Children(func() {
+			ui.Text(locales.LaunchAuthTitle(req.Name)).Style(widgets.Fs(15),
+				s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
 			ui.Text(locales.LaunchAuthHint()).Style(welcomeHint)
-			ui.Row().Style(gap(8)).Children(func() {
-				ui.Text(locales.LaunchAuthUser()).Style(s.Width(80), fs(12),
-					s.TextColor(colorTextSecondary))
-				ui.Text(req.User).Style(fs(12), s.Font("monospace"), s.TextColor(colorTextPrimary))
+			ui.Row().Style(widgets.Gap(8)).Children(func() {
+				ui.Text(locales.LaunchAuthUser()).Style(s.Width(80), widgets.Fs(12),
+					s.TextColor(widgets.ColorTextSecondary))
+				ui.Text(req.User).Style(widgets.Fs(12), s.Font("monospace"), s.TextColor(widgets.ColorTextPrimary))
 			})
 			ui.TextInput(req.Passwd).Password(true).
 				OnSubmit(func() { resolveLaunchAuth(a, true) }).
 				Label(locales.LaunchAuthPassword()).
-				Style(s.Width(s.Fill), s.Height(28), fs(12))
-			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+				Style(s.Width(s.Fill), s.Height(28), widgets.Fs(12))
+			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(func() { resolveLaunchAuth(a, false) })
 				ui.PrimaryButton(locales.LaunchAuthConnect()).OnClick(func() { resolveLaunchAuth(a, true) })
 			})

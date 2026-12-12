@@ -14,6 +14,7 @@ import (
 	"catdb/bridge"
 	"catdb/internal/nativeapp/core"
 	wtab "catdb/internal/nativeapp/tab"
+	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 	"catdb/locales"
@@ -149,8 +150,8 @@ func newDataToolState(a *core.App, req *core.DataToolRequest) *dataToolState {
 }
 
 func (st *dataToolState) view(panel ui.Element) {
-	ui.Column().Style(gap(12)).Children(func() {
-		ui.Text(locales.ToolsTitle()).Style(fs(16), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+	ui.Column().Style(widgets.Gap(12)).Children(func() {
+		ui.Text(locales.ToolsTitle()).Style(widgets.Fs(16), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
 		if len(st.conns) == 0 {
 			ui.Text(locales.ToolsNoConn()).Style(welcomeHint)
 			ui.Row().Style(s.Justify(s.End)).Children(func() {
@@ -165,20 +166,20 @@ func (st *dataToolState) view(panel ui.Element) {
 
 		mode := ui.NewSignal(st.mode)
 		ui.Tabs(mode, locales.ToolsTransfer(), locales.ToolsStructSync(), locales.ToolsDataSync()).
-			Style(tabRow).
+			Style(widgets.TabRow).
 			OnChange(func() {
 				st.mode = mode.Peek()
 				st.resetResults()
 			})
 
-		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(locales.ToolsSource()).Style(toolLabel)
 			ui.Select(st.srcName, st.names).Style(s.Width(230))
 			ui.Text(locales.ToolsDatabase()).Style(toolLabel)
 			ui.Combobox(st.srcDB, func() []string { return st.srcDBs.Get() }).
 				Placeholder(locales.ToolsDatabase()).Style(s.Grow(1))
 		})
-		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(locales.ToolsTarget()).Style(toolLabel)
 			ui.Select(st.tgtName, st.names).Style(s.Width(230))
 			ui.Text(locales.ToolsDatabase()).Style(toolLabel)
@@ -186,9 +187,9 @@ func (st *dataToolState) view(panel ui.Element) {
 				Placeholder(locales.ToolsDatabase()).Style(s.Grow(1))
 		})
 		ui.Show(func() bool { return st.sameEndpoint() }, func() {
-			ui.Text(locales.ToolsSameSourceTarget()).Style(fs(11), s.TextColor(colorDanger), s.LineHeight(1.35))
+			ui.Text(locales.ToolsSameSourceTarget()).Style(widgets.Fs(11), s.TextColor(widgets.ColorDanger), s.LineHeight(1.35))
 		}, func() {})
-		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(locales.ToolsTables()).Style(toolLabel)
 			ui.TextInput(st.tables).Placeholder(func() string {
 				if mode.Get() == toolTransfer {
@@ -196,12 +197,12 @@ func (st *dataToolState) view(panel ui.Element) {
 				}
 				return locales.ToolsTablesHint()
 			}).Style(s.Grow(1))
-			ui.Button(locales.ToolsChooseTables()).Style(s.Height(24), fs(11)).
+			ui.Button(locales.ToolsChooseTables()).Style(s.Height(24), widgets.Fs(11)).
 				OnClick(st.openTablePicker)
 		})
 
 		ui.Show(func() bool { return mode.Get() == toolTransfer }, func() {
-			ui.Row().Style(gap(14), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(widgets.Gap(14), s.Align(s.Center)).Children(func() {
 				ui.Checkbox(st.createTable, locales.ToolsCreateTable())
 				ui.Checkbox(st.overwrite, locales.ToolsOverwrite())
 			})
@@ -213,7 +214,7 @@ func (st *dataToolState) view(panel ui.Element) {
 			ui.Checkbox(st.allowDelete, locales.ToolsAllowDelete())
 		}, func() {})
 
-		ui.Row().Style(gap(8), s.Align(s.Center), s.Justify(s.End)).Children(func() {
+		ui.Row().Style(widgets.Gap(8), s.Align(s.Center), s.Justify(s.End)).Children(func() {
 			ui.Show(func() bool { return st.busy.Get() }, func() {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
 			}, func() {})
@@ -239,13 +240,13 @@ func (st *dataToolState) view(panel ui.Element) {
 			return (mode.Get() == toolStructureSync && len(st.objects.Get()) > 0) ||
 				(mode.Get() == toolDataSync && len(st.diffs.Get()) > 0)
 		}, func() {
-			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(func() string {
 					selected, total := st.checkedCount(mode.Get())
 					return locales.ToolsSelectedOf(strconv.Itoa(selected), strconv.Itoa(total))
 				}).Style(toolLabel, s.Width(s.Auto))
 				ui.Box().Style(s.Grow(1))
-				ui.Button(locales.ObjectTreeSelectAll()).Style(s.Height(20), fs(10)).
+				ui.Button(locales.ObjectTreeSelectAll()).Style(s.Height(20), widgets.Fs(10)).
 					OnClick(func() {
 						if mode.Get() == toolStructureSync {
 							st.selectObjects(true)
@@ -253,7 +254,7 @@ func (st *dataToolState) view(panel ui.Element) {
 							st.selectDiffs(true)
 						}
 					})
-				ui.Button(locales.ObjectTreeSelectNone()).Style(s.Height(20), fs(10)).
+				ui.Button(locales.ObjectTreeSelectNone()).Style(s.Height(20), widgets.Fs(10)).
 					OnClick(func() {
 						if mode.Get() == toolStructureSync {
 							st.selectObjects(false)
@@ -265,7 +266,7 @@ func (st *dataToolState) view(panel ui.Element) {
 		}, func() {})
 
 		ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
-			ui.Column().Style(gap(8)).Children(func() {
+			ui.Column().Style(widgets.Gap(8)).Children(func() {
 				ui.Show(func() bool {
 					return mode.Get() == toolTransfer && len(st.transferRows.Get()) > 0
 				}, func() {
@@ -280,7 +281,7 @@ func (st *dataToolState) view(panel ui.Element) {
 						case 1:
 							ui.Text(strconv.FormatInt(r.rows, 10)).Style(gridCell)
 						case 2:
-							ui.Text(r.err).Style(gridCell, s.TextColor(colorDanger))
+							ui.Text(r.err).Style(gridCell, s.TextColor(widgets.ColorDanger))
 						}
 					}).RowHeight(22)
 				}, func() {})
@@ -309,11 +310,11 @@ func (st *dataToolState) view(panel ui.Element) {
 							case 3:
 								ui.Text(o.Status).Style(gridCell)
 							case 4:
-								ui.Text(yesNo(o.Destructive)).Style(gridCell)
+								ui.Text(widgets.YesNo(o.Destructive)).Style(gridCell)
 							case 5:
 								ui.Text(strconv.Itoa(len(o.Statements))).Style(gridCell)
 							case 6:
-								ui.Text(o.Error).Style(gridCell, s.TextColor(colorDanger))
+								ui.Text(o.Error).Style(gridCell, s.TextColor(widgets.ColorDanger))
 							}
 						}).RowHeight(22)
 					ui.Text(locales.ToolsSqlPreview()).Style(settingsTitle)
@@ -348,7 +349,7 @@ func (st *dataToolState) view(panel ui.Element) {
 						case 5:
 							ui.Text(d.Skipped).Style(gridCell)
 						case 6:
-							ui.Text(d.Error).Style(gridCell, s.TextColor(colorDanger))
+							ui.Text(d.Error).Style(gridCell, s.TextColor(widgets.ColorDanger))
 						}
 					}).RowHeight(22)
 				}, func() {})
@@ -426,29 +427,29 @@ func (st *dataToolState) loadTableChoices() {
 func (st *dataToolState) tableDialog() {
 	ui.DialogFor(st.tablePick, func(_ bool, panel ui.Element) {
 		panel.Style(s.Width(440))
-		ui.Column().Style(gap(10)).Children(func() {
-			ui.Text(locales.ToolsTablePicker()).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+		ui.Column().Style(widgets.Gap(10)).Children(func() {
+			ui.Text(locales.ToolsTablePicker()).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
 			ui.TextInput(st.tableSearch).Placeholder(locales.ToolsSearchTables()).
 				Label(locales.ToolsSearchTables()).Style(s.Width(s.Fill), s.Height(26))
 			ui.Show(func() bool { return st.tableLoading.Get() }, func() {
-				ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 					ui.Spinner().Style(s.Width(12), s.Height(12))
 					ui.Text(locales.ObjectTreeLoading()).Style(welcomeHint)
 				})
 			}, func() {})
 			ui.Show(func() bool { return st.tableErr.Get() != "" }, func() {
-				ui.Text(func() string { return st.tableErr.Get() }).Style(fs(11), s.TextColor(colorDanger))
+				ui.Text(func() string { return st.tableErr.Get() }).Style(widgets.Fs(11), s.TextColor(widgets.ColorDanger))
 			}, func() {})
 			ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
-				ui.Column().Style(gap(1)).Children(func() {
+				ui.Column().Style(widgets.Gap(1)).Children(func() {
 					ui.For(func() []string { return st.filteredTableChoices() }, func(name string) string { return name },
 						func(name string) {
 							sig := st.tableChecks[name]
 							if sig == nil {
 								return
 							}
-							ui.Row().Style(pad(3, 4), gap(6), s.Align(s.Center), s.Radius(4),
-								s.Hover(s.Background(colorHoverFill))).Children(func() {
+							ui.Row().Style(widgets.Pad(3, 4), widgets.Gap(6), s.Align(s.Center), s.Radius(4),
+								s.Hover(s.Background(widgets.ColorHoverFill))).Children(func() {
 								ui.Checkbox(sig, name)
 							})
 						})
@@ -459,10 +460,10 @@ func (st *dataToolState) tableDialog() {
 			}, func() {
 				ui.Text(locales.ToolsNoTables()).Style(welcomeHint)
 			}, func() {})
-			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
-				ui.Button(locales.ObjectTreeSelectAll()).Style(s.Height(20), fs(10)).
+			ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Button(locales.ObjectTreeSelectAll()).Style(s.Height(20), widgets.Fs(10)).
 					OnClick(func() { st.checkAllTables(true) })
-				ui.Button(locales.ObjectTreeSelectNone()).Style(s.Height(20), fs(10)).
+				ui.Button(locales.ObjectTreeSelectNone()).Style(s.Height(20), widgets.Fs(10)).
 					OnClick(func() { st.checkAllTables(false) })
 				ui.Box().Style(s.Grow(1))
 				ui.Button(locales.CommonCancel()).OnClick(func() { st.tablePick.Set(false) })
@@ -496,7 +497,7 @@ func (st *dataToolState) checkAllTables(on bool) {
 	}
 }
 
-var toolLabel = s.Of(s.Width(64), fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
+var toolLabel = s.Of(s.Width(64), widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
 
 func (st *dataToolState) resetResults() {
 	st.resetSelections()

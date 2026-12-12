@@ -12,6 +12,7 @@ import (
 
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/storage"
 	"catdb/locales"
 )
@@ -372,32 +373,32 @@ func treeMenu(a *core.App, n *core.TreeNode) func(*ui.Menu) {
 // --- view --------------------------------------------------------------------
 
 var (
-	treeHeaderStyle = s.Of(s.Height(28), s.NoShrink(true), pad(0, 8, 0, 10), gap(2), s.Align(s.Center))
-	treeRowStyle    = s.Of(s.Height(24), pad(0, 6), gap(6), s.Align(s.Center))
-	treeName        = s.Of(fs(13), s.TextColor(colorTextPrimary), s.NoWrap(true), s.Grow(1))
-	treeCount       = s.Of(fs(11), s.TextColor(colorTextTertiary), s.NoWrap(true))
-	treeBadge       = s.Of(fs(9), s.TextColor(colorTextTertiary), s.NoWrap(true))
-	treeColumnType  = s.Of(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true), s.MaxWidth(96))
+	treeHeaderStyle = s.Of(s.Height(28), s.NoShrink(true), widgets.Pad(0, 8, 0, 10), widgets.Gap(2), s.Align(s.Center))
+	treeRowStyle    = s.Of(s.Height(24), widgets.Pad(0, 6), widgets.Gap(6), s.Align(s.Center))
+	treeName        = s.Of(widgets.Fs(13), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true), s.Grow(1))
+	treeCount       = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
+	treeBadge       = s.Of(widgets.Fs(9), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
+	treeColumnType  = s.Of(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true), s.MaxWidth(96))
 )
 
 func treeIcon(kind core.TreeKind) *ui.SVG {
 	switch kind {
 	case core.TreeDatabase:
-		return icons.database
+		return widgets.Icons.Database
 	case core.TreeSchema:
-		return icons.schema
+		return widgets.Icons.Schema
 	case core.TreeTables:
-		return icons.structureSync
+		return widgets.Icons.StructureSync
 	case core.TreeViews:
-		return icons.scanEye
+		return widgets.Icons.ScanEye
 	case core.TreeQueries:
-		return icons.newQuery
+		return widgets.Icons.NewQuery
 	case core.TreeTable:
-		return icons.structureSync
+		return widgets.Icons.StructureSync
 	case core.TreeView:
-		return icons.scanEye
+		return widgets.Icons.ScanEye
 	case core.TreeQuery:
-		return icons.newQuery
+		return widgets.Icons.NewQuery
 	case core.TreeColumn:
 		return nil
 	}
@@ -416,7 +417,7 @@ func objectTree(a *core.App) {
 					Label(locales.ObjectTreeFilterDatabases()).
 					Tooltip(locales.ObjectTreeFilterDatabases()).
 					OnClick(func() { t.DBFilterOpen.Set(true) }).Children(func() {
-					ui.Icon(icons.database).Style(s.Width(13), s.Height(13))
+					ui.Icon(widgets.Icons.Database).Style(s.Width(13), s.Height(13))
 				})
 			}, func() {})
 			ui.Show(func() bool {
@@ -425,11 +426,11 @@ func objectTree(a *core.App) {
 				ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
 					Label(locales.ObjectTreeNewDatabase()).Tooltip(locales.ObjectTreeNewDatabase()).
 					OnClick(func() { askNewDatabase(a, t.ConnID) }).Children(func() {
-					ui.Icon(icons.plus).Style(s.Width(13), s.Height(13))
+					ui.Icon(widgets.Icons.Plus).Style(s.Width(13), s.Height(13))
 				})
 			}, func() {})
 			ui.Box().Style(iconButton, s.When(func() bool { return t.FilterOpen.Get() },
-				s.Background(colorHoverFill), s.TextColor(colorTextPrimary))).
+				s.Background(widgets.ColorHoverFill), s.TextColor(widgets.ColorTextPrimary))).
 				Role(ui.RoleButton).Focusable().
 				Label(locales.ObjectTreeFilter()).Tooltip(locales.ObjectTreeFilter()).
 				OnClick(func() {
@@ -439,43 +440,43 @@ func objectTree(a *core.App) {
 					}
 					t.FilterOpen.Set(!open)
 				}).Children(func() {
-				ui.Icon(icons.search).Style(s.Width(13), s.Height(13))
+				ui.Icon(widgets.Icons.Search).Style(s.Width(13), s.Height(13))
 			})
 			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
 				Label(locales.ObjectTreeRefreshTree()).Tooltip(locales.ObjectTreeRefreshTree()).
 				Disabled(func() bool { return t.Loading.Get() }).
 				OnClick(func() { refreshTree(a) }).Children(func() {
-				ui.Icon(icons.refresh).Style(s.Width(14), s.Height(14))
+				ui.Icon(widgets.Icons.Refresh).Style(s.Width(14), s.Height(14))
 			})
 		})
 
 		ui.Show(func() bool { return t.FilterOpen.Get() }, func() {
-			ui.Row().Style(pad(0, 10, 6, 10)).Children(func() {
+			ui.Row().Style(widgets.Pad(0, 10, 6, 10)).Children(func() {
 				ui.TextInput(t.Filter).
 					Placeholder(locales.ObjectTreeFilterPlaceholder()).
 					Label(locales.ObjectTreeFilterPlaceholder()).
-					Style(s.Grow(1), s.Height(22), fs(11))
+					Style(s.Grow(1), s.Height(22), widgets.Fs(11))
 			})
 		}, func() {})
 
 		ui.Show(func() bool { return t.Loading.Get() }, func() {
-			ui.Row().Style(pad(8, 10), gap(6), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(widgets.Pad(8, 10), widgets.Gap(6), s.Align(s.Center)).Children(func() {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
 				ui.Text(locales.ObjectTreeLoading()).Style(groupEmpty)
 			})
 		}, func() {
 			ui.Show(func() bool { return t.Err.Get() != "" }, func() {
-				ui.Column().Style(pad(8, 10), gap(6)).Children(func() {
+				ui.Column().Style(widgets.Pad(8, 10), widgets.Gap(6)).Children(func() {
 					ui.Text(func() string {
 						return locales.ObjectTreeLoadFailed(t.Err.Get())
-					}).Style(fs(11), s.TextColor(colorDanger), s.LineHeight(1.35))
-					ui.Button(locales.SidebarRetry()).Style(s.Height(22), fs(11)).OnClick(func() { refreshTree(a) })
+					}).Style(widgets.Fs(11), s.TextColor(widgets.ColorDanger), s.LineHeight(1.35))
+					ui.Button(locales.SidebarRetry()).Style(s.Height(22), widgets.Fs(11)).OnClick(func() { refreshTree(a) })
 				})
 			}, func() {
 				ui.Show(func() bool {
 					return t.LoadedRoots.Get() && len(t.Roots.Get()) == 0
 				}, func() {
-					ui.Text(locales.ObjectTreeEmpty()).Style(pad(8, 10), fs(11), s.TextColor(colorTextTertiary))
+					ui.Text(locales.ObjectTreeEmpty()).Style(widgets.Pad(8, 10), widgets.Fs(11), s.TextColor(widgets.ColorTextTertiary))
 				}, func() {
 					// A single click on a database (schema-less drivers) or a
 					// schema opens its tables overview, as the old tree did;
@@ -505,8 +506,8 @@ func objectTree(a *core.App) {
 					ui.Show(func() bool {
 						return t.Filter.Get() != "" && len(t.VisibleRoots()) == 0
 					}, func() {
-						ui.Text(locales.ObjectTreeNoMatches()).Style(pad(8, 10), fs(11),
-							s.TextColor(colorTextTertiary))
+						ui.Text(locales.ObjectTreeNoMatches()).Style(widgets.Pad(8, 10), widgets.Fs(11),
+							s.TextColor(widgets.ColorTextTertiary))
 					}, func() {})
 					ui.Tree(func() []*core.TreeNode { return t.VisibleRoots() },
 						func(n *core.TreeNode) string { return n.Key },
@@ -527,13 +528,13 @@ func treeNodeRow(a *core.App, n *core.TreeNode) {
 	row := ui.Row().Style(treeRowStyle).ContextMenu(treeMenu(a, n))
 	if n.Kind == core.TreeEmpty {
 		row.Children(func() {
-			ui.Text(n.Label).Style(fs(11), s.TextColor(colorTextTertiary), s.NoWrap(true))
+			ui.Text(n.Label).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
 		})
 		return
 	}
 	row.Children(func() {
 		if icon := treeIcon(n.Kind); icon != nil {
-			ui.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(colorTextSecondary))
+			ui.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(widgets.ColorTextSecondary))
 		}
 		ui.Text(n.Label).Style(treeName)
 		if n.Kind == core.TreeColumn {
@@ -653,27 +654,27 @@ func treeDBFilterDialogs(a *core.App) {
 			}
 			return out
 		}
-		ui.Column().Style(gap(10)).Children(func() {
-			ui.Text(locales.ObjectTreeFilterDatabases()).Style(fs(15), s.FontWeight(s.Semibold),
-				s.TextColor(colorTextPrimary))
+		ui.Column().Style(widgets.Gap(10)).Children(func() {
+			ui.Text(locales.ObjectTreeFilterDatabases()).Style(widgets.Fs(15), s.FontWeight(s.Semibold),
+				s.TextColor(widgets.ColorTextPrimary))
 			ui.TextInput(search).Placeholder(locales.ObjectTreeFilterPlaceholder()).
 				Label(locales.ObjectTreeFilterDatabases()).Style(s.Width(s.Fill))
 			ui.ScrollView().Style(s.MaxHeight(280)).Children(func() {
-				ui.Column().Style(gap(2)).Children(func() {
+				ui.Column().Style(widgets.Gap(2)).Children(func() {
 					ui.For(visible, func(db string) string { return db }, func(db string) {
-						ui.Row().Style(pad(2, 4), gap(6), s.Align(s.Center)).Children(func() {
+						ui.Row().Style(widgets.Pad(2, 4), widgets.Gap(6), s.Align(s.Center)).Children(func() {
 							ui.Checkbox(selected[db], db)
 						})
 					})
 				})
 			})
-			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
-				ui.Button(locales.ObjectTreeSelectAll()).Style(s.Height(22), fs(11)).OnClick(func() {
+			ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Button(locales.ObjectTreeSelectAll()).Style(s.Height(22), widgets.Fs(11)).OnClick(func() {
 					for _, sig := range selected {
 						sig.Set(true)
 					}
 				})
-				ui.Button(locales.ObjectTreeSelectNone()).Style(s.Height(22), fs(11)).OnClick(func() {
+				ui.Button(locales.ObjectTreeSelectNone()).Style(s.Height(22), widgets.Fs(11)).OnClick(func() {
 					for _, sig := range selected {
 						sig.Set(false)
 					}

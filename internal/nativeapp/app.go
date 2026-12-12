@@ -17,6 +17,7 @@ import (
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/core"
 	wtab "catdb/internal/nativeapp/tab"
+	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 	"catdb/locales"
@@ -46,7 +47,7 @@ const (
 func Start(a *core.App) {
 	// The appearance before the first window: MyGo paints it, and every
 	// window after follows it.
-	applyTheme(a, string(mygo.Theme.Source()))
+	widgets.ApplyTheme(a, string(mygo.Theme.Source()))
 	loadDrivers(a)
 	a.UpdatesReady = true
 	watchUpdates(a)
@@ -94,7 +95,7 @@ func openMainWindow(a *core.App) *mygo.Window {
 	a.Win = w
 
 	bridge.SetMainWindow(w)
-	bridge.SetThemeApplier(func(pref string) { applyTheme(a, pref) })
+	bridge.SetThemeApplier(func(pref string) { widgets.ApplyTheme(a, pref) })
 	bridge.SetMenuRebuilder(func() { buildMenu(a) })
 	buildMenu(a)
 

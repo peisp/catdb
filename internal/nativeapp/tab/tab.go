@@ -114,7 +114,7 @@ type WorkspaceTab struct {
 	Tables *TablesState
 }
 
-// dirty reports whether the tab's SQL differs from what was last saved. It
+// Dirty reports whether the tab's SQL differs from what was last saved. It
 // reads the editor version so bindings and effects follow edits.
 func (t *WorkspaceTab) Dirty() bool {
 	if t.Kind == TabTable {
@@ -128,7 +128,7 @@ func (t *WorkspaceTab) Dirty() bool {
 	return t.Buffer.Modified()
 }
 
-// pageRows is the rows the result grid shows on the current page.
+// PageRows is the rows the result grid shows on the current page.
 func (t *WorkspaceTab) PageRows() []QueryRow {
 	rows := t.Rows.Get()
 	size := t.PageSize.Get()
@@ -149,7 +149,7 @@ func (t *WorkspaceTab) PageRows() []QueryRow {
 	return rows[start:end]
 }
 
-// hasNextResultPage reports whether another page may hold rows: from the
+// HasNextResultPage reports whether another page may hold rows: from the
 // counted total when known, else from rows already loaded and the open cursor.
 func (t *WorkspaceTab) HasNextResultPage() bool {
 	size := t.PageSize.Get()
@@ -165,7 +165,7 @@ func (t *WorkspaceTab) HasNextResultPage() bool {
 	return t.More.Get()
 }
 
-// resultCell is one cell of the query result being edited: the text typed and
+// ResultCell is one cell of the query result being edited: the text typed and
 // whether it differs from the value loaded.
 type ResultCell struct {
 	Row, Col int
@@ -180,7 +180,7 @@ func (c *ResultCell) Dirty() bool {
 	return c.Null.Get() && c.Orig != nil || !c.Null.Get() && c.Text.Get() != c.OrigText
 }
 
-// canEditResult reports whether the result can be edited in place: a single
+// CanEditResult reports whether the result can be edited in place: a single
 // table with a primary key, every key column selected, and no manual
 // transaction (the edit service runs on the pool).
 func (t *WorkspaceTab) CanEditResult() bool {
@@ -203,7 +203,7 @@ func (t *WorkspaceTab) CanEditResult() bool {
 	return true
 }
 
-// resultCellFor returns the cell state for row:col, creating it from v.
+// ResultCellFor returns the cell state for row:col, creating it from v.
 func (t *WorkspaceTab) ResultCellFor(row, col int, v any, meta dbdriver.ColumnMeta) *ResultCell {
 	key := strconv.Itoa(row) + ":" + strconv.Itoa(col)
 	if c, ok := t.EditCells[key]; ok {
@@ -224,7 +224,7 @@ func (t *WorkspaceTab) ResultCellFor(row, col int, v any, meta dbdriver.ColumnMe
 	return c
 }
 
-// resultChanges lists the edited cells, in row then column order.
+// ResultChanges lists the edited cells, in row then column order.
 func (t *WorkspaceTab) ResultChanges() []CellChange {
 	t.PendingRev.Get()
 	var out []CellChange
@@ -248,7 +248,7 @@ func (t *WorkspaceTab) ResultChanges() []CellChange {
 	return out
 }
 
-// pendingResultCount is how many result cells changed.
+// PendingResultCount is how many result cells changed.
 func (t *WorkspaceTab) PendingResultCount() int {
 	return len(t.ResultChanges())
 }
@@ -297,13 +297,13 @@ func (t *WorkspaceTab) resultSQLRowsData(row int) [][]any {
 	return out
 }
 
-// canCopyResultInsert reports whether Copy as INSERT can render the result.
+// CanCopyResultInsert reports whether Copy as INSERT can render the result.
 func (t *WorkspaceTab) CanCopyResultInsert(row int) bool {
 	return t != nil && t.EditTable != nil && t.EditDialect != nil &&
 		len(t.Columns.Peek()) > 0 && len(t.resultCopyRows(row)) > 0
 }
 
-// resultInsertSQL renders the chosen rows as one multi-row INSERT.
+// ResultInsertSQL renders the chosen rows as one multi-row INSERT.
 func (t *WorkspaceTab) ResultInsertSQL(row int) string {
 	dia := t.EditDialect
 	cols := t.Columns.Peek()
@@ -339,7 +339,7 @@ func (t *WorkspaceTab) ResultInsertSQL(row int) string {
 	return b.String()
 }
 
-// canCopyResultUpdate reports whether Copy as UPDATE can render the result:
+// CanCopyResultUpdate reports whether Copy as UPDATE can render the result:
 // the primary key is known and a selected column is outside it.
 func (t *WorkspaceTab) CanCopyResultUpdate(row int) bool {
 	if t == nil || t.EditDialect == nil || t.EditTable == nil || len(t.EditPK) == 0 {
@@ -360,7 +360,7 @@ func (t *WorkspaceTab) CanCopyResultUpdate(row int) bool {
 	return false
 }
 
-// resultUpdateSQL renders one UPDATE per row, excluding key columns from SET.
+// ResultUpdateSQL renders one UPDATE per row, excluding key columns from SET.
 func (t *WorkspaceTab) ResultUpdateSQL(row int) string {
 	dia := t.EditDialect
 	cols := t.Columns.Peek()
@@ -468,13 +468,13 @@ func (t *TableState) keySet() map[string]bool {
 	return set
 }
 
-// canCopyInsert reports whether Copy as INSERT has rows and columns to
+// CanCopyInsert reports whether Copy as INSERT has rows and columns to
 // render.
 func (t *TableState) CanCopyInsert(all bool) bool {
 	return t.Dialect != nil && len(t.sqlCopyRows()) > 0 && len(t.sqlCopyColumns(all)) > 0
 }
 
-// canCopyUpdate reports whether Copy as UPDATE can render a SET clause: the
+// CanCopyUpdate reports whether Copy as UPDATE can render a SET clause: the
 // table has a key, and a chosen column outside it.
 func (t *TableState) CanCopyUpdate(all bool) bool {
 	br := t.Browse.Peek()
@@ -511,7 +511,7 @@ func (t *TableState) CanCopyUpdate(all bool) bool {
 	return false
 }
 
-// insertSQL renders the rows as one multi-row INSERT with the chosen
+// InsertSQL renders the rows as one multi-row INSERT with the chosen
 // columns, as the clipboard shows it.
 func (t *TableState) InsertSQL(all bool) string {
 	br := t.Browse.Peek()
@@ -551,7 +551,7 @@ func (t *TableState) InsertSQL(all bool) string {
 	return b.String()
 }
 
-// updateSQL renders one UPDATE per row, setting the chosen columns outside
+// UpdateSQL renders one UPDATE per row, setting the chosen columns outside
 // the row key and matching the row by every key column — the primary key when
 // the table has one, else the unique key — however few of them the selection
 // holds. A row whose key value is NULL identifies no row, so it is left out.
@@ -616,13 +616,13 @@ func (t *TableState) sqlLiteral(dia dbdriver.Dialect, row, col int) string {
 	return sqlLiteralOfValue(dia, t.sqlValue(row, col))
 }
 
-// sqlSuggestion is one completion: the word and what kind of word it is.
+// SQLSuggestion is one completion: the word and what kind of word it is.
 type SQLSuggestion struct {
 	Word string
 	Kind int
 }
 
-// sqlSuggestState is the completion of one input: whether its suggestions
+// SQLSuggestState is the completion of one input: whether its suggestions
 // show, which they are, and the one Highlighted.
 type SQLSuggestState struct {
 	Open   *ui.Signal[bool]
@@ -633,7 +633,7 @@ type SQLSuggestState struct {
 	JustAccepted bool
 }
 
-// tableState is one table tab: the data browser, its pending inline edits,
+// TableState is one table tab: the data browser, its pending inline edits,
 // pagination and filters, and the read-only structure view.
 type TableState struct {
 	Tab    *WorkspaceTab
@@ -748,7 +748,7 @@ type TableState struct {
 	Altering    *ui.Signal[bool]
 }
 
-// tableCell is the EditableText state of one data cell. The original value is
+// TableCell is the EditableText state of one data cell. The original value is
 // kept so the save pipeline can tell what changed without optimistic writes.
 type TableCell struct {
 	Row, Col int
@@ -759,7 +759,7 @@ type TableCell struct {
 	Null     *ui.Signal[bool]
 }
 
-// hasNextPage guesses whether another page exists: from the total once
+// HasNextPage guesses whether another page exists: from the total once
 // counted, else from a full page of rows.
 func (t *TableState) HasNextPage() bool {
 	if t.PageSize.Peek() == TableAllRows {
@@ -791,12 +791,12 @@ func (t *TableState) CellFor(row, col int, v any, meta dbdriver.ColumnMeta) *Tab
 	return c
 }
 
-// dirty reads the cell's signal, so a binding showing it follows edits.
+// Dirty reads the cell's signal, so a binding showing it follows edits.
 func (c *TableCell) Dirty() bool {
 	return c.Null.Get() && c.Orig != nil || !c.Null.Get() && c.Text.Get() != c.OrigText
 }
 
-// pendingChanges reads every editable cell and keeps those that differ from
+// PendingChanges reads every editable cell and keeps those that differ from
 // the loaded row. It reads signals, so bindings that count it follow edits.
 func (t *TableState) PendingChanges() []CellChange {
 	t.CellsRev.Get()
@@ -834,7 +834,7 @@ func (t *TableState) PendingChanges() []CellChange {
 
 func (t *TableState) PendingCount() int { return len(t.PendingChanges()) + len(t.Deleted) }
 
-// rowDirty reports whether a row has a pending edit or delete, for the
+// RowDirty reports whether a row has a pending edit or delete, for the
 // accent dot beside its number.
 func (t *TableState) RowDirty(row int) bool {
 	if t.Deleted[row] {
@@ -861,14 +861,14 @@ func (t *TableState) CanEdit() bool {
 	return br != nil && br.HasUniqueKey && len(br.PrimaryKey) > 0
 }
 
-// pickedRows returns the chosen rows in display order.
+// PickedRows returns the chosen rows in display order.
 func (t *TableState) PickedRows() []int {
 	rows := t.Picked.Keys()
 	sort.Ints(rows)
 	return rows
 }
 
-// visibleColumns returns the data indexes of the columns shown, in the order
+// VisibleColumns returns the data indexes of the columns shown, in the order
 // the grid shows them, and their names.
 func (t *TableState) VisibleColumns() ([]int, []string) {
 	br := t.Browse.Peek()
@@ -898,7 +898,7 @@ func (t *TableState) VisibleColumns() ([]int, []string) {
 	return cols, names
 }
 
-// selectedColumns returns the data indexes of the columns the grid has
+// SelectedColumns returns the data indexes of the columns the grid has
 // chosen, in the order shown: the column a header click picked, or the
 // block's columns.
 func (t *TableState) SelectedColumns() []int {
@@ -967,7 +967,7 @@ func (t *TableState) tableColumnCells(rows, cols []int) ([]string, [][]any) {
 	return names, out
 }
 
-// rowSelectionRows returns the rows a row copy takes: the row given, or the
+// RowSelectionRows returns the rows a row copy takes: the row given, or the
 // rows chosen, or the one last opened.
 func (t *TableState) RowSelectionRows(row int) []int {
 	switch {
@@ -981,14 +981,14 @@ func (t *TableState) RowSelectionRows(row int) []int {
 	return nil
 }
 
-// rowSelectionText renders the rows a row copy takes, every column shown.
+// RowSelectionText renders the rows a row copy takes, every column shown.
 func (t *TableState) RowSelectionText(row int, header bool) string {
 	cols, _ := t.VisibleColumns()
 	names, cells := t.tableColumnCells(t.RowSelectionRows(row), cols)
 	return GridCopyText(names, cells, header)
 }
 
-// columnText renders every row of one column, reading what the user typed
+// ColumnText renders every row of one column, reading what the user typed
 // into cells not saved yet.
 func (t *TableState) ColumnText(di int, header bool) string {
 	br := t.Browse.Peek()
@@ -1003,11 +1003,11 @@ func (t *TableState) ColumnText(di int, header bool) string {
 	return GridCopyText(names, cells, header)
 }
 
-// selectionText is what Copy puts on the clipboard for the data grid: the
+// SelectionText is what Copy puts on the clipboard for the data grid: the
 // chosen cells, a column picked by its header, or one cell whole.
 func (t *TableState) SelectionText() string { return t.SelectionTextWithHeader(false) }
 
-// selectionTextWithHeader is selectionText with the columns' names first.
+// SelectionTextWithHeader is selectionText with the columns' names first.
 func (t *TableState) SelectionTextWithHeader(header bool) string {
 	br := t.Browse.Peek()
 	cols := t.SelectedColumns()
@@ -1025,7 +1025,7 @@ func (t *TableState) SelectionTextWithHeader(header bool) string {
 	return GridCopyText(names, cells, header)
 }
 
-// sortColumns maps the headers' sorts to the columns of the table, in
+// SortColumns maps the headers' sorts to the columns of the table, in
 // priority order.
 func (t *TableState) SortColumns(sorts []ui.SortOrder) []services.BrowseSort {
 	br := t.Browse.Peek()
@@ -1043,14 +1043,14 @@ func (t *TableState) SortColumns(sorts []ui.SortOrder) []services.BrowseSort {
 	return out
 }
 
-// setTableSorts replaces the headers' sort without loading, for the callers
+// SetTableSorts replaces the headers' sort without loading, for the callers
 // that load next.
 func (t *TableState) SetTableSorts(sorts []ui.SortOrder) {
 	t.AppliedSort = slices.Clone(sorts)
 	t.Sort.Set(slices.Clone(sorts))
 }
 
-// tableColumnName names a column of the loaded table by its grid ID.
+// TableColumnName names a column of the loaded table by its grid ID.
 func (t *TableState) TableColumnName(id string) string {
 	br := t.Browse.Peek()
 	ci := GridColumnIndex(id)
@@ -1060,14 +1060,14 @@ func (t *TableState) TableColumnName(id string) string {
 	return br.Columns[ci].Name
 }
 
-// tableFilterEntry is one WHERE / ORDER BY pair the table ran, as the
+// TableFilterEntry is one WHERE / ORDER BY pair the table ran, as the
 // history keeps it.
 type TableFilterEntry struct {
 	Where string `json:"where,omitempty"`
 	Order string `json:"order,omitempty"`
 }
 
-// gridLayout is the arrangement the settings keep for a table's data grid:
+// GridLayout is the arrangement the settings keep for a table's data grid:
 // the columns' order and widths, the columns the user hid, and the columns
 // they aligned themselves.
 type GridLayout struct {
@@ -1077,7 +1077,7 @@ type GridLayout struct {
 	Align  map[string]string  `json:"align,omitempty"`
 }
 
-// tablesState is a database's table overview tab.
+// TablesState is a database's table overview tab.
 type TablesState struct {
 	ConnID  string
 	Db      string
@@ -1097,7 +1097,7 @@ type TablesState struct {
 	DDLErr     *ui.Signal[string]
 }
 
-// filteredTables is the client-side name filter.
+// FilteredTables is the client-side name filter.
 func (t *TablesState) FilteredTables() []dbdriver.TableInfo {
 	rows := t.Rows.Get()
 	q := strings.ToLower(strings.TrimSpace(t.Filter.Get()))
@@ -1113,7 +1113,7 @@ func (t *TablesState) FilteredTables() []dbdriver.TableInfo {
 	return out
 }
 
-// sortedTables is filteredTables ordered by the header clicked; numbers sort
+// SortedTables is filteredTables ordered by the header clicked; numbers sort
 // as numbers, everything else as text.
 func (t *TablesState) SortedTables() []dbdriver.TableInfo {
 	rows := append([]dbdriver.TableInfo(nil), t.FilteredTables()...)
@@ -1157,7 +1157,7 @@ func (t *TablesState) SortedTables() []dbdriver.TableInfo {
 	return rows
 }
 
-// clearHiddenChoice drops the selection when the filter hides it, so the
+// ClearHiddenChoice drops the selection when the filter hides it, so the
 // toolbar never acts on a table the user cannot see.
 func (t *TablesState) ClearHiddenChoice() {
 	shown := make(map[string]bool)
@@ -1179,7 +1179,7 @@ type BrowseRow struct {
 	Cells []any
 }
 
-// copySelectionLabel names what the Data grid's Copy button takes, empty
+// CopySelectionLabel names what the Data grid's Copy button takes, empty
 // when nothing is chosen: the picked column, the rows chosen, or the block
 // of cells.
 func (t *TableState) CopySelectionLabel() string {
@@ -1199,7 +1199,7 @@ func (t *TableState) CopySelectionLabel() string {
 	return locales.TableCopySelection()
 }
 
-// filteredColumnOrder lists column data indexes in layout order, including
+// FilteredColumnOrder lists column data indexes in layout order, including
 // hidden ones, narrowed by the panel's filter.
 func (t *TableState) FilteredColumnOrder() []int {
 	br := t.Browse.Peek()
@@ -1236,7 +1236,7 @@ func (t *TableState) FilteredColumnOrder() []int {
 	return out
 }
 
-// resultRowsText renders the chosen rows (or row) of the result, every
+// ResultRowsText renders the chosen rows (or row) of the result, every
 // column, in the order the grid shows them.
 func (t *WorkspaceTab) ResultRowsText(row int, header bool) string {
 	cols := t.Columns.Peek()
@@ -1266,7 +1266,7 @@ func (t *WorkspaceTab) ResultRowsText(row int, header bool) string {
 	return GridCopyText(names, rows, header)
 }
 
-// resultColumnText renders every row of one column of the result, in the
+// ResultColumnText renders every row of one column of the result, in the
 // order the grid shows them.
 func (t *WorkspaceTab) ResultColumnText(ci int, header bool) string {
 	cols := t.Columns.Peek()
@@ -1285,13 +1285,13 @@ func (t *WorkspaceTab) ResultColumnText(ci int, header bool) string {
 	return GridCopyText([]string{cols[ci].Name}, rows, header)
 }
 
-// resultSelectionText is what Copy puts on the clipboard for the result grid:
+// ResultSelectionText is what Copy puts on the clipboard for the result grid:
 // the chosen cells, a column picked by its header, or one cell whole.
 func (t *WorkspaceTab) ResultSelectionText() string {
 	return t.ResultSelectionWithHeader(false)
 }
 
-// resultSelectionWithHeader is resultSelectionText with the columns' names
+// ResultSelectionWithHeader is resultSelectionText with the columns' names
 // first.
 func (t *WorkspaceTab) ResultSelectionWithHeader(header bool) string {
 	if t == nil || t.ResultTable == nil {
@@ -1343,7 +1343,7 @@ func ResultCellKey(row, col int) string {
 	return strconv.Itoa(row) + ":" + strconv.Itoa(col)
 }
 
-// gridCopyText renders chosen cells for the clipboard: one cell whole,
+// GridCopyText renders chosen cells for the clipboard: one cell whole,
 // otherwise TSV, with the column names first when header is set. names says
 // the columns, in the order shown, and each row holds their values in that
 // order.
@@ -1380,7 +1380,7 @@ func GridCopyText(names []string, rows [][]any, header bool) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-// gridColumnIndex reads the index of a column of the grids from its ID
+// GridColumnIndex reads the index of a column of the grids from its ID
 // ("c3"), -1 for the row header or another kind of ID.
 func GridColumnIndex(id string) int {
 	if !strings.HasPrefix(id, "c") {
@@ -1393,7 +1393,7 @@ func GridColumnIndex(id string) int {
 	return n
 }
 
-// tableAllRows is the page-size sentinel for "no LIMIT".
+// TableAllRows is the page-size sentinel for "no LIMIT".
 const TableAllRows = -1
 
 type CellChange struct {
@@ -1402,7 +1402,7 @@ type CellChange struct {
 	Value    any
 }
 
-// coerceEditValue converts the inline editor's text to the column's Go type,
+// CoerceEditValue converts the inline editor's text to the column's Go type,
 // keeping the raw string when it does not parse (the driver reports the error).
 func CoerceEditValue(raw string, meta dbdriver.ColumnMeta) any {
 	trimmed := strings.TrimSpace(raw)
@@ -1441,7 +1441,7 @@ func tsvCell(v any) string {
 	return s
 }
 
-// copyCell renders a value for the clipboard without the grid's first-line
+// CopyCell renders a value for the clipboard without the grid's first-line
 // truncation, so multi-line strings stay whole.
 func CopyCell(v any) string {
 	switch x := v.(type) {
@@ -1471,7 +1471,7 @@ func sqlLiteralValue(dia dbdriver.Dialect, v any) string {
 	return sqlLiteralOfValue(dia, v)
 }
 
-// cellValueOf shows the pending text when a cell was edited, so copying a
+// CellValueOf shows the pending text when a cell was edited, so copying a
 // dirty cell copies what the user typed; the values the grid only shows cut
 // short stay whole for the clipboard and the viewer.
 func CellValueOf(cell *TableCell, v any) any {
@@ -1528,7 +1528,7 @@ func columnIndexByName(cols []dbdriver.ColumnMeta, name string) int {
 	return -1
 }
 
-// displayCell formats one value for the grid and the clipboard.
+// DisplayCell formats one value for the grid and the clipboard.
 func DisplayCell(v any) string {
 	switch x := v.(type) {
 	case nil:
@@ -1556,7 +1556,7 @@ func FirstLine(sv string) string {
 	return sv
 }
 
-// textualType reports whether an empty string is a real value of the type,
+// TextualType reports whether an empty string is a real value of the type,
 // rather than a request for NULL.
 func TextualType(t dbdriver.LogicalType) bool {
 	switch t {
@@ -1567,7 +1567,7 @@ func TextualType(t dbdriver.LogicalType) bool {
 	return false
 }
 
-// draftColumn is one editable column of the structure draft; id keeps its
+// DraftColumn is one editable column of the structure draft; id keeps its
 // identity while the user renames it.
 type DraftColumn struct {
 	Id  int
@@ -1584,7 +1584,7 @@ type DraftFK struct {
 	Fk schemadiff.ForeignKey
 }
 
-// structureResume keeps the drafts a per-section ALTER must not lose when
+// StructureResume keeps the drafts a per-section ALTER must not lose when
 // the structure reloads; applied names the section to take fresh instead.
 type StructureResume struct {
 	Applied string

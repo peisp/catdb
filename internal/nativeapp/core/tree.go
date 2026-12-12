@@ -11,7 +11,7 @@ import (
 
 type TreeKind uint8
 
-// treeNode is one row of the object tree. Children are filled lazily as the
+// TreeNode is one row of the object tree. Children are filled lazily as the
 // user expands the node.
 type TreeNode struct {
 	Key     string
@@ -28,7 +28,7 @@ type TreeNode struct {
 	Loaded  bool
 }
 
-// treeState is the object tree under the connection list for the selected
+// TreeState is the object tree under the connection list for the selected
 // live connection.
 type TreeState struct {
 	ConnID string
@@ -66,7 +66,7 @@ func (t *TreeState) Reset(connID, driver string) {
 	t.LoadingKeys = map[string]bool{}
 }
 
-// visibleRoots filters the loaded tree by label, keeping ancestors of a match
+// VisibleRoots filters the loaded tree by label, keeping ancestors of a match
 // (and the children of a matched row). Unloaded branches stay hidden until
 // they are expanded once.
 func (t *TreeState) VisibleRoots() []*TreeNode {
@@ -87,7 +87,7 @@ func (t *TreeState) VisibleRoots() []*TreeNode {
 	return filterTreeNodes(roots, q, t)
 }
 
-// children is the tree's child function. A node not loaded yet reports an
+// Children is the tree's child function. A node not loaded yet reports an
 // empty non-nil slice so the row keeps its arrow and can trigger the load.
 func (t *TreeState) Children(n *TreeNode) []*TreeNode {
 	t.Version.Get()
@@ -114,7 +114,7 @@ func (n *TreeNode) GroupKind() bool {
 	return false
 }
 
-// find returns the node with key, walking the loaded roots.
+// Find returns the node with key, walking the loaded roots.
 func (t *TreeState) Find(key string) *TreeNode {
 	var walk func(nodes []*TreeNode) *TreeNode
 	walk = func(nodes []*TreeNode) *TreeNode {

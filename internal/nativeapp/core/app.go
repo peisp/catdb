@@ -25,7 +25,7 @@ type Deps struct {
 	Settings      settingsService
 }
 
-// groupEdit is the group named in the group dialog: ID empty for a new one.
+// GroupEdit is the group named in the group dialog: ID empty for a new one.
 type GroupEdit struct {
 	ID   string
 	Name string

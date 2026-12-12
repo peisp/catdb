@@ -11,7 +11,7 @@ import (
 	"catdb/locales"
 )
 
-// cellViewReq is one value a dialog shows whole, as the grids clip long
+// CellViewReq is one value a dialog shows whole, as the grids clip long
 // values to one line.
 type CellViewReq struct {
 	Column string
@@ -19,7 +19,7 @@ type CellViewReq struct {
 	Value  string
 }
 
-// cellEditRequest is one long value being edited in a sheet: the table cell
+// CellEditRequest is one long value being edited in a sheet: the table cell
 // and where it sits, for the title.
 type CellEditRequest struct {
 	Tab    *wtab.WorkspaceTab
@@ -28,7 +28,7 @@ type CellEditRequest struct {
 	Row    int
 }
 
-// dataToolRequest opens the data tools dialog: transfer, structure sync or
+// DataToolRequest opens the data tools dialog: transfer, structure sync or
 // data sync, prefilled from the active table tab when there is one.
 type DataToolRequest struct {
 	Mode         int
@@ -38,7 +38,7 @@ type DataToolRequest struct {
 	Table        string
 }
 
-// dbEditorRequest is the create/edit-database dialog's state. The driver
+// DBEditorRequest is the create/edit-database dialog's state. The driver
 // describes the option form (charset/collation for MySQL, owner/template for
 // Postgres); the values live in one signal per field.
 type DBEditorRequest struct {
@@ -58,7 +58,7 @@ type DBEditorRequest struct {
 	Dirty *ui.Signal[bool]
 }
 
-// dbField is one option row: the driver's descriptor plus the chosen value
+// DBField is one option row: the driver's descriptor plus the chosen value
 // and the label shown by the select (the empty value reads as "server
 // default").
 type DBField struct {
@@ -76,7 +76,7 @@ func (r *DBEditorRequest) FieldByKey(key string) *DBField {
 	return nil
 }
 
-// choices are the labels the select offers: the empty "server default" entry
+// Choices are the labels the select offers: the empty "server default" entry
 // followed by the driver's values (narrowed by the parent field, if any).
 func (r *DBEditorRequest) Choices(f *DBField) []string {
 	out := []string{DBDefaultPick()}
@@ -91,7 +91,7 @@ func (r *DBEditorRequest) Choices(f *DBField) []string {
 	return append(out, raw...)
 }
 
-// setField writes a value and keeps the select label in sync.
+// SetField writes a value and keeps the select label in sync.
 func (r *DBEditorRequest) SetField(f *DBField, v string) {
 	f.Val.Set(v)
 	if v == "" {
@@ -101,7 +101,7 @@ func (r *DBEditorRequest) SetField(f *DBField, v string) {
 	f.Pick.Set(v)
 }
 
-// pickField runs after the user chooses a label.
+// PickField runs after the user chooses a label.
 func (r *DBEditorRequest) PickField(f *DBField) {
 	v := f.Pick.Peek()
 	if v == DBDefaultPick() {
@@ -111,7 +111,7 @@ func (r *DBEditorRequest) PickField(f *DBField) {
 	r.SyncDependents()
 }
 
-// syncDependents snaps a dependent field to the parent's default when the
+// SyncDependents snaps a dependent field to the parent's default when the
 // current pick no longer belongs (MySQL charset → collation).
 func (r *DBEditorRequest) SyncDependents() {
 	for _, f := range r.Fields {
@@ -143,7 +143,7 @@ func (r *DBEditorRequest) SyncDependents() {
 	}
 }
 
-// values returns every field's current value.
+// Values returns every field's current value.
 func (r *DBEditorRequest) Values() map[string]string {
 	out := make(map[string]string, len(r.Fields))
 	for _, f := range r.Fields {
@@ -152,7 +152,7 @@ func (r *DBEditorRequest) Values() map[string]string {
 	return out
 }
 
-// changed returns only the values that differ from the loaded ones (edit
+// Changed returns only the values that differ from the loaded ones (edit
 // mode), which is exactly what AlterDatabaseSQL takes.
 func (r *DBEditorRequest) Changed() map[string]string {
 	out := map[string]string{}
@@ -164,7 +164,7 @@ func (r *DBEditorRequest) Changed() map[string]string {
 	return out
 }
 
-// launchAuthRequest is one pending `-con` authentication prompt. The broker
+// LaunchAuthRequest is one pending `-con` authentication prompt. The broker
 // parked the launch until resolveLaunchAuth answers it.
 type LaunchAuthRequest struct {
 	ID     string
@@ -173,14 +173,14 @@ type LaunchAuthRequest struct {
 	Passwd *ui.Signal[string]
 }
 
-// bulkCloseRequest is a pending close of several tabs, some with unsaved
+// BulkCloseRequest is a pending close of several tabs, some with unsaved
 // changes.
 type BulkCloseRequest struct {
 	Tabs  []*wtab.WorkspaceTab
 	Dirty int
 }
 
-// columnEditRequest opens the column editor: id 0 adds a column.
+// ColumnEditRequest opens the column editor: id 0 adds a column.
 type ColumnEditRequest struct {
 	Tab *wtab.WorkspaceTab
 	Id  int
@@ -196,7 +196,7 @@ type FKEditRequest struct {
 	Id  int
 }
 
-// alterPreviewState carries the generated ALTER statements to their dialog.
+// AlterPreviewState carries the generated ALTER statements to their dialog.
 type AlterPreviewState struct {
 	Tab        *wtab.WorkspaceTab
 	Statements []string
@@ -205,7 +205,7 @@ type AlterPreviewState struct {
 	Title      string
 }
 
-// tableRenameRequest names the table being renamed and, when the dialog was
+// TableRenameRequest names the table being renamed and, when the dialog was
 // opened from its table tab, that tab. open controls whether the renamed table
 // is opened afterwards (false for the overview, which stays put).
 type TableRenameRequest struct {
@@ -215,23 +215,23 @@ type TableRenameRequest struct {
 	Name                      *ui.Signal[string]
 }
 
-// tableDropRequest names the table to drop and its tab, when open.
+// TableDropRequest names the table to drop and its tab, when open.
 type TableDropRequest struct {
 	ConnID, Db, Schema, Table string
 	Tab                       *wtab.WorkspaceTab
 }
 
-// tableTruncateRequest names the table to clear and its tab, when open.
+// TableTruncateRequest names the table to clear and its tab, when open.
 type TableTruncateRequest struct {
 	ConnID, Db, Schema, Table string
 	Tab                       *wtab.WorkspaceTab
 }
 
-// exportRequest is one export: a table tab, or a query tab's SQL.
+// ExportRequest is one export: a table tab, or a query tab's SQL.
 type ExportRequest struct {
 	Tab *wtab.WorkspaceTab
 	Sql string
 }
 
-// dbDefaultPick is the select label that stands for an empty option value.
+// DBDefaultPick is the select label that stands for an empty option value.
 func DBDefaultPick() string { return locales.DatabaseDefaultOption() }

@@ -1,0 +1,75 @@
+package widgets
+
+import (
+	"embed"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// Icons are the SVG set the Vue front-end used, embedded so the native shell
+// draws the same glyphs. MyGo recolors them from the text color.
+//
+//go:embed icons/*.svg
+var iconFiles embed.FS
+
+func mustIcon(name string) *ui.SVG {
+	b, err := iconFiles.ReadFile("icons/" + name + ".svg")
+	if err != nil {
+		panic("nativeapp: missing icon " + name)
+	}
+	return ui.MustParseSVG(b)
+}
+
+var Icons = struct {
+	Sidebar       *ui.SVG
+	Plus          *ui.SVG
+	Unplug        *ui.SVG
+	Transfer      *ui.SVG
+	StructureSync *ui.SVG
+	DataSync      *ui.SVG
+	NewQuery      *ui.SVG
+	Agent         *ui.SVG
+	Settings      *ui.SVG
+	Sun           *ui.SVG
+	Moon          *ui.SVG
+	Monitor       *ui.SVG
+	Database      *ui.SVG
+	Close         *ui.SVG
+	ChevronDown   *ui.SVG
+	Refresh       *ui.SVG
+	Github        *ui.SVG
+	ScanEye       *ui.SVG
+	Schema        *ui.SVG
+	Pencil        *ui.SVG
+	Trash         *ui.SVG
+	Lock          *ui.SVG
+	Search        *ui.SVG
+	History       *ui.SVG
+	Copy          *ui.SVG
+}{
+	Sidebar:       mustIcon("sidebar.left"),
+	Plus:          mustIcon("plus"),
+	Unplug:        mustIcon("unplug"),
+	Transfer:      mustIcon("arrow-left-right"),
+	StructureSync: mustIcon("table-2"),
+	DataSync:      mustIcon("database-zap"),
+	NewQuery:      mustIcon("file-code-corner"),
+	Agent:         mustIcon("bot"),
+	Settings:      mustIcon("settings"),
+	Sun:           mustIcon("sun"),
+	Moon:          mustIcon("moon"),
+	Monitor:       mustIcon("monitor"),
+	Database:      mustIcon("database"),
+	Close:         mustIcon("x"),
+	ChevronDown:   mustIcon("chevron-down"),
+	Refresh:       mustIcon("rotate-ccw"),
+	Github:        mustIcon("github"),
+	ScanEye:       mustIcon("scan-eye"),
+	Schema:        mustIcon("schema"),
+	Pencil:        mustIcon("pencil"),
+	Trash:         mustIcon("trash"),
+	Lock:          mustIcon("lock"),
+	Search:        mustIcon("search"),
+	History:       mustIcon("history"),
+	Copy:          mustIcon("copy"),
+}

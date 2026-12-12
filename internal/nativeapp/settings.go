@@ -12,15 +12,16 @@ import (
 
 	"catdb/bridge"
 	"catdb/internal/nativeapp/core"
+	"catdb/internal/nativeapp/widgets"
 	"catdb/locales"
 )
 
 var (
-	settingsRoot  = s.Of(s.Width(s.Fill), pad(20), gap(18), s.Background(colorContent))
-	settingsTitle = s.Of(fs(13), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
-	settingsHint  = s.Of(fs(11), s.TextColor(colorTextSecondary), s.LineHeight(1.35))
-	settingsCard  = s.Of(gap(10), pad(14), s.Radius(8), s.BorderWidth(1), s.BorderColor(colorSeparator),
-		s.Background(colorChrome))
+	settingsRoot  = s.Of(s.Width(s.Fill), widgets.Pad(20), widgets.Gap(18), s.Background(widgets.ColorContent))
+	settingsTitle = s.Of(widgets.Fs(13), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
+	settingsHint  = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary), s.LineHeight(1.35))
+	settingsCard  = s.Of(widgets.Gap(10), widgets.Pad(14), s.Radius(8), s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator),
+		s.Background(widgets.ColorChrome))
 )
 
 // settingsWindow is the native preferences window: appearance, language,
@@ -139,17 +140,17 @@ func (sw *settingsWindow) open() {
 func (sw *settingsWindow) view() {
 	c := ui.Current()
 	sw.ctx = c
-	c.Root().Style(s.Background(colorContent))
+	c.Root().Style(s.Background(widgets.ColorContent))
 
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(pad(16, 20, 8, 20), gap(12)).Children(func() {
-			ui.Text(locales.SettingsTitle()).Style(fs(18), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
+		ui.Column().Style(widgets.Pad(16, 20, 8, 20), widgets.Gap(12)).Children(func() {
+			ui.Text(locales.SettingsTitle()).Style(widgets.Fs(18), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
 			ui.Tabs(sw.section,
 				locales.SettingsTabGeneral(), "AI",
-				locales.SettingsTabUpdates(), locales.SettingsTabAbout()).Style(tabRow)
+				locales.SettingsTabUpdates(), locales.SettingsTabAbout()).Style(widgets.TabRow)
 		})
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(pad(0, 20, 20, 20), gap(14)).Children(func() {
+			ui.Column().Style(widgets.Pad(0, 20, 20, 20), widgets.Gap(14)).Children(func() {
 				ui.Show(func() bool { return sw.section.Get() == 0 }, sw.generalCards, func() {})
 				ui.Show(func() bool { return sw.section.Get() == 1 }, func() { sw.ai.section() }, func() {})
 				ui.Show(func() bool { return sw.section.Get() == 2 }, sw.updatesCards, func() {})
@@ -166,7 +167,7 @@ func (sw *settingsWindow) generalCards() {
 		ui.Text(locales.SettingsAppearance()).Style(settingsTitle)
 		ui.Tabs(sw.themeIdx,
 			locales.SettingsThemeLight(), locales.SettingsThemeDark(), locales.SettingsThemeSystem()).
-			Style(tabRow).
+			Style(widgets.TabRow).
 			OnChange(func() {
 				pref := themePrefOf(sw.themeIdx.Peek())
 				if err := sw.app.Deps.Settings.SetTheme(context.Background(), pref); err != nil {
@@ -177,7 +178,7 @@ func (sw *settingsWindow) generalCards() {
 	ui.Column().Style(settingsCard).Children(func() {
 		ui.Text(locales.SettingsLanguage()).Style(settingsTitle)
 		ui.Tabs(sw.localeIdx, "English", "中文（简体）").
-			Style(tabRow).
+			Style(widgets.TabRow).
 			OnChange(func() {
 				locale := "en-US"
 				if sw.localeIdx.Peek() == 1 {
@@ -198,7 +199,7 @@ func (sw *settingsWindow) updatesCards() {
 	ui.Column().Style(settingsCard).Children(func() {
 		ui.Text(locales.SettingsUpdates()).Style(settingsTitle)
 		ui.Text(locales.SettingsUpdatesHint()).Style(settingsHint)
-		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Button(locales.SettingsCheckUpdates()).OnClick(func() {
 				if sw.app.UpdatesReady {
 					updater.CheckForUpdates()
@@ -213,7 +214,7 @@ func (sw *settingsWindow) updatesCards() {
 		if sw.app.UpdatesReady {
 			auto := ui.NewSignal(updater.AutomaticChecks())
 			ui.Watch(auto.Get, func(on, _ bool) { updater.SetAutomaticChecks(on) })
-			ui.Checkbox(auto, locales.SettingsAutomaticChecks()).Style(fs(12))
+			ui.Checkbox(auto, locales.SettingsAutomaticChecks()).Style(widgets.Fs(12))
 			ui.Text(locales.SettingsAutomaticChecksHint()).Style(settingsHint)
 		}
 	})
@@ -228,14 +229,14 @@ func (sw *settingsWindow) aboutCards() {
 			version = "dev"
 		}
 		ui.Text("catdb " + version).Style(settingsHint)
-		ui.Box().Style(s.Direction(s.Horizontal), s.Align(s.Center), gap(4)).
+		ui.Box().Style(s.Direction(s.Horizontal), s.Align(s.Center), widgets.Gap(4)).
 			Role(ui.RoleButton).Focusable().Label("GitHub").OnClick(func() {
 			if err := bridge.OpenURL(repoURL); err != nil {
 				log.Printf("settings: open repo: %v", err)
 			}
 		}).Children(func() {
-			ui.Icon(icons.github).Style(s.Width(14), s.Height(14))
-			ui.Text("GitHub").Style(fs(11), s.TextColor(colorAccent))
+			ui.Icon(widgets.Icons.Github).Style(s.Width(14), s.Height(14))
+			ui.Text("GitHub").Style(widgets.Fs(11), s.TextColor(widgets.ColorAccent))
 		})
 	})
 }

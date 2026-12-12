@@ -8,6 +8,7 @@ import (
 
 	"catdb/internal/nativeapp/core"
 	wtab "catdb/internal/nativeapp/tab"
+	"catdb/internal/nativeapp/widgets"
 	"catdb/locales"
 )
 
@@ -21,17 +22,17 @@ func cellViewDialogs(a *core.App) {
 	ui.DialogFor(a.CellView, func(req *core.CellViewReq, panel ui.Element) {
 		panel.Style(s.Width(560))
 		close := func() { a.CellView.Set(nil) }
-		ui.Column().Style(gap(12)).Children(func() {
-			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text(req.Column).Style(fs(15), s.FontWeight(s.Semibold), s.NoWrap(true))
+		ui.Column().Style(widgets.Gap(12)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(req.Column).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.NoWrap(true))
 				if req.Row > 0 {
-					ui.Text(locales.WorkspaceCellRow(strconv.Itoa(req.Row))).Style(fs(11), s.TextColor(colorTextSecondary))
+					ui.Text(locales.WorkspaceCellRow(strconv.Itoa(req.Row))).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary))
 				}
 			})
 			ui.ScrollView().Style(s.MaxHeight(320), s.MinHeight(48), s.Width(s.Fill)).Children(func() {
-				ui.Text(req.Value).Style(fs(12), s.Font("monospace"), s.LineHeight(1.5)).Selectable()
+				ui.Text(req.Value).Style(widgets.Fs(12), s.Font("monospace"), s.LineHeight(1.5)).Selectable()
 			})
-			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCopy()).OnClick(func() {
 					ui.Current().Clipboard().SetText(req.Value)
 					close()
@@ -86,15 +87,15 @@ func cellEditDialogs(a *core.App) {
 			t.PendingRev.Update(func(v int) int { return v + 1 })
 			close()
 		}
-		ui.Column().Style(gap(12)).Children(func() {
-			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text(req.Column).Style(fs(15), s.FontWeight(s.Semibold), s.NoWrap(true))
-				ui.Text(locales.WorkspaceCellRow(strconv.Itoa(req.Row))).Style(fs(11), s.TextColor(colorTextSecondary))
+		ui.Column().Style(widgets.Gap(12)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(req.Column).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.NoWrap(true))
+				ui.Text(locales.WorkspaceCellRow(strconv.Itoa(req.Row))).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary))
 			})
 			area := ui.TextArea(draft).Lines(8, 16).Label(locales.TableEditValue())
-			area.Style(s.Width(s.Fill), s.MinHeight(180), s.Font("monospace"), fs(12))
+			area.Style(s.Width(s.Fill), s.MinHeight(180), s.Font("monospace"), widgets.Fs(12))
 			area.Focus()
-			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.Button(locales.TableSetNull()).OnClick(func() {
 					setCellNull(a, t, req.Cell)
