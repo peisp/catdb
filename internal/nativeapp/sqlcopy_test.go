@@ -14,32 +14,32 @@ import (
 
 func TestTableCopyAsSQL(t *testing.T) {
 	_, tt, table := tableCopyApp(t)
-	table.picked.Replace(0, 1)
-	table.block.Set(ui.ColumnRange{Anchor: "c0", Cursor: "c1"})
+	table.Picked.Replace(0, 1)
+	table.Block.Set(ui.ColumnRange{Anchor: "c0", Cursor: "c1"})
 	tt.Frame()
 
-	if got, want := table.insertSQL(false),
+	if got, want := table.InsertSQL(false),
 		"INSERT INTO `db`.`t` (`id`, `name`) VALUES\n(1, 'Ada'),\n(2, 'Bob');"; got != want {
 		t.Fatalf("INSERT:\n got: %q\nwant: %q", got, want)
 	}
-	if got, want := table.updateSQL(false),
+	if got, want := table.UpdateSQL(false),
 		"UPDATE `db`.`t` SET `name` = 'Ada' WHERE `id` = 1;\n"+
 			"UPDATE `db`.`t` SET `name` = 'Bob' WHERE `id` = 2;"; got != want {
 		t.Fatalf("UPDATE:\n got: %q\nwant: %q", got, want)
 	}
 
 	// Whole rows use every column shown; the pending text wins over the row.
-	table.picked.Replace(0)
-	table.block.Set(ui.ColumnRange{All: true})
-	cell := table.cellFor(0, 2, "Ada", dbdriver.ColumnMeta{Name: "name", LogicalType: dbdriver.TypeString})
-	cell.text.Set("Ada O'Brien")
+	table.Picked.Replace(0)
+	table.Block.Set(ui.ColumnRange{All: true})
+	cell := table.CellFor(0, 2, "Ada", dbdriver.ColumnMeta{Name: "name", LogicalType: dbdriver.TypeString})
+	cell.Text.Set("Ada O'Brien")
 	tt.Frame()
 	want := "INSERT INTO `db`.`t` (`id`, `name`, `note`) VALUES\n(1, 'Ada O''Brien', 'x');"
-	if got := table.insertSQL(true); got != want {
+	if got := table.InsertSQL(true); got != want {
 		t.Fatalf("whole-row INSERT:\n got: %q\nwant: %q", got, want)
 	}
 	want = "UPDATE `db`.`t` SET `name` = 'Ada O''Brien', `note` = 'x' WHERE `id` = 1;"
-	if got := table.updateSQL(true); got != want {
+	if got := table.UpdateSQL(true); got != want {
 		t.Fatalf("whole-row UPDATE:\n got: %q\nwant: %q", got, want)
 	}
 }
@@ -59,22 +59,22 @@ func TestTableCopyAsSQLUsesTheUniqueKeyWithoutAPrimaryKey(t *testing.T) {
 	}
 	a, meta, _ := tableApp(t, browse)
 	meta.rowKeys = []string{"email"}
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
-	waitTableDialect(t, tt, tab.table)
-	waitTableRowKeys(t, tt, tab.table)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
+	waitTableDialect(t, tt, tab.Table)
+	waitTableRowKeys(t, tt, tab.Table)
 
-	tab.table.picked.Replace(0, 1, 2)
-	tab.table.block.Set(ui.ColumnRange{All: true})
+	tab.Table.Picked.Replace(0, 1, 2)
+	tab.Table.Block.Set(ui.ColumnRange{All: true})
 	tt.Frame()
 	want := "UPDATE `db`.`t` SET `id` = 1, `name` = 'Ada' WHERE `email` = 'ada@example.com';\n" +
 		"UPDATE `db`.`t` SET `id` = 2, `name` = 'Bob' WHERE `email` = 'bob@example.com';"
-	if got := tab.table.updateSQL(true); got != want {
+	if got := tab.Table.UpdateSQL(true); got != want {
 		t.Fatalf("UPDATE by the unique key:\n got: %q\nwant: %q", got, want)
 	}
-	if !tab.table.canCopyUpdate(true) {
+	if !tab.Table.CanCopyUpdate(true) {
 		t.Fatal("the unique key cannot be used for UPDATE")
 	}
 
@@ -105,19 +105,19 @@ func TestTableCopyAsSQLKeepsLiterals(t *testing.T) {
 		HasUniqueKey: true,
 	}
 	a, _, _ := tableApp(t, browse)
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
-	waitTableDialect(t, tt, tab.table)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
+	waitTableDialect(t, tt, tab.Table)
 	tt.Frame()
 
-	tab.table.picked.Replace(0)
-	tab.table.block.Set(ui.ColumnRange{All: true})
+	tab.Table.Picked.Replace(0)
+	tab.Table.Block.Set(ui.ColumnRange{All: true})
 	tt.Frame()
 	want := "INSERT INTO `db`.`t` (`id`, `text`, `nothing`, `flag`, `at`, `raw`) VALUES\n" +
 		"(1, 'a''b', NULL, TRUE, '2026-01-02 03:04:05', X'dead');"
-	if got := tab.table.insertSQL(true); got != want {
+	if got := tab.Table.InsertSQL(true); got != want {
 		t.Fatalf("INSERT:\n got: %q\nwant: %q", got, want)
 	}
 }
@@ -131,17 +131,17 @@ func TestTableCopyAsSQLNeedsAKeyForUpdate(t *testing.T) {
 		Rows: [][]any{{int64(1), "Ada"}},
 	}
 	a, _, _ := tableApp(t, browse)
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
-	waitTableDialect(t, tt, tab.table)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
+	waitTableDialect(t, tt, tab.Table)
 
-	tab.table.picked.Replace(0)
-	tab.table.block.Set(ui.ColumnRange{All: true})
+	tab.Table.Picked.Replace(0)
+	tab.Table.Block.Set(ui.ColumnRange{All: true})
 	tt.Frame()
-	if tab.table.canCopyUpdate(true) || tab.table.updateSQL(true) != "" {
-		t.Fatalf("UPDATE rendered without a key: %q", tab.table.updateSQL(true))
+	if tab.Table.CanCopyUpdate(true) || tab.Table.UpdateSQL(true) != "" {
+		t.Fatalf("UPDATE rendered without a key: %q", tab.Table.UpdateSQL(true))
 	}
 	if err := tt.RightClick("#"); err != nil {
 		t.Fatal(err)
@@ -158,8 +158,8 @@ func TestTableCopyAsSQLNeedsAKeyForUpdate(t *testing.T) {
 
 func TestTableCopyAsSQLMenu(t *testing.T) {
 	_, tt, table := tableCopyApp(t)
-	table.picked.Replace(0, 1)
-	table.block.Set(ui.ColumnRange{Anchor: "c0", Cursor: "c1"})
+	table.Picked.Replace(0, 1)
+	table.Block.Set(ui.ColumnRange{Anchor: "c0", Cursor: "c1"})
 	tt.Frame()
 
 	if err := tt.RightClick("Ada"); err != nil {
@@ -179,16 +179,16 @@ func TestTableCopyAsSQLMenu(t *testing.T) {
 
 func TestTableCopyAsSQLHidesUpdateForAKeyOnly(t *testing.T) {
 	_, tt, table := tableCopyApp(t)
-	table.picked.Replace(0, 1)
-	table.block.Set(ui.ColumnRange{Anchor: "c0", Cursor: "c0"})
+	table.Picked.Replace(0, 1)
+	table.Block.Set(ui.ColumnRange{Anchor: "c0", Cursor: "c0"})
 	tt.Frame()
-	if table.canCopyUpdate(false) {
+	if table.CanCopyUpdate(false) {
 		t.Fatal("the primary key alone can be updated")
 	}
-	if got := table.updateSQL(false); got != "" {
+	if got := table.UpdateSQL(false); got != "" {
 		t.Fatalf("UPDATE of the key alone = %q", got)
 	}
-	if !table.canCopyInsert(false) {
+	if !table.CanCopyInsert(false) {
 		t.Fatal("the key alone cannot be inserted")
 	}
 }

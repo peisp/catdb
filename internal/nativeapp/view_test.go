@@ -7,9 +7,15 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/bridge"
+	"catdb/internal/nativeapp/core"
 	"catdb/internal/storage"
 	"catdb/locales"
 )
+
+// tester mounts the main window's view at its default size.
+func tester(a *core.App) *ui.Tester {
+	return ui.NewTester(func() { view(a) }, 1200, 760)
+}
 
 func TestMainWindowRendersConnections(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{
@@ -20,7 +26,7 @@ func TestMainWindowRendersConnections(t *testing.T) {
 		groups: []storage.Group{{ID: "g1", Name: "Work"}},
 		live:   []string{"1"},
 	})
-	tt := ui.NewTester(a.view, 1200, 760)
+	tt := tester(a)
 
 	for _, want := range []string{"Connections", "Ungrouped", "Local MySQL", "Work", "Staging", "catdb"} {
 		if !tt.HasText(want) {
@@ -38,7 +44,7 @@ func TestSelectConnectionShowsWorkspace(t *testing.T) {
 		live:   []string{"1"},
 		server: dbServerInfo("8.0.36", "root@localhost"),
 	})
-	tt := ui.NewTester(a.view, 1200, 760)
+	tt := tester(a)
 
 	if !tt.HasText("Double-click a connection in the sidebar") {
 		t.Fatalf("welcome hint missing: %q", tt.Texts())
@@ -62,7 +68,7 @@ func TestToggleSidebar(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{
 		conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")},
 	})
-	tt := ui.NewTester(a.view, 1200, 760)
+	tt := tester(a)
 
 	if err := tt.Click("Hide Sidebar"); err != nil {
 		t.Fatal(err)
@@ -90,26 +96,26 @@ func TestSidebarDividerResizes(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{
 		conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")},
 	})
-	tt := ui.NewTester(a.view, 1200, 760)
+	tt := tester(a)
 
 	tt.Drag(ui.Point{X: defaultSidebar, Y: 300}, ui.Point{X: 300, Y: 300})
-	if got := a.sidebarWidth.Peek(); got != 300 {
+	if got := a.SidebarWidth.Peek(); got != 300 {
 		t.Fatalf("dragged to %v, want 300", got)
 	}
 	tt.Drag(ui.Point{X: 300, Y: 300}, ui.Point{X: 100, Y: 300})
-	if got := a.sidebarWidth.Peek(); got != sidebarMin {
+	if got := a.SidebarWidth.Peek(); got != sidebarMin {
 		t.Fatalf("dragged past the minimum to %v, want %v", got, sidebarMin)
 	}
 	tt.PressButton(ui.Point{X: sidebarMin, Y: 300}, 0, 2)
 	tt.ReleaseButton(ui.Point{X: sidebarMin, Y: 300}, 0)
-	if got := a.sidebarWidth.Peek(); got != defaultSidebar {
+	if got := a.SidebarWidth.Peek(); got != defaultSidebar {
 		t.Fatalf("double click left %v, want %v", got, defaultSidebar)
 	}
 }
 
 func TestWelcomeWithoutConnections(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{})
-	tt := ui.NewTester(a.view, 1200, 760)
+	tt := tester(a)
 
 	if !tt.HasText("No connections yet") {
 		t.Fatalf("empty welcome missing: %q", tt.Texts())
@@ -118,9 +124,9 @@ func TestWelcomeWithoutConnections(t *testing.T) {
 
 func TestThemeButtonCyclesPreference(t *testing.T) {
 	settings := &fakeSettings{}
-	a := New(Deps{Connections: &fakeConnections{}, Settings: settings})
-	a.themePref.Set(bridge.ThemeLight)
-	tt := ui.NewTester(a.view, 1200, 760)
+	a := New(core.Deps{Connections: &fakeConnections{}, Settings: settings})
+	a.ThemePref.Set(bridge.ThemeLight)
+	tt := tester(a)
 
 	if err := tt.Click("Light"); err != nil {
 		t.Fatal(err)
@@ -134,7 +140,7 @@ func TestClickingConnectionFocusesItsRow(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{
 		conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")},
 	})
-	tt := ui.NewTester(a.view, 1200, 760)
+	tt := tester(a)
 
 	if err := tt.Click("Local MySQL"); err != nil {
 		t.Fatal(err)
@@ -155,7 +161,7 @@ func TestClickingConnectionFocusesItsRow(t *testing.T) {
 // changes, so no window has to be rebuilt for a language switch.
 func TestLocaleSwitchSaysMessagesAgain(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{})
-	tt := ui.NewTester(a.view, 1200, 760)
+	tt := tester(a)
 
 	en := locales.SidebarTitle()
 	zh := locales.In("zh-CN").SidebarTitle()

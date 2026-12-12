@@ -11,6 +11,7 @@ import (
 
 	"catdb/internal/llm"
 	"catdb/internal/llmconfig"
+	"catdb/internal/nativeapp/core"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 	"catdb/locales"
@@ -20,7 +21,7 @@ import (
 // API keys, the default model, and the Agent runtime limits/privacy switches.
 // The Agent panel keeps its compact inline setup; this is the full editor.
 type settingsAI struct {
-	app *App
+	app *core.App
 	sw  *settingsWindow
 
 	providers []llmconfig.ProviderConfig
@@ -69,7 +70,7 @@ type settingsAI struct {
 	pricingAt int
 }
 
-func newSettingsAI(a *App, sw *settingsWindow) *settingsAI {
+func newSettingsAI(a *core.App, sw *settingsWindow) *settingsAI {
 	return &settingsAI{
 		app:              a,
 		sw:               sw,
@@ -129,10 +130,10 @@ func (ai *settingsAI) current() *llmconfig.ProviderConfig {
 // loadAI fetches providers, defaults and runtime settings, then fills the UI.
 func (sw *settingsWindow) loadAI() {
 	ai := sw.ai
-	if ai == nil || sw.app.deps.AgentSettings == nil {
+	if ai == nil || sw.app.Deps.AgentSettings == nil {
 		return
 	}
-	svc := sw.app.deps.AgentSettings
+	svc := sw.app.Deps.AgentSettings
 	go func() {
 		ctx := context.Background()
 		providers, err := svc.ListProviders(ctx)
@@ -219,10 +220,10 @@ func (ai *settingsAI) loadProvider(p llmconfig.ProviderConfig) {
 		ai.typeIdx.Set(0)
 	}
 	ai.hasKey.Set(false)
-	if ai.sw.app.deps.AgentSettings == nil {
+	if ai.sw.app.Deps.AgentSettings == nil {
 		return
 	}
-	svc := ai.sw.app.deps.AgentSettings
+	svc := ai.sw.app.Deps.AgentSettings
 	go func() {
 		ok, _ := svc.HasProviderKey(context.Background(), p.ID)
 		ai.sw.post(func() { ai.hasKey.Set(ok) })
@@ -255,7 +256,7 @@ func (ai *settingsAI) newProvider() {
 }
 
 func (ai *settingsAI) saveProvider() {
-	svc := ai.sw.app.deps.AgentSettings
+	svc := ai.sw.app.Deps.AgentSettings
 	if svc == nil {
 		return
 	}
@@ -304,7 +305,7 @@ func (ai *settingsAI) saveProvider() {
 }
 
 func (ai *settingsAI) testProvider() {
-	svc := ai.sw.app.deps.AgentSettings
+	svc := ai.sw.app.Deps.AgentSettings
 	if svc == nil {
 		return
 	}
@@ -327,7 +328,7 @@ func (ai *settingsAI) testProvider() {
 }
 
 func (ai *settingsAI) deleteProvider() {
-	svc := ai.sw.app.deps.AgentSettings
+	svc := ai.sw.app.Deps.AgentSettings
 	if svc == nil || ai.currentID == "" {
 		return
 	}
@@ -349,10 +350,10 @@ func (ai *settingsAI) deleteProvider() {
 
 // reloadAI refreshes providers/defaults after a mutation.
 func (sw *settingsWindow) reloadAI() {
-	if sw.app.deps.AgentSettings == nil {
+	if sw.app.Deps.AgentSettings == nil {
 		return
 	}
-	svc := sw.app.deps.AgentSettings
+	svc := sw.app.Deps.AgentSettings
 	go func() {
 		ctx := context.Background()
 		providers, _ := svc.ListProviders(ctx)
@@ -362,7 +363,7 @@ func (sw *settingsWindow) reloadAI() {
 }
 
 func (ai *settingsAI) saveDefaults() {
-	svc := ai.sw.app.deps.AgentSettings
+	svc := ai.sw.app.Deps.AgentSettings
 	if svc == nil {
 		return
 	}
@@ -404,7 +405,7 @@ func intField(sig *ui.Signal[string], fallback int) int {
 }
 
 func (ai *settingsAI) saveLimits() {
-	svc := ai.sw.app.deps.AgentSettings
+	svc := ai.sw.app.Deps.AgentSettings
 	if svc == nil {
 		return
 	}
@@ -582,7 +583,7 @@ func equalModelInfos(a, b []llm.ModelInfo) bool {
 // fetchModels asks the provider's API for its model list using the form's
 // draft config and key, then offers those models for the default pick.
 func (ai *settingsAI) fetchModels() {
-	svc := ai.sw.app.deps.AgentSettings
+	svc := ai.sw.app.Deps.AgentSettings
 	if svc == nil || ai.fetching.Peek() {
 		return
 	}

@@ -6,27 +6,21 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"catdb/internal/nativeapp/core"
+	wtab "catdb/internal/nativeapp/tab"
 	"catdb/locales"
 )
 
-// cellViewReq is one value a dialog shows whole, as the grids clip long
-// values to one line.
-type cellViewReq struct {
-	Column string
-	Row    int // 1-based, 0 for none
-	Value  string
-}
-
 // openCellView shows value whole, named by its column and row.
-func (a *App) openCellView(column string, row int, value any) {
-	a.cellView.Set(&cellViewReq{Column: column, Row: row, Value: copyCell(value)})
+func openCellView(a *core.App, column string, row int, value any) {
+	a.CellView.Set(&core.CellViewReq{Column: column, Row: row, Value: wtab.CopyCell(value)})
 }
 
 // cellViewDialogs shows the value the grids asked to see.
-func (a *App) cellViewDialogs() {
-	ui.DialogFor(a.cellView, func(req *cellViewReq, panel ui.Element) {
+func cellViewDialogs(a *core.App) {
+	ui.DialogFor(a.CellView, func(req *core.CellViewReq, panel ui.Element) {
 		panel.Style(s.Width(560))
-		close := func() { a.cellView.Set(nil) }
+		close := func() { a.CellView.Set(nil) }
 		ui.Column().Style(gap(12)).Children(func() {
 			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(req.Column).Style(fs(15), s.FontWeight(s.Semibold), s.NoWrap(true))
@@ -48,63 +42,54 @@ func (a *App) cellViewDialogs() {
 	})
 }
 
-// cellEditRequest is one long value being edited in a sheet: the table cell
-// and where it sits, for the title.
-type cellEditRequest struct {
-	tab    *workspaceTab
-	cell   *tableCell
-	column string
-	row    int
-}
-
 // openCellEdit edits a TEXT/JSON value in a dialog rather than one line in
 // the grid, which cannot hold its newlines.
-func (a *App) openCellEdit(t *tableState, cell *tableCell) {
-	if t == nil || cell == nil || !cell.editable {
+func openCellEdit(a *core.App, t *wtab.TableState, cell *wtab.TableCell) {
+	if t == nil || cell == nil || !cell.Editable {
 		return
 	}
-	br := t.browse.Peek()
-	if br == nil || cell.col-1 >= len(br.Columns) {
+	br := t.Browse.Peek()
+	if br == nil || cell.Col-1 >= len(br.Columns) {
 		return
 	}
-	a.cellEdit.Set(&cellEditRequest{
-		tab: t.tab, cell: cell, column: br.Columns[cell.col-1].Name, row: cell.row + 1,
+	a.CellEdit.Set(&core.CellEditRequest{
+		Tab: t.Tab, Cell: cell, Column: br.Columns[cell.Col-1].Name, Row: cell.Row + 1,
 	})
 }
 
 // cellEditDialogs edits long cell values: a multi-line sheet with Save,
 // Cancel and Set NULL, as a one-line grid editor cannot type newlines.
-func (a *App) cellEditDialogs() {
-	ui.DialogFor(a.cellEdit, func(req *cellEditRequest, panel ui.Element) {
-		t := req.tab.table
+func cellEditDialogs(a *core.App) {
+	ui.DialogFor(a.CellEdit, func(req *core.CellEditRequest, panel ui.Element) {
+		t := req.Tab.Table
 		if t == nil {
 			return
 		}
 		panel.Style(s.Width(560))
-		initial := req.cell.text.Peek()
-		if req.cell.orig == nil && !req.cell.null.Peek() {
+		initial := req.Cell.Text.Peek()
+		if req.Cell.Orig == nil && !req.Cell.Null.Peek() {
 			initial = ""
 		}
 		draft := ui.NewSignal(initial)
-		close := func() { a.cellEdit.Set(nil) }
+		close := func() { a.CellEdit.Set(nil) }
 		save := func() {
 			raw := draft.Peek()
 			switch {
-			case raw == "" && req.cell.orig == nil:
-				req.cell.null.Set(false)
-				req.cell.text.Set("NULL")
+			case raw == "" && req.Cell.Orig == nil:
+				req.Cell.Null.Set(false)
+				req.Cell.Text.Set("NULL")
 			default:
-				req.cell.null.Set(false)
-				req.cell.text.Set(raw)
+				req.Cell.Null.Set(false)
+				req.Cell.Text.Set(raw)
 			}
-			t.editKey.Set("")
-			t.pendingRev.Update(func(v int) int { return v + 1 })
+			t.EditKey.Set("")
+			t.PendingRev.Update(func(v int) int { return v + 1 })
 			close()
 		}
 		ui.Column().Style(gap(12)).Children(func() {
 			ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text(req.column).Style(fs(15), s.FontWeight(s.Semibold), s.NoWrap(true))
-				ui.Text(locales.WorkspaceCellRow(strconv.Itoa(req.row))).Style(fs(11), s.TextColor(colorTextSecondary))
+				ui.Text(req.Column).Style(fs(15), s.FontWeight(s.Semibold), s.NoWrap(true))
+				ui.Text(locales.WorkspaceCellRow(strconv.Itoa(req.Row))).Style(fs(11), s.TextColor(colorTextSecondary))
 			})
 			area := ui.TextArea(draft).Lines(8, 16).Label(locales.TableEditValue())
 			area.Style(s.Width(s.Fill), s.MinHeight(180), s.Font("monospace"), fs(12))
@@ -112,7 +97,7 @@ func (a *App) cellEditDialogs() {
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.Button(locales.TableSetNull()).OnClick(func() {
-					a.setCellNull(t, req.cell)
+					setCellNull(a, t, req.Cell)
 					close()
 				})
 				ui.PrimaryButton(locales.CommonSave()).OnClick(save)

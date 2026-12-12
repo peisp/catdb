@@ -4,6 +4,8 @@ import (
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"catdb/internal/nativeapp/core"
 )
 
 // The native UI takes MyGo's themes and palette: the window colors, accent,
@@ -51,8 +53,8 @@ var tabRow = gap(2)
 // status bar and gives the app its appearance, which MyGo paints every window
 // in. The windows set no theme of their own, so each shows MyGo's light or
 // dark theme, following the desktop's accent, contrast and text size.
-func (a *App) applyTheme(pref string) {
-	a.themePref.Set(pref)
+func applyTheme(a *core.App, pref string) {
+	a.ThemePref.Set(pref)
 	mygo.Theme.SetSource(mygo.ThemeSource(pref))
 }
 

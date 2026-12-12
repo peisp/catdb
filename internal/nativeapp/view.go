@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/bridge"
+	"catdb/internal/nativeapp/core"
 	"catdb/locales"
 )
 
@@ -28,10 +29,10 @@ var (
 	groupEmpty      = s.Of(fs(11), s.TextColor(colorTextTertiary), s.PaddingLeft(space(12)), s.NoWrap(true))
 	// No hover layer: a state style would replace the chosen row's accent fill
 	// (Finder's source lists do not highlight rows on hover either).
-	connRow    = s.Of(s.Height(24), pad(0, 10, 0, 10), gap(6), s.Radius(6), s.Align(s.Center))
-	connName   = s.Of(fs(13), s.TextColor(colorTextPrimary), s.NoWrap(true), s.Grow(1))
-	connDriver = s.Of(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true))
-	liveDot    = s.Of(s.Width(6), s.Height(6), s.Radius(3))
+	connRowStyle = s.Of(s.Height(24), pad(0, 10, 0, 10), gap(6), s.Radius(6), s.Align(s.Center))
+	connName     = s.Of(fs(13), s.TextColor(colorTextPrimary), s.NoWrap(true), s.Grow(1))
+	connDriver   = s.Of(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true))
+	liveDot      = s.Of(s.Width(6), s.Height(6), s.Radius(3))
 
 	// sidebarMotion closes and opens the sidebar, and turns the toggle's
 	// icon: quick, as macOS's sidebar control, and in place where the
@@ -46,7 +47,7 @@ var (
 	// Main pane. It takes what the sidebar leaves, as a row's growing child.
 	mainColumn = s.Of(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Direction(s.Vertical),
 		s.Background(colorContent))
-	toolbar = s.Of(s.Height(toolbarHeight), s.NoShrink(true), s.Align(s.Center), gap(2), s.Background(colorChrome),
+	toolbarStyle = s.Of(s.Height(toolbarHeight), s.NoShrink(true), s.Align(s.Center), gap(2), s.Background(colorChrome),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorSeparator))
 	toolbarBtn = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(24), pad(0, 10), s.Radius(6), gap(5),
 		s.Background(s.Transparent), s.Hover(s.Background(colorHoverFill)), s.Pressed(s.Background(colorPressedFill)),
@@ -67,7 +68,7 @@ var (
 	welcomeHint = s.Of(fs(12), s.TextColor(colorTextSecondary), s.LineHeight(1.5))
 	detailTitle = s.Of(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 
-	statusBar = s.Of(s.Height(statusHeight), s.NoShrink(true), pad(0, 18), gap(8), s.Align(s.Center),
+	statusBarStyle = s.Of(s.Height(statusHeight), s.NoShrink(true), pad(0, 18), gap(8), s.Align(s.Center),
 		s.Background(colorChrome), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colorSeparator))
 	statusText = s.Of(fs(12), s.TextColor(colorTextSecondary), s.NoWrap(true))
 	statusMono = s.Of(fs(12), s.Font("monospace"), s.TextColor(colorTextSecondary), s.NoWrap(true))
@@ -75,9 +76,9 @@ var (
 )
 
 // view makes the window's interface once, as the window opens.
-func (a *App) view() {
+func view(a *core.App) {
 	c := ui.Current()
-	a.ctx = c
+	a.Ctx = c
 
 	vibrant := c.Vibrancy()
 	bar := c.TitleBar()
@@ -96,61 +97,61 @@ func (a *App) view() {
 	// pane shrinks by it as the sidebar hides, and the toolbar follows the
 	// pane's edge, so that both move as one.
 	closed := ui.AnimateTo(func() float32 {
-		if a.collapsed.Get() {
-			return a.sidebarWidth.Get()
+		if a.Collapsed.Get() {
+			return a.SidebarWidth.Get()
 		}
 		return 0
 	}, sidebarMotion)
 
 	ui.Box().Style(rootBox).Children(func() {
 		ui.Row().Style(rootRow).Children(func() {
-			a.sidebarPane(vibrant, active, closed)
-			a.mainPane(bar, closed)
+			sidebarPane(a, vibrant, active, closed)
+			mainPane(a, bar, closed)
 		})
-		a.sidebarToggle(bar, vibrant, c.NativeGlassSupported())
+		sidebarToggle(a, bar, vibrant, c.NativeGlassSupported())
 	})
-	a.dialogs()
+	dialogs(a)
 
 	// Unsaved SQL feeds the window's close guard.
-	ui.Effect(func() { bridge.SetDirtyTabs(a.dirtyTabCount()) })
-	ui.Shortcut(ui.Cmd, ui.KeyS, a.saveActiveQuery)
-	ui.Shortcut(ui.Cmd, ui.KeyC, a.copyGridSelection)
-	ui.Shortcut(ui.Cmd, ui.KeyEnter, func() { a.runQuery(a.activeTab(), true) })
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter, func() { a.runQuery(a.activeTab(), false) })
+	ui.Effect(func() { bridge.SetDirtyTabs(dirtyTabCount(a)) })
+	ui.Shortcut(ui.Cmd, ui.KeyS, func() { saveActiveQuery(a) })
+	ui.Shortcut(ui.Cmd, ui.KeyC, func() { copyGridSelection(a) })
+	ui.Shortcut(ui.Cmd, ui.KeyEnter, func() { runQuery(a, activeTab(a), true) })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter, func() { runQuery(a, activeTab(a), false) })
 }
 
 // sidebarPane is the sidebar beside the main pane, and the divider the
 // pointer drags to size it. The pane closes to nothing as the sidebar hides
 // and opens back as it shows, its content laid out at its width and clipped
 // by the edge as it goes, so that the list does not reflow on the way.
-func (a *App) sidebarPane(vibrant ui.Reader[bool], active ui.Reader[bool], closed *ui.Animated) {
+func sidebarPane(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool], closed *ui.Animated) {
 	ui.Box().Style(
-		s.Width(func() float32 { return max(float32(0), a.sidebarWidth.Get()-closed.Get()) }),
+		s.Width(func() float32 { return max(float32(0), a.SidebarWidth.Get()-closed.Get()) }),
 		s.Height(s.Fill), s.NoShrink(true), s.Overflow(s.Clip),
 	).Children(func() {
 		// The list goes once the pane has closed, as it comes back as the
 		// pane opens, so that a closed sidebar holds no focus and no
 		// assistive technology reads it.
-		ui.Show(func() bool { return closed.Get() < a.sidebarWidth.Get()-0.5 }, func() {
-			ui.Box().Style(s.Width(func() float32 { return a.sidebarWidth.Get() }),
+		ui.Show(func() bool { return closed.Get() < a.SidebarWidth.Get()-0.5 }, func() {
+			ui.Box().Style(s.Width(func() float32 { return a.SidebarWidth.Get() }),
 				s.Height(s.Fill), s.NoShrink(true)).Children(func() {
-				a.sidebar(vibrant, active)
+				sidebar(a, vibrant, active)
 			})
 		}, func() {})
 	})
-	a.sidebarDivider(closed)
+	sidebarDivider(a, closed)
 }
 
 // sidebarDivider is the line between the sidebar and the main pane: the
 // pointer drags it to size the sidebar within its limits, a double click
 // puts it back at its default, and the arrows do the same once it has the
 // focus. It goes with the sidebar's edge as the sidebar hides.
-func (a *App) sidebarDivider(closed *ui.Animated) {
+func sidebarDivider(a *core.App, closed *ui.Animated) {
 	dragging := ui.NewSignal(false)
 	var from, at float32
 	el := ui.Box().Style(
 		s.Width(func() float32 {
-			if closed.Get() >= a.sidebarWidth.Get()-0.5 {
+			if closed.Get() >= a.SidebarWidth.Get()-0.5 {
 				return 0
 			}
 			return 1
@@ -165,20 +166,20 @@ func (a *App) sidebarDivider(closed *ui.Animated) {
 		s.Hover(s.Background(colorAccent)),
 		s.Cursor(s.CursorResizeEW),
 	).Focusable().Role(ui.RoleSplitter).Label(locales.SidebarTitle()).
-		Disabled(func() bool { return a.collapsed.Get() }).
+		Disabled(func() bool { return a.Collapsed.Get() }).
 		OnKey(func(k ui.KeyEvent) bool {
 			if k.Mods != 0 {
 				return false
 			}
 			switch k.Key {
 			case ui.KeyLeft:
-				a.sidebarWidth.Set(max(sidebarMin, a.sidebarWidth.Peek()-sidebarStep))
+				a.SidebarWidth.Set(max(sidebarMin, a.SidebarWidth.Peek()-sidebarStep))
 			case ui.KeyRight:
-				a.sidebarWidth.Set(min(sidebarMax, a.sidebarWidth.Peek()+sidebarStep))
+				a.SidebarWidth.Set(min(sidebarMax, a.SidebarWidth.Peek()+sidebarStep))
 			case ui.KeyHome:
-				a.sidebarWidth.Set(sidebarMin)
+				a.SidebarWidth.Set(sidebarMin)
 			case ui.KeyEnd:
-				a.sidebarWidth.Set(sidebarMax)
+				a.SidebarWidth.Set(sidebarMax)
 			default:
 				return false
 			}
@@ -196,15 +197,15 @@ func (a *App) sidebarDivider(closed *ui.Animated) {
 				case ui.PointerPress:
 					el.Focus()
 					if ev.Clicks >= 2 {
-						a.sidebarWidth.Set(defaultSidebar)
+						a.SidebarWidth.Set(defaultSidebar)
 						dragging.Set(false)
 						return
 					}
-					from, at = a.sidebarWidth.Peek(), ev.Window.X
+					from, at = a.SidebarWidth.Peek(), ev.Window.X
 					dragging.Set(true)
 				case ui.PointerMove:
 					if dragging.Peek() {
-						a.sidebarWidth.Set(min(max(from+ev.Window.X-at, sidebarMin), sidebarMax))
+						a.SidebarWidth.Set(min(max(from+ev.Window.X-at, sidebarMin), sidebarMax))
 					}
 				case ui.PointerRelease, ui.PointerCancel:
 					dragging.Set(false)
@@ -215,9 +216,9 @@ func (a *App) sidebarDivider(closed *ui.Animated) {
 
 // sidebarToggle floats beside the window controls, over whichever pane shows.
 // native says the window draws the system's glass (macOS 26 and later).
-func (a *App) sidebarToggle(bar ui.Reader[ui.TitleBar], vibrant ui.Reader[bool], native bool) {
+func sidebarToggle(a *core.App, bar ui.Reader[ui.TitleBar], vibrant ui.Reader[bool], native bool) {
 	label := func() string {
-		if a.collapsed.Get() {
+		if a.Collapsed.Get() {
 			return locales.SidebarExpand()
 		}
 		return locales.SidebarCollapse()
@@ -242,11 +243,11 @@ func (a *App) sidebarToggle(bar ui.Reader[ui.TitleBar], vibrant ui.Reader[bool],
 			s.TextColor(colorTextPrimary),
 		)
 	})).Material(face).
-		Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).OnClick(a.toggleSidebar).Children(func() {
+		Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).OnClick(func() { toggleSidebar(a) }).Children(func() {
 		// The icon turns over as the sidebar changes sides, as the control
 		// says which way it goes.
 		ui.Icon(icons.sidebar).Style(s.Dynamic(func() s.Attr {
-			if a.collapsed.Get() {
+			if a.Collapsed.Get() {
 				return s.Of(s.Width(18), s.Height(18), s.Rotate(180), ui.Animate(sidebarIconMotion))
 			}
 			return s.Of(s.Width(18), s.Height(18), ui.Animate(sidebarIconMotion))
@@ -255,7 +256,7 @@ func (a *App) sidebarToggle(bar ui.Reader[ui.TitleBar], vibrant ui.Reader[bool],
 }
 
 // sidebar shows the connection list over the window material.
-func (a *App) sidebar(vibrant ui.Reader[bool], active ui.Reader[bool]) {
+func sidebar(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool]) {
 	ui.Column().Style(s.Dynamic(func() s.Attr {
 		if vibrant.Get() {
 			return sidebarColumn
@@ -271,58 +272,58 @@ func (a *App) sidebar(vibrant ui.Reader[bool], active ui.Reader[bool]) {
 			ui.Text(locales.SidebarTitle()).Style(sidebarTitle)
 			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
 				Label(locales.SidebarRefresh()).Tooltip(locales.SidebarRefresh()).
-				Disabled(func() bool { return a.m.loading.Get() }).
-				OnClick(a.refresh).Children(func() { ui.Icon(icons.refresh).Style(s.Width(14), s.Height(14)) })
+				Disabled(func() bool { return a.M.Loading.Get() }).
+				OnClick(func() { refresh(a) }).Children(func() { ui.Icon(icons.refresh).Style(s.Width(14), s.Height(14)) })
 		})
 
 		ui.Show(func() bool {
-			conn, ok := a.m.selected()
-			return ok && a.m.live.Has(conn.ID)
+			conn, ok := a.M.Selected()
+			return ok && a.M.Live.Has(conn.ID)
 		}, func() {
-			ui.SplitVertical(a.treeSplit,
-				func() { a.connectionList(active) },
-				a.objectTree,
+			ui.SplitVertical(a.TreeSplit,
+				func() { connectionList(a, active) },
+				func() { objectTree(a) },
 			).Reset(260).
 				Limits(ui.SplitLimits{FirstMin: 120, SecondMin: 140}).
 				Style(s.Grow(1))
 		}, func() {
-			a.connectionList(active)
+			connectionList(a, active)
 		})
 
-		ui.Show(func() bool { return a.m.connecting.Get() }, func() {
+		ui.Show(func() bool { return a.M.Connecting.Get() }, func() {
 			ui.Row().Style(pad(4, 10), gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
 				ui.Text(locales.DetailConnecting()).Style(viewStatus)
 			})
 		}, func() {})
 
-		ui.Show(func() bool { return a.m.connErr.Get() != "" }, func() {
+		ui.Show(func() bool { return a.M.ConnErr.Get() != "" }, func() {
 			ui.Column().Style(pad(8, 10), gap(6), s.NoShrink(true),
 				s.BorderWidth(1, 0, 0, 0), s.BorderColor(colorSeparator)).Children(func() {
 				ui.Text(func() string {
-					return locales.DetailFailed(a.m.connErr.Get())
+					return locales.DetailFailed(a.M.ConnErr.Get())
 				}).Style(fs(11), s.TextColor(colorDanger), s.LineHeight(1.35)).Selectable()
 				ui.Row().Style(gap(6)).Children(func() {
 					label := locales.DetailConnect()
-					action := a.connectSelected
-					if conn, ok := a.m.selected(); ok && a.m.live.PeekHas(conn.ID) {
+					action := func() { connectSelected(a) }
+					if conn, ok := a.M.Selected(); ok && a.M.Live.PeekHas(conn.ID) {
 						label = locales.DetailDisconnect()
-						action = a.disconnectSelected
+						action = func() { disconnectSelected(a) }
 					}
 					ui.Button(label).Style(s.Height(22), fs(11)).OnClick(action)
 					ui.Button(locales.CommonClose()).Style(s.Height(22), fs(11)).OnClick(func() {
-						a.m.connErr.Set("")
+						a.M.ConnErr.Set("")
 					})
 				})
 			})
 		}, func() {})
 
-		ui.Show(func() bool { return a.m.loadErr.Get() != "" }, func() {
+		ui.Show(func() bool { return a.M.LoadErr.Get() != "" }, func() {
 			ui.Column().Style(pad(8, 10), gap(6)).Children(func() {
 				ui.Text(func() string {
-					return locales.SidebarLoadFailed(a.m.loadErr.Get())
+					return locales.SidebarLoadFailed(a.M.LoadErr.Get())
 				}).Style(fs(11), s.TextColor(colorDanger), s.LineHeight(1.35))
-				ui.Button(locales.SidebarRetry()).Style(s.Height(22), fs(11)).OnClick(a.refresh)
+				ui.Button(locales.SidebarRetry()).Style(s.Height(22), fs(11)).OnClick(func() { refresh(a) })
 			})
 		}, func() {})
 	})
@@ -333,56 +334,56 @@ func (a *App) sidebar(vibrant ui.Reader[bool], active ui.Reader[bool]) {
 // connDrag is a connection dragged from the sidebar onto a group.
 type connDrag string
 
-func (a *App) connectionList(active ui.Reader[bool]) {
-	ui.ScrollView().Style(s.Grow(1)).ContextMenu(a.blankMenu).
-		OnDrop(func(id connDrag, _ ui.Point) { a.moveConnection(string(id), "") }).
+func connectionList(a *core.App, active ui.Reader[bool]) {
+	ui.ScrollView().Style(s.Grow(1)).ContextMenu(func(m *ui.Menu) { blankMenu(a, m) }).
+		OnDrop(func(id connDrag, _ ui.Point) { moveConnection(a, string(id), "") }).
 		Children(func() {
 			ui.Column().Style(pad(2, 4, 8, 4)).Children(func() {
-				ui.For(func() []sidebarRow { return a.m.rows() },
-					func(r sidebarRow) string { return r.key },
-					func(r sidebarRow) {
-						if r.kind == rowGroup {
-							a.groupRow(r)
+				ui.For(func() []core.SidebarRow { return a.M.Rows() },
+					func(r core.SidebarRow) string { return r.Key },
+					func(r core.SidebarRow) {
+						if r.Kind == core.RowGroup {
+							groupRow(a, r)
 							return
 						}
-						a.connRow(r, active)
+						connRow(a, r, active)
 					})
 			})
 		})
 }
 
-func (a *App) groupRow(r sidebarRow) {
+func groupRow(a *core.App, r core.SidebarRow) {
 	hot := ui.NewSignal(false)
-	groupID := strings.TrimPrefix(r.key, "g:")
+	groupID := strings.TrimPrefix(r.Key, "g:")
 	ui.Column().Style(groupHeader, s.Background(func() s.Color {
 		if hot.Get() {
 			return colorAccentSoft
 		}
 		return s.Transparent
 	}), s.Radius(4)).
-		ContextMenu(a.groupMenu(r)).
+		ContextMenu(groupMenu(a, r)).
 		OnDragOver(func(_ connDrag, in bool) { hot.Set(in) }).
 		OnDrop(func(id connDrag, _ ui.Point) {
 			hot.Set(false)
-			a.moveConnection(string(id), groupID)
+			moveConnection(a, string(id), groupID)
 		}).Children(func() {
-		ui.Text(r.label).Style(groupLabelStyle)
-		if r.count == 0 {
+		ui.Text(r.Label).Style(groupLabelStyle)
+		if r.Count == 0 {
 			ui.Text(locales.SidebarEmpty()).Style(groupEmpty)
 		}
 	})
 }
 
-func (a *App) connRow(r sidebarRow, active ui.Reader[bool]) {
-	id := r.conn.ID
+func connRow(a *core.App, r core.SidebarRow, active ui.Reader[bool]) {
+	id := r.Conn.ID
 	dragging := ui.NewSignal(false)
-	row := ui.Row().Style(connRow).Focusable().Role(ui.RoleListItem).Label(r.conn.Name).
+	row := ui.Row().Style(connRowStyle).Focusable().Role(ui.RoleListItem).Label(r.Conn.Name).
 		Drag(connDrag(id)).OnDragging(dragging.Set).
-		ContextMenu(a.connMenu(r.conn))
+		ContextMenu(connMenu(a, r.Conn))
 
 	// macOS source-list rules: the chosen row is solid accent while the list
 	// keeps the focus and the window is active, neutral otherwise.
-	selected := func() bool { return a.m.sel.Get() == id }
+	selected := func() bool { return a.M.Sel.Get() == id }
 	highlighted := func() bool { return selected() && row.Focused() && active.Get() }
 	row.Style(
 		s.When(highlighted, s.Background(colorSelectionFocused)),
@@ -403,16 +404,16 @@ func (a *App) connRow(r sidebarRow, active ui.Reader[bool]) {
 		if e.Kind != ui.PointerPress || e.Button != 0 {
 			return
 		}
-		a.selectConn(id)
+		selectConn(a, id)
 		// Double-click opens a connection, as the sidebar did in the Vue
 		// build; on a live one it only selects.
-		if e.Clicks >= 2 && !a.m.live.PeekHas(id) {
-			a.connectSelected()
+		if e.Clicks >= 2 && !a.M.Live.PeekHas(id) {
+			connectSelected(a)
 		}
 	}).OnKey(func(e ui.KeyEvent) bool {
 		// Enter opens the focused connection, as double-clicking does.
-		if e.Key == ui.KeyEnter && !a.m.live.PeekHas(id) {
-			a.connectSelected()
+		if e.Key == ui.KeyEnter && !a.M.Live.PeekHas(id) {
+			connectSelected(a)
 			return true
 		}
 		return false
@@ -420,52 +421,52 @@ func (a *App) connRow(r sidebarRow, active ui.Reader[bool]) {
 		ui.Box().Style(liveDot, s.Background(func() s.Color {
 			switch {
 			case highlighted():
-				if a.m.live.Has(id) {
+				if a.M.Live.Has(id) {
 					return colorTextOnAccent
 				}
 				return colorTextOnAccentMuted
-			case a.m.live.Has(id):
+			case a.M.Live.Has(id):
 				return colorAccent
 			default:
 				return colorTextTertiary
 			}
 		}))
 		ui.Icon(icons.database).Style(s.Width(14), s.Height(14), s.TextColor(label(colorTextSecondary, colorTextOnAccentMuted)))
-		ui.Text(r.conn.Name).Style(connName, s.TextColor(label(colorTextPrimary, colorTextOnAccent)))
-		ui.Text(r.conn.Driver).Style(connDriver, s.TextColor(label(colorTextTertiary, colorTextOnAccentMuted)))
+		ui.Text(r.Conn.Name).Style(connName, s.TextColor(label(colorTextPrimary, colorTextOnAccent)))
+		ui.Text(r.Conn.Driver).Style(connDriver, s.TextColor(label(colorTextTertiary, colorTextOnAccentMuted)))
 	})
 }
 
 // mainPane is the toolbar, the workspace and the status bar. closed is how
 // far the sidebar has closed, which the toolbar follows.
-func (a *App) mainPane(bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
+func mainPane(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
 	ui.Column().Style(mainColumn).Children(func() {
-		a.toolbar(bar, closed)
-		ui.Show(func() bool { _, ok := a.m.selected(); return ok && a.agentOpen.Get() }, func() {
-			ui.Split(a.agentWidth,
+		toolbar(a, bar, closed)
+		ui.Show(func() bool { _, ok := a.M.Selected(); return ok && a.AgentOpen.Get() }, func() {
+			ui.Split(a.AgentWidth,
 				func() {
 					ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Height(s.Fill)).Children(func() {
-						a.workspace()
+						workspace(a)
 					})
 				},
-				func() { a.agentPane() },
+				func() { agentPane(a) },
 			).Second().Reset(380).
 				Limits(ui.SplitLimits{SecondMin: 300, SecondMax: 620}).
 				Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
 		}, func() {
-			ui.Show(func() bool { _, ok := a.m.selected(); return ok }, func() {
+			ui.Show(func() bool { _, ok := a.M.Selected(); return ok }, func() {
 				ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Height(s.Fill)).Children(func() {
-					a.workspace()
+					workspace(a)
 				})
 			}, func() {
-				a.welcome()
+				welcome(a)
 			})
 		})
-		a.statusBar()
+		statusBar(a)
 	})
 }
 
-func (a *App) toolbar(bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
+func toolbar(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
 	ui.Row().Style(s.Dynamic(func() s.Attr {
 		// The window controls and the floating toggle sit over the pane
 		// while the sidebar closes: the toolbar's content clears them as
@@ -475,27 +476,27 @@ func (a *App) toolbar(bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
 		if runtime.GOOS == "darwin" {
 			clear = 150
 		}
-		left := max(float32(8), clear-(a.sidebarWidth.Get()-closed.Get()))
+		left := max(float32(8), clear-(a.SidebarWidth.Get()-closed.Get()))
 		// On Windows the window controls live in this band at the right edge.
-		return s.Of(toolbar, s.PaddingLeft(left), s.PaddingRight(bar.Get().Right+8))
+		return s.Of(toolbarStyle, s.PaddingLeft(left), s.PaddingRight(bar.Get().Right+8))
 	})).DragWindow().Children(func() {
-		a.toolbarButton(icons.unplug, locales.ToolbarNewConnection(), func() {
-			a.openConnectionEditor("", "")
+		toolbarButton(a, icons.unplug, locales.ToolbarNewConnection(), func() {
+			openConnectionEditor(a, "", "")
 		})
-		a.toolbarButton(icons.transfer, locales.ToolbarDataTransfer(), func() { a.openDataTool(toolTransfer) })
-		a.toolbarButton(icons.structureSync, locales.ToolbarStructureSync(), func() { a.openDataTool(toolStructureSync) })
-		a.toolbarButton(icons.dataSync, locales.ToolbarDataSync(), func() { a.openDataTool(toolDataSync) })
-		a.toolbarButton(icons.newQuery, locales.ToolbarNewQuery(), a.newQueryForSelected).Disabled(func() bool {
-			_, ok := a.m.selected()
+		toolbarButton(a, icons.transfer, locales.ToolbarDataTransfer(), func() { openDataTool(a, toolTransfer) })
+		toolbarButton(a, icons.structureSync, locales.ToolbarStructureSync(), func() { openDataTool(a, toolStructureSync) })
+		toolbarButton(a, icons.dataSync, locales.ToolbarDataSync(), func() { openDataTool(a, toolDataSync) })
+		toolbarButton(a, icons.newQuery, locales.ToolbarNewQuery(), func() { newQueryForSelected(a) }).Disabled(func() bool {
+			_, ok := a.M.Selected()
 			return !ok
 		})
 		ui.Box().Style(toolbarSpace)
-		a.toolbarIconButton(icons.agent, locales.ToolbarAgent(), a.toggleAgent)
-		a.toolbarIconButton(icons.settings, locales.ToolbarSettings(), a.openSettings)
+		toolbarIconButton(a, icons.agent, locales.ToolbarAgent(), func() { toggleAgent(a) })
+		toolbarIconButton(a, icons.settings, locales.ToolbarSettings(), func() { openSettings(a) })
 	})
 }
 
-func (a *App) toolbarButton(icon *ui.SVG, label string, onClick func()) ui.Element {
+func toolbarButton(a *core.App, icon *ui.SVG, label string, onClick func()) ui.Element {
 	el := ui.Row().Style(toolbarBtn).Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).OnClick(onClick)
 	el.Children(func() {
 		ui.Icon(icon).Style(toolbarIcon)
@@ -504,15 +505,15 @@ func (a *App) toolbarButton(icon *ui.SVG, label string, onClick func()) ui.Eleme
 	return el
 }
 
-func (a *App) toolbarIconButton(icon *ui.SVG, label string, onClick func()) {
+func toolbarIconButton(a *core.App, icon *ui.SVG, label string, onClick func()) {
 	ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).
 		OnClick(onClick).Children(func() {
 		ui.Icon(icon).Style(s.Width(16), s.Height(16))
 	})
 }
 
-func (a *App) welcome() {
-	hasConnections := func() bool { return len(a.m.conns.Get()) > 0 }
+func welcome(a *core.App) {
+	hasConnections := func() bool { return len(a.M.Conns.Get()) > 0 }
 	ui.Column().Style(welcomeBox).Children(func() {
 		ui.Text("catdb").Style(detailTitle)
 		ui.Text(func() string {
@@ -522,48 +523,48 @@ func (a *App) welcome() {
 			return locales.WelcomeHintEmpty()
 		}).Style(welcomeHint)
 		ui.PrimaryButton(locales.WelcomeNewConnection()).OnClick(func() {
-			a.openConnectionEditor("", "")
+			openConnectionEditor(a, "", "")
 		})
 	})
 }
 
-func (a *App) statusBar() {
-	ui.Row().Style(statusBar).Children(func() {
+func statusBar(a *core.App) {
+	ui.Row().Style(statusBarStyle).Children(func() {
 		ui.Text(func() string {
-			if conn, ok := a.m.selected(); ok {
+			if conn, ok := a.M.Selected(); ok {
 				return conn.Name
 			}
 			return locales.StatusNoConnection()
 		}).Style(statusMono)
 		ui.Box().Style(statusSep)
 		ui.Text(func() string {
-			if conn, ok := a.m.selected(); ok && a.m.live.Has(conn.ID) {
+			if conn, ok := a.M.Selected(); ok && a.M.Live.Has(conn.ID) {
 				return locales.StatusConnected()
 			}
-			if _, ok := a.m.selected(); ok {
+			if _, ok := a.M.Selected(); ok {
 				return locales.StatusDisconnected()
 			}
 			return "—"
 		}).Style(statusText)
 
 		ui.Show(func() bool {
-			info := a.m.server.Get()
+			info := a.M.Server.Get()
 			return info != nil && info.Version != ""
 		}, func() {
 			ui.Box().Style(statusSep)
 			ui.Text(func() string {
-				if info := a.m.server.Get(); info != nil {
+				if info := a.M.Server.Get(); info != nil {
 					return info.Version
 				}
 				return ""
 			}).Style(statusMono)
 			ui.Show(func() bool {
-				info := a.m.server.Get()
+				info := a.M.Server.Get()
 				return info != nil && info.User != ""
 			}, func() {
 				ui.Box().Style(statusSep)
 				ui.Text(func() string {
-					if info := a.m.server.Get(); info != nil {
+					if info := a.M.Server.Get(); info != nil {
 						return info.User
 					}
 					return ""
@@ -572,7 +573,7 @@ func (a *App) statusBar() {
 		}, func() {})
 
 		ui.Box().Style(s.Grow(1))
-		a.themeButton()
+		themeButton(a)
 		ui.Box().Style(statusSep)
 		ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
 			Label(locales.StatusViewRepo()).Tooltip(locales.StatusViewRepo()).
@@ -585,12 +586,12 @@ func (a *App) statusBar() {
 		ui.Box().Role(ui.RoleButton).Focusable().
 			Style(statusMono, s.Radius(4), pad(0, 6), s.Hover(s.Background(colorHoverFill))).
 			Label(locales.StatusCheckUpdates()).Tooltip(func() string {
-			if v := a.updateVersion.Get(); v != "" {
+			if v := a.UpdateVersion.Get(); v != "" {
 				return locales.StatusUpdateAvailable(v)
 			}
 			return locales.StatusCheckUpdates()
-		}).OnClick(a.checkUpdates).Children(func() {
-			ui.Show(func() bool { return a.updateVersion.Get() != "" }, func() {
+		}).OnClick(func() { checkUpdates(a) }).Children(func() {
+			ui.Show(func() bool { return a.UpdateVersion.Get() != "" }, func() {
 				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(colorAccent))
 			}, func() {})
 			ui.Text(versionLabel()).Style(statusMono)
@@ -607,25 +608,25 @@ func versionLabel() string {
 	return "catdb v" + v
 }
 
-func (a *App) themeButton() {
+func themeButton(a *core.App) {
 	label := func() string {
-		switch a.themePref.Get() {
+		switch a.ThemePref.Get() {
 		case bridge.ThemeLight:
 			return locales.StatusThemeLight()
 		case bridge.ThemeDark:
 			return locales.StatusThemeDark()
 		default:
 			mode := locales.StatusThemeLight()
-			if a.ctx != nil && a.ctx.Theme().Dark {
+			if a.Ctx != nil && a.Ctx.Theme().Dark {
 				mode = locales.StatusThemeDark()
 			}
 			return locales.StatusThemeSystemWith(mode)
 		}
 	}
 	ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).
-		OnClick(a.cycleTheme).Children(func() {
+		OnClick(func() { cycleTheme(a) }).Children(func() {
 		ui.Icon(func() *ui.SVG {
-			switch a.themePref.Get() {
+			switch a.ThemePref.Get() {
 			case bridge.ThemeLight:
 				return icons.sun
 			case bridge.ThemeDark:

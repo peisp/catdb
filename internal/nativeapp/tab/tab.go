@@ -1,0 +1,1598 @@
+package tab
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+
+	"catdb/internal/core/schemadiff"
+	"catdb/internal/dbdriver"
+	"catdb/internal/services"
+	"catdb/locales"
+)
+
+// The query workspace: one editor, one result set and one service handle per
+// tab, kept across tab switches.
+type tabKind uint8
+
+type QueryRow struct {
+	Index int
+	Cells []any
+}
+
+type WorkspaceTab struct {
+	Kind   tabKind
+	Id     string
+	ConnID string
+	Title  *ui.Signal[string]
+	Db     string
+	Schema string
+	NsPick *ui.Signal[string]
+	// nsOptions is the connection's database list, loaded from metadata so a
+	// tab opened before the tree is ready still offers them; nsSchemas and
+	// nsSchemaPick are the selected database's schemas.
+	NsOptions    *ui.Signal[[]string]
+	NsSchemas    *ui.Signal[[]string]
+	NsSchemaPick *ui.Signal[string]
+
+	Buffer *editor.Buffer
+	State  *editor.State
+
+	SavedID   string
+	SavedName string
+
+	Status    *ui.Signal[int]
+	Message   *ui.Signal[string]
+	Elapsed   *ui.Signal[int64]
+	LastSQL   *ui.Signal[string]
+	StmtCount *ui.Signal[int]
+	InsertID  *ui.Signal[int64]
+	Columns   *ui.Signal[[]dbdriver.ColumnMeta]
+	Rows      *ui.Signal[[]QueryRow]
+	Total     *ui.Signal[int]
+	// page, pageSize and sizeName page the loaded rows; exactTotal is -1
+	// until Count rows asks the server.
+	Page       *ui.Signal[int]
+	PageText   *ui.Signal[string]
+	PageSize   *ui.Signal[int]
+	SizeName   *ui.Signal[string]
+	ExactTotal *ui.Signal[int64]
+	Counting   *ui.Signal[bool]
+	Truncated  *ui.Signal[bool]
+	More       *ui.Signal[bool]
+	Affected   *ui.Signal[int64]
+	IsResult   *ui.Signal[bool]
+	Fetching   *ui.Signal[bool]
+	Shape      *ui.Signal[int]
+	// picked and cells are what the result grid has chosen: rows, and the
+	// columns of the block (ui.CellSelect).
+	Picked *ui.Set[int]
+	Cells  *ui.Signal[ui.ColumnRange]
+	// aligns keeps the columns the user placed themselves, for this result
+	// only.
+	Aligns *ui.Signal[map[string]s.Alignment]
+	// layout keeps the column order of this result while it shows; the grid
+	// rebuilds it as a column move ends, and its headers with it. colPick
+	// names the column whose header was clicked.
+	Layout  *ui.Signal[ui.TableLayout]
+	ColPick *ui.Signal[string]
+	// resultTable is the result grid made last, for its chosen columns.
+	ResultTable *ui.TableElement[QueryRow, int]
+	DirtyRev    *ui.Signal[int]
+
+	EditTable      *services.TableRef
+	EditDialect    dbdriver.Dialect
+	EditPK         []string
+	EditCells      map[string]*ResultCell
+	EditKey        *ui.Signal[string]
+	EditDraft      *ui.Signal[string]
+	PendingRev     *ui.Signal[int]
+	ResultApplying *ui.Signal[bool]
+	Handle         string
+	Cancel         context.CancelFunc
+	FetchCancel    context.CancelFunc
+
+	CompletionTables  []string
+	CompletionCols    map[string][]string
+	CompletionLoading map[string]bool
+	TxnID             string
+	TxOn              *ui.Signal[bool]
+	TxBusy            *ui.Signal[bool]
+
+	// Table tabs keep their browsing and structure state here; a database's
+	// overview tab keeps its table list.
+	Table  *TableState
+	Tables *TablesState
+}
+
+// dirty reports whether the tab's SQL differs from what was last saved. It
+// reads the editor version so bindings and effects follow edits.
+func (t *WorkspaceTab) Dirty() bool {
+	if t.Kind == TabTable {
+		return t.Table != nil && t.Table.PendingCount() > 0
+	}
+	if t.Buffer == nil || t.State == nil {
+		return false
+	}
+	t.State.Version()
+	t.DirtyRev.Get()
+	return t.Buffer.Modified()
+}
+
+// pageRows is the rows the result grid shows on the current page.
+func (t *WorkspaceTab) PageRows() []QueryRow {
+	rows := t.Rows.Get()
+	size := t.PageSize.Get()
+	if size <= 0 {
+		return rows
+	}
+	start := (t.Page.Get() - 1) * size
+	if start >= len(rows) {
+		if len(rows) == 0 {
+			return nil
+		}
+		start = ((len(rows) - 1) / size) * size
+	}
+	end := start + size
+	if end > len(rows) {
+		end = len(rows)
+	}
+	return rows[start:end]
+}
+
+// hasNextResultPage reports whether another page may hold rows: from the
+// counted total when known, else from rows already loaded and the open cursor.
+func (t *WorkspaceTab) HasNextResultPage() bool {
+	size := t.PageSize.Get()
+	if size <= 0 {
+		return false
+	}
+	if exact := t.ExactTotal.Get(); exact >= 0 {
+		return int64(t.Page.Get()*size) < exact
+	}
+	if len(t.Rows.Get()) > t.Page.Get()*size {
+		return true
+	}
+	return t.More.Get()
+}
+
+// resultCell is one cell of the query result being edited: the text typed and
+// whether it differs from the value loaded.
+type ResultCell struct {
+	Row, Col int
+	Text     *ui.Signal[string]
+	Orig     any
+	OrigText string
+	Null     *ui.Signal[bool]
+	Meta     dbdriver.ColumnMeta
+}
+
+func (c *ResultCell) Dirty() bool {
+	return c.Null.Get() && c.Orig != nil || !c.Null.Get() && c.Text.Get() != c.OrigText
+}
+
+// canEditResult reports whether the result can be edited in place: a single
+// table with a primary key, every key column selected, and no manual
+// transaction (the edit service runs on the pool).
+func (t *WorkspaceTab) CanEditResult() bool {
+	if t == nil || t.EditTable == nil || len(t.EditPK) == 0 || t.TxnID != "" {
+		return false
+	}
+	cols := t.Columns.Peek()
+	for _, key := range t.EditPK {
+		found := false
+		for _, c := range cols {
+			if strings.EqualFold(c.Name, key) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+// resultCellFor returns the cell state for row:col, creating it from v.
+func (t *WorkspaceTab) ResultCellFor(row, col int, v any, meta dbdriver.ColumnMeta) *ResultCell {
+	key := strconv.Itoa(row) + ":" + strconv.Itoa(col)
+	if c, ok := t.EditCells[key]; ok {
+		return c
+	}
+	if t.EditCells == nil {
+		t.EditCells = map[string]*ResultCell{}
+	}
+	c := &ResultCell{
+		Row: row, Col: col,
+		Text:     ui.NewSignal(DisplayCell(v)),
+		Orig:     v,
+		OrigText: DisplayCell(v),
+		Null:     ui.NewSignal(false),
+		Meta:     meta,
+	}
+	t.EditCells[key] = c
+	return c
+}
+
+// resultChanges lists the edited cells, in row then column order.
+func (t *WorkspaceTab) ResultChanges() []CellChange {
+	t.PendingRev.Get()
+	var out []CellChange
+	cols := t.Columns.Peek()
+	for _, c := range t.EditCells {
+		if c.Col < 0 || c.Col >= len(cols) || !c.Dirty() {
+			continue
+		}
+		value := any(nil)
+		if !c.Null.Peek() {
+			value = CoerceEditValue(c.Text.Peek(), c.Meta)
+		}
+		out = append(out, CellChange{Row: c.Row, col: c.Col, Column: cols[c.Col].Name, Value: value})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Row != out[j].Row {
+			return out[i].Row < out[j].Row
+		}
+		return out[i].col < out[j].col
+	})
+	return out
+}
+
+// pendingResultCount is how many result cells changed.
+func (t *WorkspaceTab) PendingResultCount() int {
+	return len(t.ResultChanges())
+}
+
+// resultCopyRows returns the rows a copied statement takes: the rows chosen,
+// or the row the menu opened on.
+func (t *WorkspaceTab) resultCopyRows(row int) []int {
+	rows := t.Picked.Keys()
+	if len(rows) > 0 {
+		sort.Ints(rows)
+		return rows
+	}
+	if row >= 0 {
+		return []int{row}
+	}
+	return nil
+}
+
+// resultCopyValue reads a result cell for a statement, with an unsaved edit.
+func (t *WorkspaceTab) resultCopyValue(row, col int, meta dbdriver.ColumnMeta) any {
+	if c, ok := t.EditCells[ResultCellKey(row, col)]; ok {
+		if c.Null.Peek() {
+			return nil
+		}
+		return CoerceEditValue(c.Text.Peek(), meta)
+	}
+	rows := t.Rows.Peek()
+	if row >= 0 && row < len(rows) && col >= 0 && col < len(rows[row].Cells) {
+		return rows[row].Cells[col]
+	}
+	return nil
+}
+
+// resultSQLRowsData renders the chosen rows' values for the result columns.
+func (t *WorkspaceTab) resultSQLRowsData(row int) [][]any {
+	rows := t.resultCopyRows(row)
+	cols := t.Columns.Peek()
+	out := make([][]any, 0, len(rows))
+	for _, r := range rows {
+		vals := make([]any, len(cols))
+		for ci, c := range cols {
+			vals[ci] = t.resultCopyValue(r, ci, c)
+		}
+		out = append(out, vals)
+	}
+	return out
+}
+
+// canCopyResultInsert reports whether Copy as INSERT can render the result.
+func (t *WorkspaceTab) CanCopyResultInsert(row int) bool {
+	return t != nil && t.EditTable != nil && t.EditDialect != nil &&
+		len(t.Columns.Peek()) > 0 && len(t.resultCopyRows(row)) > 0
+}
+
+// resultInsertSQL renders the chosen rows as one multi-row INSERT.
+func (t *WorkspaceTab) ResultInsertSQL(row int) string {
+	dia := t.EditDialect
+	cols := t.Columns.Peek()
+	data := t.resultSQLRowsData(row)
+	if dia == nil || t.EditTable == nil || len(cols) == 0 || len(data) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("INSERT INTO ")
+	b.WriteString(dbdriver.QualifyTable(dia, t.EditTable.DB, t.Schema, t.EditTable.Table))
+	b.WriteString(" (")
+	for i, c := range cols {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(dia.QuoteIdentifier(c.Name))
+	}
+	b.WriteString(") VALUES\n")
+	for i, vals := range data {
+		if i > 0 {
+			b.WriteString(",\n")
+		}
+		b.WriteString("(")
+		for j, v := range vals {
+			if j > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(sqlLiteralValue(dia, v))
+		}
+		b.WriteString(")")
+	}
+	b.WriteString(";")
+	return b.String()
+}
+
+// canCopyResultUpdate reports whether Copy as UPDATE can render the result:
+// the primary key is known and a selected column is outside it.
+func (t *WorkspaceTab) CanCopyResultUpdate(row int) bool {
+	if t == nil || t.EditDialect == nil || t.EditTable == nil || len(t.EditPK) == 0 {
+		return false
+	}
+	key := t.resultKeySet()
+	cols := t.Columns.Peek()
+	for _, c := range cols {
+		if !key[strings.ToLower(c.Name)] {
+			for _, r := range t.resultCopyRows(row) {
+				if t.resultRowHasKey(r) {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	return false
+}
+
+// resultUpdateSQL renders one UPDATE per row, excluding key columns from SET.
+func (t *WorkspaceTab) ResultUpdateSQL(row int) string {
+	dia := t.EditDialect
+	cols := t.Columns.Peek()
+	if dia == nil || t.EditTable == nil || len(t.EditPK) == 0 || len(cols) == 0 {
+		return ""
+	}
+	key := t.resultKeySet()
+	table := dbdriver.QualifyTable(dia, t.EditTable.DB, t.Schema, t.EditTable.Table)
+	var stmts []string
+	for _, r := range t.resultCopyRows(row) {
+		if !t.resultRowHasKey(r) {
+			continue
+		}
+		var sets, wheres []string
+		for ci, c := range cols {
+			v := t.resultCopyValue(r, ci, c)
+			if key[strings.ToLower(c.Name)] {
+				wheres = append(wheres, dia.QuoteIdentifier(c.Name)+" = "+sqlLiteralValue(dia, v))
+				continue
+			}
+			sets = append(sets, dia.QuoteIdentifier(c.Name)+" = "+sqlLiteralValue(dia, v))
+		}
+		if len(sets) == 0 {
+			continue
+		}
+		stmts = append(stmts, "UPDATE "+table+" SET "+strings.Join(sets, ", ")+
+			" WHERE "+strings.Join(wheres, " AND ")+";")
+	}
+	return strings.Join(stmts, "\n")
+}
+
+// resultRowHasKey reports whether a row holds every primary-key value.
+func (t *WorkspaceTab) resultRowHasKey(row int) bool {
+	cols := t.Columns.Peek()
+	for _, name := range t.EditPK {
+		ci := columnIndexByName(cols, name)
+		if ci < 0 {
+			return false
+		}
+		if t.resultCopyValue(row, ci, cols[ci]) == nil {
+			return false
+		}
+	}
+	return true
+}
+
+// resultKeySet names the key columns, lowercased.
+func (t *WorkspaceTab) resultKeySet() map[string]bool {
+	set := map[string]bool{}
+	for _, name := range t.EditPK {
+		set[strings.ToLower(name)] = true
+	}
+	return set
+}
+
+// sqlCopyColumns returns the data columns Copy as INSERT / UPDATE takes: the
+// columns chosen, or every column shown for whole rows.
+func (t *TableState) sqlCopyColumns(all bool) []int {
+	if all {
+		cols, _ := t.VisibleColumns()
+		return cols
+	}
+	return t.SelectedColumns()
+}
+
+// sqlCopyRows returns the rows those statements take: the rows chosen, or
+// every row of the page for a column picked by its header.
+func (t *TableState) sqlCopyRows() []int {
+	br := t.Browse.Peek()
+	if br == nil {
+		return nil
+	}
+	if t.ColPick.Peek() != "" {
+		rows := make([]int, len(br.Rows))
+		for i := range rows {
+			rows[i] = i
+		}
+		return rows
+	}
+	return t.PickedRows()
+}
+
+// keyColumns returns the columns Copy as UPDATE matches a row by: the
+// primary key when the table has one, else the unique key the driver reported
+// for the rows (one whose columns allow NULL too, skipped where a key value is
+// NULL).
+func (t *TableState) keyColumns() []string {
+	br := t.Browse.Peek()
+	if br == nil {
+		return nil
+	}
+	if len(br.PrimaryKey) > 0 {
+		return br.PrimaryKey
+	}
+	return t.RowKeys
+}
+
+// keySet names the key columns, lowercased to match the columns the grid
+// lists.
+func (t *TableState) keySet() map[string]bool {
+	set := map[string]bool{}
+	for _, name := range t.keyColumns() {
+		set[strings.ToLower(name)] = true
+	}
+	return set
+}
+
+// canCopyInsert reports whether Copy as INSERT has rows and columns to
+// render.
+func (t *TableState) CanCopyInsert(all bool) bool {
+	return t.Dialect != nil && len(t.sqlCopyRows()) > 0 && len(t.sqlCopyColumns(all)) > 0
+}
+
+// canCopyUpdate reports whether Copy as UPDATE can render a SET clause: the
+// table has a key, and a chosen column outside it.
+func (t *TableState) CanCopyUpdate(all bool) bool {
+	br := t.Browse.Peek()
+	keys := t.keyColumns()
+	if br == nil || t.Dialect == nil || len(keys) == 0 || len(t.sqlCopyRows()) == 0 {
+		return false
+	}
+	key := t.keySet()
+	set := false
+	for _, ci := range t.sqlCopyColumns(all) {
+		if ci >= 0 && ci < len(br.Columns) && !key[strings.ToLower(br.Columns[ci].Name)] {
+			set = true
+			break
+		}
+	}
+	if !set {
+		return false
+	}
+	// A row whose key value is NULL identifies no row, so it renders no
+	// statement.
+	for _, r := range t.sqlCopyRows() {
+		complete := true
+		for _, name := range keys {
+			ci := columnIndexByName(br.Columns, name)
+			if ci < 0 || t.sqlValue(r, ci) == nil {
+				complete = false
+				break
+			}
+		}
+		if complete {
+			return true
+		}
+	}
+	return false
+}
+
+// insertSQL renders the rows as one multi-row INSERT with the chosen
+// columns, as the clipboard shows it.
+func (t *TableState) InsertSQL(all bool) string {
+	br := t.Browse.Peek()
+	dia := t.Dialect
+	rows, cols := t.sqlCopyRows(), t.sqlCopyColumns(all)
+	if br == nil || dia == nil || len(rows) == 0 || len(cols) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("INSERT INTO ")
+	b.WriteString(dbdriver.QualifyTable(dia, t.Db, t.Schema, t.Table))
+	b.WriteString(" (")
+	for i, ci := range cols {
+		if ci < 0 || ci >= len(br.Columns) {
+			return ""
+		}
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(dia.QuoteIdentifier(br.Columns[ci].Name))
+	}
+	b.WriteString(") VALUES\n")
+	for i, r := range rows {
+		if i > 0 {
+			b.WriteString(",\n")
+		}
+		b.WriteString("(")
+		for j, ci := range cols {
+			if j > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(t.sqlLiteral(dia, r, ci))
+		}
+		b.WriteString(")")
+	}
+	b.WriteString(";")
+	return b.String()
+}
+
+// updateSQL renders one UPDATE per row, setting the chosen columns outside
+// the row key and matching the row by every key column — the primary key when
+// the table has one, else the unique key — however few of them the selection
+// holds. A row whose key value is NULL identifies no row, so it is left out.
+func (t *TableState) UpdateSQL(all bool) string {
+	br := t.Browse.Peek()
+	dia := t.Dialect
+	keys := t.keyColumns()
+	rows, cols := t.sqlCopyRows(), t.sqlCopyColumns(all)
+	if br == nil || dia == nil || len(keys) == 0 || len(rows) == 0 || len(cols) == 0 {
+		return ""
+	}
+	key := t.keySet()
+	table := dbdriver.QualifyTable(dia, t.Db, t.Schema, t.Table)
+	stmts := make([]string, 0, len(rows))
+	for _, r := range rows {
+		sets := make([]string, 0, len(cols))
+		for _, ci := range cols {
+			if ci < 0 || ci >= len(br.Columns) {
+				continue
+			}
+			name := br.Columns[ci].Name
+			if key[strings.ToLower(name)] {
+				continue
+			}
+			sets = append(sets, dia.QuoteIdentifier(name)+" = "+t.sqlLiteral(dia, r, ci))
+		}
+		if len(sets) == 0 {
+			continue
+		}
+		wheres := make([]string, 0, len(keys))
+		skipped := false
+		for _, name := range keys {
+			ci := columnIndexByName(br.Columns, name)
+			if ci < 0 || t.sqlValue(r, ci) == nil {
+				skipped = true
+				break
+			}
+			wheres = append(wheres, dia.QuoteIdentifier(name)+" = "+t.sqlLiteral(dia, r, ci))
+		}
+		if skipped || len(wheres) != len(keys) {
+			continue
+		}
+		stmts = append(stmts, "UPDATE "+table+" SET "+strings.Join(sets, ", ")+
+			" WHERE "+strings.Join(wheres, " AND ")+";")
+	}
+	return strings.Join(stmts, "\n")
+}
+
+// sqlValue reads a cell for a copied statement, with what the user typed into
+// it when it was edited.
+func (t *TableState) sqlValue(row, col int) any {
+	br := t.Browse.Peek()
+	var v any
+	if br != nil && row >= 0 && row < len(br.Rows) && col >= 0 && col < len(br.Rows[row]) {
+		v = br.Rows[row][col]
+	}
+	return t.cellValue(row, col+1, v)
+}
+
+// sqlLiteral renders a cell as a SQL literal of the table's driver.
+func (t *TableState) sqlLiteral(dia dbdriver.Dialect, row, col int) string {
+	return sqlLiteralOfValue(dia, t.sqlValue(row, col))
+}
+
+// sqlSuggestion is one completion: the word and what kind of word it is.
+type SQLSuggestion struct {
+	Word string
+	Kind int
+}
+
+// sqlSuggestState is the completion of one input: whether its suggestions
+// show, which they are, and the one Highlighted.
+type SQLSuggestState struct {
+	Open   *ui.Signal[bool]
+	Items  *ui.Signal[[]SQLSuggestion]
+	Active *ui.Signal[int]
+	// justAccepted suppresses the refresh the accepted edit causes, so the
+	// list does not spring back after a word is taken.
+	JustAccepted bool
+}
+
+// tableState is one table tab: the data browser, its pending inline edits,
+// pagination and filters, and the read-only structure view.
+type TableState struct {
+	Tab    *WorkspaceTab
+	ConnID string
+	Db     string
+	Schema string
+	Table  string
+	IsView bool
+
+	// dialect quotes the identifiers and literals of the statements the grid
+	// copies (INSERT / UPDATE); nil until the driver's is loaded. rowKeys is
+	// the key those statements match rows by when the table has no primary
+	// key: a unique key, even one whose columns allow NULL.
+	Dialect      dbdriver.Dialect
+	RowKeys      []string
+	RowKeysAsked bool
+
+	Mode *ui.Signal[int] // 0 data, 1 structure
+
+	Page     *ui.Signal[int]
+	PageText *ui.Signal[string]
+	PageSize *ui.Signal[int]
+	SizeName *ui.Signal[string]
+	Where    *ui.Signal[string]
+	OrderBy  *ui.Signal[string]
+	// filterErr is what the last filter apply failed on, shown under the
+	// filter bar while the rows stay; history keeps the table's recent
+	// WHERE / ORDER BY pairs, newest first.
+	FilterErr *ui.Signal[string]
+	History   *ui.Signal[[]TableFilterEntry]
+	// The WHERE and ORDER BY inputs' completions.
+	WhereSuggest *SQLSuggestState
+	OrderSuggest *SQLSuggestState
+
+	Browse   *ui.Signal[*services.BrowseResult]
+	Loading  *ui.Signal[bool]
+	Err      *ui.Signal[string]
+	Total    *ui.Signal[int64] // -1 until counted
+	Counting *ui.Signal[bool]
+	Selected *ui.Signal[int]
+	Picked   *ui.Set[int]
+	// block is the block of the grid chosen (ui.CellSelect); tableEl is the
+	// grid made last, for its chosen columns.
+	Block   *ui.Signal[ui.ColumnRange]
+	TableEl *ui.TableElement[BrowseRow, int]
+	// sort orders the query (SELECT … ORDER BY), which a click on a column's
+	// header asks for, in priority order; appliedSort is the order the query
+	// shows.
+	Sort        *ui.Signal[[]ui.SortOrder]
+	AppliedSort []ui.SortOrder
+	// appliedWhere is the WHERE the rows shown were loaded with; the count
+	// uses it rather than the text typed but not applied.
+	AppliedWhere string
+	// layout keeps the columns as the user arranged them: their order and
+	// widths; hidden names the columns the user hid, and aligns those the
+	// user placed themselves. All are saved per table in the settings.
+	// colPick names the column whose header was clicked, highlighted apart
+	// from the cells CellSelect chooses.
+	Layout      *ui.Signal[ui.TableLayout]
+	Hidden      *ui.Signal[[]string]
+	Aligns      *ui.Signal[map[string]s.Alignment]
+	ColPick     *ui.Signal[string]
+	ColumnsOpen *ui.Signal[bool]
+	ColSearch   *ui.Signal[string]
+	ColChecks   map[string]*ui.Signal[bool]
+	LayoutKey   string
+	SavedLayout GridLayout
+
+	GridRev    *ui.Signal[int]
+	PendingRev *ui.Signal[int]
+	EditKey    *ui.Signal[string]
+	EditDraft  *ui.Signal[string]
+	Cells      map[string]*TableCell
+	CellsRev   *ui.Signal[int]
+
+	Applying  *ui.Signal[bool]
+	Inserting *ui.Signal[bool]
+	Dml       *ui.Signal[string]
+
+	Deleted map[int]bool
+
+	// creating marks a "new table" tab: no data, only the structure draft.
+	Creating bool
+	Name     *ui.Signal[string]
+
+	Structure     *ui.Signal[*services.TableSummary]
+	Ddl           *ui.Signal[string]
+	DDLOpen       *ui.Signal[bool]
+	DDLErr        *ui.Signal[string]
+	StructLoading *ui.Signal[bool]
+	StructErr     *ui.Signal[string]
+	StructLoaded  *ui.Signal[bool]
+
+	// Structure editing: the column draft, its dialog, the generated ALTER
+	// statements and the applying state.
+	EditingCols *ui.Signal[bool]
+	// resumeDraft holds the other sections' drafts while a section is
+	// applied and the structure reloads.
+	ResumeDraft *StructureResume
+	EditTab     *ui.Signal[int]
+	DraftCols   *ui.Signal[[]DraftColumn]
+	DraftIdx    *ui.Signal[[]DraftIndex]
+	DraftFKs    *ui.Signal[[]DraftFK]
+	OptEngine   *ui.Signal[string]
+	OptCharset  *ui.Signal[string]
+	OptCollate  *ui.Signal[string]
+	OptComment  *ui.Signal[string]
+	ColSeq      int
+	IdxSeq      int
+	FKSeq       int
+	Planning    *ui.Signal[bool]
+	Altering    *ui.Signal[bool]
+}
+
+// tableCell is the EditableText state of one data cell. The original value is
+// kept so the save pipeline can tell what changed without optimistic writes.
+type TableCell struct {
+	Row, Col int
+	Text     *ui.Signal[string]
+	Orig     any
+	OrigText string
+	Editable bool
+	Null     *ui.Signal[bool]
+}
+
+// hasNextPage guesses whether another page exists: from the total once
+// counted, else from a full page of rows.
+func (t *TableState) HasNextPage() bool {
+	if t.PageSize.Peek() == TableAllRows {
+		return false
+	}
+	if total := t.Total.Peek(); total >= 0 {
+		return int64(t.Page.Peek()*t.PageSize.Peek()) < total
+	}
+	br := t.Browse.Peek()
+	return br != nil && len(br.Rows) >= t.PageSize.Peek()
+}
+
+func (t *TableState) CellFor(row, col int, v any, meta dbdriver.ColumnMeta) *TableCell {
+	key := strconv.Itoa(row) + ":" + strconv.Itoa(col)
+	if c, ok := t.Cells[key]; ok {
+		return c
+	}
+	br := t.Browse.Peek()
+	editable := br != nil && br.HasUniqueKey && len(br.PrimaryKey) > 0 && meta.LogicalType != dbdriver.TypeBytes
+	c := &TableCell{
+		Row: row, Col: col,
+		Text:     ui.NewSignal(DisplayCell(v)),
+		Orig:     v,
+		OrigText: DisplayCell(v),
+		Editable: editable,
+		Null:     ui.NewSignal(false),
+	}
+	t.Cells[key] = c
+	return c
+}
+
+// dirty reads the cell's signal, so a binding showing it follows edits.
+func (c *TableCell) Dirty() bool {
+	return c.Null.Get() && c.Orig != nil || !c.Null.Get() && c.Text.Get() != c.OrigText
+}
+
+// pendingChanges reads every editable cell and keeps those that differ from
+// the loaded row. It reads signals, so bindings that count it follow edits.
+func (t *TableState) PendingChanges() []CellChange {
+	t.CellsRev.Get()
+	t.PendingRev.Get()
+	br := t.Browse.Peek()
+	if br == nil || !br.HasUniqueKey || len(br.PrimaryKey) == 0 {
+		return nil
+	}
+	var out []CellChange
+	for _, c := range t.Cells {
+		if !c.Editable || c.Col-1 >= len(br.Columns) || t.Deleted[c.Row] {
+			continue
+		}
+		if c.Null.Peek() {
+			if c.Orig != nil {
+				out = append(out, CellChange{Row: c.Row, col: c.Col, Column: br.Columns[c.Col-1].Name, Value: nil})
+			}
+			continue
+		}
+		text := c.Text.Get()
+		if text == c.OrigText {
+			continue
+		}
+		meta := br.Columns[c.Col-1]
+		out = append(out, CellChange{Row: c.Row, col: c.Col, Column: meta.Name, Value: CoerceEditValue(text, meta)})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Row != out[j].Row {
+			return out[i].Row < out[j].Row
+		}
+		return out[i].col < out[j].col
+	})
+	return out
+}
+
+func (t *TableState) PendingCount() int { return len(t.PendingChanges()) + len(t.Deleted) }
+
+// rowDirty reports whether a row has a pending edit or delete, for the
+// accent dot beside its number.
+func (t *TableState) RowDirty(row int) bool {
+	if t.Deleted[row] {
+		return true
+	}
+	for _, c := range t.Cells {
+		if c.Row == row && c.Dirty() {
+			return true
+		}
+	}
+	return false
+}
+
+// canEdit reports whether the loaded table has a usable unique key. It reads
+// the browse signal so buttons follow the load.
+// isDeleted reads pendingRev so bindings follow the delete marks.
+func (t *TableState) IsDeleted(row int) bool {
+	t.PendingRev.Get()
+	return t.Deleted[row]
+}
+
+func (t *TableState) CanEdit() bool {
+	br := t.Browse.Get()
+	return br != nil && br.HasUniqueKey && len(br.PrimaryKey) > 0
+}
+
+// pickedRows returns the chosen rows in display order.
+func (t *TableState) PickedRows() []int {
+	rows := t.Picked.Keys()
+	sort.Ints(rows)
+	return rows
+}
+
+// visibleColumns returns the data indexes of the columns shown, in the order
+// the grid shows them, and their names.
+func (t *TableState) VisibleColumns() ([]int, []string) {
+	br := t.Browse.Peek()
+	if br == nil {
+		return nil, nil
+	}
+	hidden := t.Hidden.Peek()
+	seen := make(map[int]bool, len(br.Columns))
+	cols := make([]int, 0, len(br.Columns))
+	add := func(ci int) {
+		if ci < 0 || ci >= len(br.Columns) || seen[ci] || slices.Contains(hidden, "c"+strconv.Itoa(ci)) {
+			return
+		}
+		seen[ci] = true
+		cols = append(cols, ci)
+	}
+	for _, id := range t.Layout.Peek().Order {
+		add(GridColumnIndex(id))
+	}
+	for ci := range br.Columns {
+		add(ci)
+	}
+	names := make([]string, len(cols))
+	for i, ci := range cols {
+		names[i] = br.Columns[ci].Name
+	}
+	return cols, names
+}
+
+// selectedColumns returns the data indexes of the columns the grid has
+// chosen, in the order shown: the column a header click picked, or the
+// block's columns.
+func (t *TableState) SelectedColumns() []int {
+	br := t.Browse.Peek()
+	if br == nil {
+		return nil
+	}
+	if id := t.ColPick.Peek(); id != "" {
+		if ci := GridColumnIndex(id); ci >= 0 && ci < len(br.Columns) {
+			return []int{ci}
+		}
+		return nil
+	}
+	if t.TableEl == nil {
+		return nil
+	}
+	ids := t.TableEl.SelectedColumns()
+	cols := make([]int, 0, len(ids))
+	for _, id := range ids {
+		if ci := GridColumnIndex(id); ci >= 0 && ci < len(br.Columns) {
+			cols = append(cols, ci)
+		}
+	}
+	return cols
+}
+
+// cellValue reads a cell's value for the clipboard, with what the user typed
+// into it when it was edited, without making a cell state for one never
+// shown.
+func (t *TableState) cellValue(row, col int, v any) any {
+	if c, ok := t.Cells[strconv.Itoa(row)+":"+strconv.Itoa(col)]; ok {
+		return CellValueOf(c, v)
+	}
+	return v
+}
+
+// tableColumnCells returns the names of cols and the values of rows under
+// them, reading what the user typed into cells not saved yet.
+func (t *TableState) tableColumnCells(rows, cols []int) ([]string, [][]any) {
+	br := t.Browse.Peek()
+	if br == nil || len(cols) == 0 {
+		return nil, nil
+	}
+	names := make([]string, 0, len(cols))
+	for _, ci := range cols {
+		if ci < 0 || ci >= len(br.Columns) {
+			return nil, nil
+		}
+		names = append(names, br.Columns[ci].Name)
+	}
+	out := make([][]any, 0, len(rows))
+	for _, r := range rows {
+		if r < 0 || r >= len(br.Rows) {
+			continue
+		}
+		cells := make([]any, len(cols))
+		for i, ci := range cols {
+			var v any
+			if ci < len(br.Rows[r]) {
+				v = br.Rows[r][ci]
+			}
+			cells[i] = t.cellValue(r, ci+1, v)
+		}
+		out = append(out, cells)
+	}
+	return names, out
+}
+
+// rowSelectionRows returns the rows a row copy takes: the row given, or the
+// rows chosen, or the one last opened.
+func (t *TableState) RowSelectionRows(row int) []int {
+	switch {
+	case row >= 0:
+		return []int{row}
+	case t.Picked.Len() > 0:
+		return t.PickedRows()
+	case t.Selected.Peek() >= 0:
+		return []int{t.Selected.Peek()}
+	}
+	return nil
+}
+
+// rowSelectionText renders the rows a row copy takes, every column shown.
+func (t *TableState) RowSelectionText(row int, header bool) string {
+	cols, _ := t.VisibleColumns()
+	names, cells := t.tableColumnCells(t.RowSelectionRows(row), cols)
+	return GridCopyText(names, cells, header)
+}
+
+// columnText renders every row of one column, reading what the user typed
+// into cells not saved yet.
+func (t *TableState) ColumnText(di int, header bool) string {
+	br := t.Browse.Peek()
+	if br == nil || di < 0 || di >= len(br.Columns) {
+		return ""
+	}
+	rows := make([]int, len(br.Rows))
+	for i := range rows {
+		rows[i] = i
+	}
+	names, cells := t.tableColumnCells(rows, []int{di})
+	return GridCopyText(names, cells, header)
+}
+
+// selectionText is what Copy puts on the clipboard for the data grid: the
+// chosen cells, a column picked by its header, or one cell whole.
+func (t *TableState) SelectionText() string { return t.SelectionTextWithHeader(false) }
+
+// selectionTextWithHeader is selectionText with the columns' names first.
+func (t *TableState) SelectionTextWithHeader(header bool) string {
+	br := t.Browse.Peek()
+	cols := t.SelectedColumns()
+	if br == nil || len(cols) == 0 {
+		return ""
+	}
+	rows := t.PickedRows()
+	if t.ColPick.Peek() != "" {
+		rows = make([]int, len(br.Rows))
+		for i := range rows {
+			rows[i] = i
+		}
+	}
+	names, cells := t.tableColumnCells(rows, cols)
+	return GridCopyText(names, cells, header)
+}
+
+// sortColumns maps the headers' sorts to the columns of the table, in
+// priority order.
+func (t *TableState) SortColumns(sorts []ui.SortOrder) []services.BrowseSort {
+	br := t.Browse.Peek()
+	out := make([]services.BrowseSort, 0, len(sorts))
+	for _, so := range sorts {
+		ci := GridColumnIndex(so.Column)
+		if br == nil || ci < 0 || ci >= len(br.Columns) {
+			continue
+		}
+		out = append(out, services.BrowseSort{Column: br.Columns[ci].Name, Desc: so.Descending})
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// setTableSorts replaces the headers' sort without loading, for the callers
+// that load next.
+func (t *TableState) SetTableSorts(sorts []ui.SortOrder) {
+	t.AppliedSort = slices.Clone(sorts)
+	t.Sort.Set(slices.Clone(sorts))
+}
+
+// tableColumnName names a column of the loaded table by its grid ID.
+func (t *TableState) TableColumnName(id string) string {
+	br := t.Browse.Peek()
+	ci := GridColumnIndex(id)
+	if br == nil || ci < 0 || ci >= len(br.Columns) {
+		return id
+	}
+	return br.Columns[ci].Name
+}
+
+// tableFilterEntry is one WHERE / ORDER BY pair the table ran, as the
+// history keeps it.
+type TableFilterEntry struct {
+	Where string `json:"where,omitempty"`
+	Order string `json:"order,omitempty"`
+}
+
+// gridLayout is the arrangement the settings keep for a table's data grid:
+// the columns' order and widths, the columns the user hid, and the columns
+// they aligned themselves.
+type GridLayout struct {
+	Order  []string           `json:"order,omitempty"`
+	Widths map[string]float32 `json:"widths,omitempty"`
+	Hidden []string           `json:"hidden,omitempty"`
+	Align  map[string]string  `json:"align,omitempty"`
+}
+
+// tablesState is a database's table overview tab.
+type TablesState struct {
+	ConnID  string
+	Db      string
+	Schema  string
+	Rows    *ui.Signal[[]dbdriver.TableInfo]
+	Loading *ui.Signal[bool]
+	Err     *ui.Signal[string]
+	Filter  *ui.Signal[string]
+	Chosen  *ui.Signal[string]
+	Picked  *ui.Set[string]
+	Cells   *ui.Signal[ui.ColumnRange]
+	Sort    *ui.Signal[ui.SortOrder]
+
+	DDLOpen    *ui.Signal[bool]
+	Ddl        *ui.Signal[string]
+	DDLLoading *ui.Signal[bool]
+	DDLErr     *ui.Signal[string]
+}
+
+// filteredTables is the client-side name filter.
+func (t *TablesState) FilteredTables() []dbdriver.TableInfo {
+	rows := t.Rows.Get()
+	q := strings.ToLower(strings.TrimSpace(t.Filter.Get()))
+	if q == "" {
+		return rows
+	}
+	out := make([]dbdriver.TableInfo, 0, len(rows))
+	for _, r := range rows {
+		if strings.Contains(strings.ToLower(r.Name), q) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// sortedTables is filteredTables ordered by the header clicked; numbers sort
+// as numbers, everything else as text.
+func (t *TablesState) SortedTables() []dbdriver.TableInfo {
+	rows := append([]dbdriver.TableInfo(nil), t.FilteredTables()...)
+	order := t.Sort.Get()
+	if order.Column == "" {
+		return rows
+	}
+	key := func(r dbdriver.TableInfo) string {
+		switch order.Column {
+		case "name":
+			return r.Name
+		case "engine":
+			return r.Options["engine"]
+		case "collation":
+			return r.Options["collation"]
+		case "comment":
+			return r.Comment
+		case "created":
+			return r.CreateTime
+		case "updated":
+			return r.UpdateTime
+		}
+		return ""
+	}
+	compare := func(a, b dbdriver.TableInfo) int {
+		switch order.Column {
+		case "rows":
+			return cmp.Compare(a.Rows, b.Rows)
+		case "size":
+			return cmp.Compare(a.DataLength, b.DataLength)
+		default:
+			return strings.Compare(strings.ToLower(key(a)), strings.ToLower(key(b)))
+		}
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		if order.Descending {
+			return compare(rows[i], rows[j]) > 0
+		}
+		return compare(rows[i], rows[j]) < 0
+	})
+	return rows
+}
+
+// clearHiddenChoice drops the selection when the filter hides it, so the
+// toolbar never acts on a table the user cannot see.
+func (t *TablesState) ClearHiddenChoice() {
+	shown := make(map[string]bool)
+	for _, r := range t.FilteredTables() {
+		shown[r.Name] = true
+	}
+	for _, name := range t.Picked.PeekKeys() {
+		if !shown[name] {
+			t.Picked.Delete(name)
+		}
+	}
+	if name := t.Chosen.Get(); name != "" && !shown[name] {
+		t.Chosen.Set("")
+	}
+}
+
+type BrowseRow struct {
+	Index int
+	Cells []any
+}
+
+// copySelectionLabel names what the Data grid's Copy button takes, empty
+// when nothing is chosen: the picked column, the rows chosen, or the block
+// of cells.
+func (t *TableState) CopySelectionLabel() string {
+	if t == nil {
+		return ""
+	}
+	if t.ColPick.Get() != "" {
+		return locales.TableCopyColumn()
+	}
+	n := t.Picked.Len()
+	if n == 0 {
+		return ""
+	}
+	if t.Block.Get().All {
+		return locales.TableCopyRowsN(strconv.Itoa(n))
+	}
+	return locales.TableCopySelection()
+}
+
+// filteredColumnOrder lists column data indexes in layout order, including
+// hidden ones, narrowed by the panel's filter.
+func (t *TableState) FilteredColumnOrder() []int {
+	br := t.Browse.Peek()
+	if br == nil {
+		return nil
+	}
+	order := make([]int, 0, len(br.Columns))
+	seen := make(map[int]bool, len(br.Columns))
+	add := func(ci int) {
+		if ci < 0 || ci >= len(br.Columns) || seen[ci] {
+			return
+		}
+		seen[ci] = true
+		order = append(order, ci)
+	}
+	for _, id := range t.Layout.Peek().Order {
+		add(GridColumnIndex(id))
+	}
+	for ci := range br.Columns {
+		add(ci)
+	}
+	q := strings.ToLower(strings.TrimSpace(t.ColSearch.Get()))
+	if q == "" {
+		return order
+	}
+	out := make([]int, 0, len(order))
+	for _, ci := range order {
+		c := br.Columns[ci]
+		if strings.Contains(strings.ToLower(c.Name), q) ||
+			strings.Contains(strings.ToLower(c.NativeType), q) {
+			out = append(out, ci)
+		}
+	}
+	return out
+}
+
+// resultRowsText renders the chosen rows (or row) of the result, every
+// column, in the order the grid shows them.
+func (t *WorkspaceTab) ResultRowsText(row int, header bool) string {
+	cols := t.Columns.Peek()
+	names := make([]string, len(cols))
+	for i, c := range cols {
+		names[i] = c.Name
+	}
+	var picked []QueryRow
+	if row >= 0 {
+		for _, r := range t.Rows.Peek() {
+			if r.Index == row {
+				picked = append(picked, r)
+				break
+			}
+		}
+	} else {
+		for _, r := range t.Rows.Peek() {
+			if t.Picked.PeekHas(r.Index) {
+				picked = append(picked, r)
+			}
+		}
+	}
+	rows := make([][]any, 0, len(picked))
+	for _, r := range picked {
+		rows = append(rows, r.Cells)
+	}
+	return GridCopyText(names, rows, header)
+}
+
+// resultColumnText renders every row of one column of the result, in the
+// order the grid shows them.
+func (t *WorkspaceTab) ResultColumnText(ci int, header bool) string {
+	cols := t.Columns.Peek()
+	if ci < 0 || ci >= len(cols) {
+		return ""
+	}
+	all := t.Rows.Peek()
+	rows := make([][]any, len(all))
+	for i, r := range all {
+		var v any
+		if ci < len(r.Cells) {
+			v = r.Cells[ci]
+		}
+		rows[i] = []any{v}
+	}
+	return GridCopyText([]string{cols[ci].Name}, rows, header)
+}
+
+// resultSelectionText is what Copy puts on the clipboard for the result grid:
+// the chosen cells, a column picked by its header, or one cell whole.
+func (t *WorkspaceTab) ResultSelectionText() string {
+	return t.ResultSelectionWithHeader(false)
+}
+
+// resultSelectionWithHeader is resultSelectionText with the columns' names
+// first.
+func (t *WorkspaceTab) ResultSelectionWithHeader(header bool) string {
+	if t == nil || t.ResultTable == nil {
+		return ""
+	}
+	if id := t.ColPick.Peek(); id != "" {
+		return t.ResultColumnText(GridColumnIndex(id), header)
+	}
+	cols := t.Columns.Peek()
+	var indexes []int
+	for _, id := range t.ResultTable.SelectedColumns() {
+		if ci := GridColumnIndex(id); ci >= 0 && ci < len(cols) {
+			indexes = append(indexes, ci)
+		}
+	}
+	if len(indexes) == 0 {
+		return ""
+	}
+	var picked []QueryRow
+	for _, r := range t.Rows.Peek() {
+		if t.Picked.PeekHas(r.Index) {
+			picked = append(picked, r)
+		}
+	}
+	names := make([]string, len(indexes))
+	for i, ci := range indexes {
+		names[i] = cols[ci].Name
+	}
+	rows := make([][]any, 0, len(picked))
+	for _, r := range picked {
+		cells := make([]any, len(indexes))
+		for i, ci := range indexes {
+			if ci < len(r.Cells) {
+				cells[i] = r.Cells[ci]
+			}
+		}
+		rows = append(rows, cells)
+	}
+	return GridCopyText(names, rows, header)
+}
+
+const (
+	TabQuery tabKind = iota
+	TabTable
+	TabTables
+)
+
+func ResultCellKey(row, col int) string {
+	return strconv.Itoa(row) + ":" + strconv.Itoa(col)
+}
+
+// gridCopyText renders chosen cells for the clipboard: one cell whole,
+// otherwise TSV, with the column names first when header is set. names says
+// the columns, in the order shown, and each row holds their values in that
+// order.
+func GridCopyText(names []string, rows [][]any, header bool) string {
+	if len(names) == 0 || len(rows) == 0 {
+		return ""
+	}
+	if len(names) == 1 && len(rows) == 1 && !header {
+		return CopyCell(rows[0][0])
+	}
+	var b strings.Builder
+	if header {
+		for i, name := range names {
+			if i > 0 {
+				b.WriteByte('\t')
+			}
+			b.WriteString(tsvCell(name))
+		}
+		b.WriteByte('\n')
+	}
+	for _, cells := range rows {
+		for i := range names {
+			if i > 0 {
+				b.WriteByte('\t')
+			}
+			var v any
+			if i < len(cells) {
+				v = cells[i]
+			}
+			b.WriteString(tsvCell(v))
+		}
+		b.WriteByte('\n')
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// gridColumnIndex reads the index of a column of the grids from its ID
+// ("c3"), -1 for the row header or another kind of ID.
+func GridColumnIndex(id string) int {
+	if !strings.HasPrefix(id, "c") {
+		return -1
+	}
+	n, err := strconv.Atoi(id[1:])
+	if err != nil {
+		return -1
+	}
+	return n
+}
+
+// tableAllRows is the page-size sentinel for "no LIMIT".
+const TableAllRows = -1
+
+type CellChange struct {
+	Row, col int
+	Column   string
+	Value    any
+}
+
+// coerceEditValue converts the inline editor's text to the column's Go type,
+// keeping the raw string when it does not parse (the driver reports the error).
+func CoerceEditValue(raw string, meta dbdriver.ColumnMeta) any {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" && !TextualType(meta.LogicalType) {
+		return nil
+	}
+	switch meta.LogicalType {
+	case dbdriver.TypeInt, dbdriver.TypeBigInt:
+		if n, err := strconv.ParseInt(trimmed, 10, 64); err == nil {
+			return n
+		}
+	case dbdriver.TypeFloat, dbdriver.TypeDecimal:
+		if f, err := strconv.ParseFloat(trimmed, 64); err == nil {
+			return f
+		}
+	case dbdriver.TypeBool:
+		switch strings.ToLower(trimmed) {
+		case "true", "1":
+			return true
+		case "false", "0":
+			return false
+		}
+	}
+	return raw
+}
+
+// tsvCell quotes values that would break a TSV grid; a string that reads
+// "NULL" is quoted so it stays distinct from an actual NULL.
+func tsvCell(v any) string {
+	s := CopyCell(v)
+	if strings.ContainsAny(s, "\t\n\r\"") {
+		s = `"` + strings.ReplaceAll(s, `"`, `""`) + `"`
+	} else if v != nil && s == "NULL" {
+		s = `"NULL"`
+	}
+	return s
+}
+
+// copyCell renders a value for the clipboard without the grid's first-line
+// truncation, so multi-line strings stay whole.
+func CopyCell(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "NULL"
+	case string:
+		return x
+	case []byte:
+		return fmt.Sprintf("bytes(%d)", len(x))
+	case time.Time:
+		return x.Format("2006-01-02 15:04:05")
+	default:
+		return fmt.Sprint(x)
+	}
+}
+
+// sqlLiteralValue renders a Go value as a literal of dia.
+func sqlLiteralValue(dia dbdriver.Dialect, v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "NULL"
+	case string:
+		return dia.QuoteString(x)
+	case []byte:
+		return dia.QuoteBytes(x)
+	}
+	return sqlLiteralOfValue(dia, v)
+}
+
+// cellValueOf shows the pending text when a cell was edited, so copying a
+// dirty cell copies what the user typed; the values the grid only shows cut
+// short stay whole for the clipboard and the viewer.
+func CellValueOf(cell *TableCell, v any) any {
+	if cell == nil {
+		return v
+	}
+	if cell.Null.Peek() {
+		return nil
+	}
+	if cell.Editable && cell.Text.Peek() != cell.OrigText {
+		return cell.Text.Peek()
+	}
+	return v
+}
+
+// sqlLiteralOfValue renders one Go value as a SQL literal of dia.
+func sqlLiteralOfValue(dia dbdriver.Dialect, v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "NULL"
+	case string:
+		return dia.QuoteString(x)
+	case []byte:
+		return dia.QuoteBytes(x)
+	case bool:
+		if x {
+			return "TRUE"
+		}
+		return "FALSE"
+	case time.Time:
+		return dia.QuoteString(x.Format("2006-01-02 15:04:05.999999"))
+	case int:
+		return strconv.Itoa(x)
+	case int64:
+		return strconv.FormatInt(x, 10)
+	case uint64:
+		return strconv.FormatUint(x, 10)
+	case float64:
+		return strconv.FormatFloat(x, 'f', -1, 64)
+	case float32:
+		return strconv.FormatFloat(float64(x), 'f', -1, 32)
+	}
+	return dia.QuoteString(fmt.Sprint(v))
+}
+
+// columnIndexByName finds a column by its name, case-insensitively, -1 when
+// the result has none of that name.
+func columnIndexByName(cols []dbdriver.ColumnMeta, name string) int {
+	for i, c := range cols {
+		if strings.EqualFold(c.Name, name) {
+			return i
+		}
+	}
+	return -1
+}
+
+// displayCell formats one value for the grid and the clipboard.
+func DisplayCell(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "NULL"
+	case string:
+		return FirstLine(x)
+	case []byte:
+		return fmt.Sprintf("bytes(%d)", len(x))
+	case time.Time:
+		return x.Format("2006-01-02 15:04:05")
+	case bool:
+		if x {
+			return "true"
+		}
+		return "false"
+	default:
+		return FirstLine(fmt.Sprint(x))
+	}
+}
+
+func FirstLine(sv string) string {
+	if i := strings.IndexAny(sv, "\r\n"); i >= 0 {
+		return sv[:i] + "…"
+	}
+	return sv
+}
+
+// textualType reports whether an empty string is a real value of the type,
+// rather than a request for NULL.
+func TextualType(t dbdriver.LogicalType) bool {
+	switch t {
+	case dbdriver.TypeString, dbdriver.TypeText, dbdriver.TypeJSON, dbdriver.TypeUUID,
+		dbdriver.TypeEnum, dbdriver.TypeUnknown:
+		return true
+	}
+	return false
+}
+
+// draftColumn is one editable column of the structure draft; id keeps its
+// identity while the user renames it.
+type DraftColumn struct {
+	Id  int
+	Col schemadiff.Column
+}
+
+type DraftIndex struct {
+	Id  int
+	Idx schemadiff.Index
+}
+
+type DraftFK struct {
+	Id int
+	Fk schemadiff.ForeignKey
+}
+
+// structureResume keeps the drafts a per-section ALTER must not lose when
+// the structure reloads; applied names the section to take fresh instead.
+type StructureResume struct {
+	Applied string
+	Cols    []DraftColumn
+	Idx     []DraftIndex
+	Fks     []DraftFK
+	Engine  string
+	Charset string
+	Collate string
+	Comment string
+}

@@ -8,12 +8,13 @@ import (
 
 	"catdb/internal/llm"
 	"catdb/internal/llmconfig"
+	"catdb/internal/nativeapp/core"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 	"catdb/locales"
 )
 
-func settingsAIApp(t *testing.T) (*App, *fakeAgentSettings, *settingsWindow, *ui.Tester) {
+func settingsAIApp(t *testing.T) (*core.App, *fakeAgentSettings, *settingsWindow, *ui.Tester) {
 	t.Helper()
 	f := &fakeAgentSettings{
 		providers: []llmconfig.ProviderConfig{
@@ -26,12 +27,12 @@ func settingsAIApp(t *testing.T) (*App, *fakeAgentSettings, *settingsWindow, *ui
 	return settingsAIAppWith(t, f)
 }
 
-func settingsAIAppWith(t *testing.T, f *fakeAgentSettings) (*App, *fakeAgentSettings, *settingsWindow, *ui.Tester) {
+func settingsAIAppWith(t *testing.T, f *fakeAgentSettings) (*core.App, *fakeAgentSettings, *settingsWindow, *ui.Tester) {
 	t.Helper()
 	a := newTestApp(t, &fakeConnections{
 		conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")},
 	})
-	a.deps.AgentSettings = f
+	a.Deps.AgentSettings = f
 	sw := newSettingsWindow(a)
 	// Render only the AI section: the full settings view touches the updater
 	// plugin, which unit tests do not start.

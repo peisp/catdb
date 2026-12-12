@@ -10,15 +10,11 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/bridge"
+	"catdb/internal/nativeapp/core"
+	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/services"
 	"catdb/locales"
 )
-
-// exportRequest is one export: a table tab, or a query tab's SQL.
-type exportRequest struct {
-	tab *workspaceTab
-	sql string
-}
 
 var importFormats = []struct {
 	label  string
@@ -42,44 +38,44 @@ var exportFormats = []struct {
 	{"SQL", services.FormatSQL, "sql"},
 }
 
-func (a *App) openTableExport(tab *workspaceTab) {
-	if tab == nil || tab.kind != tabTable || tab.table == nil || a.deps.Transfer == nil {
+func openTableExport(a *core.App, tab *wtab.WorkspaceTab) {
+	if tab == nil || tab.Kind != wtab.TabTable || tab.Table == nil || a.Deps.Transfer == nil {
 		return
 	}
-	if tab.table.browse.Peek() == nil {
+	if tab.Table.Browse.Peek() == nil {
 		return
 	}
-	a.exportReq.Set(&exportRequest{tab: tab})
+	a.ExportReq.Set(&core.ExportRequest{Tab: tab})
 }
 
-func (a *App) openQueryExport(tab *workspaceTab) {
-	if tab == nil || tab.kind != tabQuery || a.deps.Transfer == nil {
+func openQueryExport(a *core.App, tab *wtab.WorkspaceTab) {
+	if tab == nil || tab.Kind != wtab.TabQuery || a.Deps.Transfer == nil {
 		return
 	}
-	sql := tab.buffer.String()
+	sql := tab.Buffer.String()
 	if strings.TrimSpace(sql) == "" {
 		return
 	}
-	a.exportReq.Set(&exportRequest{tab: tab, sql: sql})
+	a.ExportReq.Set(&core.ExportRequest{Tab: tab, Sql: sql})
 }
 
 // exportDialogs are the table / query export and table import dialogs.
-func (a *App) exportDialogs() {
-	ui.DialogFor(a.exportReq, func(req *exportRequest, panel ui.Element) {
+func exportDialogs(a *core.App) {
+	ui.DialogFor(a.ExportReq, func(req *core.ExportRequest, panel ui.Element) {
 		panel.Style(s.Width(440))
 		format := ui.NewSignal(0)
 		header := ui.NewSignal(true)
 		ddl := ui.NewSignal(true)
 
 		name := "query"
-		if req.sql == "" && req.tab.table != nil {
-			t := req.tab.table
-			name = t.table
-			if t.db != "" {
-				name = t.db + "." + t.table
+		if req.Sql == "" && req.Tab.Table != nil {
+			t := req.Tab.Table
+			name = t.Table
+			if t.Db != "" {
+				name = t.Db + "." + t.Table
 			}
 		}
-		close := func() { a.exportReq.Set(nil) }
+		close := func() { a.ExportReq.Set(nil) }
 		run := func() {
 			idx := format.Peek()
 			if idx < 0 || idx >= len(exportFormats) {
@@ -91,14 +87,14 @@ func (a *App) exportDialogs() {
 			if err != nil || path == "" {
 				return
 			}
-			a.exportReq.Set(nil)
-			a.runExport(req, f.format, f.ext, path, header.Peek(), ddl.Peek())
+			a.ExportReq.Set(nil)
+			runExport(a, req, f.format, f.ext, path, header.Peek(), ddl.Peek())
 		}
 
 		ui.Column().Style(gap(12)).Children(func() {
 			ui.Text(locales.ExportTitle()).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 			ui.Text(func() string {
-				if req.sql != "" {
+				if req.Sql != "" {
 					return locales.ExportQueryHint()
 				}
 				return locales.ExportTableHint(name)
@@ -121,8 +117,8 @@ func (a *App) exportDialogs() {
 		})
 	})
 
-	ui.DialogFor(a.importReq, func(tab *workspaceTab, panel ui.Element) {
-		t := tab.table
+	ui.DialogFor(a.ImportReq, func(tab *wtab.WorkspaceTab, panel ui.Element) {
+		t := tab.Table
 		if t == nil {
 			return
 		}
@@ -131,7 +127,7 @@ func (a *App) exportDialogs() {
 		path := ui.NewSignal("")
 		header := ui.NewSignal(true)
 		busy := ui.NewSignal(false)
-		close := func() { a.importReq.Set(nil) }
+		close := func() { a.ImportReq.Set(nil) }
 
 		pick := func() {
 			idx := format.Peek()
@@ -165,7 +161,7 @@ func (a *App) exportDialogs() {
 			if idx < 0 || idx >= len(importFormats) {
 				return
 			}
-			a.runImport(tab, importFormats[idx].format, path.Peek(), header.Peek(), func(err error) {
+			runImport(a, tab, importFormats[idx].format, path.Peek(), header.Peek(), func(err error) {
 				busy.Set(false)
 				if err != nil {
 					return // the toast keeps the dialog open
@@ -177,10 +173,10 @@ func (a *App) exportDialogs() {
 		ui.Column().Style(gap(12)).Children(func() {
 			ui.Text(locales.ImportTitle()).Style(fs(15), s.FontWeight(s.Semibold), s.TextColor(colorTextPrimary))
 			ui.Text(func() string {
-				table := tableTitle(t.db, t.schema, t.table)
+				table := tableTitle(t.Db, t.Schema, t.Table)
 				switch format.Get() {
 				case 1:
-					return locales.ImportSqlHint(t.db)
+					return locales.ImportSqlHint(t.Db)
 				case 2:
 					return locales.ImportExcelHint(table)
 				case 3:
@@ -227,8 +223,8 @@ func (a *App) exportDialogs() {
 	})
 }
 
-func (a *App) runExport(req *exportRequest, format services.TransferFormat, ext, path string, header, ddl bool) {
-	t := req.tab.table
+func runExport(a *core.App, req *core.ExportRequest, format services.TransferFormat, ext, path string, header, ddl bool) {
+	t := req.Tab.Table
 	opts := services.ExportOptions{
 		Format:        format,
 		Path:          path,
@@ -236,18 +232,18 @@ func (a *App) runExport(req *exportRequest, format services.TransferFormat, ext,
 		IncludeHeader: header,
 		IncludeDDL:    ddl,
 	}
-	if req.sql != "" {
-		opts.DB = req.tab.db
+	if req.Sql != "" {
+		opts.DB = req.Tab.Db
 	} else if t != nil {
-		opts.DB, opts.TableName = t.db, t.table
+		opts.DB, opts.TableName = t.Db, t.Table
 	}
-	connID := req.tab.connID
-	sqlText := req.sql
+	connID := req.Tab.ConnID
+	sqlText := req.Sql
 	db, schema, table := "", "", ""
 	if t != nil {
-		db, schema, table = t.db, t.schema, t.table
+		db, schema, table = t.Db, t.Schema, t.Table
 	}
-	transfer := a.deps.Transfer
+	transfer := a.Deps.Transfer
 	go func() {
 		var res services.ExportResult
 		var err error
@@ -256,24 +252,24 @@ func (a *App) runExport(req *exportRequest, format services.TransferFormat, ext,
 		} else {
 			res, err = transfer.ExportTable(context.Background(), connID, db, schema, table, opts)
 		}
-		a.post(func() {
+		post(a, func() {
 			if err != nil {
-				a.toastError(locales.ExportFailed(err.Error()))
+				toastError(a, locales.ExportFailed(err.Error()))
 				return
 			}
-			a.toast(locales.ExportDone(strconv.FormatInt(res.RowsTotal, 10), path))
+			toast(a, locales.ExportDone(strconv.FormatInt(res.RowsTotal, 10), path))
 		})
 	}()
 }
 
-func (a *App) runImport(tab *workspaceTab, format services.ImportFormat, path string, hasHeader bool, done func(error)) {
-	t := tab.table
+func runImport(a *core.App, tab *wtab.WorkspaceTab, format services.ImportFormat, path string, hasHeader bool, done func(error)) {
+	t := tab.Table
 	opts := services.ImportOptions{
 		Format:    format,
 		Path:      path,
-		DB:        t.db,
-		Schema:    t.schema,
-		Table:     t.table,
+		DB:        t.Db,
+		Schema:    t.Schema,
+		Table:     t.Table,
 		HasHeader: hasHeader,
 		BatchSize: 500,
 	}
@@ -281,25 +277,25 @@ func (a *App) runImport(tab *workspaceTab, format services.ImportFormat, path st
 		opts.Table = ""
 		opts.HasHeader = false
 	} else if !hasHeader && format != services.ImportJSON {
-		if br := t.browse.Peek(); br != nil {
+		if br := t.Browse.Peek(); br != nil {
 			for _, c := range br.Columns {
 				opts.Columns = append(opts.Columns, c.Name)
 			}
 		}
 	}
-	connID := t.connID
-	transfer := a.deps.Transfer
+	connID := t.ConnID
+	transfer := a.Deps.Transfer
 	go func() {
 		res, err := transfer.ImportFile(context.Background(), connID, opts)
-		a.post(func() {
+		post(a, func() {
 			if err != nil {
-				a.toastError(locales.ImportFailed(err.Error()))
+				toastError(a, locales.ImportFailed(err.Error()))
 				done(err)
 				return
 			}
-			a.toast(fmt.Sprintf("%s / %s", locales.ImportDone(strconv.FormatInt(res.RowsAffected, 10)),
+			toast(a, fmt.Sprintf("%s / %s", locales.ImportDone(strconv.FormatInt(res.RowsAffected, 10)),
 				locales.ImportStatements(strconv.FormatInt(res.StatementsRun, 10))))
-			a.loadTableData(t)
+			loadTableData(a, t)
 			done(nil)
 		})
 	}()

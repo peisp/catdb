@@ -7,77 +7,24 @@ import (
 
 	"catdb/internal/core/schemadiff"
 	"catdb/internal/dbdriver"
+	"catdb/internal/nativeapp/core"
+	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/services"
 	"catdb/locales"
 )
 
-// draftColumn is one editable column of the structure draft; id keeps its
-// identity while the user renames it.
-type draftColumn struct {
-	id  int
-	col schemadiff.Column
-}
-
-// columnEditRequest opens the column editor: id 0 adds a column.
-type columnEditRequest struct {
-	tab *workspaceTab
-	id  int
-}
-
-type draftIndex struct {
-	id  int
-	idx schemadiff.Index
-}
-
-type draftFK struct {
-	id int
-	fk schemadiff.ForeignKey
-}
-
-type indexEditRequest struct {
-	tab *workspaceTab
-	id  int
-}
-
-type fkEditRequest struct {
-	tab *workspaceTab
-	id  int
-}
-
-// alterPreviewState carries the generated ALTER statements to their dialog.
-type alterPreviewState struct {
-	tab        *workspaceTab
-	statements []string
-	plan       services.AlterPlanResult
-	create     bool
-	title      string
-}
-
-// structureResume keeps the drafts a per-section ALTER must not lose when
-// the structure reloads; applied names the section to take fresh instead.
-type structureResume struct {
-	applied string
-	cols    []draftColumn
-	idx     []draftIndex
-	fks     []draftFK
-	engine  string
-	charset string
-	collate string
-	comment string
-}
-
-func (a *App) startStructureEdit(t *tableState) {
-	if t == nil || t.editingCols.Peek() {
+func startStructureEdit(a *core.App, t *wtab.TableState) {
+	if t == nil || t.EditingCols.Peek() {
 		return
 	}
-	sum := t.structure.Peek()
+	sum := t.Structure.Peek()
 	if sum == nil {
 		return
 	}
-	draft := make([]draftColumn, 0, len(sum.Columns))
+	draft := make([]wtab.DraftColumn, 0, len(sum.Columns))
 	for _, c := range sum.Columns {
-		t.colSeq++
-		draft = append(draft, draftColumn{id: t.colSeq, col: schemadiff.Column{
+		t.ColSeq++
+		draft = append(draft, wtab.DraftColumn{Id: t.ColSeq, Col: schemadiff.Column{
 			OrigName:        c.Name,
 			Name:            c.Name,
 			NativeType:      c.NativeType,
@@ -88,60 +35,60 @@ func (a *App) startStructureEdit(t *tableState) {
 			Comment:         c.Comment,
 		}})
 	}
-	var indexes []draftIndex
+	var indexes []wtab.DraftIndex
 	for _, ix := range sum.Indexes {
 		if ix.Primary {
 			continue
 		}
-		t.idxSeq++
-		indexes = append(indexes, draftIndex{id: t.idxSeq, idx: schemadiff.Index{
+		t.IdxSeq++
+		indexes = append(indexes, wtab.DraftIndex{Id: t.IdxSeq, Idx: schemadiff.Index{
 			OrigName: ix.Name, Name: ix.Name, Columns: ix.Columns,
 			Unique: ix.Unique, Type: ix.Type, Comment: ix.Comment,
 		}})
 	}
-	var fks []draftFK
+	var fks []wtab.DraftFK
 	for _, fk := range sum.ForeignKeys {
-		t.fkSeq++
-		fks = append(fks, draftFK{id: t.fkSeq, fk: schemadiff.ForeignKey{
+		t.FKSeq++
+		fks = append(fks, wtab.DraftFK{Id: t.FKSeq, Fk: schemadiff.ForeignKey{
 			OrigName: fk.Name, Name: fk.Name, Columns: fk.Columns,
 			ReferencedSchema: fk.ReferencedSchema, ReferencedTable: fk.ReferencedTable,
 			ReferencedColumns: fk.ReferencedColumns, OnUpdate: fk.OnUpdate, OnDelete: fk.OnDelete,
 		}})
 	}
-	t.draftCols.Set(draft)
-	t.draftIdx.Set(indexes)
-	t.draftFKs.Set(fks)
-	t.optEngine.Set(sum.Options["engine"])
-	t.optCharset.Set(sum.Options["charset"])
-	t.optCollate.Set(sum.Options["collation"])
-	t.optComment.Set(sum.Comment)
-	t.editTab.Set(0)
-	t.editingCols.Set(true)
+	t.DraftCols.Set(draft)
+	t.DraftIdx.Set(indexes)
+	t.DraftFKs.Set(fks)
+	t.OptEngine.Set(sum.Options["engine"])
+	t.OptCharset.Set(sum.Options["charset"])
+	t.OptCollate.Set(sum.Options["collation"])
+	t.OptComment.Set(sum.Comment)
+	t.EditTab.Set(0)
+	t.EditingCols.Set(true)
 }
 
-func (a *App) cancelStructureEdit(t *tableState) {
+func cancelStructureEdit(a *core.App, t *wtab.TableState) {
 	if t == nil {
 		return
 	}
-	t.editingCols.Set(false)
-	t.draftCols.Set(nil)
-	t.draftIdx.Set(nil)
-	t.draftFKs.Set(nil)
-	t.optEngine.Set("")
-	t.optCharset.Set("")
-	t.optCollate.Set("")
-	t.optComment.Set("")
+	t.EditingCols.Set(false)
+	t.DraftCols.Set(nil)
+	t.DraftIdx.Set(nil)
+	t.DraftFKs.Set(nil)
+	t.OptEngine.Set("")
+	t.OptCharset.Set("")
+	t.OptCollate.Set("")
+	t.OptComment.Set("")
 }
 
-func (a *App) openColumnEditor(t *tableState, id int) {
-	if t == nil || !t.editingCols.Peek() {
+func openColumnEditor(a *core.App, t *wtab.TableState, id int) {
+	if t == nil || !t.EditingCols.Peek() {
 		return
 	}
-	a.colEdit.Set(&columnEditRequest{tab: t.tab, id: id})
+	a.ColEdit.Set(&core.ColumnEditRequest{Tab: t.Tab, Id: id})
 }
 
-func (a *App) saveDraftColumn(req *columnEditRequest, name, typ, def, comment string, nullable, pk, auto, hasDefault bool) {
-	t := req.tab.table
+func saveDraftColumn(a *core.App, req *core.ColumnEditRequest, name, typ, def, comment string, nullable, pk, auto, hasDefault bool) {
+	t := req.Tab.Table
 	if t == nil {
 		return
 	}
@@ -149,7 +96,7 @@ func (a *App) saveDraftColumn(req *columnEditRequest, name, typ, def, comment st
 	if name == "" || typ == "" {
 		return
 	}
-	ui := a.uiDialect(t.connID)
+	ui := uiDialect(a, t.ConnID)
 	base, _, _ := splitColumnType(typ)
 	if pk && ui.PrimaryKeyForcesNotNull {
 		nullable = false
@@ -171,38 +118,38 @@ func (a *App) saveDraftColumn(req *columnEditRequest, name, typ, def, comment st
 		d := def
 		col.Default = &d
 	}
-	draft := append([]draftColumn(nil), t.draftCols.Peek()...)
+	draft := append([]wtab.DraftColumn(nil), t.DraftCols.Peek()...)
 	if auto && ui.AutoIncrement.MaxPerTable == 1 {
 		for i := range draft {
-			if draft[i].id != req.id {
-				draft[i].col.IsAutoIncrement = false
+			if draft[i].Id != req.Id {
+				draft[i].Col.IsAutoIncrement = false
 			}
 		}
 	}
-	if req.id == 0 {
-		t.colSeq++
-		draft = append(draft, draftColumn{id: t.colSeq, col: col})
+	if req.Id == 0 {
+		t.ColSeq++
+		draft = append(draft, wtab.DraftColumn{Id: t.ColSeq, Col: col})
 	} else {
 		for i := range draft {
-			if draft[i].id == req.id {
-				col.OrigName = draft[i].col.OrigName
-				draft[i].col = col
+			if draft[i].Id == req.Id {
+				col.OrigName = draft[i].Col.OrigName
+				draft[i].Col = col
 				break
 			}
 		}
 	}
-	t.draftCols.Set(draft)
-	a.colEdit.Set(nil)
+	t.DraftCols.Set(draft)
+	a.ColEdit.Set(nil)
 }
 
 // uiDialect returns the driver's UI descriptor, or a zero one when the
 // connection is gone.
-func (a *App) uiDialect(connID string) dbdriver.UIDialect {
-	conn, ok := a.m.lookup(connID)
+func uiDialect(a *core.App, connID string) dbdriver.UIDialect {
+	conn, ok := a.M.Lookup(connID)
 	if !ok {
 		return dbdriver.UIDialect{}
 	}
-	return a.drivers[conn.Driver].UI
+	return a.Drivers[conn.Driver].UI
 }
 
 // splitColumnType reads "VARCHAR(64)" / "int unsigned" into its base type,
@@ -260,152 +207,152 @@ func autoTypeAllowed(ui dbdriver.UIDialect, base string) bool {
 	return false
 }
 
-func (a *App) deleteDraftColumn(t *tableState, id int) {
+func deleteDraftColumn(a *core.App, t *wtab.TableState, id int) {
 	if t == nil {
 		return
 	}
-	draft := t.draftCols.Peek()
-	out := make([]draftColumn, 0, len(draft))
+	draft := t.DraftCols.Peek()
+	out := make([]wtab.DraftColumn, 0, len(draft))
 	for _, d := range draft {
-		if d.id != id {
+		if d.Id != id {
 			out = append(out, d)
 		}
 	}
-	t.draftCols.Set(out)
+	t.DraftCols.Set(out)
 }
 
 // draftTable turns the column draft into the full table draft BuildAlterPlan
 // expects, keeping the loaded indexes and foreign keys untouched so the diff
 // cannot drop them.
-func draftTable(draft []draftColumn, indexes []draftIndex, fks []draftFK, comment string, options map[string]string) schemadiff.Table {
+func draftTable(draft []wtab.DraftColumn, indexes []wtab.DraftIndex, fks []wtab.DraftFK, comment string, options map[string]string) schemadiff.Table {
 	out := schemadiff.Table{Comment: comment, Options: options}
 	for _, d := range draft {
-		out.Columns = append(out.Columns, d.col)
+		out.Columns = append(out.Columns, d.Col)
 	}
 	for _, d := range indexes {
-		out.Indexes = append(out.Indexes, d.idx)
+		out.Indexes = append(out.Indexes, d.Idx)
 	}
 	for _, d := range fks {
-		out.ForeignKeys = append(out.ForeignKeys, d.fk)
+		out.ForeignKeys = append(out.ForeignKeys, d.Fk)
 	}
 	return out
 }
 
 // optionMap reads the options tab, leaving blank fields for the diff to skip.
-func optionMap(t *tableState) map[string]string {
+func optionMap(t *wtab.TableState) map[string]string {
 	out := map[string]string{}
-	if v := strings.TrimSpace(t.optEngine.Peek()); v != "" {
+	if v := strings.TrimSpace(t.OptEngine.Peek()); v != "" {
 		out["engine"] = v
 	}
-	if v := strings.TrimSpace(t.optCharset.Peek()); v != "" {
+	if v := strings.TrimSpace(t.OptCharset.Peek()); v != "" {
 		out["charset"] = v
 	}
-	if v := strings.TrimSpace(t.optCollate.Peek()); v != "" {
+	if v := strings.TrimSpace(t.OptCollate.Peek()); v != "" {
 		out["collation"] = v
 	}
 	return out
 }
 
-func (a *App) previewStructureEdit(t *tableState) {
-	if t == nil || t.planning.Peek() || a.deps.Metadata == nil {
+func previewStructureEdit(a *core.App, t *wtab.TableState) {
+	if t == nil || t.Planning.Peek() || a.Deps.Metadata == nil {
 		return
 	}
-	if t.creating {
-		a.previewCreateTable(t)
+	if t.Creating {
+		previewCreateTable(a, t)
 		return
 	}
-	sum := t.structure.Peek()
+	sum := t.Structure.Peek()
 	if sum == nil {
 		return
 	}
 	req := services.AlterPlanRequest{
-		DB: t.db, Schema: t.schema, Table: t.table,
+		DB: t.Db, Schema: t.Schema, Table: t.Table,
 		Orig: *sum, OrigComment: sum.Comment,
-		Draft: draftTable(t.draftCols.Peek(), t.draftIdx.Peek(), t.draftFKs.Peek(),
-			strings.TrimSpace(t.optComment.Peek()), optionMap(t)),
+		Draft: draftTable(t.DraftCols.Peek(), t.DraftIdx.Peek(), t.DraftFKs.Peek(),
+			strings.TrimSpace(t.OptComment.Peek()), optionMap(t)),
 	}
-	t.planning.Set(true)
-	connID := t.connID
-	meta := a.deps.Metadata
+	t.Planning.Set(true)
+	connID := t.ConnID
+	meta := a.Deps.Metadata
 	go func() {
 		plan, err := meta.BuildAlterPlan(context.Background(), connID, req)
-		a.post(func() {
-			t.planning.Set(false)
+		post(a, func() {
+			t.Planning.Set(false)
 			if err != nil {
-				a.toastError(locales.StructurePlanFailed(err.Error()))
+				toastError(a, locales.StructurePlanFailed(err.Error()))
 				return
 			}
 			if len(plan.All) == 0 {
-				a.toast(locales.StructurePlanEmpty())
+				toast(a, locales.StructurePlanEmpty())
 				return
 			}
-			a.alterPreview.Set(&alterPreviewState{tab: t.tab, statements: plan.All, plan: plan})
+			a.AlterPreview.Set(&core.AlterPreviewState{Tab: t.Tab, Statements: plan.All, Plan: plan})
 		})
 	}()
 }
 
 // previewCreateTable renders the CREATE TABLE from the draft, with the same
 // read-only preview and explicit apply step as ALTER.
-func (a *App) previewCreateTable(t *tableState) {
-	if t == nil || a.deps.Metadata == nil {
+func previewCreateTable(a *core.App, t *wtab.TableState) {
+	if t == nil || a.Deps.Metadata == nil {
 		return
 	}
-	name := strings.TrimSpace(t.name.Peek())
+	name := strings.TrimSpace(t.Name.Peek())
 	if name == "" {
-		a.toast(locales.StructureNeedName())
+		toast(a, locales.StructureNeedName())
 		return
 	}
-	draft := draftTable(t.draftCols.Peek(), t.draftIdx.Peek(), t.draftFKs.Peek(),
-		strings.TrimSpace(t.optComment.Peek()), optionMap(t))
-	req := services.CreateTableRequest{DB: t.db, Schema: t.schema, Table: name, Draft: draft}
-	t.planning.Set(true)
-	connID := t.connID
-	meta := a.deps.Metadata
+	draft := draftTable(t.DraftCols.Peek(), t.DraftIdx.Peek(), t.DraftFKs.Peek(),
+		strings.TrimSpace(t.OptComment.Peek()), optionMap(t))
+	req := services.CreateTableRequest{DB: t.Db, Schema: t.Schema, Table: name, Draft: draft}
+	t.Planning.Set(true)
+	connID := t.ConnID
+	meta := a.Deps.Metadata
 	go func() {
 		sqlText, err := meta.BuildCreateTable(context.Background(), connID, req)
-		a.post(func() {
-			t.planning.Set(false)
+		post(a, func() {
+			t.Planning.Set(false)
 			if err != nil {
-				a.toastError(locales.StructureCreateFailed(err.Error()))
+				toastError(a, locales.StructureCreateFailed(err.Error()))
 				return
 			}
 			if strings.TrimSpace(sqlText) == "" {
-				a.toast(locales.StructureNeedColumns())
+				toast(a, locales.StructureNeedColumns())
 				return
 			}
-			a.alterPreview.Set(&alterPreviewState{
-				tab: t.tab, statements: []string{sqlText}, create: true,
-				title: locales.StructureCreateTitle(),
+			a.AlterPreview.Set(&core.AlterPreviewState{
+				Tab: t.Tab, Statements: []string{sqlText}, Create: true,
+				Title: locales.StructureCreateTitle(),
 			})
 		})
 	}()
 }
 
-func (a *App) applyAlterPreview(st *alterPreviewState, section string) {
-	if st == nil || a.deps.Query == nil {
+func applyAlterPreview(a *core.App, st *core.AlterPreviewState, section string) {
+	if st == nil || a.Deps.Query == nil {
 		return
 	}
-	t := st.tab.table
-	if t == nil || t.altering.Peek() {
+	t := st.Tab.Table
+	if t == nil || t.Altering.Peek() {
 		return
 	}
-	stmts := st.statements
-	if !st.create {
-		stmts = alterSectionStatements(st.plan, section)
+	stmts := st.Statements
+	if !st.Create {
+		stmts = alterSectionStatements(st.Plan, section)
 	}
 	if len(stmts) == 0 {
-		a.toast(locales.StructurePlanEmpty())
+		toast(a, locales.StructurePlanEmpty())
 		return
 	}
-	if !st.create && section != "all" {
+	if !st.Create && section != "all" {
 		resume := snapshotStructureDrafts(t)
-		resume.applied = section
-		t.resumeDraft = resume
+		resume.Applied = section
+		t.ResumeDraft = resume
 	}
-	a.alterPreview.Set(nil)
-	t.altering.Set(true)
-	connID := t.connID
-	query := a.deps.Query
+	a.AlterPreview.Set(nil)
+	t.Altering.Set(true)
+	connID := t.ConnID
+	query := a.Deps.Query
 	go func() {
 		executed := 0
 		var firstErr error
@@ -424,44 +371,44 @@ func (a *App) applyAlterPreview(st *alterPreviewState, section string) {
 			}
 			executed++
 		}
-		a.post(func() {
-			t.altering.Set(false)
-			if st.create {
+		post(a, func() {
+			t.Altering.Set(false)
+			if st.Create {
 				if firstErr != nil {
-					a.toastError(locales.StructureCreateFailed(firstErr.Error()))
+					toastError(a, locales.StructureCreateFailed(firstErr.Error()))
 					return
 				}
-				name := strings.TrimSpace(t.name.Peek())
-				connID, db, schema := t.connID, t.db, t.schema
-				a.closeTabNow(t.tab)
-				a.reloadTableScope(db, schema)
-				a.openTableTabAt(connID, db, schema, name, false)
-				a.toast(locales.StructureTableCreated(name))
+				name := strings.TrimSpace(t.Name.Peek())
+				connID, db, schema := t.ConnID, t.Db, t.Schema
+				closeTabNow(a, t.Tab)
+				reloadTableScope(a, db, schema)
+				openTableTabAt(a, connID, db, schema, name, false)
+				toast(a, locales.StructureTableCreated(name))
 				return
 			}
 			if firstErr != nil {
-				t.resumeDraft = nil
-				a.toastError(locales.StructureApplyFailed(strconv.Itoa(executed), strconv.Itoa(len(stmts)), firstErr.Error()))
+				t.ResumeDraft = nil
+				toastError(a, locales.StructureApplyFailed(strconv.Itoa(executed), strconv.Itoa(len(stmts)), firstErr.Error()))
 				return
 			}
-			a.toast(locales.StructureApplied(strconv.Itoa(executed)))
-			t.editingCols.Set(false)
-			a.reloadStructure(t)
-			a.loadTableData(t)
+			toast(a, locales.StructureApplied(strconv.Itoa(executed)))
+			t.EditingCols.Set(false)
+			reloadStructure(a, t)
+			loadTableData(a, t)
 		})
 	}()
 }
 
 // openIndexEditor opens the index editor: id 0 adds one.
-func (a *App) openIndexEditor(t *tableState, id int) {
-	if t == nil || !t.editingCols.Peek() {
+func openIndexEditor(a *core.App, t *wtab.TableState, id int) {
+	if t == nil || !t.EditingCols.Peek() {
 		return
 	}
-	a.indexEdit.Set(&indexEditRequest{tab: t.tab, id: id})
+	a.IndexEdit.Set(&core.IndexEditRequest{Tab: t.Tab, Id: id})
 }
 
-func (a *App) saveDraftIndex(req *indexEditRequest, name, typ, columns, comment string, unique bool) {
-	t := req.tab.table
+func saveDraftIndex(a *core.App, req *core.IndexEditRequest, name, typ, columns, comment string, unique bool) {
+	t := req.Tab.Table
 	if t == nil {
 		return
 	}
@@ -473,36 +420,36 @@ func (a *App) saveDraftIndex(req *indexEditRequest, name, typ, columns, comment 
 	idx := schemadiff.Index{Name: name, Unique: unique, Type: strings.TrimSpace(typ),
 		Comment: strings.TrimSpace(comment)}
 	idx.Columns = cols
-	list := append([]draftIndex(nil), t.draftIdx.Peek()...)
-	if req.id == 0 {
-		t.idxSeq++
-		list = append(list, draftIndex{id: t.idxSeq, idx: idx})
+	list := append([]wtab.DraftIndex(nil), t.DraftIdx.Peek()...)
+	if req.Id == 0 {
+		t.IdxSeq++
+		list = append(list, wtab.DraftIndex{Id: t.IdxSeq, Idx: idx})
 	} else {
 		for i := range list {
-			if list[i].id == req.id {
-				idx.OrigName = list[i].idx.OrigName
+			if list[i].Id == req.Id {
+				idx.OrigName = list[i].Idx.OrigName
 				// Keep the order of a column whose direction the editor's
 				// text does not name, and the index properties it does not
 				// edit.
-				idx.Primary = list[i].idx.Primary
+				idx.Primary = list[i].Idx.Primary
 				for j := range idx.Columns {
 					if idx.Columns[j].Order != "" {
 						continue
 					}
-					for _, old := range list[i].idx.Columns {
+					for _, old := range list[i].Idx.Columns {
 						if old.Name == idx.Columns[j].Name {
 							idx.Columns[j].Order = old.Order
 							break
 						}
 					}
 				}
-				list[i].idx = idx
+				list[i].Idx = idx
 				break
 			}
 		}
 	}
-	t.draftIdx.Set(list)
-	a.indexEdit.Set(nil)
+	t.DraftIdx.Set(list)
+	a.IndexEdit.Set(nil)
 }
 
 // parseIndexColumns reads "col_a, col_b DESC" into index columns: an ASC or
@@ -529,29 +476,29 @@ func parseIndexColumns(text string) []dbdriver.IndexColumn {
 	return out
 }
 
-func (a *App) deleteDraftIndex(t *tableState, id int) {
+func deleteDraftIndex(a *core.App, t *wtab.TableState, id int) {
 	if t == nil {
 		return
 	}
-	list := t.draftIdx.Peek()
-	out := make([]draftIndex, 0, len(list))
+	list := t.DraftIdx.Peek()
+	out := make([]wtab.DraftIndex, 0, len(list))
 	for _, d := range list {
-		if d.id != id {
+		if d.Id != id {
 			out = append(out, d)
 		}
 	}
-	t.draftIdx.Set(out)
+	t.DraftIdx.Set(out)
 }
 
-func (a *App) openFKEditor(t *tableState, id int) {
-	if t == nil || !t.editingCols.Peek() {
+func openFKEditor(a *core.App, t *wtab.TableState, id int) {
+	if t == nil || !t.EditingCols.Peek() {
 		return
 	}
-	a.fkEdit.Set(&fkEditRequest{tab: t.tab, id: id})
+	a.FKEdit.Set(&core.FKEditRequest{Tab: t.Tab, Id: id})
 }
 
-func (a *App) saveDraftFK(req *fkEditRequest, name, columns, refSchema, refTable, refColumns, onUpdate, onDelete string) {
-	t := req.tab.table
+func saveDraftFK(a *core.App, req *core.FKEditRequest, name, columns, refSchema, refTable, refColumns, onUpdate, onDelete string) {
+	t := req.Tab.Table
 	if t == nil {
 		return
 	}
@@ -566,35 +513,35 @@ func (a *App) saveDraftFK(req *fkEditRequest, name, columns, refSchema, refTable
 		ReferencedTable: refTable, ReferencedColumns: refCols,
 		OnUpdate: strings.TrimSpace(onUpdate), OnDelete: strings.TrimSpace(onDelete),
 	}
-	list := append([]draftFK(nil), t.draftFKs.Peek()...)
-	if req.id == 0 {
-		t.fkSeq++
-		list = append(list, draftFK{id: t.fkSeq, fk: fk})
+	list := append([]wtab.DraftFK(nil), t.DraftFKs.Peek()...)
+	if req.Id == 0 {
+		t.FKSeq++
+		list = append(list, wtab.DraftFK{Id: t.FKSeq, Fk: fk})
 	} else {
 		for i := range list {
-			if list[i].id == req.id {
-				fk.OrigName = list[i].fk.OrigName
-				list[i].fk = fk
+			if list[i].Id == req.Id {
+				fk.OrigName = list[i].Fk.OrigName
+				list[i].Fk = fk
 				break
 			}
 		}
 	}
-	t.draftFKs.Set(list)
-	a.fkEdit.Set(nil)
+	t.DraftFKs.Set(list)
+	a.FKEdit.Set(nil)
 }
 
-func (a *App) deleteDraftFK(t *tableState, id int) {
+func deleteDraftFK(a *core.App, t *wtab.TableState, id int) {
 	if t == nil {
 		return
 	}
-	list := t.draftFKs.Peek()
-	out := make([]draftFK, 0, len(list))
+	list := t.DraftFKs.Peek()
+	out := make([]wtab.DraftFK, 0, len(list))
 	for _, d := range list {
-		if d.id != id {
+		if d.Id != id {
 			out = append(out, d)
 		}
 	}
-	t.draftFKs.Set(out)
+	t.DraftFKs.Set(out)
 }
 
 // splitNames parses comma/space separated names.
@@ -631,62 +578,62 @@ func alterSectionStatements(plan services.AlterPlanResult, section string) []str
 
 // snapshotStructureDrafts records every draft before a reload, so the
 // sections the user did not apply keep their edits.
-func snapshotStructureDrafts(t *tableState) *structureResume {
-	return &structureResume{
-		cols:    append([]draftColumn(nil), t.draftCols.Peek()...),
-		idx:     append([]draftIndex(nil), t.draftIdx.Peek()...),
-		fks:     append([]draftFK(nil), t.draftFKs.Peek()...),
-		engine:  t.optEngine.Peek(),
-		charset: t.optCharset.Peek(),
-		collate: t.optCollate.Peek(),
-		comment: t.optComment.Peek(),
+func snapshotStructureDrafts(t *wtab.TableState) *wtab.StructureResume {
+	return &wtab.StructureResume{
+		Cols:    append([]wtab.DraftColumn(nil), t.DraftCols.Peek()...),
+		Idx:     append([]wtab.DraftIndex(nil), t.DraftIdx.Peek()...),
+		Fks:     append([]wtab.DraftFK(nil), t.DraftFKs.Peek()...),
+		Engine:  t.OptEngine.Peek(),
+		Charset: t.OptCharset.Peek(),
+		Collate: t.OptCollate.Peek(),
+		Comment: t.OptComment.Peek(),
 	}
 }
 
 // restoreStructureResume puts back the drafts of the sections the user did
 // not apply, after startStructureEdit rebuilt all of them from the server.
-func (a *App) restoreStructureResume(t *tableState, resume *structureResume) {
+func restoreStructureResume(a *core.App, t *wtab.TableState, resume *wtab.StructureResume) {
 	if t == nil || resume == nil {
 		return
 	}
-	switch resume.applied {
+	switch resume.Applied {
 	case "columns":
-		t.draftIdx.Set(resume.idx)
-		t.draftFKs.Set(resume.fks)
-		t.optEngine.Set(resume.engine)
-		t.optCharset.Set(resume.charset)
-		t.optCollate.Set(resume.collate)
-		t.optComment.Set(resume.comment)
+		t.DraftIdx.Set(resume.Idx)
+		t.DraftFKs.Set(resume.Fks)
+		t.OptEngine.Set(resume.Engine)
+		t.OptCharset.Set(resume.Charset)
+		t.OptCollate.Set(resume.Collate)
+		t.OptComment.Set(resume.Comment)
 	case "indexes":
-		t.draftCols.Set(resume.cols)
-		t.draftFKs.Set(resume.fks)
-		t.optEngine.Set(resume.engine)
-		t.optCharset.Set(resume.charset)
-		t.optCollate.Set(resume.collate)
-		t.optComment.Set(resume.comment)
+		t.DraftCols.Set(resume.Cols)
+		t.DraftFKs.Set(resume.Fks)
+		t.OptEngine.Set(resume.Engine)
+		t.OptCharset.Set(resume.Charset)
+		t.OptCollate.Set(resume.Collate)
+		t.OptComment.Set(resume.Comment)
 	case "fks":
-		t.draftCols.Set(resume.cols)
-		t.draftIdx.Set(resume.idx)
-		t.optEngine.Set(resume.engine)
-		t.optCharset.Set(resume.charset)
-		t.optCollate.Set(resume.collate)
-		t.optComment.Set(resume.comment)
+		t.DraftCols.Set(resume.Cols)
+		t.DraftIdx.Set(resume.Idx)
+		t.OptEngine.Set(resume.Engine)
+		t.OptCharset.Set(resume.Charset)
+		t.OptCollate.Set(resume.Collate)
+		t.OptComment.Set(resume.Comment)
 	case "options":
-		t.draftCols.Set(resume.cols)
-		t.draftIdx.Set(resume.idx)
-		t.draftFKs.Set(resume.fks)
+		t.DraftCols.Set(resume.Cols)
+		t.DraftIdx.Set(resume.Idx)
+		t.DraftFKs.Set(resume.Fks)
 	}
 }
 
 // moveDraftColumn moves a column draft one place up or down, which changes
 // the column order in the generated DDL.
-func (a *App) moveDraftColumn(t *tableState, id, delta int) {
+func moveDraftColumn(a *core.App, t *wtab.TableState, id, delta int) {
 	if t == nil || delta == 0 {
 		return
 	}
-	list := append([]draftColumn(nil), t.draftCols.Peek()...)
+	list := append([]wtab.DraftColumn(nil), t.DraftCols.Peek()...)
 	for i := range list {
-		if list[i].id != id {
+		if list[i].Id != id {
 			continue
 		}
 		j := i + delta
@@ -694,7 +641,7 @@ func (a *App) moveDraftColumn(t *tableState, id, delta int) {
 			return
 		}
 		list[i], list[j] = list[j], list[i]
-		t.draftCols.Set(list)
+		t.DraftCols.Set(list)
 		return
 	}
 }

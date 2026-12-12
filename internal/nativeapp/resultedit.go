@@ -6,178 +6,86 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
-
 	"catdb/internal/dbdriver"
+	"catdb/internal/nativeapp/core"
+	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/services"
 	"catdb/locales"
 )
 
-// resultCell is one cell of the query result being edited: the text typed and
-// whether it differs from the value loaded.
-type resultCell struct {
-	row, col int
-	text     *ui.Signal[string]
-	orig     any
-	origText string
-	null     *ui.Signal[bool]
-	meta     dbdriver.ColumnMeta
-}
-
-func (c *resultCell) dirty() bool {
-	return c.null.Get() && c.orig != nil || !c.null.Get() && c.text.Get() != c.origText
-}
-
-// canEditResult reports whether the result can be edited in place: a single
-// table with a primary key, every key column selected, and no manual
-// transaction (the edit service runs on the pool).
-func (t *workspaceTab) canEditResult() bool {
-	if t == nil || t.editTable == nil || len(t.editPK) == 0 || t.txnID != "" {
-		return false
-	}
-	cols := t.columns.Peek()
-	for _, key := range t.editPK {
-		found := false
-		for _, c := range cols {
-			if strings.EqualFold(c.Name, key) {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return false
-		}
-	}
-	return true
-}
-
-// resultCellFor returns the cell state for row:col, creating it from v.
-func (t *workspaceTab) resultCellFor(row, col int, v any, meta dbdriver.ColumnMeta) *resultCell {
-	key := strconv.Itoa(row) + ":" + strconv.Itoa(col)
-	if c, ok := t.editCells[key]; ok {
-		return c
-	}
-	if t.editCells == nil {
-		t.editCells = map[string]*resultCell{}
-	}
-	c := &resultCell{
-		row: row, col: col,
-		text:     ui.NewSignal(displayCell(v)),
-		orig:     v,
-		origText: displayCell(v),
-		null:     ui.NewSignal(false),
-		meta:     meta,
-	}
-	t.editCells[key] = c
-	return c
-}
-
 // beginResultEdit opens the inline editor over an editable result cell.
-func (a *App) beginResultEdit(t *workspaceTab, cell *resultCell) {
-	if t == nil || cell == nil || !t.canEditResult() || cell.meta.LogicalType == dbdriver.TypeBytes {
+func beginResultEdit(a *core.App, t *wtab.WorkspaceTab, cell *wtab.ResultCell) {
+	if t == nil || cell == nil || !t.CanEditResult() || cell.Meta.LogicalType == dbdriver.TypeBytes {
 		return
 	}
-	text := cell.text.Peek()
-	if cell.orig == nil || cell.null.Peek() {
+	text := cell.Text.Peek()
+	if cell.Orig == nil || cell.Null.Peek() {
 		text = ""
 	}
-	t.editDraft.Set(text)
-	t.editKey.Set(resultCellKey(cell.row, cell.col))
-}
-
-func resultCellKey(row, col int) string {
-	return strconv.Itoa(row) + ":" + strconv.Itoa(col)
+	t.EditDraft.Set(text)
+	t.EditKey.Set(wtab.ResultCellKey(cell.Row, cell.Col))
 }
 
 // commitResultEdit keeps the typed text as a pending change.
-func (a *App) commitResultEdit(t *workspaceTab, cell *resultCell) {
+func commitResultEdit(a *core.App, t *wtab.WorkspaceTab, cell *wtab.ResultCell) {
 	if t == nil || cell == nil {
 		return
 	}
-	raw := t.editDraft.Peek()
+	raw := t.EditDraft.Peek()
 	switch {
-	case cell.null.Peek() && raw == "":
-	case raw == "" && cell.orig == nil:
-		cell.null.Set(false)
-		cell.text.Set(displayCell(cell.orig))
-	case raw == "" && !textualType(cell.meta.LogicalType):
-		cell.null.Set(true)
-		cell.text.Set("NULL")
+	case cell.Null.Peek() && raw == "":
+	case raw == "" && cell.Orig == nil:
+		cell.Null.Set(false)
+		cell.Text.Set(wtab.DisplayCell(cell.Orig))
+	case raw == "" && !wtab.TextualType(cell.Meta.LogicalType):
+		cell.Null.Set(true)
+		cell.Text.Set("NULL")
 	default:
-		cell.null.Set(false)
-		if raw != cell.text.Peek() {
-			cell.text.Set(raw)
+		cell.Null.Set(false)
+		if raw != cell.Text.Peek() {
+			cell.Text.Set(raw)
 		}
 	}
-	t.editKey.Set("")
-	t.pendingRev.Update(func(v int) int { return v + 1 })
+	t.EditKey.Set("")
+	t.PendingRev.Update(func(v int) int { return v + 1 })
 }
 
 // revertResultCells drops every pending result edit.
-func (a *App) revertResultCells(t *workspaceTab) {
+func revertResultCells(a *core.App, t *wtab.WorkspaceTab) {
 	if t == nil {
 		return
 	}
-	t.editCells = nil
-	t.editKey.Set("")
-	t.pendingRev.Update(func(v int) int { return v + 1 })
-	t.shape.Update(func(v int) int { return v + 1 })
-}
-
-// resultChanges lists the edited cells, in row then column order.
-func (t *workspaceTab) resultChanges() []cellChange {
-	t.pendingRev.Get()
-	var out []cellChange
-	cols := t.columns.Peek()
-	for _, c := range t.editCells {
-		if c.col < 0 || c.col >= len(cols) || !c.dirty() {
-			continue
-		}
-		value := any(nil)
-		if !c.null.Peek() {
-			value = coerceEditValue(c.text.Peek(), c.meta)
-		}
-		out = append(out, cellChange{row: c.row, col: c.col, column: cols[c.col].Name, value: value})
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].row != out[j].row {
-			return out[i].row < out[j].row
-		}
-		return out[i].col < out[j].col
-	})
-	return out
-}
-
-// pendingResultCount is how many result cells changed.
-func (t *workspaceTab) pendingResultCount() int {
-	return len(t.resultChanges())
+	t.EditCells = nil
+	t.EditKey.Set("")
+	t.PendingRev.Update(func(v int) int { return v + 1 })
+	t.Shape.Update(func(v int) int { return v + 1 })
 }
 
 // setResultCellNull stages a NULL for one result cell.
-func (a *App) setResultCellNull(t *workspaceTab, cell *resultCell) {
-	if t == nil || cell == nil || !t.canEditResult() || cell.orig == nil || cell.null.Peek() {
+func setResultCellNull(a *core.App, t *wtab.WorkspaceTab, cell *wtab.ResultCell) {
+	if t == nil || cell == nil || !t.CanEditResult() || cell.Orig == nil || cell.Null.Peek() {
 		return
 	}
-	cell.null.Set(true)
-	cell.text.Set("NULL")
-	t.editKey.Set("")
-	t.pendingRev.Update(func(v int) int { return v + 1 })
+	cell.Null.Set(true)
+	cell.Text.Set("NULL")
+	t.EditKey.Set("")
+	t.PendingRev.Update(func(v int) int { return v + 1 })
 }
 
 // saveResultChanges writes the pending edits as one UPDATE per row, keyed by
 // the row's primary key, then updates the grid in place.
-func (a *App) saveResultChanges(t *workspaceTab) {
-	if t == nil || a.deps.Edit == nil || !t.canEditResult() || t.resultApplying.Peek() {
+func saveResultChanges(a *core.App, t *wtab.WorkspaceTab) {
+	if t == nil || a.Deps.Edit == nil || !t.CanEditResult() || t.ResultApplying.Peek() {
 		return
 	}
-	changes := t.resultChanges()
+	changes := t.ResultChanges()
 	if len(changes) == 0 {
 		return
 	}
-	rows := t.rows.Peek()
-	cols := t.columns.Peek()
-	ref := *t.editTable
-	schema := t.schema
+	rows := t.Rows.Peek()
+	cols := t.Columns.Peek()
+	ref := *t.EditTable
+	schema := t.Schema
 	if schema == "" {
 		schema = ref.DB
 	}
@@ -186,10 +94,10 @@ func (a *App) saveResultChanges(t *workspaceTab) {
 		if row < 0 || row >= len(rows) {
 			return pk
 		}
-		for _, key := range t.editPK {
+		for _, key := range t.EditPK {
 			for i, c := range cols {
-				if strings.EqualFold(c.Name, key) && i < len(rows[row].cells) {
-					pk[c.Name] = rows[row].cells[i]
+				if strings.EqualFold(c.Name, key) && i < len(rows[row].Cells) {
+					pk[c.Name] = rows[row].Cells[i]
 					break
 				}
 			}
@@ -198,10 +106,10 @@ func (a *App) saveResultChanges(t *workspaceTab) {
 	}
 	values := map[int]map[string]any{}
 	for _, ch := range changes {
-		if values[ch.row] == nil {
-			values[ch.row] = map[string]any{}
+		if values[ch.Row] == nil {
+			values[ch.Row] = map[string]any{}
 		}
-		values[ch.row][ch.column] = ch.value
+		values[ch.Row][ch.Column] = ch.Value
 	}
 	rowNums := make([]int, 0, len(values))
 	for row := range values {
@@ -209,8 +117,8 @@ func (a *App) saveResultChanges(t *workspaceTab) {
 	}
 	sort.Ints(rowNums)
 
-	t.resultApplying.Set(true)
-	connID, edit := t.connID, a.deps.Edit
+	t.ResultApplying.Set(true)
+	connID, edit := t.ConnID, a.Deps.Edit
 	go func() {
 		var firstErr error
 		for _, row := range rowNums {
@@ -222,10 +130,10 @@ func (a *App) saveResultChanges(t *workspaceTab) {
 				break
 			}
 		}
-		a.post(func() {
-			t.resultApplying.Set(false)
+		post(a, func() {
+			t.ResultApplying.Set(false)
 			if firstErr != nil {
-				a.toastError(locales.CommonSaveFailed(firstErr.Error()))
+				toastError(a, locales.CommonSaveFailed(firstErr.Error()))
 				return
 			}
 			// Update the loaded rows so the grid shows what was saved. The
@@ -234,32 +142,32 @@ func (a *App) saveResultChanges(t *workspaceTab) {
 			for i := range rows {
 				for col, value := range values[i] {
 					for ci, c := range cols {
-						if c.Name == col && ci < len(rows[i].cells) {
-							rows[i].cells[ci] = value
+						if c.Name == col && ci < len(rows[i].Cells) {
+							rows[i].Cells[ci] = value
 						}
 					}
 				}
 			}
-			t.editCells = nil
-			t.editKey.Set("")
-			t.pendingRev.Update(func(v int) int { return v + 1 })
-			t.shape.Update(func(v int) int { return v + 1 })
-			a.toast(locales.TableSavedChanges(strconv.Itoa(len(changes))))
+			t.EditCells = nil
+			t.EditKey.Set("")
+			t.PendingRev.Update(func(v int) int { return v + 1 })
+			t.Shape.Update(func(v int) int { return v + 1 })
+			toast(a, locales.TableSavedChanges(strconv.Itoa(len(changes))))
 		})
 	}()
 }
 
 // loadResultEditKey finds the result table's primary key and enables editing
 // when every key column is selected.
-func (a *App) loadResultEditKey(t *workspaceTab) {
-	if t == nil || a.deps.Metadata == nil || t.editTable == nil {
+func loadResultEditKey(a *core.App, t *wtab.WorkspaceTab) {
+	if t == nil || a.Deps.Metadata == nil || t.EditTable == nil {
 		return
 	}
-	connID, ref, schema := t.connID, *t.editTable, t.schema
+	connID, ref, schema := t.ConnID, *t.EditTable, t.Schema
 	if schema == "" {
 		schema = ref.DB
 	}
-	meta := a.deps.Metadata
+	meta := a.Deps.Metadata
 	go func() {
 		sum, err := meta.GetTableSummary(context.Background(), connID, ref.DB, schema, ref.Table)
 		if err != nil {
@@ -271,32 +179,32 @@ func (a *App) loadResultEditKey(t *workspaceTab) {
 				pk = append(pk, c.Name)
 			}
 		}
-		a.post(func() {
-			if a.tabByID(t.id) != t {
+		post(a, func() {
+			if tabByID(a, t.Id) != t {
 				return
 			}
-			t.editPK = pk
-			t.shape.Update(func(v int) int { return v + 1 })
+			t.EditPK = pk
+			t.Shape.Update(func(v int) int { return v + 1 })
 		})
 	}()
 }
 
 // loadResultDialect caches the connection's dialect for Copy as INSERT /
 // UPDATE from the result.
-func (a *App) loadResultDialect(t *workspaceTab) {
-	if t == nil || a.deps.Metadata == nil || t.editTable == nil {
+func loadResultDialect(a *core.App, t *wtab.WorkspaceTab) {
+	if t == nil || a.Deps.Metadata == nil || t.EditTable == nil {
 		return
 	}
-	connID := t.connID
-	meta := a.deps.Metadata
+	connID := t.ConnID
+	meta := a.Deps.Metadata
 	go func() {
 		dia, err := meta.Dialect(context.Background(), connID)
 		if err != nil {
 			return
 		}
-		a.post(func() {
-			if a.tabByID(t.id) == t {
-				t.editDialect = dia
+		post(a, func() {
+			if tabByID(a, t.Id) == t {
+				t.EditDialect = dia
 			}
 		})
 	}()

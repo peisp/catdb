@@ -10,7 +10,7 @@ import (
 
 func TestSQLSuggestions(t *testing.T) {
 	tbl := newTableState("1", "db", "", "t", false)
-	tbl.browse.Set(&services.BrowseResult{Columns: []dbdriver.ColumnMeta{
+	tbl.Browse.Set(&services.BrowseResult{Columns: []dbdriver.ColumnMeta{
 		{Name: "id"},
 		{Name: "name"},
 		{Name: "email"},
@@ -41,7 +41,7 @@ func TestSQLSuggestions(t *testing.T) {
 	for _, c := range cases {
 		var got []string
 		for _, it := range sqlSuggestions(tbl, c.order, c.prefix) {
-			got = append(got, it.word)
+			got = append(got, it.Word)
 		}
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%q (order %v): got %q, want %q", c.prefix, c.order, got, c.want)

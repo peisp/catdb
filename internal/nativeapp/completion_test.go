@@ -4,8 +4,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"catdb/internal/dbdriver"
 	"catdb/internal/storage"
 )
@@ -28,9 +26,9 @@ func TestSQLCompletionKeywords(t *testing.T) {
 
 func TestCompletionForAliasedTable(t *testing.T) {
 	a := liveApp(t)
-	tab := a.newQueryTab("1", "SELECT * FROM users u WHERE u.", "", "db", "", "", "")
-	tab.completionTables = []string{"users", "orders"}
-	tab.completionCols = map[string][]string{"users": {"id", "name"}}
+	tab := newQueryTab(a, "1", "SELECT * FROM users u WHERE u.", "", "db", "", "", "")
+	tab.CompletionTables = []string{"users", "orders"}
+	tab.CompletionCols = map[string][]string{"users": {"id", "name"}}
 
 	sql := "SELECT * FROM users u WHERE u."
 	table := qualifiedTableFor(sql, len(sql))
@@ -38,7 +36,7 @@ func TestCompletionForAliasedTable(t *testing.T) {
 		t.Fatalf("qualified table = %q", table)
 	}
 	labels := map[string]bool{}
-	for _, it := range a.completionItems(tab, sql, len(sql)) {
+	for _, it := range completionItems(a, tab, sql, len(sql)) {
 		labels[it.Label] = true
 	}
 	if !labels["id"] || !labels["name"] || !labels["users"] || !labels["SELECT"] {
@@ -56,19 +54,19 @@ func TestCompletionLoadsTables(t *testing.T) {
 		conns: []storage.ConnectionProfile{testConn("1", "Local", "")},
 		live:  []string{"1"},
 	})
-	a.deps.Metadata = meta
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newQueryTab("1", "SELECT 1", "", "db", "", "", "")
+	a.Deps.Metadata = meta
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newQueryTab(a, "1", "SELECT 1", "", "db", "", "", "")
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(tab.completionTables) > 0 {
+		if len(tab.CompletionTables) > 0 {
 			break
 		}
 	}
-	if len(tab.completionTables) != 2 {
-		t.Fatalf("completion tables = %+v", tab.completionTables)
+	if len(tab.CompletionTables) != 2 {
+		t.Fatalf("completion tables = %+v", tab.CompletionTables)
 	}
 }
 
@@ -83,20 +81,20 @@ func TestQualifierBefore(t *testing.T) {
 
 func TestCompletionUnqualifiedColumnsAndDialect(t *testing.T) {
 	a := liveApp(t)
-	tab := a.newQueryTab("1", "", "", "db", "", "", "")
-	tab.completionTables = []string{"users", "orders"}
-	tab.completionCols = map[string][]string{
+	tab := newQueryTab(a, "1", "", "", "db", "", "", "")
+	tab.CompletionTables = []string{"users", "orders"}
+	tab.CompletionCols = map[string][]string{
 		"users":  {"id", "name"},
 		"orders": {"id", "total"},
 	}
-	driver := a.drivers["mysql"]
+	driver := a.Drivers["mysql"]
 	driver.UI.Keywords = []string{"AUTO_INCREMENT", "ON DUPLICATE KEY UPDATE"}
 	driver.UI.Functions = []dbdriver.UIFunction{{Name: "JSON_EXTRACT", Category: "json"}}
-	a.drivers["mysql"] = driver
+	a.Drivers["mysql"] = driver
 
 	sql := "SELECT  FROM users u JOIN orders o ON u.id = o.id"
 	labels := map[string]string{}
-	for _, it := range a.completionItems(tab, sql, len(sql)) {
+	for _, it := range completionItems(a, tab, sql, len(sql)) {
 		labels[it.Label] = it.Detail
 	}
 	for _, want := range []string{"id", "name", "total", "JSON_EXTRACT", "AUTO_INCREMENT", "users"} {

@@ -1,61 +1,40 @@
 package nativeapp
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"reflect"
-	"sort"
 	"strconv"
-	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"catdb/internal/dbdriver"
+	"catdb/internal/nativeapp/core"
+	wtab "catdb/internal/nativeapp/tab"
 	"catdb/locales"
 )
 
-// tablesState is a database's table overview tab.
-type tablesState struct {
-	connID  string
-	db      string
-	schema  string
-	rows    *ui.Signal[[]dbdriver.TableInfo]
-	loading *ui.Signal[bool]
-	err     *ui.Signal[string]
-	filter  *ui.Signal[string]
-	chosen  *ui.Signal[string]
-	picked  *ui.Set[string]
-	cells   *ui.Signal[ui.ColumnRange]
-	sort    *ui.Signal[ui.SortOrder]
-
-	ddlOpen    *ui.Signal[bool]
-	ddl        *ui.Signal[string]
-	ddlLoading *ui.Signal[bool]
-	ddlErr     *ui.Signal[string]
-}
-
-func (a *App) newTablesTab(connID, db, schema string) *workspaceTab {
-	a.tabSeq++
-	ts := &tablesState{
-		connID: connID,
-		db:     db,
-		schema: schema,
-		rows: ui.NewSignalFunc[[]dbdriver.TableInfo](nil, func(a, b []dbdriver.TableInfo) bool {
+func newTablesTab(a *core.App, connID, db, schema string) *wtab.WorkspaceTab {
+	a.TabSeq++
+	ts := &wtab.TablesState{
+		ConnID: connID,
+		Db:     db,
+		Schema: schema,
+		Rows: ui.NewSignalFunc[[]dbdriver.TableInfo](nil, func(a, b []dbdriver.TableInfo) bool {
 			return reflect.DeepEqual(a, b)
 		}),
-		loading:    ui.NewSignal(false),
-		err:        ui.NewSignal(""),
-		filter:     ui.NewSignal(""),
-		chosen:     ui.NewSignal(""),
-		picked:     ui.NewSet[string](),
-		cells:      ui.NewSignal(ui.ColumnRange{}),
-		sort:       ui.NewSignal(ui.SortOrder{}),
-		ddlOpen:    ui.NewSignal(false),
-		ddl:        ui.NewSignal(""),
-		ddlLoading: ui.NewSignal(false),
-		ddlErr:     ui.NewSignal(""),
+		Loading:    ui.NewSignal(false),
+		Err:        ui.NewSignal(""),
+		Filter:     ui.NewSignal(""),
+		Chosen:     ui.NewSignal(""),
+		Picked:     ui.NewSet[string](),
+		Cells:      ui.NewSignal(ui.ColumnRange{}),
+		Sort:       ui.NewSignal(ui.SortOrder{}),
+		DDLOpen:    ui.NewSignal(false),
+		Ddl:        ui.NewSignal(""),
+		DDLLoading: ui.NewSignal(false),
+		DDLErr:     ui.NewSignal(""),
 	}
 	name := db
 	if name == "" {
@@ -64,215 +43,138 @@ func (a *App) newTablesTab(connID, db, schema string) *workspaceTab {
 	if name == "" {
 		name = locales.TablesTitle()
 	}
-	tab := &workspaceTab{
-		kind:   tabTables,
-		id:     "tab-" + strconv.Itoa(a.tabSeq),
-		connID: connID,
-		title:  ui.NewSignal(name),
-		tables: ts,
+	tab := &wtab.WorkspaceTab{
+		Kind:   wtab.TabTables,
+		Id:     "tab-" + strconv.Itoa(a.TabSeq),
+		ConnID: connID,
+		Title:  ui.NewSignal(name),
+		Tables: ts,
 	}
-	a.tabs.Set(append(append([]*workspaceTab(nil), a.tabs.Peek()...), tab))
-	a.activateTab(tab.id)
-	a.loadTables(ts)
+	a.Tabs.Set(append(append([]*wtab.WorkspaceTab(nil), a.Tabs.Peek()...), tab))
+	activateTab(a, tab.Id)
+	loadTables(a, ts)
 	return tab
 }
 
-func (a *App) loadTables(t *tablesState) {
-	if t == nil || a.deps.Metadata == nil || t.loading.Peek() {
+func loadTables(a *core.App, t *wtab.TablesState) {
+	if t == nil || a.Deps.Metadata == nil || t.Loading.Peek() {
 		return
 	}
-	t.loading.Set(true)
-	t.err.Set("")
-	connID, db, schema := t.connID, t.db, t.schema
-	meta := a.deps.Metadata
+	t.Loading.Set(true)
+	t.Err.Set("")
+	connID, db, schema := t.ConnID, t.Db, t.Schema
+	meta := a.Deps.Metadata
 	go func() {
 		rows, err := meta.ListTables(context.Background(), connID, db, schema)
-		a.post(func() {
-			t.loading.Set(false)
+		post(a, func() {
+			t.Loading.Set(false)
 			if err != nil {
-				t.err.Set(err.Error())
+				t.Err.Set(err.Error())
 				return
 			}
-			t.rows.Set(rows)
-			t.clearHiddenChoice()
+			t.Rows.Set(rows)
+			t.ClearHiddenChoice()
 		})
 	}()
 }
 
 // reloadTableTabs refreshes every open overview of the same namespace, so a
 // rename or drop shows up without reopening the tab.
-func (a *App) reloadTableTabs(connID, db, schema string) {
-	for _, tab := range a.tabsForConn(connID) {
-		if tab.kind == tabTables && tab.tables != nil && tab.tables.db == db && tab.tables.schema == schema {
-			a.loadTables(tab.tables)
+func reloadTableTabs(a *core.App, connID, db, schema string) {
+	for _, tab := range tabsForConn(a, connID) {
+		if tab.Kind == wtab.TabTables && tab.Tables != nil && tab.Tables.Db == db && tab.Tables.Schema == schema {
+			loadTables(a, tab.Tables)
 		}
-	}
-}
-
-// filteredTables is the client-side name filter.
-func (t *tablesState) filteredTables() []dbdriver.TableInfo {
-	rows := t.rows.Get()
-	q := strings.ToLower(strings.TrimSpace(t.filter.Get()))
-	if q == "" {
-		return rows
-	}
-	out := make([]dbdriver.TableInfo, 0, len(rows))
-	for _, r := range rows {
-		if strings.Contains(strings.ToLower(r.Name), q) {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
-// sortedTables is filteredTables ordered by the header clicked; numbers sort
-// as numbers, everything else as text.
-func (t *tablesState) sortedTables() []dbdriver.TableInfo {
-	rows := append([]dbdriver.TableInfo(nil), t.filteredTables()...)
-	order := t.sort.Get()
-	if order.Column == "" {
-		return rows
-	}
-	key := func(r dbdriver.TableInfo) string {
-		switch order.Column {
-		case "name":
-			return r.Name
-		case "engine":
-			return r.Options["engine"]
-		case "collation":
-			return r.Options["collation"]
-		case "comment":
-			return r.Comment
-		case "created":
-			return r.CreateTime
-		case "updated":
-			return r.UpdateTime
-		}
-		return ""
-	}
-	compare := func(a, b dbdriver.TableInfo) int {
-		switch order.Column {
-		case "rows":
-			return cmp.Compare(a.Rows, b.Rows)
-		case "size":
-			return cmp.Compare(a.DataLength, b.DataLength)
-		default:
-			return strings.Compare(strings.ToLower(key(a)), strings.ToLower(key(b)))
-		}
-	}
-	sort.SliceStable(rows, func(i, j int) bool {
-		if order.Descending {
-			return compare(rows[i], rows[j]) > 0
-		}
-		return compare(rows[i], rows[j]) < 0
-	})
-	return rows
-}
-
-// clearHiddenChoice drops the selection when the filter hides it, so the
-// toolbar never acts on a table the user cannot see.
-func (t *tablesState) clearHiddenChoice() {
-	shown := make(map[string]bool)
-	for _, r := range t.filteredTables() {
-		shown[r.Name] = true
-	}
-	for _, name := range t.picked.PeekKeys() {
-		if !shown[name] {
-			t.picked.Delete(name)
-		}
-	}
-	if name := t.chosen.Get(); name != "" && !shown[name] {
-		t.chosen.Set("")
 	}
 }
 
 // openTablesTab opens (or focuses) the overview of a database / schema.
-func (a *App) openTablesTab(n *treeNode) *workspaceTab {
-	if n == nil || a.tree == nil {
+func openTablesTab(a *core.App, n *core.TreeNode) *wtab.WorkspaceTab {
+	if n == nil || a.Tree == nil {
 		return nil
 	}
-	connID := a.tree.connID
-	for _, tab := range a.tabsForConn(connID) {
-		if tab.kind != tabTables || tab.tables == nil {
+	connID := a.Tree.ConnID
+	for _, tab := range tabsForConn(a, connID) {
+		if tab.Kind != wtab.TabTables || tab.Tables == nil {
 			continue
 		}
-		if tab.tables.db == n.db && tab.tables.schema == n.schema {
-			a.activateTab(tab.id)
+		if tab.Tables.Db == n.Db && tab.Tables.Schema == n.Schema {
+			activateTab(a, tab.Id)
 			return tab
 		}
 	}
-	return a.newTablesTab(connID, n.db, n.schema)
+	return newTablesTab(a, connID, n.Db, n.Schema)
 }
 
-func (a *App) tablesPane(tab *workspaceTab) {
-	t := tab.tables
+func tablesPane(a *core.App, tab *wtab.WorkspaceTab) {
+	t := tab.Tables
 	if t == nil {
 		return
 	}
-	ui.Watch(t.filter.Get, func(_, _ string) { t.clearHiddenChoice() })
+	ui.Watch(t.Filter.Get, func(_, _ string) { t.ClearHiddenChoice() })
 	// The rows chosen are the grid's single choice: the one the toolbar
 	// and the DDL panel act on.
-	ui.WatchFunc(t.picked.Keys, func(keys, _ []string) {
+	ui.WatchFunc(t.Picked.Keys, func(keys, _ []string) {
 		if len(keys) == 0 {
-			t.chosen.Set("")
+			t.Chosen.Set("")
 			return
 		}
-		t.chosen.Set(keys[len(keys)-1])
+		t.Chosen.Set(keys[len(keys)-1])
 	}, nil)
-	ui.Watch(t.chosen.Get, func(name, _ string) {
+	ui.Watch(t.Chosen.Get, func(name, _ string) {
 		if name == "" {
-			t.ddlOpen.Set(false)
-			t.ddl.Set("")
-			t.ddlErr.Set("")
+			t.DDLOpen.Set(false)
+			t.Ddl.Set("")
+			t.DDLErr.Set("")
 			return
 		}
-		if t.ddlOpen.Peek() {
-			a.loadTablesDDL(t)
+		if t.DDLOpen.Peek() {
+			loadTablesDDL(a, t)
 		}
 	})
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(queryBar).Children(func() {
-			a.viewButton(locales.TablesNewTable(), func() {
-				a.newCreateTableTab(t.connID, t.db, t.schema)
+			viewButton(a, locales.TablesNewTable(), func() {
+				newCreateTableTab(a, t.ConnID, t.Db, t.Schema)
 			})
-			ui.Show(func() bool { return t.chosen.Get() != "" }, func() {
-				a.viewButton(locales.CtxOpen(), func() {
-					a.openTableTabAt(t.connID, t.db, t.schema, t.chosen.Peek(), false)
+			ui.Show(func() bool { return t.Chosen.Get() != "" }, func() {
+				viewButton(a, locales.CtxOpen(), func() {
+					openTableTabAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek(), false)
 				})
-				a.viewButton(locales.StructureEdit(), func() {
-					a.openTableStructure(t.connID, t.db, t.schema, t.chosen.Peek())
+				viewButton(a, locales.StructureEdit(), func() {
+					openTableStructure(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
 				})
-				a.viewButton(locales.TableRename(), func() {
-					a.askRenameTableAt(t.connID, t.db, t.schema, t.chosen.Peek())
+				viewButton(a, locales.TableRename(), func() {
+					askRenameTableAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
 				})
-				a.viewButton(locales.TableTruncate(), func() {
-					a.askTruncateTableAt(t.connID, t.db, t.schema, t.chosen.Peek())
+				viewButton(a, locales.TableTruncate(), func() {
+					askTruncateTableAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
 				})
-				a.viewButton(locales.TableDrop(), func() {
-					a.askDropTableAt(t.connID, t.db, t.schema, t.chosen.Peek())
+				viewButton(a, locales.TableDrop(), func() {
+					askDropTableAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
 				})
 			}, func() {})
 			ui.Box().Style(viewBtn).Role(ui.RoleButton).Focusable().
 				Label(locales.StructureDdl()).Tooltip(locales.StructureDdl()).
-				Disabled(func() bool { return t.chosen.Get() == "" }).
+				Disabled(func() bool { return t.Chosen.Get() == "" }).
 				Style(s.Background(func() s.Color {
-					if t.ddlOpen.Get() {
+					if t.DDLOpen.Get() {
 						return colorAccentSoft
 					}
 					return s.Transparent
 				})).
-				OnClick(func() { a.toggleTablesDDL(t) }).Children(func() {
+				OnClick(func() { toggleTablesDDL(a, t) }).Children(func() {
 				ui.Text("DDL").Style(s.NoWrap(true))
 			})
 			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
 				Label(locales.ObjectTreeRefreshTree()).Tooltip(locales.ObjectTreeRefreshTree()).
-				Disabled(func() bool { return t.loading.Get() }).
-				OnClick(func() { a.loadTables(t) }).Children(func() {
+				Disabled(func() bool { return t.Loading.Get() }).
+				OnClick(func() { loadTables(a, t) }).Children(func() {
 				ui.Icon(icons.refresh).Style(s.Width(14), s.Height(14))
 			})
 			ui.Box().Style(s.Grow(1))
 			ui.Text(func() string {
-				n := len(t.filteredTables())
+				n := len(t.FilteredTables())
 				if n == 1 {
 					return locales.TablesCountOne()
 				}
@@ -281,86 +183,86 @@ func (a *App) tablesPane(tab *workspaceTab) {
 		})
 		ui.Row().Style(filterBar).Children(func() {
 			ui.Text(locales.TablesFilterLabel()).Style(filterLabel)
-			ui.TextInput(t.filter).Placeholder(locales.TablesFilter()).
+			ui.TextInput(t.Filter).Placeholder(locales.TablesFilter()).
 				Label(locales.TablesFilter()).Style(s.Grow(1), s.Height(24), fs(12))
 			ui.Box().Style(iconButton, s.Width(18), s.Height(18), s.Radius(3)).
 				Role(ui.RoleButton).Focusable().
 				Label(locales.TablesClearFilter()).Tooltip(locales.TablesClearFilter()).
-				Disabled(func() bool { return t.filter.Get() == "" }).
-				OnClick(func() { t.filter.Set("") }).Children(func() {
+				Disabled(func() bool { return t.Filter.Get() == "" }).
+				OnClick(func() { t.Filter.Set("") }).Children(func() {
 				ui.Icon(icons.close).Style(s.Width(9), s.Height(9))
 			})
 		})
 		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 			ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-				ui.Show(func() bool { return t.loading.Get() }, func() {
+				ui.Show(func() bool { return t.Loading.Get() }, func() {
 					ui.Column().Style(resultHintBox).Children(func() {
 						ui.Spinner().Style(s.Width(16), s.Height(16))
 						ui.Text(locales.ObjectTreeLoading()).Style(resultHint)
 					})
 				}, func() {})
-				ui.Show(func() bool { return !t.loading.Get() && t.err.Get() != "" }, func() {
+				ui.Show(func() bool { return !t.Loading.Get() && t.Err.Get() != "" }, func() {
 					ui.Column().Style(resultHintBox).Children(func() {
-						ui.Text(func() string { return locales.TablesFailed(t.err.Get()) }).Style(resultError).Selectable()
-						ui.Button(locales.SidebarRetry()).OnClick(func() { a.loadTables(t) })
+						ui.Text(func() string { return locales.TablesFailed(t.Err.Get()) }).Style(resultError).Selectable()
+						ui.Button(locales.SidebarRetry()).OnClick(func() { loadTables(a, t) })
 					})
 				}, func() {})
 				ui.Show(func() bool {
-					return !t.loading.Get() && t.err.Get() == "" && len(t.filteredTables()) == 0
+					return !t.Loading.Get() && t.Err.Get() == "" && len(t.FilteredTables()) == 0
 				}, func() {
 					ui.Column().Style(resultHintBox).Children(func() {
 						ui.Text(locales.TablesEmpty()).Style(resultHint)
 					})
 				}, func() {})
 				ui.Show(func() bool {
-					return !t.loading.Get() && t.err.Get() == "" && len(t.filteredTables()) > 0
+					return !t.Loading.Get() && t.Err.Get() == "" && len(t.FilteredTables()) > 0
 				}, func() {
-					a.tablesGrid(t)
+					tablesGrid(a, t)
 				}, func() {})
 			})
-			ui.Show(func() bool { return t.ddlOpen.Get() && t.chosen.Get() != "" }, func() {
-				a.ddlSidePanel(t.ddl, t.ddlLoading, t.ddlErr, func() { a.loadTablesDDL(t) },
-					func() { t.ddlOpen.Set(false) })
+			ui.Show(func() bool { return t.DDLOpen.Get() && t.Chosen.Get() != "" }, func() {
+				ddlSidePanel(a, t.Ddl, t.DDLLoading, t.DDLErr, func() { loadTablesDDL(a, t) },
+					func() { t.DDLOpen.Set(false) })
 			}, func() {})
 		})
 	})
 }
 
 // toggleTablesDDL opens or closes the DDL panel for the chosen table.
-func (a *App) toggleTablesDDL(t *tablesState) {
-	if t == nil || t.chosen.Peek() == "" {
+func toggleTablesDDL(a *core.App, t *wtab.TablesState) {
+	if t == nil || t.Chosen.Peek() == "" {
 		return
 	}
-	if t.ddlOpen.Peek() {
-		t.ddlOpen.Set(false)
+	if t.DDLOpen.Peek() {
+		t.DDLOpen.Set(false)
 		return
 	}
-	t.ddlOpen.Set(true)
-	a.loadTablesDDL(t)
+	t.DDLOpen.Set(true)
+	loadTablesDDL(a, t)
 }
 
 // loadTablesDDL reads the chosen table's CREATE statement.
-func (a *App) loadTablesDDL(t *tablesState) {
-	if t == nil || a.deps.Metadata == nil || t.chosen.Peek() == "" {
+func loadTablesDDL(a *core.App, t *wtab.TablesState) {
+	if t == nil || a.Deps.Metadata == nil || t.Chosen.Peek() == "" {
 		return
 	}
-	name := t.chosen.Peek()
-	meta, connID, db, schema := a.deps.Metadata, t.connID, t.db, t.schema
-	t.ddlLoading.Set(true)
-	t.ddlErr.Set("")
+	name := t.Chosen.Peek()
+	meta, connID, db, schema := a.Deps.Metadata, t.ConnID, t.Db, t.Schema
+	t.DDLLoading.Set(true)
+	t.DDLErr.Set("")
 	go func() {
 		ddl, err := meta.GetCreateTable(context.Background(), connID, db, schema, name)
-		a.post(func() {
-			if t.chosen.Peek() != name {
+		post(a, func() {
+			if t.Chosen.Peek() != name {
 				return
 			}
-			t.ddlLoading.Set(false)
+			t.DDLLoading.Set(false)
 			if err != nil {
-				t.ddlErr.Set(err.Error())
-				t.ddl.Set("")
+				t.DDLErr.Set(err.Error())
+				t.Ddl.Set("")
 				return
 			}
-			t.ddl.Set(ddl)
+			t.Ddl.Set(ddl)
 		})
 	}()
 }
@@ -372,7 +274,7 @@ type overviewRow struct {
 	info  dbdriver.TableInfo
 }
 
-func (a *App) tablesGrid(t *tablesState) {
+func tablesGrid(a *core.App, t *wtab.TablesState) {
 	cols := []gridColumn{
 		{Table: ui.TableColumn{ID: "name", Width: 220, MinWidth: 100, Align: s.Start},
 			Meta: dbdriver.ColumnMeta{Name: locales.TablesName(), NativeType: "varchar", LogicalType: dbdriver.TypeString}},
@@ -393,25 +295,25 @@ func (a *App) tablesGrid(t *tablesState) {
 	}
 	sortState := gridSort{
 		order: func(id string) (int, bool) {
-			o := t.sort.Peek()
+			o := t.Sort.Peek()
 			if o.Column == id {
 				return 1, o.Descending
 			}
 			return 0, false
 		},
 		total: func() int {
-			if t.sort.Peek().Column == "" {
+			if t.Sort.Peek().Column == "" {
 				return 0
 			}
 			return 1
 		},
 		choose: func(id string, desc, _ bool) {
-			t.sort.Set(ui.SortOrder{Column: id, Descending: desc})
+			t.Sort.Set(ui.SortOrder{Column: id, Descending: desc})
 		},
-		clear: func() { t.sort.Set(ui.SortOrder{}) },
+		clear: func() { t.Sort.Set(ui.SortOrder{}) },
 	}
 	rows := ui.NewMemoFunc(func() []overviewRow {
-		tables := t.sortedTables()
+		tables := t.SortedTables()
 		out := make([]overviewRow, len(tables))
 		for i, info := range tables {
 			out[i] = overviewRow{index: i, info: info}
@@ -446,30 +348,30 @@ func (a *App) tablesGrid(t *tablesState) {
 				ui.Text(info.UpdateTime).Style(gridCell)
 			}
 		},
-		Picked: t.picked,
-		Cells:  t.cells,
+		Picked: t.Picked,
+		Cells:  t.Cells,
 		Sort:   &sortState,
-	}).Sort(t.sort).
+	}).Sort(t.Sort).
 		MenuKeepsSelection().
 		OnActivate(func(r overviewRow) {
-			a.openTableTabAt(t.connID, t.db, t.schema, r.info.Name, false)
+			openTableTabAt(a, t.ConnID, t.Db, t.Schema, r.info.Name, false)
 		}).
 		CellMenu(func(m *ui.Menu, r overviewRow, col int) {
 			m.Item(locales.CtxOpen()).OnClick(func() {
-				a.openTableTabAt(t.connID, t.db, t.schema, r.info.Name, false)
+				openTableTabAt(a, t.ConnID, t.Db, t.Schema, r.info.Name, false)
 			})
 			m.Item(locales.StructureEdit()).OnClick(func() {
-				a.openTableStructure(t.connID, t.db, t.schema, r.info.Name)
+				openTableStructure(a, t.ConnID, t.Db, t.Schema, r.info.Name)
 			})
 			m.Separator()
 			m.Item(locales.TableRename()).OnClick(func() {
-				a.askRenameTableAt(t.connID, t.db, t.schema, r.info.Name)
+				askRenameTableAt(a, t.ConnID, t.Db, t.Schema, r.info.Name)
 			})
 			m.Item(locales.TableTruncate()).OnClick(func() {
-				a.askTruncateTableAt(t.connID, t.db, t.schema, r.info.Name)
+				askTruncateTableAt(a, t.ConnID, t.Db, t.Schema, r.info.Name)
 			})
 			m.Item(locales.TableDrop()).Danger().OnClick(func() {
-				a.askDropTableAt(t.connID, t.db, t.schema, r.info.Name)
+				askDropTableAt(a, t.ConnID, t.Db, t.Schema, r.info.Name)
 			})
 			m.Separator()
 			m.Item(locales.CtxTreeCopyName()).OnClick(func() { ui.Current().Clipboard().SetText(r.info.Name) })
@@ -498,11 +400,11 @@ func formatBytes(n int64) string {
 }
 
 // openTableStructure opens a table's tab in structure mode.
-func (a *App) openTableStructure(connID, db, schema, table string) {
-	t := a.tableTabState(connID, db, schema, table)
+func openTableStructure(a *core.App, connID, db, schema, table string) {
+	t := tableTabState(a, connID, db, schema, table)
 	if t == nil {
 		return
 	}
-	t.mode.Set(1)
-	a.ensureStructure(t)
+	t.Mode.Set(1)
+	ensureStructure(a, t)
 }

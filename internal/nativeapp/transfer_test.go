@@ -6,15 +6,16 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"catdb/internal/nativeapp/core"
 	"catdb/internal/services"
 	"catdb/locales"
 )
 
 func TestExportTable(t *testing.T) {
-	a, _, tt, tab := loadTable(t, editableBrowse())
-	ft := a.deps.Transfer.(*fakeTransfer)
+	a, _, tt, tab := loadTableFor(t, editableBrowse())
+	ft := a.Deps.Transfer.(*fakeTransfer)
 	ft.exportRes = services.ExportResult{RowsTotal: 2}
-	a.runExport(&exportRequest{tab: tab}, services.FormatCSV, "csv", "/tmp/out.csv", true, false)
+	runExport(a, &core.ExportRequest{Tab: tab}, services.FormatCSV, "csv", "/tmp/out.csv", true, false)
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
@@ -33,16 +34,16 @@ func TestExportTable(t *testing.T) {
 }
 
 func TestExportQuery(t *testing.T) {
-	a, _, tt, _ := loadTable(t, editableBrowse())
-	a.newQueryTab("1", "SELECT 1", "Query 1", "db", "", "", "")
-	qtab := a.activeTab()
-	a.openQueryExport(qtab)
-	req := a.exportReq.Peek()
-	if req == nil || req.sql != "SELECT 1" {
+	a, _, tt, _ := loadTableFor(t, editableBrowse())
+	newQueryTab(a, "1", "SELECT 1", "Query 1", "db", "", "", "")
+	qtab := activeTab(a)
+	openQueryExport(a, qtab)
+	req := a.ExportReq.Peek()
+	if req == nil || req.Sql != "SELECT 1" {
 		t.Fatalf("request = %+v", req)
 	}
-	ft := a.deps.Transfer.(*fakeTransfer)
-	a.runExport(req, services.FormatJSON, "json", "/tmp/out.json", false, false)
+	ft := a.Deps.Transfer.(*fakeTransfer)
+	runExport(a, req, services.FormatJSON, "json", "/tmp/out.json", false, false)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -56,11 +57,11 @@ func TestExportQuery(t *testing.T) {
 }
 
 func TestImportCSV(t *testing.T) {
-	a, _, tt, tab := loadTable(t, editableBrowse())
-	ft := a.deps.Transfer.(*fakeTransfer)
+	a, _, tt, tab := loadTableFor(t, editableBrowse())
+	ft := a.Deps.Transfer.(*fakeTransfer)
 	ft.importRes = services.ImportResult{RowsAffected: 3, StatementsRun: 3}
 	doneCalled := false
-	a.runImport(tab, services.ImportCSV, "/tmp/in.csv", true, func(err error) {
+	runImport(a, tab, services.ImportCSV, "/tmp/in.csv", true, func(err error) {
 		doneCalled = err == nil
 	})
 	deadline := time.Now().Add(2 * time.Second)
@@ -83,8 +84,8 @@ func TestImportCSV(t *testing.T) {
 }
 
 func TestExportDialogOpens(t *testing.T) {
-	a, _, tt, tab := loadTable(t, editableBrowse())
-	a.openTableExport(tab)
+	a, _, tt, tab := loadTableFor(t, editableBrowse())
+	openTableExport(a, tab)
 	tt.Frame()
 	for _, want := range []string{locales.ExportTitle(), "CSV", "Excel", "JSON", "SQL"} {
 		if !tt.HasText(want) {
@@ -94,14 +95,14 @@ func TestExportDialogOpens(t *testing.T) {
 	if err := tt.Click(locales.CommonCancel()); err != nil {
 		t.Fatal(err)
 	}
-	if a.exportReq.Peek() != nil {
+	if a.ExportReq.Peek() != nil {
 		t.Fatal("cancel should close the export dialog")
 	}
 }
 
 func TestImportDialogOpens(t *testing.T) {
-	a, _, tt, tab := loadTable(t, editableBrowse())
-	a.importReq.Set(tab)
+	a, _, tt, tab := loadTableFor(t, editableBrowse())
+	a.ImportReq.Set(tab)
 	tt.Frame()
 	for _, want := range []string{locales.ImportTitle(), locales.ImportChoose(), locales.ImportHasHeader()} {
 		if !tt.HasText(want) {
@@ -111,7 +112,7 @@ func TestImportDialogOpens(t *testing.T) {
 	if err := tt.Click(locales.CommonCancel()); err != nil {
 		t.Fatal(err)
 	}
-	if a.importReq.Peek() != nil {
+	if a.ImportReq.Peek() != nil {
 		t.Fatal("cancel should close the import dialog")
 	}
 }
@@ -119,8 +120,8 @@ func TestImportDialogOpens(t *testing.T) {
 var _ = ui.NewSignal(0)
 
 func TestImportExcelAndJSONOptions(t *testing.T) {
-	a, _, tt, tab := loadTable(t, editableBrowse())
-	ft := a.deps.Transfer.(*fakeTransfer)
+	a, _, tt, tab := loadTableFor(t, editableBrowse())
+	ft := a.Deps.Transfer.(*fakeTransfer)
 	ft.importRes = services.ImportResult{RowsAffected: 1}
 	for _, tc := range []struct {
 		format    services.ImportFormat
@@ -130,7 +131,7 @@ func TestImportExcelAndJSONOptions(t *testing.T) {
 		{services.ImportJSON, false},
 	} {
 		done := false
-		a.runImport(tab, tc.format, "/tmp/in."+string(tc.format), tc.hasHeader, func(err error) {
+		runImport(a, tab, tc.format, "/tmp/in."+string(tc.format), tc.hasHeader, func(err error) {
 			done = err == nil
 		})
 		deadline := time.Now().Add(2 * time.Second)

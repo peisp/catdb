@@ -12,6 +12,7 @@ import (
 
 	"catdb/bridge"
 	"catdb/internal/llmconfig"
+	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 	"catdb/locales"
@@ -30,7 +31,7 @@ func (ai *settingsAI) auditAllLabel() string {
 func (ai *settingsAI) auditConnLabels() []string {
 	out := []string{ai.auditAllLabel()}
 	seen := map[string]bool{}
-	for _, c := range ai.app.m.conns.Peek() {
+	for _, c := range ai.app.M.Conns.Peek() {
 		label := c.Name
 		if label == "" {
 			label = c.ID
@@ -49,7 +50,7 @@ func (ai *settingsAI) pickAuditConn() {
 	label := ai.auditPick.Peek()
 	ai.auditConnID = ""
 	if label != ai.auditAllLabel() {
-		for _, c := range ai.app.m.conns.Peek() {
+		for _, c := range ai.app.M.Conns.Peek() {
 			name := c.Name
 			if name == "" {
 				name = c.ID
@@ -75,7 +76,7 @@ func (ai *settingsAI) auditQuery(page int) services.AuditQuery {
 
 // loadAudit fetches one page, most recent first.
 func (ai *settingsAI) loadAudit(page int) {
-	svc := ai.sw.app.deps.AgentSettings
+	svc := ai.sw.app.Deps.AgentSettings
 	if svc == nil || ai.auditLoading.Peek() {
 		return
 	}
@@ -99,7 +100,7 @@ func (ai *settingsAI) loadAudit(page int) {
 
 // exportAudit writes every entry matching the filter to a file.
 func (ai *settingsAI) exportAudit(format string) {
-	svc := ai.sw.app.deps.AgentSettings
+	svc := ai.sw.app.Deps.AgentSettings
 	if svc == nil {
 		return
 	}
@@ -130,7 +131,7 @@ func (ai *settingsAI) exportAudit(format string) {
 // clearAudit saves the retention window (which also prunes older rows) and
 // reloads the list.
 func (ai *settingsAI) clearAudit() {
-	svc := ai.sw.app.deps.AgentSettings
+	svc := ai.sw.app.Deps.AgentSettings
 	if svc == nil {
 		return
 	}
@@ -159,7 +160,7 @@ func (ai *settingsAI) clearAudit() {
 }
 
 func (ai *settingsAI) connName(id string) string {
-	for _, c := range ai.app.m.conns.Peek() {
+	for _, c := range ai.app.M.Conns.Peek() {
 		if c.ID == id {
 			if c.Name != "" {
 				return c.Name
@@ -179,7 +180,7 @@ func auditCell(e storage.AgentAuditEntry, col int) string {
 	case 2:
 		return e.Class
 	case 3:
-		return firstLine(e.SQL)
+		return wtab.FirstLine(e.SQL)
 	case 4:
 		return e.Status
 	case 5:
@@ -341,7 +342,7 @@ func priceValue(sig *ui.Signal[string]) float64 {
 }
 
 func (ai *settingsAI) savePricing() {
-	svc := ai.sw.app.deps.AgentSettings
+	svc := ai.sw.app.Deps.AgentSettings
 	if svc == nil {
 		return
 	}

@@ -14,20 +14,12 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"catdb/internal/dbdriver"
+	"catdb/internal/nativeapp/core"
+	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/services"
 	"catdb/internal/sqlformat"
 	"catdb/internal/storage"
 	"catdb/locales"
-)
-
-// The query workspace: one editor, one result set and one service handle per
-// tab, kept across tab switches.
-type tabKind uint8
-
-const (
-	tabQuery tabKind = iota
-	tabTable
-	tabTables
 )
 
 type queryStatus int
@@ -40,100 +32,10 @@ const (
 	queryCanceled
 )
 
-type queryRow struct {
-	index int
-	cells []any
-}
-
-type workspaceTab struct {
-	kind   tabKind
-	id     string
-	connID string
-	title  *ui.Signal[string]
-	db     string
-	schema string
-	nsPick *ui.Signal[string]
-	// nsOptions is the connection's database list, loaded from metadata so a
-	// tab opened before the tree is ready still offers them; nsSchemas and
-	// nsSchemaPick are the selected database's schemas.
-	nsOptions    *ui.Signal[[]string]
-	nsSchemas    *ui.Signal[[]string]
-	nsSchemaPick *ui.Signal[string]
-
-	buffer *editor.Buffer
-	state  *editor.State
-
-	savedID   string
-	savedName string
-
-	status    *ui.Signal[int]
-	message   *ui.Signal[string]
-	elapsed   *ui.Signal[int64]
-	lastSQL   *ui.Signal[string]
-	stmtCount *ui.Signal[int]
-	insertID  *ui.Signal[int64]
-	columns   *ui.Signal[[]dbdriver.ColumnMeta]
-	rows      *ui.Signal[[]queryRow]
-	total     *ui.Signal[int]
-	// page, pageSize and sizeName page the loaded rows; exactTotal is -1
-	// until Count rows asks the server.
-	page       *ui.Signal[int]
-	pageText   *ui.Signal[string]
-	pageSize   *ui.Signal[int]
-	sizeName   *ui.Signal[string]
-	exactTotal *ui.Signal[int64]
-	counting   *ui.Signal[bool]
-	truncated  *ui.Signal[bool]
-	more       *ui.Signal[bool]
-	affected   *ui.Signal[int64]
-	isResult   *ui.Signal[bool]
-	fetching   *ui.Signal[bool]
-	shape      *ui.Signal[int]
-	// picked and cells are what the result grid has chosen: rows, and the
-	// columns of the block (ui.CellSelect).
-	picked *ui.Set[int]
-	cells  *ui.Signal[ui.ColumnRange]
-	// aligns keeps the columns the user placed themselves, for this result
-	// only.
-	aligns *ui.Signal[map[string]s.Alignment]
-	// layout keeps the column order of this result while it shows; the grid
-	// rebuilds it as a column move ends, and its headers with it. colPick
-	// names the column whose header was clicked.
-	layout  *ui.Signal[ui.TableLayout]
-	colPick *ui.Signal[string]
-	// resultTable is the result grid made last, for its chosen columns.
-	resultTable *ui.TableElement[queryRow, int]
-	dirtyRev    *ui.Signal[int]
-
-	editTable      *services.TableRef
-	editDialect    dbdriver.Dialect
-	editPK         []string
-	editCells      map[string]*resultCell
-	editKey        *ui.Signal[string]
-	editDraft      *ui.Signal[string]
-	pendingRev     *ui.Signal[int]
-	resultApplying *ui.Signal[bool]
-	handle         string
-	cancel         context.CancelFunc
-	fetchCancel    context.CancelFunc
-
-	completionTables  []string
-	completionCols    map[string][]string
-	completionLoading map[string]bool
-	txnID             string
-	txOn              *ui.Signal[bool]
-	txBusy            *ui.Signal[bool]
-
-	// Table tabs keep their browsing and structure state here; a database's
-	// overview tab keeps its table list.
-	table  *tableState
-	tables *tablesState
-}
-
 const queryMaxRows = 50000
 
-func (a *App) newQueryTab(connID, sql, title, db, schema, savedID, savedName string) *workspaceTab {
-	a.tabSeq++
+func newQueryTab(a *core.App, connID, sql, title, db, schema, savedID, savedName string) *wtab.WorkspaceTab {
+	a.TabSeq++
 	buf := editor.NewBuffer(sql)
 	buf.SetLanguage(editor.LanguageFor("query.sql"))
 	buf.MarkSaved()
@@ -148,96 +50,82 @@ func (a *App) newQueryTab(connID, sql, title, db, schema, savedID, savedName str
 		},
 	}
 	if title == "" {
-		title = locales.WorkspaceQueryN(strconv.Itoa(len(a.tabsForConn(connID)) + 1))
+		title = locales.WorkspaceQueryN(strconv.Itoa(len(tabsForConn(a, connID)) + 1))
 	}
-	tab := &workspaceTab{
-		kind:           tabQuery,
-		id:             "tab-" + strconv.Itoa(a.tabSeq),
-		connID:         connID,
-		title:          ui.NewSignal(title),
-		db:             db,
-		schema:         schema,
-		buffer:         buf,
-		state:          st,
-		savedID:        savedID,
-		savedName:      savedName,
-		status:         ui.NewSignal(int(queryIdle)),
-		message:        ui.NewSignal(""),
-		elapsed:        ui.NewSignal(int64(0)),
-		lastSQL:        ui.NewSignal(""),
-		stmtCount:      ui.NewSignal(0),
-		insertID:       ui.NewSignal(int64(0)),
-		columns:        ui.NewSignalFunc[[]dbdriver.ColumnMeta](nil, func(a, b []dbdriver.ColumnMeta) bool { return reflect.DeepEqual(a, b) }),
-		rows:           ui.NewSignalFunc[[]queryRow](nil, func(x, y []queryRow) bool { return len(x) == len(y) }),
-		total:          ui.NewSignal(0),
-		page:           ui.NewSignal(1),
-		pageText:       ui.NewSignal("1"),
-		pageSize:       ui.NewSignal(500),
-		sizeName:       ui.NewSignal("500"),
-		exactTotal:     ui.NewSignal(int64(-1)),
-		counting:       ui.NewSignal(false),
-		truncated:      ui.NewSignal(false),
-		more:           ui.NewSignal(false),
-		affected:       ui.NewSignal(int64(0)),
-		isResult:       ui.NewSignal(true),
-		fetching:       ui.NewSignal(false),
-		shape:          ui.NewSignal(0),
-		picked:         ui.NewSet[int](),
-		cells:          ui.NewSignal(ui.ColumnRange{}),
-		aligns:         ui.NewSignalFunc[map[string]s.Alignment](nil, equalAligns),
-		layout:         ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
-		colPick:        ui.NewSignal(""),
-		dirtyRev:       ui.NewSignal(0),
-		editKey:        ui.NewSignal(""),
-		editDraft:      ui.NewSignal(""),
-		pendingRev:     ui.NewSignal(0),
-		resultApplying: ui.NewSignal(false),
-		txOn:           ui.NewSignal(false),
-		txBusy:         ui.NewSignal(false),
+	tab := &wtab.WorkspaceTab{
+		Kind:           wtab.TabQuery,
+		Id:             "tab-" + strconv.Itoa(a.TabSeq),
+		ConnID:         connID,
+		Title:          ui.NewSignal(title),
+		Db:             db,
+		Schema:         schema,
+		Buffer:         buf,
+		State:          st,
+		SavedID:        savedID,
+		SavedName:      savedName,
+		Status:         ui.NewSignal(int(queryIdle)),
+		Message:        ui.NewSignal(""),
+		Elapsed:        ui.NewSignal(int64(0)),
+		LastSQL:        ui.NewSignal(""),
+		StmtCount:      ui.NewSignal(0),
+		InsertID:       ui.NewSignal(int64(0)),
+		Columns:        ui.NewSignalFunc[[]dbdriver.ColumnMeta](nil, func(a, b []dbdriver.ColumnMeta) bool { return reflect.DeepEqual(a, b) }),
+		Rows:           ui.NewSignalFunc[[]wtab.QueryRow](nil, func(x, y []wtab.QueryRow) bool { return len(x) == len(y) }),
+		Total:          ui.NewSignal(0),
+		Page:           ui.NewSignal(1),
+		PageText:       ui.NewSignal("1"),
+		PageSize:       ui.NewSignal(500),
+		SizeName:       ui.NewSignal("500"),
+		ExactTotal:     ui.NewSignal(int64(-1)),
+		Counting:       ui.NewSignal(false),
+		Truncated:      ui.NewSignal(false),
+		More:           ui.NewSignal(false),
+		Affected:       ui.NewSignal(int64(0)),
+		IsResult:       ui.NewSignal(true),
+		Fetching:       ui.NewSignal(false),
+		Shape:          ui.NewSignal(0),
+		Picked:         ui.NewSet[int](),
+		Cells:          ui.NewSignal(ui.ColumnRange{}),
+		Aligns:         ui.NewSignalFunc[map[string]s.Alignment](nil, equalAligns),
+		Layout:         ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
+		ColPick:        ui.NewSignal(""),
+		DirtyRev:       ui.NewSignal(0),
+		EditKey:        ui.NewSignal(""),
+		EditDraft:      ui.NewSignal(""),
+		PendingRev:     ui.NewSignal(0),
+		ResultApplying: ui.NewSignal(false),
+		TxOn:           ui.NewSignal(false),
+		TxBusy:         ui.NewSignal(false),
 	}
-	tab.nsPick = ui.NewSignal(tab.db)
-	if tab.db == "" {
-		tab.nsPick.Set(locales.WorkspaceDefaultDb())
+	tab.NsPick = ui.NewSignal(tab.Db)
+	if tab.Db == "" {
+		tab.NsPick.Set(locales.WorkspaceDefaultDb())
 	}
-	tab.nsOptions = ui.NewSignalFunc[[]string](nil, func(a, b []string) bool { return reflect.DeepEqual(a, b) })
-	tab.nsSchemas = ui.NewSignalFunc[[]string](nil, func(a, b []string) bool { return reflect.DeepEqual(a, b) })
-	tab.nsSchemaPick = ui.NewSignal(locales.WorkspaceDefaultSchema())
-	a.installCompletion(tab)
-	a.loadNamespaceOptions(tab)
-	a.loadNamespaceSchemas(tab)
-	tabs := append(append([]*workspaceTab(nil), a.tabs.Peek()...), tab)
-	a.tabs.Set(tabs)
-	a.activateTab(tab.id)
+	tab.NsOptions = ui.NewSignalFunc[[]string](nil, func(a, b []string) bool { return reflect.DeepEqual(a, b) })
+	tab.NsSchemas = ui.NewSignalFunc[[]string](nil, func(a, b []string) bool { return reflect.DeepEqual(a, b) })
+	tab.NsSchemaPick = ui.NewSignal(locales.WorkspaceDefaultSchema())
+	installCompletion(a, tab)
+	loadNamespaceOptions(a, tab)
+	loadNamespaceSchemas(a, tab)
+	tabs := append(append([]*wtab.WorkspaceTab(nil), a.Tabs.Peek()...), tab)
+	a.Tabs.Set(tabs)
+	activateTab(a, tab.Id)
 	return tab
 }
 
-// dirty reports whether the tab's SQL differs from what was last saved. It
-// reads the editor version so bindings and effects follow edits.
-func (t *workspaceTab) dirty() bool {
-	if t.kind == tabTable {
-		return t.table != nil && t.table.pendingCount() > 0
-	}
-	if t.buffer == nil || t.state == nil {
-		return false
-	}
-	t.state.Version()
-	t.dirtyRev.Get()
-	return t.buffer.Modified()
-}
-
-func (a *App) tabByID(id string) *workspaceTab {
-	for _, t := range a.tabs.Peek() {
-		if t.id == id {
+func tabByID(a *core.App, id string) *wtab.WorkspaceTab {
+	for _, t := range a.Tabs.Peek() {
+		if t.Id == id {
 			return t
 		}
 	}
 	return nil
 }
 
-func (a *App) tabsForConn(connID string) []*workspaceTab {
-	var out []*workspaceTab
-	for _, t := range a.tabs.Get() {
-		if t.connID == connID {
+func tabsForConn(a *core.App, connID string) []*wtab.WorkspaceTab {
+	var out []*wtab.WorkspaceTab
+	for _, t := range a.Tabs.Get() {
+		if t.ConnID == connID {
 			out = append(out, t)
 		}
 	}
@@ -246,434 +134,434 @@ func (a *App) tabsForConn(connID string) []*workspaceTab {
 
 // visibleTabs is the tab bar's list: the selected connection's tabs. It reads
 // signals, so a For over it follows changes.
-func (a *App) visibleTabs() []*workspaceTab {
-	conn, ok := a.m.selected()
+func visibleTabs(a *core.App) []*wtab.WorkspaceTab {
+	conn, ok := a.M.Selected()
 	if !ok {
 		return nil
 	}
-	return a.tabsForConn(conn.ID)
+	return tabsForConn(a, conn.ID)
 }
 
 // activeTab returns the tab showing in the workspace, if any.
-func (a *App) activeTab() *workspaceTab {
-	id := a.activeTabID.Get()
+func activeTab(a *core.App) *wtab.WorkspaceTab {
+	id := a.ActiveTabID.Get()
 	if id == "" {
 		return nil
 	}
-	t := a.tabByID(id)
+	t := tabByID(a, id)
 	if t == nil {
 		return nil
 	}
-	conn, ok := a.m.selected()
-	if !ok || t.connID != conn.ID {
+	conn, ok := a.M.Selected()
+	if !ok || t.ConnID != conn.ID {
 		return nil
 	}
 	return t
 }
 
 // activateTab makes a tab the visible one.
-func (a *App) activateTab(id string) {
-	t := a.tabByID(id)
+func activateTab(a *core.App, id string) {
+	t := tabByID(a, id)
 	if t == nil {
 		return
 	}
-	a.activeTabID.Set(id)
-	a.lastTab[t.connID] = id
-	if conn, ok := a.m.selected(); !ok || conn.ID != t.connID {
-		a.selectConn(t.connID)
+	a.ActiveTabID.Set(id)
+	a.LastTab[t.ConnID] = id
+	if conn, ok := a.M.Selected(); !ok || conn.ID != t.ConnID {
+		selectConn(a, t.ConnID)
 	}
 }
 
 // restoreActiveTab picks the connection's last active tab, else its first.
-func (a *App) restoreActiveTab(connID string) {
-	tabs := a.tabsForConn(connID)
+func restoreActiveTab(a *core.App, connID string) {
+	tabs := tabsForConn(a, connID)
 	if len(tabs) == 0 {
-		a.activeTabID.Set("")
+		a.ActiveTabID.Set("")
 		return
 	}
-	id := a.lastTab[connID]
+	id := a.LastTab[connID]
 	for _, t := range tabs {
-		if t.id == id {
-			a.activeTabID.Set(id)
+		if t.Id == id {
+			a.ActiveTabID.Set(id)
 			return
 		}
 	}
-	a.activeTabID.Set(tabs[0].id)
-	a.lastTab[connID] = tabs[0].id
+	a.ActiveTabID.Set(tabs[0].Id)
+	a.LastTab[connID] = tabs[0].Id
 }
 
 // newQueryForSelected opens an empty query tab for the selected connection.
-func (a *App) newQueryForSelected() {
-	conn, ok := a.m.selected()
+func newQueryForSelected(a *core.App) {
+	conn, ok := a.M.Selected()
 	if !ok {
 		return
 	}
-	db, schema := a.treeScope()
-	a.newQueryTab(conn.ID, "", "", db, schema, "", "")
+	db, schema := treeScope(a)
+	newQueryTab(a, conn.ID, "", "", db, schema, "", "")
 }
 
 // openLaunchFile opens a -f script in a query tab, against the current
 // connection when one is selected.
-func (a *App) openLaunchFile(path string) {
+func openLaunchFile(a *core.App, path string) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		a.toastError(locales.LaunchFileFailed(filepath.Base(path), err.Error()))
+		toastError(a, locales.LaunchFileFailed(filepath.Base(path), err.Error()))
 		return
 	}
 	connID := ""
-	if conn, ok := a.m.selected(); ok {
+	if conn, ok := a.M.Selected(); ok {
 		connID = conn.ID
 	}
-	db, schema := a.treeScope()
-	a.newQueryTab(connID, string(data), filepath.Base(path), db, schema, "", "")
+	db, schema := treeScope(a)
+	newQueryTab(a, connID, string(data), filepath.Base(path), db, schema, "", "")
 }
 
 // treeScope returns the database/schema of the selected tree node, so a new
 // tab runs and saves under the object the user was looking at.
-func (a *App) treeScope() (string, string) {
-	t := a.tree
-	if t == nil || t.connID == "" {
+func treeScope(a *core.App) (string, string) {
+	t := a.Tree
+	if t == nil || t.ConnID == "" {
 		return "", ""
 	}
-	key := t.sel.Peek()
+	key := t.Sel.Peek()
 	if key == "" {
 		return "", ""
 	}
-	if n := t.find(key); n != nil {
-		return n.db, n.schema
+	if n := t.Find(key); n != nil {
+		return n.Db, n.Schema
 	}
 	return "", ""
 }
 
 // --- running queries ---------------------------------------------------------
 
-func (a *App) runActiveQuery(selectionOnly bool) {
-	a.runQuery(a.activeTab(), selectionOnly)
+func runActiveQuery(a *core.App, selectionOnly bool) {
+	runQuery(a, activeTab(a), selectionOnly)
 }
 
-func (a *App) runQuery(t *workspaceTab, selectionOnly bool) {
-	if t == nil || a.deps.Query == nil {
+func runQuery(a *core.App, t *wtab.WorkspaceTab, selectionOnly bool) {
+	if t == nil || a.Deps.Query == nil {
 		return
 	}
-	if t.status.Peek() == int(queryRunning) {
+	if t.Status.Peek() == int(queryRunning) {
 		return
 	}
-	sql := t.buffer.String()
+	sql := t.Buffer.String()
 	if selectionOnly {
-		if sel := t.state.SelectedText(); strings.TrimSpace(sel) != "" {
+		if sel := t.State.SelectedText(); strings.TrimSpace(sel) != "" {
 			sql = sel
 		}
 	}
 	if strings.TrimSpace(sql) == "" {
-		t.status.Set(int(queryError))
-		t.message.Set(locales.WorkspaceSqlEmpty())
+		t.Status.Set(int(queryError))
+		t.Message.Set(locales.WorkspaceSqlEmpty())
 		return
 	}
-	a.stopQuery(t)
-	t.lastSQL.Set(sql)
+	stopQuery(a, t)
+	t.LastSQL.Set(sql)
 
-	t.status.Set(int(queryRunning))
-	t.message.Set(locales.WorkspaceRunning())
-	t.elapsed.Set(0)
-	t.affected.Set(0)
-	t.isResult.Set(true)
-	t.editTable = nil
-	t.editDialect = nil
-	t.editPK = nil
-	t.editCells = nil
-	t.editKey.Set("")
-	t.pendingRev.Update(func(v int) int { return v + 1 })
-	t.columns.Set(nil)
-	t.rows.Set(nil)
-	t.total.Set(0)
-	t.page.Set(1)
-	t.pageText.Set("1")
-	t.pageSize.Set(500)
-	t.sizeName.Set("500")
-	t.exactTotal.Set(-1)
-	t.counting.Set(false)
-	t.truncated.Set(false)
-	t.more.Set(false)
-	t.fetching.Set(false)
-	t.picked.Clear()
-	t.cells.Set(ui.ColumnRange{})
-	t.aligns.Set(nil)
-	t.layout.Set(ui.TableLayout{})
-	t.colPick.Set("")
-	t.shape.Update(func(v int) int { return v + 1 })
+	t.Status.Set(int(queryRunning))
+	t.Message.Set(locales.WorkspaceRunning())
+	t.Elapsed.Set(0)
+	t.Affected.Set(0)
+	t.IsResult.Set(true)
+	t.EditTable = nil
+	t.EditDialect = nil
+	t.EditPK = nil
+	t.EditCells = nil
+	t.EditKey.Set("")
+	t.PendingRev.Update(func(v int) int { return v + 1 })
+	t.Columns.Set(nil)
+	t.Rows.Set(nil)
+	t.Total.Set(0)
+	t.Page.Set(1)
+	t.PageText.Set("1")
+	t.PageSize.Set(500)
+	t.SizeName.Set("500")
+	t.ExactTotal.Set(-1)
+	t.Counting.Set(false)
+	t.Truncated.Set(false)
+	t.More.Set(false)
+	t.Fetching.Set(false)
+	t.Picked.Clear()
+	t.Cells.Set(ui.ColumnRange{})
+	t.Aligns.Set(nil)
+	t.Layout.Set(ui.TableLayout{})
+	t.ColPick.Set("")
+	t.Shape.Update(func(v int) int { return v + 1 })
 
 	ctx, cancel := context.WithCancel(context.Background())
-	t.cancel = cancel
-	connID := t.connID
+	t.Cancel = cancel
+	connID := t.ConnID
 	opts := services.QueryOptions{
 		BatchSize:       500,
 		MaxRows:         queryMaxRows,
-		DefaultDatabase: t.db,
-		DefaultSchema:   t.schema,
-		TxnID:           t.txnID,
+		DefaultDatabase: t.Db,
+		DefaultSchema:   t.Schema,
+		TxnID:           t.TxnID,
 	}
 	go func() {
-		res, err := a.deps.Query.RunQuery(ctx, connID, sql, opts)
+		res, err := a.Deps.Query.RunQuery(ctx, connID, sql, opts)
 		canceled := ctx.Err() != nil
-		a.post(func() {
-			t.cancel = nil
+		post(a, func() {
+			t.Cancel = nil
 			if canceled {
-				t.status.Set(int(queryCanceled))
-				t.message.Set(locales.WorkspaceCanceled())
+				t.Status.Set(int(queryCanceled))
+				t.Message.Set(locales.WorkspaceCanceled())
 				return
 			}
 			if err != nil {
-				t.status.Set(int(queryError))
-				t.message.Set(queryErrorText(err.Error()))
+				t.Status.Set(int(queryError))
+				t.Message.Set(queryErrorText(err.Error()))
 				return
 			}
-			a.applyRunResult(t, res)
-			t.status.Set(int(queryDone))
+			applyRunResult(a, t, res)
+			t.Status.Set(int(queryDone))
 		})
 	}()
 }
 
 // explainQuery runs the driver's EXPLAIN for the selected text (or the whole
 // buffer) and shows the plan in the result grid.
-func (a *App) explainQuery(t *workspaceTab) {
-	if t == nil || a.deps.Query == nil || t.status.Peek() == int(queryRunning) {
+func explainQuery(a *core.App, t *wtab.WorkspaceTab) {
+	if t == nil || a.Deps.Query == nil || t.Status.Peek() == int(queryRunning) {
 		return
 	}
-	sql := t.buffer.String()
-	if sel := t.state.SelectedText(); strings.TrimSpace(sel) != "" {
+	sql := t.Buffer.String()
+	if sel := t.State.SelectedText(); strings.TrimSpace(sel) != "" {
 		sql = sel
 	}
 	if strings.TrimSpace(sql) == "" {
-		t.status.Set(int(queryError))
-		t.message.Set(locales.WorkspaceSqlEmpty())
+		t.Status.Set(int(queryError))
+		t.Message.Set(locales.WorkspaceSqlEmpty())
 		return
 	}
-	a.stopQuery(t)
-	t.lastSQL.Set(sql)
-	t.status.Set(int(queryRunning))
-	t.message.Set(locales.WorkspaceExplaining())
-	t.elapsed.Set(0)
-	t.affected.Set(0)
-	t.isResult.Set(true)
-	t.editTable = nil
-	t.editDialect = nil
-	t.editPK = nil
-	t.editCells = nil
-	t.editKey.Set("")
-	t.pendingRev.Update(func(v int) int { return v + 1 })
-	t.columns.Set(nil)
-	t.rows.Set(nil)
-	t.total.Set(0)
-	t.page.Set(1)
-	t.pageText.Set("1")
-	t.pageSize.Set(500)
-	t.sizeName.Set("500")
-	t.exactTotal.Set(-1)
-	t.counting.Set(false)
-	t.truncated.Set(false)
-	t.more.Set(false)
-	t.fetching.Set(false)
-	t.picked.Clear()
-	t.cells.Set(ui.ColumnRange{})
-	t.aligns.Set(nil)
-	t.layout.Set(ui.TableLayout{})
-	t.colPick.Set("")
-	t.shape.Update(func(v int) int { return v + 1 })
+	stopQuery(a, t)
+	t.LastSQL.Set(sql)
+	t.Status.Set(int(queryRunning))
+	t.Message.Set(locales.WorkspaceExplaining())
+	t.Elapsed.Set(0)
+	t.Affected.Set(0)
+	t.IsResult.Set(true)
+	t.EditTable = nil
+	t.EditDialect = nil
+	t.EditPK = nil
+	t.EditCells = nil
+	t.EditKey.Set("")
+	t.PendingRev.Update(func(v int) int { return v + 1 })
+	t.Columns.Set(nil)
+	t.Rows.Set(nil)
+	t.Total.Set(0)
+	t.Page.Set(1)
+	t.PageText.Set("1")
+	t.PageSize.Set(500)
+	t.SizeName.Set("500")
+	t.ExactTotal.Set(-1)
+	t.Counting.Set(false)
+	t.Truncated.Set(false)
+	t.More.Set(false)
+	t.Fetching.Set(false)
+	t.Picked.Clear()
+	t.Cells.Set(ui.ColumnRange{})
+	t.Aligns.Set(nil)
+	t.Layout.Set(ui.TableLayout{})
+	t.ColPick.Set("")
+	t.Shape.Update(func(v int) int { return v + 1 })
 
 	ctx, cancel := context.WithCancel(context.Background())
-	t.cancel = cancel
-	connID := t.connID
+	t.Cancel = cancel
+	connID := t.ConnID
 	opts := services.QueryOptions{
 		BatchSize:       500,
 		MaxRows:         queryMaxRows,
-		DefaultDatabase: t.db,
-		DefaultSchema:   t.schema,
-		TxnID:           t.txnID,
+		DefaultDatabase: t.Db,
+		DefaultSchema:   t.Schema,
+		TxnID:           t.TxnID,
 	}
 	go func() {
-		res, err := a.deps.Query.Explain(ctx, connID, sql, opts)
+		res, err := a.Deps.Query.Explain(ctx, connID, sql, opts)
 		canceled := ctx.Err() != nil
-		a.post(func() {
-			t.cancel = nil
+		post(a, func() {
+			t.Cancel = nil
 			if canceled {
-				t.status.Set(int(queryCanceled))
-				t.message.Set(locales.WorkspaceCanceled())
+				t.Status.Set(int(queryCanceled))
+				t.Message.Set(locales.WorkspaceCanceled())
 				return
 			}
 			if err != nil {
-				t.status.Set(int(queryError))
-				t.message.Set(queryErrorText(err.Error()))
+				t.Status.Set(int(queryError))
+				t.Message.Set(queryErrorText(err.Error()))
 				return
 			}
-			a.applyRunResult(t, res)
-			t.status.Set(int(queryDone))
+			applyRunResult(a, t, res)
+			t.Status.Set(int(queryDone))
 		})
 	}()
 }
 
 // formatQuery rewrites the tab's SQL with the local pretty-printer. The
 // formatter never rejects a statement; strings and comments are preserved.
-func (a *App) formatQuery(t *workspaceTab) {
-	if t == nil || t.buffer == nil {
+func formatQuery(a *core.App, t *wtab.WorkspaceTab) {
+	if t == nil || t.Buffer == nil {
 		return
 	}
-	sql := t.buffer.String()
+	sql := t.Buffer.String()
 	if strings.TrimSpace(sql) == "" {
-		a.toast(locales.WorkspaceSqlEmpty())
+		toast(a, locales.WorkspaceSqlEmpty())
 		return
 	}
 	out := sqlformat.Format(sql)
 	if out == "" || out == sql {
 		return
 	}
-	t.buffer.Edit(editor.Edit{Start: 0, End: len(sql), Text: out})
+	t.Buffer.Edit(editor.Edit{Start: 0, End: len(sql), Text: out})
 }
 
 // beginTransaction switches a query tab to a manual transaction: later
 // statements run on the same physical connection until Commit/Rollback.
-func (a *App) beginTransaction(t *workspaceTab) {
-	if t == nil || a.deps.Query == nil || t.txBusy.Peek() || t.txnID != "" ||
-		t.status.Peek() == int(queryRunning) {
+func beginTransaction(a *core.App, t *wtab.WorkspaceTab) {
+	if t == nil || a.Deps.Query == nil || t.TxBusy.Peek() || t.TxnID != "" ||
+		t.Status.Peek() == int(queryRunning) {
 		return
 	}
-	t.txBusy.Set(true)
-	connID, db := t.connID, t.db
+	t.TxBusy.Set(true)
+	connID, db := t.ConnID, t.Db
 	go func() {
-		id, err := a.deps.Query.BeginTransaction(context.Background(), connID, db)
-		a.post(func() {
-			t.txBusy.Set(false)
+		id, err := a.Deps.Query.BeginTransaction(context.Background(), connID, db)
+		post(a, func() {
+			t.TxBusy.Set(false)
 			if err != nil {
-				a.toastError(locales.WorkspaceTxFailed(err.Error()))
+				toastError(a, locales.WorkspaceTxFailed(err.Error()))
 				return
 			}
-			t.txnID = id
-			t.txOn.Set(true)
-			a.toast(locales.WorkspaceTxStarted())
+			t.TxnID = id
+			t.TxOn.Set(true)
+			toast(a, locales.WorkspaceTxStarted())
 		})
 	}()
 }
 
-func (a *App) commitTransaction(t *workspaceTab) {
-	if t == nil || a.deps.Query == nil || t.txBusy.Peek() || t.txnID == "" ||
-		t.status.Peek() == int(queryRunning) {
+func commitTransaction(a *core.App, t *wtab.WorkspaceTab) {
+	if t == nil || a.Deps.Query == nil || t.TxBusy.Peek() || t.TxnID == "" ||
+		t.Status.Peek() == int(queryRunning) {
 		return
 	}
-	t.txBusy.Set(true)
-	id := t.txnID
+	t.TxBusy.Set(true)
+	id := t.TxnID
 	go func() {
-		err := a.deps.Query.CommitTransaction(context.Background(), id)
-		a.post(func() {
-			t.txBusy.Set(false)
+		err := a.Deps.Query.CommitTransaction(context.Background(), id)
+		post(a, func() {
+			t.TxBusy.Set(false)
 			if err != nil {
-				a.toastError(locales.WorkspaceTxFailed(err.Error()))
+				toastError(a, locales.WorkspaceTxFailed(err.Error()))
 				return
 			}
-			t.txnID = ""
-			t.txOn.Set(false)
-			a.toast(locales.WorkspaceCommitted())
+			t.TxnID = ""
+			t.TxOn.Set(false)
+			toast(a, locales.WorkspaceCommitted())
 		})
 	}()
 }
 
-func (a *App) rollbackTransaction(t *workspaceTab) {
-	if t == nil || a.deps.Query == nil || t.txBusy.Peek() || t.txnID == "" ||
-		t.status.Peek() == int(queryRunning) {
+func rollbackTransaction(a *core.App, t *wtab.WorkspaceTab) {
+	if t == nil || a.Deps.Query == nil || t.TxBusy.Peek() || t.TxnID == "" ||
+		t.Status.Peek() == int(queryRunning) {
 		return
 	}
-	t.txBusy.Set(true)
-	id := t.txnID
+	t.TxBusy.Set(true)
+	id := t.TxnID
 	go func() {
-		err := a.deps.Query.RollbackTransaction(context.Background(), id)
-		a.post(func() {
-			t.txBusy.Set(false)
+		err := a.Deps.Query.RollbackTransaction(context.Background(), id)
+		post(a, func() {
+			t.TxBusy.Set(false)
 			if err != nil {
-				a.toastError(locales.WorkspaceTxFailed(err.Error()))
+				toastError(a, locales.WorkspaceTxFailed(err.Error()))
 				return
 			}
-			t.txnID = ""
-			t.txOn.Set(false)
-			a.toast(locales.WorkspaceRolledBack())
+			t.TxnID = ""
+			t.TxOn.Set(false)
+			toast(a, locales.WorkspaceRolledBack())
 		})
 	}()
 }
 
-func (a *App) applyRunResult(t *workspaceTab, res services.QueryRunResult) {
-	t.elapsed.Set(res.ElapsedMs)
-	t.stmtCount.Set(res.StatementCount)
+func applyRunResult(a *core.App, t *wtab.WorkspaceTab, res services.QueryRunResult) {
+	t.Elapsed.Set(res.ElapsedMs)
+	t.StmtCount.Set(res.StatementCount)
 	if !res.IsResultSet {
 		var affected, insertID int64
 		if res.ExecResult != nil {
 			affected = res.ExecResult.RowsAffected
 			insertID = res.ExecResult.LastInsertID
 		}
-		t.isResult.Set(false)
-		t.affected.Set(affected)
-		t.insertID.Set(insertID)
-		t.editTable = nil
-		t.editPK = nil
-		t.editCells = nil
-		t.editKey.Set("")
-		t.pendingRev.Update(func(v int) int { return v + 1 })
-		t.columns.Set(nil)
-		t.rows.Set(nil)
-		t.total.Set(0)
-		t.more.Set(false)
-		t.truncated.Set(false)
-		t.handle = ""
-		t.shape.Update(func(v int) int { return v + 1 })
+		t.IsResult.Set(false)
+		t.Affected.Set(affected)
+		t.InsertID.Set(insertID)
+		t.EditTable = nil
+		t.EditPK = nil
+		t.EditCells = nil
+		t.EditKey.Set("")
+		t.PendingRev.Update(func(v int) int { return v + 1 })
+		t.Columns.Set(nil)
+		t.Rows.Set(nil)
+		t.Total.Set(0)
+		t.More.Set(false)
+		t.Truncated.Set(false)
+		t.Handle = ""
+		t.Shape.Update(func(v int) int { return v + 1 })
 		return
 	}
-	t.isResult.Set(true)
-	t.insertID.Set(0)
-	t.editTable = res.EditTable
-	t.editDialect = nil
-	t.editPK = nil
-	t.editCells = nil
-	t.editKey.Set("")
-	t.columns.Set(res.Columns)
-	t.rows.Set(rowsFrom(0, res.Rows))
-	t.total.Set(res.RowsTotal)
-	t.truncated.Set(res.Truncated)
-	t.handle = res.Handle
-	t.more.Set(!res.Done && res.Handle != "")
-	t.shape.Update(func(v int) int { return v + 1 })
+	t.IsResult.Set(true)
+	t.InsertID.Set(0)
+	t.EditTable = res.EditTable
+	t.EditDialect = nil
+	t.EditPK = nil
+	t.EditCells = nil
+	t.EditKey.Set("")
+	t.Columns.Set(res.Columns)
+	t.Rows.Set(rowsFrom(0, res.Rows))
+	t.Total.Set(res.RowsTotal)
+	t.Truncated.Set(res.Truncated)
+	t.Handle = res.Handle
+	t.More.Set(!res.Done && res.Handle != "")
+	t.Shape.Update(func(v int) int { return v + 1 })
 	if res.EditTable != nil {
-		a.loadResultEditKey(t)
-		a.loadResultDialect(t)
+		loadResultEditKey(a, t)
+		loadResultDialect(a, t)
 	}
 }
 
-func (a *App) fetchMore(t *workspaceTab) {
-	if t == nil || a.deps.Query == nil || t.handle == "" || t.fetching.Peek() {
+func fetchMore(a *core.App, t *wtab.WorkspaceTab) {
+	if t == nil || a.Deps.Query == nil || t.Handle == "" || t.Fetching.Peek() {
 		return
 	}
-	handle := t.handle
+	handle := t.Handle
 	ctx, cancel := context.WithCancel(context.Background())
-	t.fetchCancel = cancel
-	t.fetching.Set(true)
+	t.FetchCancel = cancel
+	t.Fetching.Set(true)
 	go func() {
-		batch, err := a.deps.Query.FetchMore(ctx, handle, 500)
+		batch, err := a.Deps.Query.FetchMore(ctx, handle, 500)
 		canceled := ctx.Err() != nil
-		a.post(func() {
-			t.fetchCancel = nil
-			t.fetching.Set(false)
+		post(a, func() {
+			t.FetchCancel = nil
+			t.Fetching.Set(false)
 			if canceled {
 				return
 			}
 			if err != nil {
-				t.status.Set(int(queryError))
-				t.message.Set(queryErrorText(err.Error()))
+				t.Status.Set(int(queryError))
+				t.Message.Set(queryErrorText(err.Error()))
 				return
 			}
-			start := len(t.rows.Peek())
-			t.rows.Set(append(t.rows.Peek(), rowsFrom(start, batch.Rows)...))
-			t.total.Set(batch.RowsTotal)
-			t.truncated.Set(batch.Truncated)
+			start := len(t.Rows.Peek())
+			t.Rows.Set(append(t.Rows.Peek(), rowsFrom(start, batch.Rows)...))
+			t.Total.Set(batch.RowsTotal)
+			t.Truncated.Set(batch.Truncated)
 			if batch.Done {
-				t.handle = ""
-				t.more.Set(false)
+				t.Handle = ""
+				t.More.Set(false)
 			} else {
-				t.more.Set(true)
+				t.More.Set(true)
 			}
 		})
 	}()
@@ -691,48 +579,48 @@ func queryErrorText(msg string) string {
 	return msg
 }
 
-func rowsFrom(start int, data [][]any) []queryRow {
-	out := make([]queryRow, len(data))
+func rowsFrom(start int, data [][]any) []wtab.QueryRow {
+	out := make([]wtab.QueryRow, len(data))
 	for i, cells := range data {
-		out[i] = queryRow{index: start + i, cells: cells}
+		out[i] = wtab.QueryRow{Index: start + i, Cells: cells}
 	}
 	return out
 }
 
-func (a *App) cancelActiveQuery() {
-	a.cancelQueryWork(a.activeTab())
+func cancelActiveQuery(a *core.App) {
+	cancelQueryWork(a, activeTab(a))
 }
 
 // cancelQueryWork stops a tab's running query and any in-flight fetch.
-func (a *App) cancelQueryWork(t *workspaceTab) {
+func cancelQueryWork(a *core.App, t *wtab.WorkspaceTab) {
 	if t == nil {
 		return
 	}
-	if t.cancel != nil {
-		t.cancel()
+	if t.Cancel != nil {
+		t.Cancel()
 	}
-	if t.fetchCancel != nil {
-		t.fetchCancel()
+	if t.FetchCancel != nil {
+		t.FetchCancel()
 	}
 }
 
 // stopQuery cancels a running query and releases a streamed handle.
-func (a *App) stopQuery(t *workspaceTab) {
+func stopQuery(a *core.App, t *wtab.WorkspaceTab) {
 	if t == nil {
 		return
 	}
-	if t.cancel != nil {
-		t.cancel()
-		t.cancel = nil
+	if t.Cancel != nil {
+		t.Cancel()
+		t.Cancel = nil
 	}
-	if t.fetchCancel != nil {
-		t.fetchCancel()
-		t.fetchCancel = nil
+	if t.FetchCancel != nil {
+		t.FetchCancel()
+		t.FetchCancel = nil
 	}
-	if t.handle != "" && a.deps.Query != nil {
-		handle := t.handle
-		t.handle = ""
-		go func() { _ = a.deps.Query.Close(context.Background(), handle) }()
+	if t.Handle != "" && a.Deps.Query != nil {
+		handle := t.Handle
+		t.Handle = ""
+		go func() { _ = a.Deps.Query.Close(context.Background(), handle) }()
 	}
 }
 
@@ -740,15 +628,15 @@ func (a *App) stopQuery(t *workspaceTab) {
 
 // closeOtherTabs closes every visible tab except keep, refusing when any of
 // them has unsaved work (closing several tabs cannot show several dialogs).
-func (a *App) closeOtherTabs(keep *workspaceTab) {
-	a.closeTabsMatching(func(t *workspaceTab) bool { return t.id != keep.id })
+func closeOtherTabs(a *core.App, keep *wtab.WorkspaceTab) {
+	closeTabsMatching(a, func(t *wtab.WorkspaceTab) bool { return t.Id != keep.Id })
 }
 
 // closeTabsLeft closes the visible tabs before t.
-func (a *App) closeTabsLeft(t *workspaceTab) {
+func closeTabsLeft(a *core.App, t *wtab.WorkspaceTab) {
 	left := true
-	a.closeTabsMatching(func(other *workspaceTab) bool {
-		if other.id == t.id {
+	closeTabsMatching(a, func(other *wtab.WorkspaceTab) bool {
+		if other.Id == t.Id {
 			left = false
 			return false
 		}
@@ -757,10 +645,10 @@ func (a *App) closeTabsLeft(t *workspaceTab) {
 }
 
 // closeTabsRight closes the visible tabs after t.
-func (a *App) closeTabsRight(t *workspaceTab) {
+func closeTabsRight(a *core.App, t *wtab.WorkspaceTab) {
 	right := false
-	a.closeTabsMatching(func(other *workspaceTab) bool {
-		if other.id == t.id {
+	closeTabsMatching(a, func(other *wtab.WorkspaceTab) bool {
+		if other.Id == t.Id {
 			right = true
 			return false
 		}
@@ -768,22 +656,15 @@ func (a *App) closeTabsRight(t *workspaceTab) {
 	})
 }
 
-// bulkCloseRequest is a pending close of several tabs, some with unsaved
-// changes.
-type bulkCloseRequest struct {
-	tabs  []*workspaceTab
-	dirty int
-}
-
 // closeTabsMatching closes the visible tabs which reports true. When any of
 // them has unsaved work, it asks once before discarding all of it.
-func (a *App) closeTabsMatching(which func(*workspaceTab) bool) {
-	var victims []*workspaceTab
+func closeTabsMatching(a *core.App, which func(*wtab.WorkspaceTab) bool) {
+	var victims []*wtab.WorkspaceTab
 	dirty := 0
-	for _, tab := range a.visibleTabs() {
+	for _, tab := range visibleTabs(a) {
 		if which(tab) {
 			victims = append(victims, tab)
-			if tab.dirty() {
+			if tab.Dirty() {
 				dirty++
 			}
 		}
@@ -792,56 +673,56 @@ func (a *App) closeTabsMatching(which func(*workspaceTab) bool) {
 		return
 	}
 	if dirty > 0 {
-		a.bulkClose.Set(&bulkCloseRequest{tabs: victims, dirty: dirty})
+		a.BulkClose.Set(&core.BulkCloseRequest{Tabs: victims, Dirty: dirty})
 		return
 	}
 	for _, tab := range victims {
-		a.closeTabNow(tab)
+		closeTabNow(a, tab)
 	}
 }
 
 // confirmBulkClose closes the tabs the sheet names, discarding their edits.
-func (a *App) confirmBulkClose(r *bulkCloseRequest) {
+func confirmBulkClose(a *core.App, r *core.BulkCloseRequest) {
 	if r == nil {
 		return
 	}
-	a.bulkClose.Set(nil)
-	for _, tab := range r.tabs {
-		a.closeTabNow(tab)
+	a.BulkClose.Set(nil)
+	for _, tab := range r.Tabs {
+		closeTabNow(a, tab)
 	}
 }
 
 // closeAllTabs closes every visible tab.
-func (a *App) closeAllTabs() {
-	a.closeTabsMatching(func(*workspaceTab) bool { return true })
+func closeAllTabs(a *core.App) {
+	closeTabsMatching(a, func(*wtab.WorkspaceTab) bool { return true })
 }
 
-func (a *App) requestCloseTab(t *workspaceTab) {
+func requestCloseTab(a *core.App, t *wtab.WorkspaceTab) {
 	if t == nil {
 		return
 	}
-	if t.dirty() {
-		a.closeTab.Set(t)
+	if t.Dirty() {
+		a.CloseTab.Set(t)
 		return
 	}
-	a.closeTabNow(t)
+	closeTabNow(a, t)
 }
 
-func (a *App) closeTabNow(t *workspaceTab) {
-	if a.saveThenClose == t {
-		a.saveThenClose = nil
+func closeTabNow(a *core.App, t *wtab.WorkspaceTab) {
+	if a.SaveThenClose == t {
+		a.SaveThenClose = nil
 	}
-	a.stopQuery(t)
-	if t.txnID != "" {
-		if a.deps.Query != nil {
-			go a.deps.Query.RollbackTransaction(context.Background(), t.txnID)
+	stopQuery(a, t)
+	if t.TxnID != "" {
+		if a.Deps.Query != nil {
+			go a.Deps.Query.RollbackTransaction(context.Background(), t.TxnID)
 		}
-		t.txnID = ""
-		t.txOn.Set(false)
+		t.TxnID = ""
+		t.TxOn.Set(false)
 	}
-	tabs := a.tabs.Peek()
+	tabs := a.Tabs.Peek()
 	idx := -1
-	out := make([]*workspaceTab, 0, len(tabs))
+	out := make([]*wtab.WorkspaceTab, 0, len(tabs))
 	for i, tab := range tabs {
 		if tab == t {
 			idx = i
@@ -852,38 +733,38 @@ func (a *App) closeTabNow(t *workspaceTab) {
 	if idx < 0 {
 		return
 	}
-	a.tabs.Set(out)
-	if a.activeTabID.Peek() == t.id {
+	a.Tabs.Set(out)
+	if a.ActiveTabID.Peek() == t.Id {
 		next := ""
 		for i := idx - 1; i >= 0; i-- {
-			if tabs[i].connID == t.connID {
-				next = tabs[i].id
+			if tabs[i].ConnID == t.ConnID {
+				next = tabs[i].Id
 				break
 			}
 		}
 		if next == "" {
 			for i := idx + 1; i < len(tabs); i++ {
-				if tabs[i].connID == t.connID {
-					next = tabs[i].id
+				if tabs[i].ConnID == t.ConnID {
+					next = tabs[i].Id
 					break
 				}
 			}
 		}
-		a.activeTabID.Set(next)
+		a.ActiveTabID.Set(next)
 	}
-	if a.lastTab[t.connID] == t.id {
-		delete(a.lastTab, t.connID)
-		if active := a.activeTabID.Peek(); active != "" {
-			a.lastTab[t.connID] = active
+	if a.LastTab[t.ConnID] == t.Id {
+		delete(a.LastTab, t.ConnID)
+		if active := a.ActiveTabID.Peek(); active != "" {
+			a.LastTab[t.ConnID] = active
 		}
 	}
 }
 
 // dirtyTabCount is how many open tabs have unsaved SQL, for the close guard.
-func (a *App) dirtyTabCount() int {
+func dirtyTabCount(a *core.App) int {
 	n := 0
-	for _, t := range a.tabs.Get() {
-		if t.dirty() {
+	for _, t := range a.Tabs.Get() {
+		if t.Dirty() {
 			n++
 		}
 	}
@@ -892,155 +773,155 @@ func (a *App) dirtyTabCount() int {
 
 // --- saved SQL ---------------------------------------------------------------
 
-func (a *App) saveActiveQuery() {
-	t := a.activeTab()
-	if t == nil || t.kind != tabQuery {
+func saveActiveQuery(a *core.App) {
+	t := activeTab(a)
+	if t == nil || t.Kind != wtab.TabQuery {
 		return
 	}
-	if t.savedID != "" {
-		a.saveQueryAs(t, t.savedName)
+	if t.SavedID != "" {
+		saveQueryAs(a, t, t.SavedName)
 		return
 	}
-	a.saveSQL.Set(t)
+	a.SaveSQL.Set(t)
 }
 
-func (a *App) saveQueryAs(t *workspaceTab, name string) bool {
+func saveQueryAs(a *core.App, t *wtab.WorkspaceTab, name string) bool {
 	name = strings.TrimSpace(name)
-	if t == nil || a.deps.SavedQueries == nil || name == "" {
+	if t == nil || a.Deps.SavedQueries == nil || name == "" {
 		return false
 	}
 	draft := storage.SavedQuery{
-		ID:         t.savedID,
-		ConnID:     t.connID,
-		DBName:     t.db,
-		SchemaName: t.schema,
+		ID:         t.SavedID,
+		ConnID:     t.ConnID,
+		DBName:     t.Db,
+		SchemaName: t.Schema,
 		Name:       name,
-		SQLText:    t.buffer.String(),
+		SQLText:    t.Buffer.String(),
 	}
-	saved, err := a.deps.SavedQueries.Save(context.Background(), draft)
+	saved, err := a.Deps.SavedQueries.Save(context.Background(), draft)
 	if err != nil {
-		a.saveThenClose = nil
-		a.toastError(locales.WorkspaceSaveFailed(err.Error()))
+		a.SaveThenClose = nil
+		toastError(a, locales.WorkspaceSaveFailed(err.Error()))
 		return false
 	}
-	t.savedID = saved.ID
-	t.savedName = saved.Name
-	t.title.Set(saved.Name)
-	t.buffer.MarkSaved()
-	t.dirtyRev.Update(func(v int) int { return v + 1 })
-	a.tabs.Set(append([]*workspaceTab(nil), a.tabs.Peek()...))
-	a.saveSQL.Set(nil)
-	a.toast(locales.CommonSaved())
-	a.reloadQueriesTree(t.connID, t.db, t.schema)
-	if a.saveThenClose == t {
-		a.saveThenClose = nil
-		a.closeTabNow(t)
+	t.SavedID = saved.ID
+	t.SavedName = saved.Name
+	t.Title.Set(saved.Name)
+	t.Buffer.MarkSaved()
+	t.DirtyRev.Update(func(v int) int { return v + 1 })
+	a.Tabs.Set(append([]*wtab.WorkspaceTab(nil), a.Tabs.Peek()...))
+	a.SaveSQL.Set(nil)
+	toast(a, locales.CommonSaved())
+	reloadQueriesTree(a, t.ConnID, t.Db, t.Schema)
+	if a.SaveThenClose == t {
+		a.SaveThenClose = nil
+		closeTabNow(a, t)
 	}
 	return true
 }
 
 // reloadQueriesTree refreshes the saved-query group of the tab's scope, if the
 // tree has it loaded.
-func (a *App) reloadQueriesTree(connID, db, schema string) {
-	t := a.tree
-	if t == nil || t.connID != connID {
+func reloadQueriesTree(a *core.App, connID, db, schema string) {
+	t := a.Tree
+	if t == nil || t.ConnID != connID {
 		return
 	}
-	node := t.find("grp:q:" + nodeScope(db, schema))
-	if node != nil && node.loaded {
-		a.reloadNode(node)
+	node := t.Find("grp:q:" + nodeScope(db, schema))
+	if node != nil && node.Loaded {
+		reloadNode(a, node)
 	}
 }
 
 // --- opening objects from the tree ------------------------------------------
 
 // openPreviewQuery opens a query tab with a paginated SELECT for a table.
-func (a *App) openPreviewQuery(n *treeNode) {
-	if n == nil || a.tree == nil || a.deps.Query == nil {
+func openPreviewQuery(a *core.App, n *core.TreeNode) {
+	if n == nil || a.Tree == nil || a.Deps.Query == nil {
 		return
 	}
-	connID, db, schema, table := a.tree.connID, n.db, n.schema, n.table
+	connID, db, schema, table := a.Tree.ConnID, n.Db, n.Schema, n.Table
 	go func() {
-		sql, err := a.deps.Query.PreviewTableSQL(context.Background(), connID, db, schema, table, 200)
-		a.post(func() {
+		sql, err := a.Deps.Query.PreviewTableSQL(context.Background(), connID, db, schema, table, 200)
+		post(a, func() {
 			if err != nil {
-				a.toastError(err.Error())
+				toastError(a, err.Error())
 				return
 			}
-			t := a.newQueryTab(connID, sql, table, db, schema, "", "")
-			a.runQuery(t, false)
+			t := newQueryTab(a, connID, sql, table, db, schema, "", "")
+			runQuery(a, t, false)
 		})
 	}()
 }
 
 // openSavedQuery opens a saved query in a tab, keeping its identity for save.
-func (a *App) openSavedQuery(n *treeNode) {
-	if n == nil || a.tree == nil {
+func openSavedQuery(a *core.App, n *core.TreeNode) {
+	if n == nil || a.Tree == nil {
 		return
 	}
 	// A saved query opens once: its tab keeps the identity so a second open
 	// focuses it instead of editing the same SQL in two places.
-	for _, tab := range a.tabsForConn(a.tree.connID) {
-		if tab.kind == tabQuery && tab.savedID != "" && tab.savedID == n.queryID {
-			a.activateTab(tab.id)
+	for _, tab := range tabsForConn(a, a.Tree.ConnID) {
+		if tab.Kind == wtab.TabQuery && tab.SavedID != "" && tab.SavedID == n.QueryID {
+			activateTab(a, tab.Id)
 			return
 		}
 	}
-	a.newQueryTab(a.tree.connID, n.sql, n.label, n.db, n.schema, n.queryID, n.label)
+	newQueryTab(a, a.Tree.ConnID, n.Sql, n.Label, n.Db, n.Schema, n.QueryID, n.Label)
 }
 
 // renameSavedQuery stores a new name for the tree's saved query and keeps
 // open tabs of it in step.
-func (a *App) renameSavedQuery(n *treeNode, name string) {
+func renameSavedQuery(a *core.App, n *core.TreeNode, name string) {
 	name = strings.TrimSpace(name)
-	if n == nil || a.deps.SavedQueries == nil || name == "" {
+	if n == nil || a.Deps.SavedQueries == nil || name == "" {
 		return
 	}
-	saved, err := a.deps.SavedQueries.Save(context.Background(), storage.SavedQuery{
-		ID: n.queryID, ConnID: a.tree.connID, DBName: n.db, SchemaName: n.schema,
-		Name: name, SQLText: n.sql,
+	saved, err := a.Deps.SavedQueries.Save(context.Background(), storage.SavedQuery{
+		ID: n.QueryID, ConnID: a.Tree.ConnID, DBName: n.Db, SchemaName: n.Schema,
+		Name: name, SQLText: n.Sql,
 	})
 	if err != nil {
-		a.toastError(locales.CommonSaveFailed(err.Error()))
+		toastError(a, locales.CommonSaveFailed(err.Error()))
 		return
 	}
-	for _, tab := range a.tabsForConn(a.tree.connID) {
-		if tab.kind == tabQuery && tab.savedID == saved.ID {
-			tab.savedName = saved.Name
-			tab.title.Set(saved.Name)
+	for _, tab := range tabsForConn(a, a.Tree.ConnID) {
+		if tab.Kind == wtab.TabQuery && tab.SavedID == saved.ID {
+			tab.SavedName = saved.Name
+			tab.Title.Set(saved.Name)
 		}
 	}
-	a.tabs.Set(append([]*workspaceTab(nil), a.tabs.Peek()...))
-	a.savedRename.Set(nil)
-	a.toast(locales.CommonSaved())
-	a.reloadQueriesTree(a.tree.connID, n.db, n.schema)
+	a.Tabs.Set(append([]*wtab.WorkspaceTab(nil), a.Tabs.Peek()...))
+	a.SavedRename.Set(nil)
+	toast(a, locales.CommonSaved())
+	reloadQueriesTree(a, a.Tree.ConnID, n.Db, n.Schema)
 }
 
 // deleteSavedQuery removes the tree's saved query; its open tabs keep their
 // SQL but lose the link, so saving one later creates a new entry.
-func (a *App) deleteSavedQuery(n *treeNode) {
-	if n == nil || a.deps.SavedQueries == nil {
+func deleteSavedQuery(a *core.App, n *core.TreeNode) {
+	if n == nil || a.Deps.SavedQueries == nil {
 		return
 	}
-	if err := a.deps.SavedQueries.Delete(context.Background(), n.queryID); err != nil {
-		a.toastError(locales.CommonDeleteFailed(err.Error()))
+	if err := a.Deps.SavedQueries.Delete(context.Background(), n.QueryID); err != nil {
+		toastError(a, locales.CommonDeleteFailed(err.Error()))
 		return
 	}
-	for _, tab := range a.tabsForConn(a.tree.connID) {
-		if tab.kind == tabQuery && tab.savedID == n.queryID {
-			tab.savedID = ""
-			tab.savedName = ""
+	for _, tab := range tabsForConn(a, a.Tree.ConnID) {
+		if tab.Kind == wtab.TabQuery && tab.SavedID == n.QueryID {
+			tab.SavedID = ""
+			tab.SavedName = ""
 		}
 	}
-	a.tabs.Set(append([]*workspaceTab(nil), a.tabs.Peek()...))
-	a.savedDelete.Set(nil)
-	a.toast(locales.CommonDeleted())
-	a.reloadQueriesTree(a.tree.connID, n.db, n.schema)
+	a.Tabs.Set(append([]*wtab.WorkspaceTab(nil), a.Tabs.Peek()...))
+	a.SavedDelete.Set(nil)
+	toast(a, locales.CommonDeleted())
+	reloadQueriesTree(a, a.Tree.ConnID, n.Db, n.Schema)
 }
 
 // namespaceOptions lists the connection's databases for a query tab's
 // namespace picker; the first entry means the connection default.
-func (a *App) namespaceOptions(t *workspaceTab) []string {
+func namespaceOptions(a *core.App, t *wtab.WorkspaceTab) []string {
 	out := []string{locales.WorkspaceDefaultDb()}
 	seen := map[string]bool{"": true}
 	add := func(db string) {
@@ -1054,105 +935,105 @@ func (a *App) namespaceOptions(t *workspaceTab) []string {
 	// current database stays when the filter hides it, so an open query keeps
 	// a valid selection.
 	var only []string
-	if a.tree != nil && a.tree.connID == t.connID {
-		only = a.tree.onlyDBs.Get()
+	if a.Tree != nil && a.Tree.ConnID == t.ConnID {
+		only = a.Tree.OnlyDBs.Get()
 	}
 	keep := func(db string) bool {
-		return len(only) == 0 || db == t.db || slices.Contains(only, db)
+		return len(only) == 0 || db == t.Db || slices.Contains(only, db)
 	}
-	for _, db := range t.nsOptions.Get() {
+	for _, db := range t.NsOptions.Get() {
 		if keep(db) {
 			add(db)
 		}
 	}
-	if a.tree != nil && a.tree.connID == t.connID {
-		for _, n := range a.tree.roots.Get() {
-			if n.kind == treeDatabase && keep(n.db) {
-				add(n.db)
+	if a.Tree != nil && a.Tree.ConnID == t.ConnID {
+		for _, n := range a.Tree.Roots.Get() {
+			if n.Kind == core.TreeDatabase && keep(n.Db) {
+				add(n.Db)
 			}
 		}
 	}
-	add(t.db)
+	add(t.Db)
 	return out
 }
 
 // loadNamespaceOptions reads the connection's databases once, so the picker
 // does not depend on the object tree having loaded.
-func (a *App) loadNamespaceOptions(t *workspaceTab) {
-	if a.deps.Metadata == nil || t == nil || t.connID == "" {
+func loadNamespaceOptions(a *core.App, t *wtab.WorkspaceTab) {
+	if a.Deps.Metadata == nil || t == nil || t.ConnID == "" {
 		return
 	}
-	meta, connID := a.deps.Metadata, t.connID
+	meta, connID := a.Deps.Metadata, t.ConnID
 	go func() {
 		dbs, err := meta.ListDatabases(context.Background(), connID)
 		if err != nil {
 			return
 		}
-		a.post(func() { t.nsOptions.Set(dbs) })
+		post(a, func() { t.NsOptions.Set(dbs) })
 	}()
 }
 
 // loadNamespaceSchemas reads the schemas of the tab's database for drivers
 // with a schema level; other drivers leave the second picker hidden.
-func (a *App) loadNamespaceSchemas(t *workspaceTab) {
-	if a.deps.Metadata == nil || t == nil || t.db == "" ||
-		!a.driverCaps(t.connID).Schemas {
+func loadNamespaceSchemas(a *core.App, t *wtab.WorkspaceTab) {
+	if a.Deps.Metadata == nil || t == nil || t.Db == "" ||
+		!driverCaps(a, t.ConnID).Schemas {
 		if t != nil {
-			t.nsSchemas.Set(nil)
-			t.nsSchemaPick.Set(locales.WorkspaceDefaultSchema())
+			t.NsSchemas.Set(nil)
+			t.NsSchemaPick.Set(locales.WorkspaceDefaultSchema())
 		}
 		return
 	}
-	meta, connID, db := a.deps.Metadata, t.connID, t.db
+	meta, connID, db := a.Deps.Metadata, t.ConnID, t.Db
 	go func() {
 		schemas, err := meta.ListSchemas(context.Background(), connID, db)
 		if err != nil {
 			return
 		}
-		a.post(func() { t.nsSchemas.Set(schemas) })
+		post(a, func() { t.NsSchemas.Set(schemas) })
 	}()
 }
 
 // schemaOptions is the schema picker's list, "default" first.
-func (a *App) schemaOptions(t *workspaceTab) []string {
+func schemaOptions(a *core.App, t *wtab.WorkspaceTab) []string {
 	out := []string{locales.WorkspaceDefaultSchema()}
-	return append(out, t.nsSchemas.Peek()...)
+	return append(out, t.NsSchemas.Peek()...)
 }
 
 // pickNamespace applies the namespace the user picked; an empty database
 // means the connection default and clears the schema.
-func (a *App) pickNamespace(t *workspaceTab) {
-	label := t.nsPick.Peek()
+func pickNamespace(a *core.App, t *wtab.WorkspaceTab) {
+	label := t.NsPick.Peek()
 	if label == locales.WorkspaceDefaultDb() {
-		t.db, t.schema = "", ""
-		t.nsSchemaPick.Set(locales.WorkspaceDefaultSchema())
-		t.nsSchemas.Set(nil)
+		t.Db, t.Schema = "", ""
+		t.NsSchemaPick.Set(locales.WorkspaceDefaultSchema())
+		t.NsSchemas.Set(nil)
 	} else {
-		t.db, t.schema = label, ""
-		t.nsSchemaPick.Set(locales.WorkspaceDefaultSchema())
-		a.loadNamespaceSchemas(t)
+		t.Db, t.Schema = label, ""
+		t.NsSchemaPick.Set(locales.WorkspaceDefaultSchema())
+		loadNamespaceSchemas(a, t)
 	}
-	a.loadCompletionTables(t)
+	loadCompletionTables(a, t)
 }
 
 // pickNamespaceSchema applies the chosen schema of the tab's database.
-func (a *App) pickNamespaceSchema(t *workspaceTab) {
-	label := t.nsSchemaPick.Peek()
+func pickNamespaceSchema(a *core.App, t *wtab.WorkspaceTab) {
+	label := t.NsSchemaPick.Peek()
 	if label == locales.WorkspaceDefaultSchema() {
-		t.schema = ""
+		t.Schema = ""
 	} else {
-		t.schema = label
+		t.Schema = label
 	}
-	a.loadCompletionTables(t)
+	loadCompletionTables(a, t)
 }
 
 // savedQueryDialogs renames and deletes saved queries opened from the tree.
-func (a *App) savedQueryDialogs() {
-	ui.DialogFor(a.savedRename, func(n *treeNode, panel ui.Element) {
+func savedQueryDialogs(a *core.App) {
+	ui.DialogFor(a.SavedRename, func(n *core.TreeNode, panel ui.Element) {
 		panel.Style(s.Width(400))
-		name := ui.NewSignal(n.label)
-		close := func() { a.savedRename.Set(nil) }
-		save := func() { a.renameSavedQuery(n, name.Peek()) }
+		name := ui.NewSignal(n.Label)
+		close := func() { a.SavedRename.Set(nil) }
+		save := func() { renameSavedQuery(a, n, name.Peek()) }
 		ui.Column().Style(gap(12)).Children(func() {
 			ui.Text(locales.SavedQueryRenameTitle()).Style(fs(15), s.FontWeight(s.Semibold))
 			input := ui.TextInput(name).Placeholder(locales.SavedQueryName()).OnSubmit(save).
@@ -1167,16 +1048,16 @@ func (a *App) savedQueryDialogs() {
 		})
 	})
 
-	ui.DialogFor(a.savedDelete, func(n *treeNode, panel ui.Element) {
+	ui.DialogFor(a.SavedDelete, func(n *core.TreeNode, panel ui.Element) {
 		panel.Style(s.Width(420))
-		close := func() { a.savedDelete.Set(nil) }
+		close := func() { a.SavedDelete.Set(nil) }
 		ui.Column().Style(gap(12)).Children(func() {
 			ui.Text(locales.SavedQueryDeleteTitle()).Style(fs(15), s.FontWeight(s.Semibold))
-			ui.Text(locales.SavedQueryDeleteConfirm(n.label)).Style(welcomeHint)
+			ui.Text(locales.SavedQueryDeleteConfirm(n.Label)).Style(welcomeHint)
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.Button(locales.CommonDelete()).Style(s.TextColor(colorDanger)).OnClick(func() {
-					a.deleteSavedQuery(n)
+					deleteSavedQuery(a, n)
 				})
 			})
 		})
@@ -1185,60 +1066,23 @@ func (a *App) savedQueryDialogs() {
 
 // newQueryAt opens an empty query tab anchored to a database/schema, for the
 // object tree's New Query actions.
-func (a *App) newQueryAt(connID, db, schema string) {
+func newQueryAt(a *core.App, connID, db, schema string) {
 	if connID == "" {
 		return
 	}
-	a.newQueryTab(connID, "", "", db, schema, "", "")
+	newQueryTab(a, connID, "", "", db, schema, "", "")
 }
 
 // --- result paging -----------------------------------------------------------
 
-// pageRows is the rows the result grid shows on the current page.
-func (t *workspaceTab) pageRows() []queryRow {
-	rows := t.rows.Get()
-	size := t.pageSize.Get()
-	if size <= 0 {
-		return rows
-	}
-	start := (t.page.Get() - 1) * size
-	if start >= len(rows) {
-		if len(rows) == 0 {
-			return nil
-		}
-		start = ((len(rows) - 1) / size) * size
-	}
-	end := start + size
-	if end > len(rows) {
-		end = len(rows)
-	}
-	return rows[start:end]
-}
-
-// hasNextResultPage reports whether another page may hold rows: from the
-// counted total when known, else from rows already loaded and the open cursor.
-func (t *workspaceTab) hasNextResultPage() bool {
-	size := t.pageSize.Get()
-	if size <= 0 {
-		return false
-	}
-	if exact := t.exactTotal.Get(); exact >= 0 {
-		return int64(t.page.Get()*size) < exact
-	}
-	if len(t.rows.Get()) > t.page.Get()*size {
-		return true
-	}
-	return t.more.Get()
-}
-
 // goResultPage shows page n, fetching the rows it needs when the first batch
 // did not reach it.
-func (a *App) goResultPage(t *workspaceTab, n int) {
-	if t == nil || n < 1 || t.pageSize.Peek() == tableAllRows {
+func goResultPage(a *core.App, t *wtab.WorkspaceTab, n int) {
+	if t == nil || n < 1 || t.PageSize.Peek() == wtab.TableAllRows {
 		return
 	}
-	if exact := t.exactTotal.Peek(); exact >= 0 && int64(t.pageSize.Peek()) > 0 {
-		last := int((exact + int64(t.pageSize.Peek()) - 1) / int64(t.pageSize.Peek()))
+	if exact := t.ExactTotal.Peek(); exact >= 0 && int64(t.PageSize.Peek()) > 0 {
+		last := int((exact + int64(t.PageSize.Peek()) - 1) / int64(t.PageSize.Peek()))
 		if last < 1 {
 			last = 1
 		}
@@ -1246,8 +1090,8 @@ func (a *App) goResultPage(t *workspaceTab, n int) {
 			n = last
 		}
 	}
-	if t.handle == "" {
-		last := (len(t.rows.Peek()) + t.pageSize.Peek() - 1) / t.pageSize.Peek()
+	if t.Handle == "" {
+		last := (len(t.Rows.Peek()) + t.PageSize.Peek() - 1) / t.PageSize.Peek()
 		if last < 1 {
 			last = 1
 		}
@@ -1255,57 +1099,57 @@ func (a *App) goResultPage(t *workspaceTab, n int) {
 			n = last
 		}
 	}
-	t.page.Set(n)
-	t.pageText.Set(strconv.Itoa(n))
-	t.picked.Clear()
-	t.cells.Set(ui.ColumnRange{})
-	t.colPick.Set("")
-	need := n * t.pageSize.Peek()
-	if len(t.rows.Peek()) >= need || t.handle == "" {
+	t.Page.Set(n)
+	t.PageText.Set(strconv.Itoa(n))
+	t.Picked.Clear()
+	t.Cells.Set(ui.ColumnRange{})
+	t.ColPick.Set("")
+	need := n * t.PageSize.Peek()
+	if len(t.Rows.Peek()) >= need || t.Handle == "" {
 		return
 	}
-	a.ensureResultRows(t, need)
+	ensureResultRows(a, t, need)
 }
 
 // resultSizeChanged applies the page-size choice and returns to page one.
-func (a *App) resultSizeChanged(t *workspaceTab) {
+func resultSizeChanged(a *core.App, t *wtab.WorkspaceTab) {
 	if t == nil {
 		return
 	}
 	size := 500
-	if label := t.sizeName.Peek(); label == locales.ResultFooterAllRows() {
-		size = tableAllRows
+	if label := t.SizeName.Peek(); label == locales.ResultFooterAllRows() {
+		size = wtab.TableAllRows
 	} else if n, err := strconv.Atoi(label); err == nil && n > 0 {
 		size = n
 	}
-	if size == t.pageSize.Peek() {
+	if size == t.PageSize.Peek() {
 		return
 	}
-	t.pageSize.Set(size)
-	t.page.Set(1)
-	t.pageText.Set("1")
-	t.picked.Clear()
-	t.cells.Set(ui.ColumnRange{})
-	t.colPick.Set("")
-	if size > 0 && len(t.rows.Peek()) < size && t.handle != "" {
-		a.ensureResultRows(t, size)
+	t.PageSize.Set(size)
+	t.Page.Set(1)
+	t.PageText.Set("1")
+	t.Picked.Clear()
+	t.Cells.Set(ui.ColumnRange{})
+	t.ColPick.Set("")
+	if size > 0 && len(t.Rows.Peek()) < size && t.Handle != "" {
+		ensureResultRows(a, t, size)
 	}
 }
 
 // ensureResultRows fetches batches until the loaded rows reach need, while
 // the cursor lasts. One request of the user's, one bounded fetch.
-func (a *App) ensureResultRows(t *workspaceTab, need int) {
-	if t == nil || a.deps.Query == nil || t.handle == "" || t.fetching.Peek() || len(t.rows.Peek()) >= need {
+func ensureResultRows(a *core.App, t *wtab.WorkspaceTab, need int) {
+	if t == nil || a.Deps.Query == nil || t.Handle == "" || t.Fetching.Peek() || len(t.Rows.Peek()) >= need {
 		return
 	}
-	handle := t.handle
-	page, size := t.page.Peek(), t.pageSize.Peek()
-	loaded := len(t.rows.Peek())
-	total, truncated := t.total.Peek(), t.truncated.Peek()
+	handle := t.Handle
+	page, size := t.Page.Peek(), t.PageSize.Peek()
+	loaded := len(t.Rows.Peek())
+	total, truncated := t.Total.Peek(), t.Truncated.Peek()
 	ctx, cancel := context.WithCancel(context.Background())
-	t.fetchCancel = cancel
-	t.fetching.Set(true)
-	query := a.deps.Query
+	t.FetchCancel = cancel
+	t.Fetching.Set(true)
+	query := a.Deps.Query
 	go func() {
 		var added [][]any
 		done := false
@@ -1322,32 +1166,32 @@ func (a *App) ensureResultRows(t *workspaceTab, need int) {
 			}
 		}
 		canceled := ctx.Err() != nil
-		a.post(func() {
-			t.fetchCancel = nil
-			t.fetching.Set(false)
+		post(a, func() {
+			t.FetchCancel = nil
+			t.Fetching.Set(false)
 			if canceled {
 				return
 			}
 			if len(added) > 0 {
-				start := len(t.rows.Peek())
-				t.rows.Set(append(t.rows.Peek(), rowsFrom(start, added)...))
+				start := len(t.Rows.Peek())
+				t.Rows.Set(append(t.Rows.Peek(), rowsFrom(start, added)...))
 			}
-			t.total.Set(total)
-			t.truncated.Set(truncated)
+			t.Total.Set(total)
+			t.Truncated.Set(truncated)
 			if done {
-				t.handle = ""
-				t.more.Set(false)
+				t.Handle = ""
+				t.More.Set(false)
 			}
 			// A page past the last one (because the result ended sooner)
 			// falls back to the last page holding rows.
 			if size > 0 {
-				maxPage := (len(t.rows.Peek()) + size - 1) / size
+				maxPage := (len(t.Rows.Peek()) + size - 1) / size
 				if maxPage < 1 {
 					maxPage = 1
 				}
 				if page > maxPage {
-					t.page.Set(maxPage)
-					t.pageText.Set(strconv.Itoa(maxPage))
+					t.Page.Set(maxPage)
+					t.PageText.Set(strconv.Itoa(maxPage))
 				}
 			}
 		})
@@ -1356,31 +1200,31 @@ func (a *App) ensureResultRows(t *workspaceTab, need int) {
 
 // countResultRows asks the server for the exact size of the last SELECT, so
 // the pager can show a total and the last page.
-func (a *App) countResultRows(t *workspaceTab) {
-	if t == nil || a.deps.Query == nil || t.counting.Peek() || t.lastSQL.Peek() == "" {
+func countResultRows(a *core.App, t *wtab.WorkspaceTab) {
+	if t == nil || a.Deps.Query == nil || t.Counting.Peek() || t.LastSQL.Peek() == "" {
 		return
 	}
-	sql := t.lastSQL.Peek()
-	connID, db, schema := t.connID, t.db, t.schema
-	t.counting.Set(true)
-	query := a.deps.Query
+	sql := t.LastSQL.Peek()
+	connID, db, schema := t.ConnID, t.Db, t.Schema
+	t.Counting.Set(true)
+	query := a.Deps.Query
 	go func() {
 		n, err := query.CountQuery(context.Background(), connID, sql, services.QueryOptions{
 			DefaultDatabase: db, DefaultSchema: schema,
 		})
-		a.post(func() {
-			t.counting.Set(false)
+		post(a, func() {
+			t.Counting.Set(false)
 			if err != nil {
-				a.toastError(locales.WorkspaceCountFailed(err.Error()))
+				toastError(a, locales.WorkspaceCountFailed(err.Error()))
 				return
 			}
-			t.exactTotal.Set(n)
-			if size := t.pageSize.Peek(); size > 0 && int64(t.page.Peek()*size) > n {
+			t.ExactTotal.Set(n)
+			if size := t.PageSize.Peek(); size > 0 && int64(t.Page.Peek()*size) > n {
 				last := int((n + int64(size) - 1) / int64(size))
 				if last < 1 {
 					last = 1
 				}
-				a.goResultPage(t, last)
+				goResultPage(a, t, last)
 			}
 		})
 	}()

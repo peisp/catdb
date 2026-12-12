@@ -1,4 +1,4 @@
-package nativeapp
+package core
 
 import (
 	"context"
@@ -174,57 +174,57 @@ type settingsService interface {
 	SetTreeDatabases(ctx context.Context, connID, raw string) error
 }
 
-func equalSlices[T any](a, b []T) bool { return reflect.DeepEqual(a, b) }
+func EqualSlices[T any](a, b []T) bool { return reflect.DeepEqual(a, b) }
 
 // model is everything the window shows, in signals: only what changes runs
 // bindings again.
-type model struct {
-	conns   *ui.Signal[[]storage.ConnectionProfile]
-	groups  *ui.Signal[[]storage.Group]
-	live    *ui.Set[string]
-	sel     *ui.Signal[string]
-	loading *ui.Signal[bool]
-	loadErr *ui.Signal[string]
+type Model struct {
+	Conns   *ui.Signal[[]storage.ConnectionProfile]
+	Groups  *ui.Signal[[]storage.Group]
+	Live    *ui.Set[string]
+	Sel     *ui.Signal[string]
+	Loading *ui.Signal[bool]
+	LoadErr *ui.Signal[string]
 
 	// The selected connection's live state.
-	server     *ui.Signal[*dbdriver.ServerInfo]
-	connecting *ui.Signal[bool]
-	connErr    *ui.Signal[string]
+	Server     *ui.Signal[*dbdriver.ServerInfo]
+	Connecting *ui.Signal[bool]
+	ConnErr    *ui.Signal[string]
 }
 
-func newModel() *model {
-	return &model{
-		conns:      ui.NewSignalFunc[[]storage.ConnectionProfile](nil, equalSlices[storage.ConnectionProfile]),
-		groups:     ui.NewSignalFunc[[]storage.Group](nil, equalSlices[storage.Group]),
-		live:       ui.NewSet[string](),
-		sel:        ui.NewSignal(""),
-		loading:    ui.NewSignal(false),
-		loadErr:    ui.NewSignal(""),
-		server:     ui.NewSignal[*dbdriver.ServerInfo](nil),
-		connecting: ui.NewSignal(false),
-		connErr:    ui.NewSignal(""),
+func NewModel() *Model {
+	return &Model{
+		Conns:      ui.NewSignalFunc[[]storage.ConnectionProfile](nil, EqualSlices[storage.ConnectionProfile]),
+		Groups:     ui.NewSignalFunc[[]storage.Group](nil, EqualSlices[storage.Group]),
+		Live:       ui.NewSet[string](),
+		Sel:        ui.NewSignal(""),
+		Loading:    ui.NewSignal(false),
+		LoadErr:    ui.NewSignal(""),
+		Server:     ui.NewSignal[*dbdriver.ServerInfo](nil),
+		Connecting: ui.NewSignal(false),
+		ConnErr:    ui.NewSignal(""),
 	}
 }
 
 // set replaces the snapshot. Main thread only.
-func (m *model) set(conns []storage.ConnectionProfile, groups []storage.Group, liveIDs []string) {
-	m.conns.Set(conns)
-	m.groups.Set(groups)
-	m.live.Replace(liveIDs...)
+func (m *Model) Set(conns []storage.ConnectionProfile, groups []storage.Group, liveIDs []string) {
+	m.Conns.Set(conns)
+	m.Groups.Set(groups)
+	m.Live.Replace(liveIDs...)
 }
 
 // selected returns the selected connection profile. Bindings may read it.
-func (m *model) selected() (storage.ConnectionProfile, bool) {
-	return m.lookup(m.sel.Get())
+func (m *Model) Selected() (storage.ConnectionProfile, bool) {
+	return m.Lookup(m.Sel.Get())
 }
 
 // lookup finds a connection by ID without following any signal, for a
 // component body that is rebuilt by its caller.
-func (m *model) lookup(id string) (storage.ConnectionProfile, bool) {
+func (m *Model) Lookup(id string) (storage.ConnectionProfile, bool) {
 	if id == "" {
 		return storage.ConnectionProfile{}, false
 	}
-	for _, c := range m.conns.Peek() {
+	for _, c := range m.Conns.Peek() {
 		if c.ID == id {
 			return c, true
 		}
@@ -233,11 +233,11 @@ func (m *model) lookup(id string) (storage.ConnectionProfile, bool) {
 }
 
 // groupName returns the group's display name, or the ungrouped label.
-func (m *model) groupName(id string) string {
+func (m *Model) GroupName(id string) string {
 	if id == "" {
 		return locales.SidebarUngrouped()
 	}
-	for _, g := range m.groups.Peek() {
+	for _, g := range m.Groups.Peek() {
 		if g.ID == id {
 			return g.Name
 		}
@@ -248,25 +248,25 @@ func (m *model) groupName(id string) string {
 type rowKind uint8
 
 const (
-	rowGroup rowKind = iota
+	RowGroup rowKind = iota
 	rowConn
 )
 
 // sidebarRow is one line of the connection list: a group header or a
 // connection.
-type sidebarRow struct {
-	kind  rowKind
-	key   string
-	label string
-	count int
-	conn  storage.ConnectionProfile
+type SidebarRow struct {
+	Kind  rowKind
+	Key   string
+	Label string
+	Count int
+	Conn  storage.ConnectionProfile
 }
 
 // rows flattens groups and connections for the sidebar. Ungrouped comes first,
 // then the saved groups in their stored order, matching the Vue sidebar.
-func (m *model) rows() []sidebarRow {
-	conns := m.conns.Get()
-	groups := m.groups.Get()
+func (m *Model) Rows() []SidebarRow {
+	conns := m.Conns.Get()
+	groups := m.Groups.Get()
 
 	byGroup := make(map[string][]storage.ConnectionProfile, len(groups))
 	var ungrouped []storage.ConnectionProfile
@@ -282,11 +282,11 @@ func (m *model) rows() []sidebarRow {
 		}
 	}
 
-	rows := make([]sidebarRow, 0, len(conns)+len(groups)+1)
+	rows := make([]SidebarRow, 0, len(conns)+len(groups)+1)
 	add := func(label, id string, items []storage.ConnectionProfile) {
-		rows = append(rows, sidebarRow{kind: rowGroup, key: "g:" + id, label: label, count: len(items)})
+		rows = append(rows, SidebarRow{Kind: RowGroup, Key: "g:" + id, Label: label, Count: len(items)})
 		for _, c := range items {
-			rows = append(rows, sidebarRow{kind: rowConn, key: "c:" + c.ID, conn: c})
+			rows = append(rows, SidebarRow{Kind: rowConn, Key: "c:" + c.ID, Conn: c})
 		}
 	}
 	add(locales.SidebarUngrouped(), "", ungrouped)

@@ -12,6 +12,7 @@ import (
 	"catdb/internal/dbdriver"
 	"catdb/internal/llm"
 	"catdb/internal/llmconfig"
+	"catdb/internal/nativeapp/core"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 )
@@ -879,9 +880,9 @@ func testConn(id, name, group string) storage.ConnectionProfile {
 	}
 }
 
-func newTestApp(t *testing.T, conns *fakeConnections) *App {
+func newTestApp(t *testing.T, conns *fakeConnections) *core.App {
 	t.Helper()
-	a := New(Deps{
+	a := New(core.Deps{
 		Connections:   conns,
 		Metadata:      &fakeMetadata{},
 		Query:         &fakeQuery{},
@@ -894,8 +895,8 @@ func newTestApp(t *testing.T, conns *fakeConnections) *App {
 		Settings:      &fakeSettings{},
 		Traces:        &fakeTrace{},
 	})
-	a.loadDrivers()
-	a.m.set(conns.conns, conns.groups, conns.live)
+	loadDrivers(a)
+	a.M.Set(conns.conns, conns.groups, conns.live)
 	return a
 }
 
@@ -909,14 +910,14 @@ func TestSidebarRowsGroupOrder(t *testing.T) {
 		groups: []storage.Group{{ID: "g1", Name: "Work"}},
 	})
 
-	rows := a.m.rows()
+	rows := a.M.Rows()
 	var got []string
 	for _, r := range rows {
-		if r.kind == rowGroup {
-			got = append(got, "group:"+r.label)
+		if r.Kind == core.RowGroup {
+			got = append(got, "group:"+r.Label)
 			continue
 		}
-		got = append(got, "conn:"+r.conn.Name)
+		got = append(got, "conn:"+r.Conn.Name)
 	}
 
 	// Ungrouped first (Alpha and Gamma, whose group no longer exists), then
@@ -941,18 +942,18 @@ func TestSelectedConnectionTracksLiveState(t *testing.T) {
 		live:  []string{"1"},
 	})
 
-	if _, ok := a.m.selected(); ok {
+	if _, ok := a.M.Selected(); ok {
 		t.Fatal("nothing selected yet")
 	}
-	a.selectConn("1")
-	conn, ok := a.m.selected()
+	selectConn(a, "1")
+	conn, ok := a.M.Selected()
 	if !ok || conn.Name != "Local" {
 		t.Fatalf("selected = %+v, %v", conn, ok)
 	}
-	if !a.m.live.Has("1") {
+	if !a.M.Live.Has("1") {
 		t.Fatal("connection should be live")
 	}
-	if got := a.m.groupName(""); got != "Ungrouped" {
+	if got := a.M.GroupName(""); got != "Ungrouped" {
 		t.Fatalf("ungrouped label = %q", got)
 	}
 }

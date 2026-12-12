@@ -3,295 +3,160 @@ package nativeapp
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"reflect"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"catdb/internal/dbdriver"
+	"catdb/internal/nativeapp/core"
+	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/services"
 	"catdb/locales"
 )
 
-// tableAllRows is the page-size sentinel for "no LIMIT".
-const tableAllRows = -1
-
-// tableState is one table tab: the data browser, its pending inline edits,
-// pagination and filters, and the read-only structure view.
-type tableState struct {
-	tab    *workspaceTab
-	connID string
-	db     string
-	schema string
-	table  string
-	isView bool
-
-	// dialect quotes the identifiers and literals of the statements the grid
-	// copies (INSERT / UPDATE); nil until the driver's is loaded. rowKeys is
-	// the key those statements match rows by when the table has no primary
-	// key: a unique key, even one whose columns allow NULL.
-	dialect      dbdriver.Dialect
-	rowKeys      []string
-	rowKeysAsked bool
-
-	mode *ui.Signal[int] // 0 data, 1 structure
-
-	page     *ui.Signal[int]
-	pageText *ui.Signal[string]
-	pageSize *ui.Signal[int]
-	sizeName *ui.Signal[string]
-	where    *ui.Signal[string]
-	orderBy  *ui.Signal[string]
-	// filterErr is what the last filter apply failed on, shown under the
-	// filter bar while the rows stay; history keeps the table's recent
-	// WHERE / ORDER BY pairs, newest first.
-	filterErr *ui.Signal[string]
-	history   *ui.Signal[[]tableFilterEntry]
-	// The WHERE and ORDER BY inputs' completions.
-	whereSuggest *sqlSuggestState
-	orderSuggest *sqlSuggestState
-
-	browse   *ui.Signal[*services.BrowseResult]
-	loading  *ui.Signal[bool]
-	err      *ui.Signal[string]
-	total    *ui.Signal[int64] // -1 until counted
-	counting *ui.Signal[bool]
-	selected *ui.Signal[int]
-	picked   *ui.Set[int]
-	// block is the block of the grid chosen (ui.CellSelect); tableEl is the
-	// grid made last, for its chosen columns.
-	block   *ui.Signal[ui.ColumnRange]
-	tableEl *ui.TableElement[browseRow, int]
-	// sort orders the query (SELECT … ORDER BY), which a click on a column's
-	// header asks for, in priority order; appliedSort is the order the query
-	// shows.
-	sort        *ui.Signal[[]ui.SortOrder]
-	appliedSort []ui.SortOrder
-	// appliedWhere is the WHERE the rows shown were loaded with; the count
-	// uses it rather than the text typed but not applied.
-	appliedWhere string
-	// layout keeps the columns as the user arranged them: their order and
-	// widths; hidden names the columns the user hid, and aligns those the
-	// user placed themselves. All are saved per table in the settings.
-	// colPick names the column whose header was clicked, highlighted apart
-	// from the cells CellSelect chooses.
-	layout      *ui.Signal[ui.TableLayout]
-	hidden      *ui.Signal[[]string]
-	aligns      *ui.Signal[map[string]s.Alignment]
-	colPick     *ui.Signal[string]
-	columnsOpen *ui.Signal[bool]
-	colSearch   *ui.Signal[string]
-	colChecks   map[string]*ui.Signal[bool]
-	layoutKey   string
-	savedLayout gridLayout
-
-	gridRev    *ui.Signal[int]
-	pendingRev *ui.Signal[int]
-	editKey    *ui.Signal[string]
-	editDraft  *ui.Signal[string]
-	cells      map[string]*tableCell
-	cellsRev   *ui.Signal[int]
-
-	applying  *ui.Signal[bool]
-	inserting *ui.Signal[bool]
-	dml       *ui.Signal[string]
-
-	deleted map[int]bool
-
-	// creating marks a "new table" tab: no data, only the structure draft.
-	creating bool
-	name     *ui.Signal[string]
-
-	structure     *ui.Signal[*services.TableSummary]
-	ddl           *ui.Signal[string]
-	ddlOpen       *ui.Signal[bool]
-	ddlErr        *ui.Signal[string]
-	structLoading *ui.Signal[bool]
-	structErr     *ui.Signal[string]
-	structLoaded  *ui.Signal[bool]
-
-	// Structure editing: the column draft, its dialog, the generated ALTER
-	// statements and the applying state.
-	editingCols *ui.Signal[bool]
-	// resumeDraft holds the other sections' drafts while a section is
-	// applied and the structure reloads.
-	resumeDraft *structureResume
-	editTab     *ui.Signal[int]
-	draftCols   *ui.Signal[[]draftColumn]
-	draftIdx    *ui.Signal[[]draftIndex]
-	draftFKs    *ui.Signal[[]draftFK]
-	optEngine   *ui.Signal[string]
-	optCharset  *ui.Signal[string]
-	optCollate  *ui.Signal[string]
-	optComment  *ui.Signal[string]
-	colSeq      int
-	idxSeq      int
-	fkSeq       int
-	planning    *ui.Signal[bool]
-	altering    *ui.Signal[bool]
-}
-
-// tableCell is the EditableText state of one data cell. The original value is
-// kept so the save pipeline can tell what changed without optimistic writes.
-type tableCell struct {
-	row, col int
-	text     *ui.Signal[string]
-	orig     any
-	origText string
-	editable bool
-	null     *ui.Signal[bool]
-}
-
-type cellChange struct {
-	row, col int
-	column   string
-	value    any
-}
-
-func newTableState(connID, db, schema, table string, isView bool) *tableState {
-	return &tableState{
-		connID:        connID,
-		db:            db,
-		schema:        schema,
-		table:         table,
-		isView:        isView,
-		mode:          ui.NewSignal(0),
-		page:          ui.NewSignal(1),
-		pageText:      ui.NewSignal("1"),
-		pageSize:      ui.NewSignal(200),
-		sizeName:      ui.NewSignal("200"),
-		where:         ui.NewSignal(""),
-		orderBy:       ui.NewSignal(""),
-		filterErr:     ui.NewSignal(""),
-		history:       ui.NewSignalFunc[[]tableFilterEntry](nil, equalFilterHistory),
-		whereSuggest:  newSQLSuggestState(),
-		orderSuggest:  newSQLSuggestState(),
-		browse:        ui.NewSignal[*services.BrowseResult](nil),
-		loading:       ui.NewSignal(false),
-		err:           ui.NewSignal(""),
-		total:         ui.NewSignal(int64(-1)),
-		counting:      ui.NewSignal(false),
-		selected:      ui.NewSignal(-1),
-		picked:        ui.NewSet[int](),
-		block:         ui.NewSignal(ui.ColumnRange{}),
-		sort:          ui.NewSignalFunc[[]ui.SortOrder](nil, equalSortOrders),
-		layout:        ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
-		hidden:        ui.NewSignalFunc[[]string](nil, equalSlices[string]),
-		aligns:        ui.NewSignalFunc[map[string]s.Alignment](nil, equalAligns),
-		colPick:       ui.NewSignal(""),
-		columnsOpen:   ui.NewSignal(false),
-		colSearch:     ui.NewSignal(""),
-		gridRev:       ui.NewSignal(0),
-		pendingRev:    ui.NewSignal(0),
-		editKey:       ui.NewSignal(""),
-		editDraft:     ui.NewSignal(""),
-		cells:         map[string]*tableCell{},
-		cellsRev:      ui.NewSignal(0),
-		applying:      ui.NewSignal(false),
-		inserting:     ui.NewSignal(false),
-		dml:           ui.NewSignal(""),
-		deleted:       map[int]bool{},
-		structure:     ui.NewSignal[*services.TableSummary](nil),
-		ddl:           ui.NewSignal(""),
-		ddlOpen:       ui.NewSignal(false),
-		ddlErr:        ui.NewSignal(""),
-		structLoading: ui.NewSignal(false),
-		structErr:     ui.NewSignal(""),
-		structLoaded:  ui.NewSignal(false),
-		editingCols:   ui.NewSignal(false),
-		editTab:       ui.NewSignal(0),
-		draftCols: ui.NewSignalFunc[[]draftColumn](nil, func(a, b []draftColumn) bool {
+func newTableState(connID, db, schema, table string, isView bool) *wtab.TableState {
+	return &wtab.TableState{
+		ConnID:        connID,
+		Db:            db,
+		Schema:        schema,
+		Table:         table,
+		IsView:        isView,
+		Mode:          ui.NewSignal(0),
+		Page:          ui.NewSignal(1),
+		PageText:      ui.NewSignal("1"),
+		PageSize:      ui.NewSignal(200),
+		SizeName:      ui.NewSignal("200"),
+		Where:         ui.NewSignal(""),
+		OrderBy:       ui.NewSignal(""),
+		FilterErr:     ui.NewSignal(""),
+		History:       ui.NewSignalFunc[[]wtab.TableFilterEntry](nil, equalFilterHistory),
+		WhereSuggest:  newSQLSuggestState(),
+		OrderSuggest:  newSQLSuggestState(),
+		Browse:        ui.NewSignal[*services.BrowseResult](nil),
+		Loading:       ui.NewSignal(false),
+		Err:           ui.NewSignal(""),
+		Total:         ui.NewSignal(int64(-1)),
+		Counting:      ui.NewSignal(false),
+		Selected:      ui.NewSignal(-1),
+		Picked:        ui.NewSet[int](),
+		Block:         ui.NewSignal(ui.ColumnRange{}),
+		Sort:          ui.NewSignalFunc[[]ui.SortOrder](nil, equalSortOrders),
+		Layout:        ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
+		Hidden:        ui.NewSignalFunc[[]string](nil, core.EqualSlices[string]),
+		Aligns:        ui.NewSignalFunc[map[string]s.Alignment](nil, equalAligns),
+		ColPick:       ui.NewSignal(""),
+		ColumnsOpen:   ui.NewSignal(false),
+		ColSearch:     ui.NewSignal(""),
+		GridRev:       ui.NewSignal(0),
+		PendingRev:    ui.NewSignal(0),
+		EditKey:       ui.NewSignal(""),
+		EditDraft:     ui.NewSignal(""),
+		Cells:         map[string]*wtab.TableCell{},
+		CellsRev:      ui.NewSignal(0),
+		Applying:      ui.NewSignal(false),
+		Inserting:     ui.NewSignal(false),
+		Dml:           ui.NewSignal(""),
+		Deleted:       map[int]bool{},
+		Structure:     ui.NewSignal[*services.TableSummary](nil),
+		Ddl:           ui.NewSignal(""),
+		DDLOpen:       ui.NewSignal(false),
+		DDLErr:        ui.NewSignal(""),
+		StructLoading: ui.NewSignal(false),
+		StructErr:     ui.NewSignal(""),
+		StructLoaded:  ui.NewSignal(false),
+		EditingCols:   ui.NewSignal(false),
+		EditTab:       ui.NewSignal(0),
+		DraftCols: ui.NewSignalFunc[[]wtab.DraftColumn](nil, func(a, b []wtab.DraftColumn) bool {
 			return reflect.DeepEqual(a, b)
 		}),
-		draftIdx: ui.NewSignalFunc[[]draftIndex](nil, func(a, b []draftIndex) bool {
+		DraftIdx: ui.NewSignalFunc[[]wtab.DraftIndex](nil, func(a, b []wtab.DraftIndex) bool {
 			return reflect.DeepEqual(a, b)
 		}),
-		draftFKs: ui.NewSignalFunc[[]draftFK](nil, func(a, b []draftFK) bool {
+		DraftFKs: ui.NewSignalFunc[[]wtab.DraftFK](nil, func(a, b []wtab.DraftFK) bool {
 			return reflect.DeepEqual(a, b)
 		}),
-		optEngine:  ui.NewSignal(""),
-		optCharset: ui.NewSignal(""),
-		optCollate: ui.NewSignal(""),
-		optComment: ui.NewSignal(""),
-		name:       ui.NewSignal(""),
-		planning:   ui.NewSignal(false),
-		altering:   ui.NewSignal(false),
+		OptEngine:  ui.NewSignal(""),
+		OptCharset: ui.NewSignal(""),
+		OptCollate: ui.NewSignal(""),
+		OptComment: ui.NewSignal(""),
+		Name:       ui.NewSignal(""),
+		Planning:   ui.NewSignal(false),
+		Altering:   ui.NewSignal(false),
 	}
 }
 
-func (a *App) newTableTab(connID, db, schema, table string, isView bool) *workspaceTab {
-	a.tabSeq++
+func newTableTab(a *core.App, connID, db, schema, table string, isView bool) *wtab.WorkspaceTab {
+	a.TabSeq++
 	ts := newTableState(connID, db, schema, table, isView)
 	title := tableTitle(db, schema, table)
-	tab := &workspaceTab{
-		kind:   tabTable,
-		id:     "tab-" + strconv.Itoa(a.tabSeq),
-		connID: connID,
-		title:  ui.NewSignal(title),
-		table:  ts,
+	tab := &wtab.WorkspaceTab{
+		Kind:   wtab.TabTable,
+		Id:     "tab-" + strconv.Itoa(a.TabSeq),
+		ConnID: connID,
+		Title:  ui.NewSignal(title),
+		Table:  ts,
 	}
-	tab.table = ts
-	ts.tab = tab
-	ts.layoutKey = strings.Join([]string{connID, db, schema, table}, "\x1f")
-	a.tabs.Set(append(append([]*workspaceTab(nil), a.tabs.Peek()...), tab))
-	a.activateTab(tab.id)
-	a.loadTableLayout(ts)
-	a.loadTableHistory(ts)
-	a.loadTableDialect(ts)
-	a.loadTableData(ts)
+	tab.Table = ts
+	ts.Tab = tab
+	ts.LayoutKey = strings.Join([]string{connID, db, schema, table}, "\x1f")
+	a.Tabs.Set(append(append([]*wtab.WorkspaceTab(nil), a.Tabs.Peek()...), tab))
+	activateTab(a, tab.Id)
+	loadTableLayout(a, ts)
+	loadTableHistory(a, ts)
+	loadTableDialect(a, ts)
+	loadTableData(a, ts)
 	return tab
 }
 
 // loadTableDialect reads the connection's dialect once, for the statements
 // the grid copies; until it arrives those menu items stay out of the menus.
-func (a *App) loadTableDialect(t *tableState) {
-	if t == nil || a.deps.Metadata == nil {
+func loadTableDialect(a *core.App, t *wtab.TableState) {
+	if t == nil || a.Deps.Metadata == nil {
 		return
 	}
-	meta, connID := a.deps.Metadata, t.connID
+	meta, connID := a.Deps.Metadata, t.ConnID
 	go func() {
 		dia, err := meta.Dialect(context.Background(), connID)
 		if err != nil || dia == nil {
 			return
 		}
-		a.post(func() { t.dialect = dia })
+		post(a, func() { t.Dialect = dia })
 	}()
 }
 
 // loadTableRowKeys reads the key Copy as UPDATE matches rows by when the
 // table has no primary key: the driver's unique key, NULL columns included.
-func (a *App) loadTableRowKeys(t *tableState) {
-	if t == nil || a.deps.Metadata == nil || t.table == "" {
+func loadTableRowKeys(a *core.App, t *wtab.TableState) {
+	if t == nil || a.Deps.Metadata == nil || t.Table == "" {
 		return
 	}
-	meta, connID := a.deps.Metadata, t.connID
-	db, schema, table := t.db, t.schema, t.table
+	meta, connID := a.Deps.Metadata, t.ConnID
+	db, schema, table := t.Db, t.Schema, t.Table
 	go func() {
 		keys, err := meta.RowKeys(context.Background(), connID, db, schema, table)
 		if err != nil || len(keys) == 0 {
 			return
 		}
-		a.post(func() { t.rowKeys = keys })
+		post(a, func() { t.RowKeys = keys })
 	}()
 }
 
 // newCreateTableTab opens a tab that holds only a structure draft for a new
 // table; nothing is loaded or written until the CREATE preview is applied.
-func (a *App) newCreateTableTab(connID, db, schema string) *workspaceTab {
-	a.tabSeq++
+func newCreateTableTab(a *core.App, connID, db, schema string) *wtab.WorkspaceTab {
+	a.TabSeq++
 	ts := newTableState(connID, db, schema, "", false)
-	ts.creating = true
-	ts.mode.Set(1)
-	ts.editingCols.Set(true)
-	ts.structLoaded.Set(true)
-	ts.structure.Set(&services.TableSummary{})
+	ts.Creating = true
+	ts.Mode.Set(1)
+	ts.EditingCols.Set(true)
+	ts.StructLoaded.Set(true)
+	ts.Structure.Set(&services.TableSummary{})
 	title := locales.StructureNewTable()
 	scope := db
 	if scope == "" {
@@ -300,277 +165,255 @@ func (a *App) newCreateTableTab(connID, db, schema string) *workspaceTab {
 	if scope != "" {
 		title = scope + " · " + title
 	}
-	tab := &workspaceTab{
-		kind:   tabTable,
-		id:     "tab-" + strconv.Itoa(a.tabSeq),
-		connID: connID,
-		title:  ui.NewSignal(title),
-		table:  ts,
+	tab := &wtab.WorkspaceTab{
+		Kind:   wtab.TabTable,
+		Id:     "tab-" + strconv.Itoa(a.TabSeq),
+		ConnID: connID,
+		Title:  ui.NewSignal(title),
+		Table:  ts,
 	}
-	tab.table = ts
-	ts.tab = tab
-	a.tabs.Set(append(append([]*workspaceTab(nil), a.tabs.Peek()...), tab))
-	a.activateTab(tab.id)
+	tab.Table = ts
+	ts.Tab = tab
+	a.Tabs.Set(append(append([]*wtab.WorkspaceTab(nil), a.Tabs.Peek()...), tab))
+	activateTab(a, tab.Id)
 	return tab
 }
 
 // openCreateTableTab opens a new-table draft for a database / schema node.
-func (a *App) openCreateTableTab(n *treeNode) {
-	if n == nil || a.tree == nil {
+func openCreateTableTab(a *core.App, n *core.TreeNode) {
+	if n == nil || a.Tree == nil {
 		return
 	}
-	a.newCreateTableTab(a.tree.connID, n.db, n.schema)
+	newCreateTableTab(a, a.Tree.ConnID, n.Db, n.Schema)
 }
 
 // tableTabState focuses (or opens) a table's tab and returns its state.
-func (a *App) tableTabState(connID, db, schema, table string) *tableState {
-	a.openTableTabAt(connID, db, schema, table, false)
-	for _, tab := range a.tabsForConn(connID) {
-		if tab.kind != tabTable || tab.table == nil {
+func tableTabState(a *core.App, connID, db, schema, table string) *wtab.TableState {
+	openTableTabAt(a, connID, db, schema, table, false)
+	for _, tab := range tabsForConn(a, connID) {
+		if tab.Kind != wtab.TabTable || tab.Table == nil {
 			continue
 		}
-		if tab.table.db == db && tab.table.schema == schema && tab.table.table == table {
-			return tab.table
+		if tab.Table.Db == db && tab.Table.Schema == schema && tab.Table.Table == table {
+			return tab.Table
 		}
 	}
 	return nil
 }
 
-// tableRenameRequest names the table being renamed and, when the dialog was
-// opened from its table tab, that tab. open controls whether the renamed table
-// is opened afterwards (false for the overview, which stays put).
-type tableRenameRequest struct {
-	connID, db, schema, table string
-	tab                       *workspaceTab
-	open                      bool
-	name                      *ui.Signal[string]
-}
-
 // askRenameTable opens the rename dialog seeded with the current name.
-func (a *App) askRenameTable(t *tableState) {
-	if t == nil || t.isView || t.creating {
+func askRenameTable(a *core.App, t *wtab.TableState) {
+	if t == nil || t.IsView || t.Creating {
 		return
 	}
-	a.tableRename.Set(&tableRenameRequest{
-		connID: t.connID, db: t.db, schema: t.schema, table: t.table,
-		tab: t.tab, open: true, name: ui.NewSignal(t.table),
+	a.TableRename.Set(&core.TableRenameRequest{
+		ConnID: t.ConnID, Db: t.Db, Schema: t.Schema, Table: t.Table,
+		Tab: t.Tab, Open: true, Name: ui.NewSignal(t.Table),
 	})
 }
 
 // askRenameTableAt opens the rename dialog for a table that has no live tab
 // of its own (the database overview).
-func (a *App) askRenameTableAt(connID, db, schema, table string) {
+func askRenameTableAt(a *core.App, connID, db, schema, table string) {
 	if table == "" {
 		return
 	}
-	a.tableRename.Set(&tableRenameRequest{
-		connID: connID, db: db, schema: schema, table: table,
-		name: ui.NewSignal(table),
+	a.TableRename.Set(&core.TableRenameRequest{
+		ConnID: connID, Db: db, Schema: schema, Table: table,
+		Name: ui.NewSignal(table),
 	})
 }
 
 // renameTable runs the rename and reopens the tab under the new name.
-func (a *App) renameTable(req *tableRenameRequest) {
-	if req == nil || a.deps.Metadata == nil {
+func renameTable(a *core.App, req *core.TableRenameRequest) {
+	if req == nil || a.Deps.Metadata == nil {
 		return
 	}
-	name := strings.TrimSpace(req.name.Peek())
-	a.tableRename.Set(nil)
-	if name == "" || name == req.table || req.table == "" {
+	name := strings.TrimSpace(req.Name.Peek())
+	a.TableRename.Set(nil)
+	if name == "" || name == req.Table || req.Table == "" {
 		return
 	}
-	meta := a.deps.Metadata
+	meta := a.Deps.Metadata
 	go func() {
-		_, err := meta.RenameTable(context.Background(), req.connID, req.db, req.schema, req.table, name)
-		a.post(func() {
+		_, err := meta.RenameTable(context.Background(), req.ConnID, req.Db, req.Schema, req.Table, name)
+		post(a, func() {
 			if err != nil {
-				a.toastError(locales.TableRenameFailed(err.Error()))
+				toastError(a, locales.TableRenameFailed(err.Error()))
 				return
 			}
-			if req.tab != nil {
-				a.closeTabNow(req.tab)
+			if req.Tab != nil {
+				closeTabNow(a, req.Tab)
 			}
-			a.reloadTableScope(req.db, req.schema)
-			a.reloadTableTabs(req.connID, req.db, req.schema)
-			if req.open {
-				a.openTableTabAt(req.connID, req.db, req.schema, name, false)
+			reloadTableScope(a, req.Db, req.Schema)
+			reloadTableTabs(a, req.ConnID, req.Db, req.Schema)
+			if req.Open {
+				openTableTabAt(a, req.ConnID, req.Db, req.Schema, name, false)
 			}
-			a.toast(locales.TableRenamed(name))
+			toast(a, locales.TableRenamed(name))
 		})
 	}()
 }
 
-// tableDropRequest names the table to drop and its tab, when open.
-type tableDropRequest struct {
-	connID, db, schema, table string
-	tab                       *workspaceTab
-}
-
 // askDropTable asks for confirmation before dropping a table.
-func (a *App) askDropTable(t *tableState) {
-	if t == nil || t.isView || t.creating {
+func askDropTable(a *core.App, t *wtab.TableState) {
+	if t == nil || t.IsView || t.Creating {
 		return
 	}
-	a.tableDrop.Set(&tableDropRequest{
-		connID: t.connID, db: t.db, schema: t.schema, table: t.table, tab: t.tab,
+	a.TableDrop.Set(&core.TableDropRequest{
+		ConnID: t.ConnID, Db: t.Db, Schema: t.Schema, Table: t.Table, Tab: t.Tab,
 	})
 }
 
 // askDropTableAt asks for confirmation for a table without a live tab.
-func (a *App) askDropTableAt(connID, db, schema, table string) {
+func askDropTableAt(a *core.App, connID, db, schema, table string) {
 	if table == "" {
 		return
 	}
-	a.tableDrop.Set(&tableDropRequest{connID: connID, db: db, schema: schema, table: table})
+	a.TableDrop.Set(&core.TableDropRequest{ConnID: connID, Db: db, Schema: schema, Table: table})
 }
 
 // dropTable drops the table and closes its tab.
-func (a *App) dropTable(req *tableDropRequest) {
-	if req == nil || a.deps.Metadata == nil {
+func dropTable(a *core.App, req *core.TableDropRequest) {
+	if req == nil || a.Deps.Metadata == nil {
 		return
 	}
-	a.tableDrop.Set(nil)
-	meta := a.deps.Metadata
+	a.TableDrop.Set(nil)
+	meta := a.Deps.Metadata
 	go func() {
-		_, err := meta.DropTable(context.Background(), req.connID, req.db, req.schema, req.table)
-		a.post(func() {
+		_, err := meta.DropTable(context.Background(), req.ConnID, req.Db, req.Schema, req.Table)
+		post(a, func() {
 			if err != nil {
-				a.toastError(locales.TableDropFailed(err.Error()))
+				toastError(a, locales.TableDropFailed(err.Error()))
 				return
 			}
-			if req.tab != nil {
-				a.closeTabNow(req.tab)
+			if req.Tab != nil {
+				closeTabNow(a, req.Tab)
 			}
-			a.reloadTableScope(req.db, req.schema)
-			a.reloadTableTabs(req.connID, req.db, req.schema)
-			a.toast(locales.TableDropped(req.table))
+			reloadTableScope(a, req.Db, req.Schema)
+			reloadTableTabs(a, req.ConnID, req.Db, req.Schema)
+			toast(a, locales.TableDropped(req.Table))
 		})
 	}()
 }
 
-// tableTruncateRequest names the table to clear and its tab, when open.
-type tableTruncateRequest struct {
-	connID, db, schema, table string
-	tab                       *workspaceTab
-}
-
 // askTruncateTable asks for confirmation before clearing a table.
-func (a *App) askTruncateTable(t *tableState) {
-	if t == nil || t.isView || t.creating {
+func askTruncateTable(a *core.App, t *wtab.TableState) {
+	if t == nil || t.IsView || t.Creating {
 		return
 	}
-	a.tableTrunc.Set(&tableTruncateRequest{
-		connID: t.connID, db: t.db, schema: t.schema, table: t.table, tab: t.tab,
+	a.TableTrunc.Set(&core.TableTruncateRequest{
+		ConnID: t.ConnID, Db: t.Db, Schema: t.Schema, Table: t.Table, Tab: t.Tab,
 	})
 }
 
 // askTruncateTableAt asks for confirmation for a table without a live tab.
-func (a *App) askTruncateTableAt(connID, db, schema, table string) {
+func askTruncateTableAt(a *core.App, connID, db, schema, table string) {
 	if table == "" {
 		return
 	}
-	a.tableTrunc.Set(&tableTruncateRequest{connID: connID, db: db, schema: schema, table: table})
+	a.TableTrunc.Set(&core.TableTruncateRequest{ConnID: connID, Db: db, Schema: schema, Table: table})
 }
 
 // truncateTable clears every row and reloads the open tab (which also drops
 // any pending edits, since the rows they addressed no longer exist).
-func (a *App) truncateTable(req *tableTruncateRequest) {
-	if req == nil || a.deps.Metadata == nil {
+func truncateTable(a *core.App, req *core.TableTruncateRequest) {
+	if req == nil || a.Deps.Metadata == nil {
 		return
 	}
-	a.tableTrunc.Set(nil)
-	meta := a.deps.Metadata
+	a.TableTrunc.Set(nil)
+	meta := a.Deps.Metadata
 	go func() {
-		_, err := meta.TruncateTable(context.Background(), req.connID, req.db, req.schema, req.table)
-		a.post(func() {
+		_, err := meta.TruncateTable(context.Background(), req.ConnID, req.Db, req.Schema, req.Table)
+		post(a, func() {
 			if err != nil {
-				a.toastError(locales.TableTruncateFailed(err.Error()))
+				toastError(a, locales.TableTruncateFailed(err.Error()))
 				return
 			}
-			if t := a.tableTabState(req.connID, req.db, req.schema, req.table); t != nil {
-				a.reloadTableData(t)
+			if t := tableTabState(a, req.ConnID, req.Db, req.Schema, req.Table); t != nil {
+				reloadTableData(a, t)
 			}
-			a.toast(locales.TableTruncated(req.table))
+			toast(a, locales.TableTruncated(req.Table))
 		})
 	}()
 }
 
 // reloadTableScope refreshes the tree node the created table belongs to.
-func (a *App) reloadTableScope(db, schema string) {
+func reloadTableScope(a *core.App, db, schema string) {
 	key := "db:" + db
 	if schema != "" {
 		key = "sc:" + db + "/" + schema
 	}
-	if n := a.tree.find(key); n != nil {
-		a.reloadNode(n)
+	if n := a.Tree.Find(key); n != nil {
+		reloadNode(a, n)
 		return
 	}
-	a.refreshTree()
+	refreshTree(a)
 }
 
 // --- data browsing -----------------------------------------------------------
 
-func (a *App) loadTableData(t *tableState) {
-	a.loadTable(t, nil)
+func loadTableData(a *core.App, t *wtab.TableState) {
+	loadTable(a, t, nil)
 }
 
 // loadTable reads a page. When onDone is set, the rows shown stay on failure
 // and the error goes to it, as the filter bar does, so a bad WHERE does not
 // replace the table; otherwise the grid shows the error itself.
-func (a *App) loadTable(t *tableState, onDone func(error)) {
-	if t == nil || a.deps.Metadata == nil || t.loading.Peek() {
+func loadTable(a *core.App, t *wtab.TableState, onDone func(error)) {
+	if t == nil || a.Deps.Metadata == nil || t.Loading.Peek() {
 		return
 	}
-	t.loading.Set(true)
-	t.err.Set("")
-	page, size := t.page.Peek(), t.pageSize.Peek()
+	t.Loading.Set(true)
+	t.Err.Set("")
+	page, size := t.Page.Peek(), t.PageSize.Peek()
 	limit, offset := size, (page-1)*size
-	if size == tableAllRows {
-		limit, offset = tableAllRows, 0
+	if size == wtab.TableAllRows {
+		limit, offset = wtab.TableAllRows, 0
 	}
-	where := t.where.Peek()
+	where := t.Where.Peek()
 	opts := services.BrowseOptions{
 		Limit:   limit,
 		Offset:  offset,
 		Where:   where,
-		OrderBy: t.orderBy.Peek(),
-		Sorts:   t.sortColumns(t.appliedSort),
+		OrderBy: t.OrderBy.Peek(),
+		Sorts:   t.SortColumns(t.AppliedSort),
 	}
-	connID, db, schema, table := t.connID, t.db, t.schema, t.table
-	meta := a.deps.Metadata
+	connID, db, schema, table := t.ConnID, t.Db, t.Schema, t.Table
+	meta := a.Deps.Metadata
 	go func() {
 		res, err := meta.BrowseTable(context.Background(), connID, db, schema, table, opts)
-		a.post(func() {
-			t.loading.Set(false)
+		post(a, func() {
+			t.Loading.Set(false)
 			if err != nil {
 				if onDone != nil {
 					onDone(err)
 					return
 				}
-				t.err.Set(err.Error())
+				t.Err.Set(err.Error())
 				return
 			}
-			t.filterErr.Set("")
-			t.appliedWhere = where
-			t.browse.Set(&res)
-			if len(res.PrimaryKey) == 0 && !t.rowKeysAsked {
-				t.rowKeysAsked = true
-				a.loadTableRowKeys(t)
+			t.FilterErr.Set("")
+			t.AppliedWhere = where
+			t.Browse.Set(&res)
+			if len(res.PrimaryKey) == 0 && !t.RowKeysAsked {
+				t.RowKeysAsked = true
+				loadTableRowKeys(a, t)
 			}
-			t.cells = map[string]*tableCell{}
-			t.picked.Clear()
-			t.block.Set(ui.ColumnRange{})
-			t.colPick.Set("")
-			t.cellsRev.Update(func(v int) int { return v + 1 })
-			t.pendingRev.Update(func(v int) int { return v + 1 })
-			t.gridRev.Update(func(v int) int { return v + 1 })
-			t.editKey.Set("")
-			t.dml.Set("")
-			t.deleted = map[int]bool{}
-			if t.selected.Peek() >= len(res.Rows) {
-				t.selected.Set(-1)
+			t.Cells = map[string]*wtab.TableCell{}
+			t.Picked.Clear()
+			t.Block.Set(ui.ColumnRange{})
+			t.ColPick.Set("")
+			t.CellsRev.Update(func(v int) int { return v + 1 })
+			t.PendingRev.Update(func(v int) int { return v + 1 })
+			t.GridRev.Update(func(v int) int { return v + 1 })
+			t.EditKey.Set("")
+			t.Dml.Set("")
+			t.Deleted = map[int]bool{}
+			if t.Selected.Peek() >= len(res.Rows) {
+				t.Selected.Set(-1)
 			}
-			t.picked.Clear()
+			t.Picked.Clear()
 			if onDone != nil {
 				onDone(nil)
 			}
@@ -578,66 +421,66 @@ func (a *App) loadTable(t *tableState, onDone func(error)) {
 	}()
 }
 
-func (a *App) tablePrevPage(t *tableState) {
-	if t == nil || t.pendingCount() > 0 || t.page.Peek() <= 1 {
+func tablePrevPage(a *core.App, t *wtab.TableState) {
+	if t == nil || t.PendingCount() > 0 || t.Page.Peek() <= 1 {
 		return
 	}
-	t.page.Set(t.page.Peek() - 1)
-	a.loadTableData(t)
+	t.Page.Set(t.Page.Peek() - 1)
+	loadTableData(a, t)
 }
 
-func (a *App) tableNextPage(t *tableState) {
-	if t == nil || t.pendingCount() > 0 {
+func tableNextPage(a *core.App, t *wtab.TableState) {
+	if t == nil || t.PendingCount() > 0 {
 		return
 	}
-	t.page.Set(t.page.Peek() + 1)
-	a.loadTableData(t)
+	t.Page.Set(t.Page.Peek() + 1)
+	loadTableData(a, t)
 }
 
 // tableApplyFilter runs the WHERE / ORDER BY typed. A failed apply keeps the
 // rows shown, puts the error under the bar and restores the page and sort, so
 // the query can be corrected in place.
-func (a *App) tableApplyFilter(t *tableState) {
-	if t == nil || t.pendingCount() > 0 || t.loading.Peek() {
+func tableApplyFilter(a *core.App, t *wtab.TableState) {
+	if t == nil || t.PendingCount() > 0 || t.Loading.Peek() {
 		return
 	}
-	where, order := cleanSQLFragment(t.where.Peek()), cleanSQLFragment(t.orderBy.Peek())
-	t.where.Set(where)
-	t.orderBy.Set(order)
-	prevPage := t.page.Peek()
-	prevSort := slices.Clone(t.sort.Peek())
-	prevApplied := slices.Clone(t.appliedSort)
+	where, order := cleanSQLFragment(t.Where.Peek()), cleanSQLFragment(t.OrderBy.Peek())
+	t.Where.Set(where)
+	t.OrderBy.Set(order)
+	prevPage := t.Page.Peek()
+	prevSort := slices.Clone(t.Sort.Peek())
+	prevApplied := slices.Clone(t.AppliedSort)
 	// The ORDER BY typed orders the query now; the headers' sort gives way.
 	if order != "" {
-		t.setTableSorts(nil)
+		t.SetTableSorts(nil)
 	}
-	t.filterErr.Set("")
-	t.page.Set(1)
-	a.loadTable(t, func(err error) {
+	t.FilterErr.Set("")
+	t.Page.Set(1)
+	loadTable(a, t, func(err error) {
 		if err != nil {
-			t.filterErr.Set(err.Error())
-			t.page.Set(prevPage)
-			t.sort.Set(prevSort)
-			t.appliedSort = prevApplied
+			t.FilterErr.Set(err.Error())
+			t.Page.Set(prevPage)
+			t.Sort.Set(prevSort)
+			t.AppliedSort = prevApplied
 			return
 		}
-		t.total.Set(-1)
-		a.rememberTableFilter(t, where, order)
+		t.Total.Set(-1)
+		rememberTableFilter(a, t, where, order)
 	})
 }
 
 // tableClearFilter drops the WHERE / ORDER BY typed and the headers' sort.
-func (a *App) tableClearFilter(t *tableState) {
-	if t == nil || t.pendingCount() > 0 || t.loading.Peek() {
+func tableClearFilter(a *core.App, t *wtab.TableState) {
+	if t == nil || t.PendingCount() > 0 || t.Loading.Peek() {
 		return
 	}
-	t.where.Set("")
-	t.orderBy.Set("")
-	t.filterErr.Set("")
-	t.setTableSorts(nil)
-	t.page.Set(1)
-	t.total.Set(-1)
-	a.loadTableData(t)
+	t.Where.Set("")
+	t.OrderBy.Set("")
+	t.FilterErr.Set("")
+	t.SetTableSorts(nil)
+	t.Page.Set(1)
+	t.Total.Set(-1)
+	loadTableData(a, t)
 }
 
 // cleanSQLFragment trims a WHERE / ORDER BY snippet and the semicolon a
@@ -651,190 +494,61 @@ func cleanSQLFragment(s string) string {
 }
 
 // tableSizeChanged applies the page-size select.
-func (a *App) tableSizeChanged(t *tableState) {
-	if t == nil || t.pendingCount() > 0 {
+func tableSizeChanged(a *core.App, t *wtab.TableState) {
+	if t == nil || t.PendingCount() > 0 {
 		return
 	}
 	size := 200
-	if label := t.sizeName.Peek(); label == locales.ResultFooterAllRows() {
-		size = tableAllRows
+	if label := t.SizeName.Peek(); label == locales.ResultFooterAllRows() {
+		size = wtab.TableAllRows
 	} else if n, err := strconv.Atoi(label); err == nil && n > 0 {
 		size = n
 	}
-	if size == t.pageSize.Peek() {
+	if size == t.PageSize.Peek() {
 		return
 	}
-	t.pageSize.Set(size)
-	t.page.Set(1)
-	a.loadTableData(t)
+	t.PageSize.Set(size)
+	t.Page.Set(1)
+	loadTableData(a, t)
 }
 
-func (a *App) countTableRows(t *tableState) {
-	if t == nil || a.deps.Metadata == nil || t.counting.Peek() {
+func countTableRows(a *core.App, t *wtab.TableState) {
+	if t == nil || a.Deps.Metadata == nil || t.Counting.Peek() {
 		return
 	}
-	t.counting.Set(true)
-	where := t.appliedWhere
-	connID, db, schema, table := t.connID, t.db, t.schema, t.table
-	meta := a.deps.Metadata
+	t.Counting.Set(true)
+	where := t.AppliedWhere
+	connID, db, schema, table := t.ConnID, t.Db, t.Schema, t.Table
+	meta := a.Deps.Metadata
 	go func() {
 		n, err := meta.CountTableRows(context.Background(), connID, db, schema, table, where)
-		a.post(func() {
-			t.counting.Set(false)
+		post(a, func() {
+			t.Counting.Set(false)
 			if err != nil {
-				a.toastError(locales.ResultFooterCountFailed(err.Error()))
+				toastError(a, locales.ResultFooterCountFailed(err.Error()))
 				return
 			}
-			t.total.Set(n)
+			t.Total.Set(n)
 		})
 	}()
 }
 
-func (a *App) reloadTableData(t *tableState) {
-	t.total.Set(-1)
-	a.loadTableData(t)
-}
-
-// hasNextPage guesses whether another page exists: from the total once
-// counted, else from a full page of rows.
-func (t *tableState) hasNextPage() bool {
-	if t.pageSize.Peek() == tableAllRows {
-		return false
-	}
-	if total := t.total.Peek(); total >= 0 {
-		return int64(t.page.Peek()*t.pageSize.Peek()) < total
-	}
-	br := t.browse.Peek()
-	return br != nil && len(br.Rows) >= t.pageSize.Peek()
+func reloadTableData(a *core.App, t *wtab.TableState) {
+	t.Total.Set(-1)
+	loadTableData(a, t)
 }
 
 // --- inline editing ----------------------------------------------------------
 
-func (t *tableState) cellFor(row, col int, v any, meta dbdriver.ColumnMeta) *tableCell {
-	key := strconv.Itoa(row) + ":" + strconv.Itoa(col)
-	if c, ok := t.cells[key]; ok {
-		return c
-	}
-	br := t.browse.Peek()
-	editable := br != nil && br.HasUniqueKey && len(br.PrimaryKey) > 0 && meta.LogicalType != dbdriver.TypeBytes
-	c := &tableCell{
-		row: row, col: col,
-		text:     ui.NewSignal(displayCell(v)),
-		orig:     v,
-		origText: displayCell(v),
-		editable: editable,
-		null:     ui.NewSignal(false),
-	}
-	t.cells[key] = c
-	return c
-}
-
-// dirty reads the cell's signal, so a binding showing it follows edits.
-func (c *tableCell) dirty() bool {
-	return c.null.Get() && c.orig != nil || !c.null.Get() && c.text.Get() != c.origText
-}
-
-// pendingChanges reads every editable cell and keeps those that differ from
-// the loaded row. It reads signals, so bindings that count it follow edits.
-func (t *tableState) pendingChanges() []cellChange {
-	t.cellsRev.Get()
-	t.pendingRev.Get()
-	br := t.browse.Peek()
-	if br == nil || !br.HasUniqueKey || len(br.PrimaryKey) == 0 {
-		return nil
-	}
-	var out []cellChange
-	for _, c := range t.cells {
-		if !c.editable || c.col-1 >= len(br.Columns) || t.deleted[c.row] {
-			continue
-		}
-		if c.null.Peek() {
-			if c.orig != nil {
-				out = append(out, cellChange{row: c.row, col: c.col, column: br.Columns[c.col-1].Name, value: nil})
-			}
-			continue
-		}
-		text := c.text.Get()
-		if text == c.origText {
-			continue
-		}
-		meta := br.Columns[c.col-1]
-		out = append(out, cellChange{row: c.row, col: c.col, column: meta.Name, value: coerceEditValue(text, meta)})
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].row != out[j].row {
-			return out[i].row < out[j].row
-		}
-		return out[i].col < out[j].col
-	})
-	return out
-}
-
-func (t *tableState) pendingCount() int { return len(t.pendingChanges()) + len(t.deleted) }
-
-// rowDirty reports whether a row has a pending edit or delete, for the
-// accent dot beside its number.
-func (t *tableState) rowDirty(row int) bool {
-	if t.deleted[row] {
-		return true
-	}
-	for _, c := range t.cells {
-		if c.row == row && c.dirty() {
-			return true
-		}
-	}
-	return false
-}
-
-// canEdit reports whether the loaded table has a usable unique key. It reads
-// the browse signal so buttons follow the load.
-// isDeleted reads pendingRev so bindings follow the delete marks.
-func (t *tableState) isDeleted(row int) bool {
-	t.pendingRev.Get()
-	return t.deleted[row]
-}
-
-func (t *tableState) canEdit() bool {
-	br := t.browse.Get()
-	return br != nil && br.HasUniqueKey && len(br.PrimaryKey) > 0
-}
-
-// coerceEditValue converts the inline editor's text to the column's Go type,
-// keeping the raw string when it does not parse (the driver reports the error).
-func coerceEditValue(raw string, meta dbdriver.ColumnMeta) any {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" && !textualType(meta.LogicalType) {
-		return nil
-	}
-	switch meta.LogicalType {
-	case dbdriver.TypeInt, dbdriver.TypeBigInt:
-		if n, err := strconv.ParseInt(trimmed, 10, 64); err == nil {
-			return n
-		}
-	case dbdriver.TypeFloat, dbdriver.TypeDecimal:
-		if f, err := strconv.ParseFloat(trimmed, 64); err == nil {
-			return f
-		}
-	case dbdriver.TypeBool:
-		switch strings.ToLower(trimmed) {
-		case "true", "1":
-			return true
-		case "false", "0":
-			return false
-		}
-	}
-	return raw
-}
-
 // saveTableChanges writes every pending cell edit as one UPDATE per row,
 // keyed by the row's original primary key.
-func (a *App) saveTableChanges(t *tableState) {
-	if t == nil || a.deps.Edit == nil || t.applying.Peek() {
+func saveTableChanges(a *core.App, t *wtab.TableState) {
+	if t == nil || a.Deps.Edit == nil || t.Applying.Peek() {
 		return
 	}
-	br := t.browse.Peek()
-	changes := t.pendingChanges()
-	if br == nil || (len(changes) == 0 && len(t.deleted) == 0) {
+	br := t.Browse.Peek()
+	changes := t.PendingChanges()
+	if br == nil || (len(changes) == 0 && len(t.Deleted) == 0) {
 		return
 	}
 
@@ -863,12 +577,12 @@ func (a *App) saveTableChanges(t *tableState) {
 	}
 	byRow := map[int]*rowUpdate{}
 	for _, ch := range changes {
-		u, ok := byRow[ch.row]
+		u, ok := byRow[ch.Row]
 		if !ok {
-			u = &rowUpdate{row: ch.row, pk: pkOf(ch.row), values: map[string]any{}}
-			byRow[ch.row] = u
+			u = &rowUpdate{row: ch.Row, pk: pkOf(ch.Row), values: map[string]any{}}
+			byRow[ch.Row] = u
 		}
-		u.values[ch.column] = ch.value
+		u.values[ch.Column] = ch.Value
 	}
 	updates := make([]*rowUpdate, 0, len(byRow))
 	for _, u := range byRow {
@@ -876,15 +590,15 @@ func (a *App) saveTableChanges(t *tableState) {
 	}
 	sort.Slice(updates, func(i, j int) bool { return updates[i].row < updates[j].row })
 
-	deletes := make([]int, 0, len(t.deleted))
-	for row := range t.deleted {
+	deletes := make([]int, 0, len(t.Deleted))
+	for row := range t.Deleted {
 		deletes = append(deletes, row)
 	}
 	sort.Ints(deletes)
 
-	t.applying.Set(true)
-	connID, db, schema, tableName := t.connID, t.db, t.schema, t.table
-	edit := a.deps.Edit
+	t.Applying.Set(true)
+	connID, db, schema, tableName := t.ConnID, t.Db, t.Schema, t.Table
+	edit := a.Deps.Edit
 	go func() {
 		saved := 0
 		lastSQL := ""
@@ -915,31 +629,31 @@ func (a *App) saveTableChanges(t *tableState) {
 				lastSQL = res.SQL
 			}
 		}
-		a.post(func() {
-			t.applying.Set(false)
+		post(a, func() {
+			t.Applying.Set(false)
 			if firstErr != nil {
-				a.toastError(locales.CommonSaveFailed(firstErr.Error()))
-				a.loadTableData(t)
+				toastError(a, locales.CommonSaveFailed(firstErr.Error()))
+				loadTableData(a, t)
 				return
 			}
-			t.dml.Set(lastSQL)
-			a.toast(locales.TableSavedChanges(strconv.Itoa(saved)))
-			t.total.Set(-1)
-			a.loadTableData(t)
+			t.Dml.Set(lastSQL)
+			toast(a, locales.TableSavedChanges(strconv.Itoa(saved)))
+			t.Total.Set(-1)
+			loadTableData(a, t)
 		})
 	}()
 }
 
 // --- structure ---------------------------------------------------------------
 
-func (a *App) ensureStructure(t *tableState) {
-	if t == nil || a.deps.Metadata == nil || t.structLoading.Peek() || t.structLoaded.Peek() {
+func ensureStructure(a *core.App, t *wtab.TableState) {
+	if t == nil || a.Deps.Metadata == nil || t.StructLoading.Peek() || t.StructLoaded.Peek() {
 		return
 	}
-	t.structLoading.Set(true)
-	t.structErr.Set("")
-	connID, db, schema, table := t.connID, t.db, t.schema, t.table
-	meta := a.deps.Metadata
+	t.StructLoading.Set(true)
+	t.StructErr.Set("")
+	connID, db, schema, table := t.ConnID, t.Db, t.Schema, t.Table
+	meta := a.Deps.Metadata
 	go func() {
 		summary, err := meta.GetTableSummary(context.Background(), connID, db, schema, table)
 		var ddl string
@@ -947,57 +661,57 @@ func (a *App) ensureStructure(t *tableState) {
 		if err == nil {
 			ddl, ddlErr = meta.GetCreateTable(context.Background(), connID, db, schema, table)
 		}
-		a.post(func() {
-			t.structLoading.Set(false)
+		post(a, func() {
+			t.StructLoading.Set(false)
 			if err != nil {
-				t.structErr.Set(err.Error())
+				t.StructErr.Set(err.Error())
 				return
 			}
-			t.structure.Set(&summary)
-			t.ddl.Set(ddl)
+			t.Structure.Set(&summary)
+			t.Ddl.Set(ddl)
 			if ddlErr != nil {
-				t.ddlErr.Set(ddlErr.Error())
+				t.DDLErr.Set(ddlErr.Error())
 			} else {
-				t.ddlErr.Set("")
+				t.DDLErr.Set("")
 			}
-			t.structLoaded.Set(true)
-			if resume := t.resumeDraft; resume != nil {
-				t.resumeDraft = nil
-				t.editingCols.Set(false)
-				a.startStructureEdit(t)
-				a.restoreStructureResume(t, resume)
+			t.StructLoaded.Set(true)
+			if resume := t.ResumeDraft; resume != nil {
+				t.ResumeDraft = nil
+				t.EditingCols.Set(false)
+				startStructureEdit(a, t)
+				restoreStructureResume(a, t, resume)
 			}
 		})
 	}()
 }
 
-func (a *App) reloadStructure(t *tableState) {
-	t.structLoaded.Set(false)
-	t.structure.Set(nil)
-	t.ddl.Set("")
-	a.ensureStructure(t)
+func reloadStructure(a *core.App, t *wtab.TableState) {
+	t.StructLoaded.Set(false)
+	t.Structure.Set(nil)
+	t.Ddl.Set("")
+	ensureStructure(a, t)
 }
 
 // openTableTab opens (or focuses) the data tab of a table.
-func (a *App) openTableTab(n *treeNode) {
-	if n == nil || a.tree == nil {
+func openTableTab(a *core.App, n *core.TreeNode) {
+	if n == nil || a.Tree == nil {
 		return
 	}
-	a.openTableTabAt(a.tree.connID, n.db, n.schema, n.table, n.kind == treeView)
+	openTableTabAt(a, a.Tree.ConnID, n.Db, n.Schema, n.Table, n.Kind == core.TreeView)
 }
 
 // openTableTabAt opens (or focuses) a table's data tab.
-func (a *App) openTableTabAt(connID, db, schema, table string, isView bool) {
-	for _, tab := range a.tabsForConn(connID) {
-		if tab.kind != tabTable || tab.table == nil {
+func openTableTabAt(a *core.App, connID, db, schema, table string, isView bool) {
+	for _, tab := range tabsForConn(a, connID) {
+		if tab.Kind != wtab.TabTable || tab.Table == nil {
 			continue
 		}
-		if tab.table.db == db && tab.table.schema == schema && tab.table.table == table {
-			a.activateTab(tab.id)
+		if tab.Table.Db == db && tab.Table.Schema == schema && tab.Table.Table == table {
+			activateTab(a, tab.Id)
 			return
 		}
 	}
-	a.newTableTab(connID, db, schema, table, isView)
+	newTableTab(a, connID, db, schema, table, isView)
 }
 
 // tableTitle is the tab title of a table, used by tests.
@@ -1019,75 +733,64 @@ func cellKey(row, col int) string {
 // beginCellEdit puts an input over the cell, seeded with what it shows. A
 // NULL cell starts empty, so typing replaces it instead of editing the word
 // "NULL".
-func (a *App) beginCellEdit(t *tableState, cell *tableCell) {
-	if t == nil || cell == nil || !cell.editable {
+func beginCellEdit(a *core.App, t *wtab.TableState, cell *wtab.TableCell) {
+	if t == nil || cell == nil || !cell.Editable {
 		return
 	}
-	text := cell.text.Peek()
-	if cell.orig == nil || cell.null.Peek() {
+	text := cell.Text.Peek()
+	if cell.Orig == nil || cell.Null.Peek() {
 		text = ""
 	}
-	t.editDraft.Set(text)
-	t.editKey.Set(cellKey(cell.row, cell.col))
+	t.EditDraft.Set(text)
+	t.EditKey.Set(cellKey(cell.Row, cell.Col))
 }
 
 // commitTableCell keeps the typed text as a pending change (saved later in a
 // batch) and closes the inline editor. Empty input on a NULL cell keeps it
 // NULL; on a number, boolean or date it means NULL, as the old grid did.
-func (a *App) commitTableCell(t *tableState, cell *tableCell) {
+func commitTableCell(a *core.App, t *wtab.TableState, cell *wtab.TableCell) {
 	if t == nil || cell == nil {
 		return
 	}
-	raw := t.editDraft.Peek()
+	raw := t.EditDraft.Peek()
 	var meta dbdriver.ColumnMeta
-	if br := t.browse.Peek(); br != nil && cell.col-1 < len(br.Columns) {
-		meta = br.Columns[cell.col-1]
+	if br := t.Browse.Peek(); br != nil && cell.Col-1 < len(br.Columns) {
+		meta = br.Columns[cell.Col-1]
 	}
 	switch {
-	case cell.null.Peek() && raw == "":
+	case cell.Null.Peek() && raw == "":
 		// An explicit NULL stays one.
-	case raw == "" && cell.orig == nil:
-		cell.null.Set(false)
-		cell.text.Set(displayCell(cell.orig))
-	case raw == "" && !textualType(meta.LogicalType):
-		cell.null.Set(true)
-		cell.text.Set("NULL")
+	case raw == "" && cell.Orig == nil:
+		cell.Null.Set(false)
+		cell.Text.Set(wtab.DisplayCell(cell.Orig))
+	case raw == "" && !wtab.TextualType(meta.LogicalType):
+		cell.Null.Set(true)
+		cell.Text.Set("NULL")
 	default:
-		cell.null.Set(false)
-		if raw != cell.text.Peek() {
-			cell.text.Set(raw)
+		cell.Null.Set(false)
+		if raw != cell.Text.Peek() {
+			cell.Text.Set(raw)
 		}
 	}
-	t.editKey.Set("")
-	t.pendingRev.Update(func(v int) int { return v + 1 })
-}
-
-// textualType reports whether an empty string is a real value of the type,
-// rather than a request for NULL.
-func textualType(t dbdriver.LogicalType) bool {
-	switch t {
-	case dbdriver.TypeString, dbdriver.TypeText, dbdriver.TypeJSON, dbdriver.TypeUUID,
-		dbdriver.TypeEnum, dbdriver.TypeUnknown:
-		return true
-	}
-	return false
+	t.EditKey.Set("")
+	t.PendingRev.Update(func(v int) int { return v + 1 })
 }
 
 // cancelTableCell discards the inline editor.
-func (a *App) cancelTableCell(t *tableState) {
+func cancelTableCell(a *core.App, t *wtab.TableState) {
 	if t != nil {
-		t.editKey.Set("")
+		t.EditKey.Set("")
 	}
 }
 
 // revertTableCell puts a cell back to the value it was loaded with.
-func (a *App) revertTableCell(t *tableState, cell *tableCell) {
+func revertTableCell(a *core.App, t *wtab.TableState, cell *wtab.TableCell) {
 	if t == nil || cell == nil {
 		return
 	}
-	cell.null.Set(false)
-	cell.text.Set(cell.origText)
-	t.pendingRev.Update(func(v int) int { return v + 1 })
+	cell.Null.Set(false)
+	cell.Text.Set(cell.OrigText)
+	t.PendingRev.Update(func(v int) int { return v + 1 })
 }
 
 // longTextType reports a type that needs the multi-line editor: its values
@@ -1099,31 +802,31 @@ func longTextType(t dbdriver.LogicalType) bool {
 // pasteTableCells fills the grid from tab-separated clipboard text, starting
 // at the chosen cell. Rows and columns stop at the loaded data and read-only
 // cells are left alone.
-func (a *App) pasteTableCells(t *tableState) {
-	a.pasteTableText(t, ui.Current().Clipboard().Text())
+func pasteTableCells(a *core.App, t *wtab.TableState) {
+	pasteTableText(a, t, ui.Current().Clipboard().Text())
 }
 
 // pasteTableText is pasteTableCells with the text at hand, for tests.
-func (a *App) pasteTableText(t *tableState, text string) {
+func pasteTableText(a *core.App, t *wtab.TableState, text string) {
 	if t == nil || text == "" {
 		return
 	}
-	br := t.browse.Peek()
+	br := t.Browse.Peek()
 	if br == nil {
 		return
 	}
 	startRow, startCol := -1, -1
-	if rows := t.pickedRows(); len(rows) > 0 {
+	if rows := t.PickedRows(); len(rows) > 0 {
 		startRow = rows[0]
-	} else if t.selected.Peek() >= 0 {
-		startRow = t.selected.Peek()
+	} else if t.Selected.Peek() >= 0 {
+		startRow = t.Selected.Peek()
 	}
-	startCol = gridColumnIndex(t.block.Peek().Cursor)
+	startCol = wtab.GridColumnIndex(t.Block.Peek().Cursor)
 	if startCol < 0 {
-		startCol = gridColumnIndex(t.colPick.Peek())
+		startCol = wtab.GridColumnIndex(t.ColPick.Peek())
 	}
 	if startRow < 0 || startCol < 0 {
-		a.toast(locales.TablePasteNoCell())
+		toast(a, locales.TablePasteNoCell())
 		return
 	}
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
@@ -1136,7 +839,7 @@ func (a *App) pasteTableText(t *tableState, text string) {
 		if row >= len(br.Rows) {
 			break
 		}
-		if t.deleted[row] {
+		if t.Deleted[row] {
 			continue
 		}
 		for j, value := range strings.Split(line, "\t") {
@@ -1149,47 +852,47 @@ func (a *App) pasteTableText(t *tableState, text string) {
 			if ci < len(br.Rows[row]) {
 				v = br.Rows[row][ci]
 			}
-			c := t.cellFor(row, ci+1, v, meta)
-			if !c.editable {
+			c := t.CellFor(row, ci+1, v, meta)
+			if !c.Editable {
 				continue
 			}
-			c.null.Set(false)
-			c.text.Set(value)
+			c.Null.Set(false)
+			c.Text.Set(value)
 			pasted++
 		}
 	}
 	if pasted == 0 {
 		return
 	}
-	t.editKey.Set("")
-	t.pendingRev.Update(func(v int) int { return v + 1 })
-	a.toast(locales.TablePasted(strconv.Itoa(pasted)))
+	t.EditKey.Set("")
+	t.PendingRev.Update(func(v int) int { return v + 1 })
+	toast(a, locales.TablePasted(strconv.Itoa(pasted)))
 }
 
 // setCellNull queues an explicit NULL for the chosen cells: the cell the
 // menu opened on, or the block it belongs to. Primary-key cells are skipped,
 // as the database would reject them.
-func (a *App) setCellNull(t *tableState, cell *tableCell) {
+func setCellNull(a *core.App, t *wtab.TableState, cell *wtab.TableCell) {
 	if t == nil || cell == nil {
 		return
 	}
-	br := t.browse.Peek()
+	br := t.Browse.Peek()
 	if br == nil {
 		return
 	}
-	rows, cols := []int{cell.row}, []int{cell.col - 1}
-	if t.tableEl != nil && t.tableEl.CellSelected(cell.row, cell.col) {
-		if picked := t.pickedRows(); len(picked) > 0 {
+	rows, cols := []int{cell.Row}, []int{cell.Col - 1}
+	if t.TableEl != nil && t.TableEl.CellSelected(cell.Row, cell.Col) {
+		if picked := t.PickedRows(); len(picked) > 0 {
 			rows = picked
 		}
-		if selected := t.selectedColumns(); len(selected) > 0 {
+		if selected := t.SelectedColumns(); len(selected) > 0 {
 			cols = selected
 		}
 	}
 	skipped := false
 	changed := false
 	for _, row := range rows {
-		if t.deleted[row] || row < 0 || row >= len(br.Rows) {
+		if t.Deleted[row] || row < 0 || row >= len(br.Rows) {
 			continue
 		}
 		for _, ci := range cols {
@@ -1201,357 +904,164 @@ func (a *App) setCellNull(t *tableState, cell *tableCell) {
 			if ci < len(br.Rows[row]) {
 				v = br.Rows[row][ci]
 			}
-			c := t.cellFor(row, ci+1, v, meta)
-			if !c.editable || c.orig == nil || c.null.Peek() {
+			c := t.CellFor(row, ci+1, v, meta)
+			if !c.Editable || c.Orig == nil || c.Null.Peek() {
 				continue
 			}
 			if slices.Contains(br.PrimaryKey, meta.Name) {
 				skipped = true
 				continue
 			}
-			c.null.Set(true)
-			c.text.Set("NULL")
+			c.Null.Set(true)
+			c.Text.Set("NULL")
 			changed = true
 		}
 	}
-	t.editKey.Set("")
+	t.EditKey.Set("")
 	if changed {
-		t.pendingRev.Update(func(v int) int { return v + 1 })
+		t.PendingRev.Update(func(v int) int { return v + 1 })
 	}
 	if skipped {
-		a.toast(locales.TablePkCannotBeNull())
+		toast(a, locales.TablePkCannotBeNull())
 	}
 }
 
 // beginAddRow opens the insert dialog for a table.
-func (a *App) beginAddRow(tab *workspaceTab) {
-	if tab == nil || tab.table == nil || a.deps.Edit == nil {
+func beginAddRow(a *core.App, tab *wtab.WorkspaceTab) {
+	if tab == nil || tab.Table == nil || a.Deps.Edit == nil {
 		return
 	}
-	br := tab.table.browse.Peek()
-	if br == nil || !br.HasUniqueKey || len(br.PrimaryKey) == 0 || tab.table.pendingCount() > 0 {
+	br := tab.Table.Browse.Peek()
+	if br == nil || !br.HasUniqueKey || len(br.PrimaryKey) == 0 || tab.Table.PendingCount() > 0 {
 		return
 	}
-	a.addRow.Set(tab)
+	a.AddRow.Set(tab)
 }
 
 // insertTableRow sends the dialog's non-empty fields as one INSERT.
-func (a *App) insertTableRow(tab *workspaceTab, drafts []*ui.Signal[string]) {
-	if tab == nil || tab.table == nil || a.deps.Edit == nil || tab.table.inserting.Peek() {
+func insertTableRow(a *core.App, tab *wtab.WorkspaceTab, drafts []*ui.Signal[string]) {
+	if tab == nil || tab.Table == nil || a.Deps.Edit == nil || tab.Table.Inserting.Peek() {
 		return
 	}
-	t := tab.table
-	br := t.browse.Peek()
+	t := tab.Table
+	br := t.Browse.Peek()
 	if br == nil || len(drafts) != len(br.Columns) {
 		return
 	}
 	values := map[string]any{}
 	for i, c := range br.Columns {
 		if raw := drafts[i].Peek(); raw != "" {
-			values[c.Name] = coerceEditValue(raw, c)
+			values[c.Name] = wtab.CoerceEditValue(raw, c)
 		}
 	}
-	t.inserting.Set(true)
-	connID, db, schema, tableName := t.connID, t.db, t.schema, t.table
-	edit := a.deps.Edit
+	t.Inserting.Set(true)
+	connID, db, schema, tableName := t.ConnID, t.Db, t.Schema, t.Table
+	edit := a.Deps.Edit
 	go func() {
 		_, err := edit.ApplyChange(context.Background(), connID, services.RowChange{
 			Op: "insert", DB: db, Schema: schema, Table: tableName, Values: values,
 		})
-		a.post(func() {
-			t.inserting.Set(false)
+		post(a, func() {
+			t.Inserting.Set(false)
 			if err != nil {
-				a.toastError(locales.TableInsertFailed(err.Error()))
+				toastError(a, locales.TableInsertFailed(err.Error()))
 				return
 			}
-			a.addRow.Set(nil)
-			a.toast(locales.TableRowInserted())
-			t.total.Set(-1)
-			a.loadTableData(t)
+			a.AddRow.Set(nil)
+			toast(a, locales.TableRowInserted())
+			t.Total.Set(-1)
+			loadTableData(a, t)
 		})
 	}()
 }
 
 // tableDeleteSelectedRow marks every chosen row for deletion, or undoes them
 // when all of them are already marked.
-func (a *App) tableDeleteSelectedRow(t *tableState) {
-	if t == nil || t.applying.Peek() {
+func tableDeleteSelectedRow(a *core.App, t *wtab.TableState) {
+	if t == nil || t.Applying.Peek() {
 		return
 	}
-	rows := t.pickedRows()
+	rows := t.PickedRows()
 	if len(rows) == 0 {
-		a.toggleTableRowDelete(t, t.selected.Peek())
+		toggleTableRowDelete(a, t, t.Selected.Peek())
 		return
 	}
 	allDeleted := true
 	for _, row := range rows {
-		if !t.deleted[row] {
+		if !t.Deleted[row] {
 			allDeleted = false
 			break
 		}
 	}
 	for _, row := range rows {
 		if allDeleted {
-			delete(t.deleted, row)
+			delete(t.Deleted, row)
 			continue
 		}
-		if t.deleted[row] {
+		if t.Deleted[row] {
 			continue
 		}
-		t.deleted[row] = true
-		for _, c := range t.cells {
-			if c.row != row {
+		t.Deleted[row] = true
+		for _, c := range t.Cells {
+			if c.Row != row {
 				continue
 			}
-			c.null.Set(false)
-			if c.text.Peek() != c.origText {
-				c.text.Set(c.origText)
+			c.Null.Set(false)
+			if c.Text.Peek() != c.OrigText {
+				c.Text.Set(c.OrigText)
 			}
 		}
 	}
-	t.pendingRev.Update(func(v int) int { return v + 1 })
-}
-
-// pickedRows returns the chosen rows in display order.
-func (t *tableState) pickedRows() []int {
-	rows := t.picked.Keys()
-	sort.Ints(rows)
-	return rows
-}
-
-// visibleColumns returns the data indexes of the columns shown, in the order
-// the grid shows them, and their names.
-func (t *tableState) visibleColumns() ([]int, []string) {
-	br := t.browse.Peek()
-	if br == nil {
-		return nil, nil
-	}
-	hidden := t.hidden.Peek()
-	seen := make(map[int]bool, len(br.Columns))
-	cols := make([]int, 0, len(br.Columns))
-	add := func(ci int) {
-		if ci < 0 || ci >= len(br.Columns) || seen[ci] || slices.Contains(hidden, "c"+strconv.Itoa(ci)) {
-			return
-		}
-		seen[ci] = true
-		cols = append(cols, ci)
-	}
-	for _, id := range t.layout.Peek().Order {
-		add(gridColumnIndex(id))
-	}
-	for ci := range br.Columns {
-		add(ci)
-	}
-	names := make([]string, len(cols))
-	for i, ci := range cols {
-		names[i] = br.Columns[ci].Name
-	}
-	return cols, names
-}
-
-// selectedColumns returns the data indexes of the columns the grid has
-// chosen, in the order shown: the column a header click picked, or the
-// block's columns.
-func (t *tableState) selectedColumns() []int {
-	br := t.browse.Peek()
-	if br == nil {
-		return nil
-	}
-	if id := t.colPick.Peek(); id != "" {
-		if ci := gridColumnIndex(id); ci >= 0 && ci < len(br.Columns) {
-			return []int{ci}
-		}
-		return nil
-	}
-	if t.tableEl == nil {
-		return nil
-	}
-	ids := t.tableEl.SelectedColumns()
-	cols := make([]int, 0, len(ids))
-	for _, id := range ids {
-		if ci := gridColumnIndex(id); ci >= 0 && ci < len(br.Columns) {
-			cols = append(cols, ci)
-		}
-	}
-	return cols
-}
-
-// cellValue reads a cell's value for the clipboard, with what the user typed
-// into it when it was edited, without making a cell state for one never
-// shown.
-func (t *tableState) cellValue(row, col int, v any) any {
-	if c, ok := t.cells[strconv.Itoa(row)+":"+strconv.Itoa(col)]; ok {
-		return cellValueOf(c, v)
-	}
-	return v
-}
-
-// tableColumnCells returns the names of cols and the values of rows under
-// them, reading what the user typed into cells not saved yet.
-func (t *tableState) tableColumnCells(rows, cols []int) ([]string, [][]any) {
-	br := t.browse.Peek()
-	if br == nil || len(cols) == 0 {
-		return nil, nil
-	}
-	names := make([]string, 0, len(cols))
-	for _, ci := range cols {
-		if ci < 0 || ci >= len(br.Columns) {
-			return nil, nil
-		}
-		names = append(names, br.Columns[ci].Name)
-	}
-	out := make([][]any, 0, len(rows))
-	for _, r := range rows {
-		if r < 0 || r >= len(br.Rows) {
-			continue
-		}
-		cells := make([]any, len(cols))
-		for i, ci := range cols {
-			var v any
-			if ci < len(br.Rows[r]) {
-				v = br.Rows[r][ci]
-			}
-			cells[i] = t.cellValue(r, ci+1, v)
-		}
-		out = append(out, cells)
-	}
-	return names, out
-}
-
-// rowSelectionRows returns the rows a row copy takes: the row given, or the
-// rows chosen, or the one last opened.
-func (t *tableState) rowSelectionRows(row int) []int {
-	switch {
-	case row >= 0:
-		return []int{row}
-	case t.picked.Len() > 0:
-		return t.pickedRows()
-	case t.selected.Peek() >= 0:
-		return []int{t.selected.Peek()}
-	}
-	return nil
-}
-
-// rowSelectionText renders the rows a row copy takes, every column shown.
-func (t *tableState) rowSelectionText(row int, header bool) string {
-	cols, _ := t.visibleColumns()
-	names, cells := t.tableColumnCells(t.rowSelectionRows(row), cols)
-	return gridCopyText(names, cells, header)
-}
-
-// columnText renders every row of one column, reading what the user typed
-// into cells not saved yet.
-func (t *tableState) columnText(di int, header bool) string {
-	br := t.browse.Peek()
-	if br == nil || di < 0 || di >= len(br.Columns) {
-		return ""
-	}
-	rows := make([]int, len(br.Rows))
-	for i := range rows {
-		rows[i] = i
-	}
-	names, cells := t.tableColumnCells(rows, []int{di})
-	return gridCopyText(names, cells, header)
-}
-
-// selectionText is what Copy puts on the clipboard for the data grid: the
-// chosen cells, a column picked by its header, or one cell whole.
-func (t *tableState) selectionText() string { return t.selectionTextWithHeader(false) }
-
-// selectionTextWithHeader is selectionText with the columns' names first.
-func (t *tableState) selectionTextWithHeader(header bool) string {
-	br := t.browse.Peek()
-	cols := t.selectedColumns()
-	if br == nil || len(cols) == 0 {
-		return ""
-	}
-	rows := t.pickedRows()
-	if t.colPick.Peek() != "" {
-		rows = make([]int, len(br.Rows))
-		for i := range rows {
-			rows[i] = i
-		}
-	}
-	names, cells := t.tableColumnCells(rows, cols)
-	return gridCopyText(names, cells, header)
-}
-
-// tsvCell quotes values that would break a TSV grid; a string that reads
-// "NULL" is quoted so it stays distinct from an actual NULL.
-func tsvCell(v any) string {
-	s := copyCell(v)
-	if strings.ContainsAny(s, "\t\n\r\"") {
-		s = `"` + strings.ReplaceAll(s, `"`, `""`) + `"`
-	} else if v != nil && s == "NULL" {
-		s = `"NULL"`
-	}
-	return s
-}
-
-// copyCell renders a value for the clipboard without the grid's first-line
-// truncation, so multi-line strings stay whole.
-func copyCell(v any) string {
-	switch x := v.(type) {
-	case nil:
-		return "NULL"
-	case string:
-		return x
-	case []byte:
-		return fmt.Sprintf("bytes(%d)", len(x))
-	case time.Time:
-		return x.Format("2006-01-02 15:04:05")
-	default:
-		return fmt.Sprint(x)
-	}
+	t.PendingRev.Update(func(v int) int { return v + 1 })
 }
 
 // copyTableRows puts the chosen rows (or row) on the clipboard as TSV, every
 // column shown.
-func (a *App) copyTableRows(t *tableState, row int, withHeader bool) {
+func copyTableRows(a *core.App, t *wtab.TableState, row int, withHeader bool) {
 	if t == nil {
 		return
 	}
-	text := t.rowSelectionText(row, withHeader)
+	text := t.RowSelectionText(row, withHeader)
 	if text == "" {
 		return
 	}
 	ui.Current().Clipboard().SetText(text)
-	a.toast(locales.TableCopiedRows(strconv.Itoa(len(t.rowSelectionRows(row)))))
+	toast(a, locales.TableCopiedRows(strconv.Itoa(len(t.RowSelectionRows(row)))))
 }
 
 // toggleTableRowDelete marks a row for deletion, or undoes the mark.
-func (a *App) toggleTableRowDelete(t *tableState, row int) {
-	if t == nil || t.applying.Peek() || row < 0 {
+func toggleTableRowDelete(a *core.App, t *wtab.TableState, row int) {
+	if t == nil || t.Applying.Peek() || row < 0 {
 		return
 	}
-	if t.deleted[row] {
-		delete(t.deleted, row)
-		t.pendingRev.Update(func(v int) int { return v + 1 })
+	if t.Deleted[row] {
+		delete(t.Deleted, row)
+		t.PendingRev.Update(func(v int) int { return v + 1 })
 		return
 	}
-	t.deleted[row] = true
-	for _, c := range t.cells {
-		if c.row != row {
+	t.Deleted[row] = true
+	for _, c := range t.Cells {
+		if c.Row != row {
 			continue
 		}
-		c.null.Set(false)
-		if c.text.Peek() != c.origText {
-			c.text.Set(c.origText)
+		c.Null.Set(false)
+		if c.Text.Peek() != c.OrigText {
+			c.Text.Set(c.OrigText)
 		}
 	}
-	t.pendingRev.Update(func(v int) int { return v + 1 })
+	t.PendingRev.Update(func(v int) int { return v + 1 })
 }
 
 // deleteRowsLabel says what the delete button does for the current selection.
-func (a *App) deleteRowsLabel(t *tableState) string {
-	t.pendingRev.Get()
-	rows := t.pickedRows()
+func deleteRowsLabel(a *core.App, t *wtab.TableState) string {
+	t.PendingRev.Get()
+	rows := t.PickedRows()
 	if len(rows) == 0 {
 		return locales.TableDeleteRow()
 	}
 	allDeleted := true
 	for _, row := range rows {
-		if !t.deleted[row] {
+		if !t.Deleted[row] {
 			allDeleted = false
 			break
 		}
@@ -1568,146 +1078,104 @@ func (a *App) deleteRowsLabel(t *tableState) string {
 	return locales.TableDeleteRowsN(strconv.Itoa(len(rows)))
 }
 
-// sortColumns maps the headers' sorts to the columns of the table, in
-// priority order.
-func (t *tableState) sortColumns(sorts []ui.SortOrder) []services.BrowseSort {
-	br := t.browse.Peek()
-	out := make([]services.BrowseSort, 0, len(sorts))
-	for _, so := range sorts {
-		ci := gridColumnIndex(so.Column)
-		if br == nil || ci < 0 || ci >= len(br.Columns) {
-			continue
-		}
-		out = append(out, services.BrowseSort{Column: br.Columns[ci].Name, Desc: so.Descending})
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
-}
-
-// setTableSorts replaces the headers' sort without loading, for the callers
-// that load next.
-func (t *tableState) setTableSorts(sorts []ui.SortOrder) {
-	t.appliedSort = slices.Clone(sorts)
-	t.sort.Set(slices.Clone(sorts))
-}
-
 // tableChooseSort orders the rows by a column, as a click on one of its
 // header's arrows does: a plain click orders by it alone, Shift-click adds
 // it to the sort, and a click on the arrow of the order the rows already
 // have clears the sort.
-func (a *App) tableChooseSort(t *tableState, id string, desc, add bool) {
+func tableChooseSort(a *core.App, t *wtab.TableState, id string, desc, add bool) {
 	if t == nil {
 		return
 	}
-	sorts := t.sort.Peek()
+	sorts := t.Sort.Peek()
 	idx := slices.IndexFunc(sorts, func(so ui.SortOrder) bool { return so.Column == id })
 	if add {
 		switch {
 		case idx < 0:
-			a.tableSetAndLoad(t, sorts, append(slices.Clone(sorts), ui.SortOrder{Column: id, Descending: desc}))
+			tableSetAndLoad(a, t, sorts, append(slices.Clone(sorts), ui.SortOrder{Column: id, Descending: desc}))
 		case sorts[idx].Descending == desc:
-			a.tableSetAndLoad(t, sorts, slices.Delete(slices.Clone(sorts), idx, idx+1))
+			tableSetAndLoad(a, t, sorts, slices.Delete(slices.Clone(sorts), idx, idx+1))
 		default:
 			next := slices.Clone(sorts)
 			next[idx].Descending = desc
-			a.tableSetAndLoad(t, sorts, next)
+			tableSetAndLoad(a, t, sorts, next)
 		}
 		return
 	}
 	if idx >= 0 && sorts[idx].Descending == desc {
-		a.tableSetAndLoad(t, sorts, nil)
+		tableSetAndLoad(a, t, sorts, nil)
 		return
 	}
-	a.tableSetAndLoad(t, sorts, []ui.SortOrder{{Column: id, Descending: desc}})
+	tableSetAndLoad(a, t, sorts, []ui.SortOrder{{Column: id, Descending: desc}})
 }
 
 // tableSetAndLoad stores the sort and loads the rows it orders, unless the
 // query already has it.
-func (a *App) tableSetAndLoad(t *tableState, prev, next []ui.SortOrder) {
+func tableSetAndLoad(a *core.App, t *wtab.TableState, prev, next []ui.SortOrder) {
 	if slices.Equal(prev, next) {
 		return
 	}
-	if t.pendingCount() > 0 {
-		a.toast(locales.TableSortPending())
+	if t.PendingCount() > 0 {
+		toast(a, locales.TableSortPending())
 		return
 	}
-	t.setTableSorts(next)
-	t.orderBy.Set("")
-	t.page.Set(1)
-	a.loadTableData(t)
+	t.SetTableSorts(next)
+	t.OrderBy.Set("")
+	t.Page.Set(1)
+	loadTableData(a, t)
 }
 
 // toggleTableSortDirection flips the direction of one chip of the sort.
-func (a *App) toggleTableSortDirection(t *tableState, id string) {
-	sorts := t.sort.Peek()
+func toggleTableSortDirection(a *core.App, t *wtab.TableState, id string) {
+	sorts := t.Sort.Peek()
 	i := slices.IndexFunc(sorts, func(so ui.SortOrder) bool { return so.Column == id })
 	if i < 0 {
 		return
 	}
 	next := slices.Clone(sorts)
 	next[i].Descending = !next[i].Descending
-	a.tableSetAndLoad(t, sorts, next)
+	tableSetAndLoad(a, t, sorts, next)
 }
 
 // removeTableSort drops one chip of the sort.
-func (a *App) removeTableSort(t *tableState, id string) {
-	sorts := t.sort.Peek()
+func removeTableSort(a *core.App, t *wtab.TableState, id string) {
+	sorts := t.Sort.Peek()
 	i := slices.IndexFunc(sorts, func(so ui.SortOrder) bool { return so.Column == id })
 	if i < 0 {
 		return
 	}
-	a.tableSetAndLoad(t, sorts, slices.Delete(slices.Clone(sorts), i, i+1))
+	tableSetAndLoad(a, t, sorts, slices.Delete(slices.Clone(sorts), i, i+1))
 }
 
 // clearTableSort drops the whole sort.
-func (a *App) clearTableSort(t *tableState) {
-	a.tableSetAndLoad(t, t.sort.Peek(), nil)
-}
-
-// tableColumnName names a column of the loaded table by its grid ID.
-func (t *tableState) tableColumnName(id string) string {
-	br := t.browse.Peek()
-	ci := gridColumnIndex(id)
-	if br == nil || ci < 0 || ci >= len(br.Columns) {
-		return id
-	}
-	return br.Columns[ci].Name
+func clearTableSort(a *core.App, t *wtab.TableState) {
+	tableSetAndLoad(a, t, t.Sort.Peek(), nil)
 }
 
 func equalSortOrders(a, b []ui.SortOrder) bool { return slices.Equal(a, b) }
 
 // --- filter history ---------------------------------------------------------
 
-// tableFilterEntry is one WHERE / ORDER BY pair the table ran, as the
-// history keeps it.
-type tableFilterEntry struct {
-	Where string `json:"where,omitempty"`
-	Order string `json:"order,omitempty"`
-}
-
-func equalFilterHistory(a, b []tableFilterEntry) bool { return slices.Equal(a, b) }
+func equalFilterHistory(a, b []wtab.TableFilterEntry) bool { return slices.Equal(a, b) }
 
 // loadTableHistory reads the WHERE / ORDER BY pairs the table ran before.
-func (a *App) loadTableHistory(t *tableState) {
-	if t == nil || t.layoutKey == "" || a.deps.Settings == nil {
+func loadTableHistory(a *core.App, t *wtab.TableState) {
+	if t == nil || t.LayoutKey == "" || a.Deps.Settings == nil {
 		return
 	}
-	key := t.layoutKey
+	key := t.LayoutKey
 	go func() {
-		raw, err := a.deps.Settings.FilterHistory(context.Background(), key)
+		raw, err := a.Deps.Settings.FilterHistory(context.Background(), key)
 		if err != nil || raw == "" {
 			return
 		}
-		var entries []tableFilterEntry
+		var entries []wtab.TableFilterEntry
 		if json.Unmarshal([]byte(raw), &entries) != nil {
 			return
 		}
-		a.post(func() {
+		post(a, func() {
 			// An apply may have run while the history came back: keep it
 			// at the head.
-			next := append([]tableFilterEntry(nil), t.history.Peek()...)
+			next := append([]wtab.TableFilterEntry(nil), t.History.Peek()...)
 			for _, e := range entries {
 				if len(next) >= 20 {
 					break
@@ -1716,60 +1184,60 @@ func (a *App) loadTableHistory(t *tableState) {
 					next = append(next, e)
 				}
 			}
-			t.history.Set(next)
+			t.History.Set(next)
 		})
 	}()
 }
 
 // rememberTableFilter puts a filter that ran at the head of the history,
 // dropping an older copy of it and keeping twenty.
-func (a *App) rememberTableFilter(t *tableState, where, order string) {
+func rememberTableFilter(a *core.App, t *wtab.TableState, where, order string) {
 	if t == nil || where == "" && order == "" {
 		return
 	}
-	entry := tableFilterEntry{Where: where, Order: order}
-	next := make([]tableFilterEntry, 0, len(t.history.Peek())+1)
+	entry := wtab.TableFilterEntry{Where: where, Order: order}
+	next := make([]wtab.TableFilterEntry, 0, len(t.History.Peek())+1)
 	next = append(next, entry)
-	for _, e := range t.history.Peek() {
+	for _, e := range t.History.Peek() {
 		if e == entry || len(next) >= 20 {
 			continue
 		}
 		next = append(next, e)
 	}
-	if equalFilterHistory(next, t.history.Peek()) {
+	if equalFilterHistory(next, t.History.Peek()) {
 		return
 	}
-	t.history.Set(next)
+	t.History.Set(next)
 	raw, err := json.Marshal(next)
 	if err != nil {
 		return
 	}
-	key, value := t.layoutKey, string(raw)
-	go func() { _ = a.deps.Settings.SetFilterHistory(context.Background(), key, value) }()
+	key, value := t.LayoutKey, string(raw)
+	go func() { _ = a.Deps.Settings.SetFilterHistory(context.Background(), key, value) }()
 }
 
 // clearTableFilterHistory forgets the filters the table ran.
-func (a *App) clearTableFilterHistory(t *tableState) {
-	if t == nil || len(t.history.Peek()) == 0 {
+func clearTableFilterHistory(a *core.App, t *wtab.TableState) {
+	if t == nil || len(t.History.Peek()) == 0 {
 		return
 	}
-	t.history.Set(nil)
-	key := t.layoutKey
-	go func() { _ = a.deps.Settings.SetFilterHistory(context.Background(), key, "") }()
+	t.History.Set(nil)
+	key := t.LayoutKey
+	go func() { _ = a.Deps.Settings.SetFilterHistory(context.Background(), key, "") }()
 }
 
 // applyTableFilterEntry puts a history entry in the inputs and runs it.
-func (a *App) applyTableFilterEntry(t *tableState, e tableFilterEntry) {
+func applyTableFilterEntry(a *core.App, t *wtab.TableState, e wtab.TableFilterEntry) {
 	if t == nil {
 		return
 	}
-	t.where.Set(e.Where)
-	t.orderBy.Set(e.Order)
-	a.tableApplyFilter(t)
+	t.Where.Set(e.Where)
+	t.OrderBy.Set(e.Order)
+	tableApplyFilter(a, t)
 }
 
 // filterEntryLabel names a history entry in its menu.
-func filterEntryLabel(e tableFilterEntry) string {
+func filterEntryLabel(e wtab.TableFilterEntry) string {
 	parts := make([]string, 0, 2)
 	if e.Where != "" {
 		parts = append(parts, locales.TableFilterWhereKeyword()+" "+e.Where)
@@ -1784,73 +1252,63 @@ func filterEntryLabel(e tableFilterEntry) string {
 	return label
 }
 
-// gridLayout is the arrangement the settings keep for a table's data grid:
-// the columns' order and widths, the columns the user hid, and the columns
-// they aligned themselves.
-type gridLayout struct {
-	Order  []string           `json:"order,omitempty"`
-	Widths map[string]float32 `json:"widths,omitempty"`
-	Hidden []string           `json:"hidden,omitempty"`
-	Align  map[string]string  `json:"align,omitempty"`
-}
-
 // loadTableLayout reads the arrangement saved for the table, which the grid
 // applies once it arrives.
-func (a *App) loadTableLayout(t *tableState) {
-	if t == nil || t.layoutKey == "" || a.deps.Settings == nil {
+func loadTableLayout(a *core.App, t *wtab.TableState) {
+	if t == nil || t.LayoutKey == "" || a.Deps.Settings == nil {
 		return
 	}
-	key := t.layoutKey
+	key := t.LayoutKey
 	go func() {
-		raw, err := a.deps.Settings.ColumnLayout(context.Background(), key)
+		raw, err := a.Deps.Settings.ColumnLayout(context.Background(), key)
 		if err != nil || raw == "" {
 			return
 		}
-		var g gridLayout
+		var g wtab.GridLayout
 		if err := json.Unmarshal([]byte(raw), &g); err != nil {
 			return
 		}
-		a.post(func() {
-			t.savedLayout = g
-			t.layout.Set(ui.TableLayout{Order: g.Order, Widths: g.Widths})
-			t.hidden.Set(g.Hidden)
-			t.aligns.Set(gridAlignments(g.Align))
-			t.gridRev.Update(func(v int) int { return v + 1 })
+		post(a, func() {
+			t.SavedLayout = g
+			t.Layout.Set(ui.TableLayout{Order: g.Order, Widths: g.Widths})
+			t.Hidden.Set(g.Hidden)
+			t.Aligns.Set(gridAlignments(g.Align))
+			t.GridRev.Update(func(v int) int { return v + 1 })
 		})
 	}()
 }
 
 // saveTableLayout saves the columns as the user arranged them, the columns
 // they hid or aligned too.
-func (a *App) saveTableLayout(t *tableState, l ui.TableLayout) {
-	if t == nil || t.layoutKey == "" || a.deps.Settings == nil {
+func saveTableLayout(a *core.App, t *wtab.TableState, l ui.TableLayout) {
+	if t == nil || t.LayoutKey == "" || a.Deps.Settings == nil {
 		return
 	}
-	g := gridLayout{
+	g := wtab.GridLayout{
 		Order:  l.Order,
 		Widths: l.Widths,
-		Hidden: t.hidden.Peek(),
-		Align:  gridAlignNames(t.aligns.Peek()),
+		Hidden: t.Hidden.Peek(),
+		Align:  gridAlignNames(t.Aligns.Peek()),
 	}
-	if reflect.DeepEqual(g, t.savedLayout) {
+	if reflect.DeepEqual(g, t.SavedLayout) {
 		return
 	}
-	t.savedLayout = g
+	t.SavedLayout = g
 	raw, err := json.Marshal(g)
 	if err != nil {
 		return
 	}
-	key, value := t.layoutKey, string(raw)
-	go func() { _ = a.deps.Settings.SetColumnLayout(context.Background(), key, value) }()
+	key, value := t.LayoutKey, string(raw)
+	go func() { _ = a.Deps.Settings.SetColumnLayout(context.Background(), key, value) }()
 }
 
 // alignTableColumn places a column's header and values: left, centered or
 // right, or by its type again for an empty name.
-func (a *App) alignTableColumn(t *tableState, id, name string) {
+func alignTableColumn(a *core.App, t *wtab.TableState, id, name string) {
 	if t == nil {
 		return
 	}
-	aligns := maps.Clone(t.aligns.Peek())
+	aligns := maps.Clone(t.Aligns.Peek())
 	if aligns == nil {
 		aligns = map[string]s.Alignment{}
 	}
@@ -1859,66 +1317,66 @@ func (a *App) alignTableColumn(t *tableState, id, name string) {
 	} else {
 		aligns[id] = gridAlignValue(name)
 	}
-	t.aligns.Set(aligns)
-	t.gridRev.Update(func(v int) int { return v + 1 })
-	a.saveTableLayout(t, t.layout.Peek())
+	t.Aligns.Set(aligns)
+	t.GridRev.Update(func(v int) int { return v + 1 })
+	saveTableLayout(a, t, t.Layout.Peek())
 }
 
 // resetTableLayout puts the table's columns back as they start: every column
 // shown, in its place and width, aligned by its type.
-func (a *App) resetTableLayout(t *tableState) {
+func resetTableLayout(a *core.App, t *wtab.TableState) {
 	if t == nil {
 		return
 	}
-	t.aligns.Set(nil)
-	t.hidden.Set(nil)
-	t.layout.Set(ui.TableLayout{})
-	t.gridRev.Update(func(v int) int { return v + 1 })
-	a.saveTableLayout(t, ui.TableLayout{})
+	t.Aligns.Set(nil)
+	t.Hidden.Set(nil)
+	t.Layout.Set(ui.TableLayout{})
+	t.GridRev.Update(func(v int) int { return v + 1 })
+	saveTableLayout(a, t, ui.TableLayout{})
 }
 
 // toggleTableColumn hides the column, or shows it again.
-func (a *App) toggleTableColumn(t *tableState, id string) {
+func toggleTableColumn(a *core.App, t *wtab.TableState, id string) {
 	if t == nil {
 		return
 	}
-	hidden := append([]string(nil), t.hidden.Peek()...)
+	hidden := append([]string(nil), t.Hidden.Peek()...)
 	if slices.Contains(hidden, id) {
 		hidden = slices.DeleteFunc(hidden, func(s string) bool { return s == id })
 	} else {
 		hidden = append(hidden, id)
-		if t.colPick.Peek() == id {
-			t.colPick.Set("")
+		if t.ColPick.Peek() == id {
+			t.ColPick.Set("")
 		}
 	}
-	t.hidden.Set(hidden)
-	t.gridRev.Update(func(v int) int { return v + 1 })
-	a.saveTableLayout(t, t.layout.Peek())
+	t.Hidden.Set(hidden)
+	t.GridRev.Update(func(v int) int { return v + 1 })
+	saveTableLayout(a, t, t.Layout.Peek())
 }
 
 // showAllTableColumns shows every column the user hid.
-func (a *App) showAllTableColumns(t *tableState) {
-	if t == nil || len(t.hidden.Peek()) == 0 {
+func showAllTableColumns(a *core.App, t *wtab.TableState) {
+	if t == nil || len(t.Hidden.Peek()) == 0 {
 		return
 	}
-	t.hidden.Set(nil)
-	t.gridRev.Update(func(v int) int { return v + 1 })
-	a.saveTableLayout(t, t.layout.Peek())
+	t.Hidden.Set(nil)
+	t.GridRev.Update(func(v int) int { return v + 1 })
+	saveTableLayout(a, t, t.Layout.Peek())
 }
 
 // moveTableCell starts editing the next (or previous with back) editable cell
 // in display order, after Tab committed the current one.
-func (a *App) moveTableCell(t *tableState, cell *tableCell, back bool) {
+func moveTableCell(a *core.App, t *wtab.TableState, cell *wtab.TableCell, back bool) {
 	if t == nil || cell == nil {
 		return
 	}
-	br := t.browse.Peek()
-	cols, _ := t.visibleColumns()
-	pos := slices.Index(cols, cell.col-1)
+	br := t.Browse.Peek()
+	cols, _ := t.VisibleColumns()
+	pos := slices.Index(cols, cell.Col-1)
 	if br == nil || pos < 0 || len(cols) == 0 {
 		return
 	}
-	row, col := cell.row, pos
+	row, col := cell.Row, pos
 	for steps := 0; steps < len(cols)*len(br.Rows); steps++ {
 		if back {
 			col--
@@ -1936,22 +1394,22 @@ func (a *App) moveTableCell(t *tableState, cell *tableCell, back bool) {
 		if row < 0 || row >= len(br.Rows) {
 			return
 		}
-		if t.deleted[row] {
+		if t.Deleted[row] {
 			continue
 		}
 		di := cols[col]
 		if di < 0 || di >= len(br.Columns) || di >= len(br.Rows[row]) {
 			continue
 		}
-		next := t.cellFor(row, di+1, br.Rows[row][di], br.Columns[di])
-		if !next.editable {
+		next := t.CellFor(row, di+1, br.Rows[row][di], br.Columns[di])
+		if !next.Editable {
 			continue
 		}
-		t.picked.Clear()
-		t.picked.Add(row)
+		t.Picked.Clear()
+		t.Picked.Add(row)
 		id := "c" + strconv.Itoa(di)
-		t.block.Set(ui.ColumnRange{Cursor: id, Anchor: id})
-		a.beginCellEdit(t, next)
+		t.Block.Set(ui.ColumnRange{Cursor: id, Anchor: id})
+		beginCellEdit(a, t, next)
 		return
 	}
 }

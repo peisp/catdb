@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/internal/dbdriver"
+	"catdb/internal/nativeapp/core"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 	"catdb/locales"
@@ -30,9 +31,9 @@ var (
 	editorHeader = s.Of(s.NoShrink(true), pad(2, 24, 10, 24), gap(10))
 	editorTabs   = s.Of(s.Height(tabStripHeight), s.NoShrink(true), s.Align(s.Stretch), gap(2), pad(0, 12),
 		s.Background(colorChrome), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorSeparator))
-	editorBody   = s.Of(s.Grow(1), s.MinHeight(0), s.MinWidth(0))
-	editorPane   = s.Of(s.Grow(1), pad(10, 24, 16, 24))
-	editorAction = s.Of(s.NoShrink(true), pad(10, 16), gap(8), s.Background(colorChrome),
+	editorBody      = s.Of(s.Grow(1), s.MinHeight(0), s.MinWidth(0))
+	editorPaneStyle = s.Of(s.Grow(1), pad(10, 24, 16, 24))
+	editorAction    = s.Of(s.NoShrink(true), pad(10, 16), gap(8), s.Background(colorChrome),
 		s.BorderWidth(1, 0, 0, 0), s.BorderColor(colorSeparator))
 	editorRail = s.Of(s.Width(152), s.NoShrink(true), pad(0, 8, 16, 8), gap(2),
 		s.Background(colorSidebar), s.BorderWidth(0, 1, 0, 0), s.BorderColor(colorSeparator))
@@ -63,7 +64,7 @@ type editorField struct {
 func (f *editorField) isSecret() bool { return f.def.Type == "password" }
 
 type connectionEditor struct {
-	app     *App
+	app     *core.App
 	win     *mygo.Window
 	ctx     *ui.Context
 	profile *storage.ConnectionProfile // nil for a new connection
@@ -106,13 +107,13 @@ var driverOrder = []string{"mysql", "mariadb", "postgres", "sqlite"}
 
 // newConnectionEditor loads what the window needs. It runs on the main thread
 // (the window is created right after).
-func newConnectionEditor(a *App, driver string, profile *storage.ConnectionProfile) *connectionEditor {
+func newConnectionEditor(a *core.App, driver string, profile *storage.ConnectionProfile) *connectionEditor {
 	ctx := context.Background()
 	ed := &connectionEditor{
 		app:         a,
 		profile:     profile,
-		drivers:     a.deps.Connections.ListDrivers(ctx),
-		groups:      a.m.groups.Peek(),
+		drivers:     a.Deps.Connections.ListDrivers(ctx),
+		groups:      a.M.Groups.Peek(),
 		driver:      ui.NewSignal(""),
 		name:        ui.NewSignal(""),
 		group:       ui.NewSignal(""),
@@ -516,7 +517,7 @@ func (ed *connectionEditor) test() {
 	d := ed.draft()
 	go func() {
 		start := time.Now()
-		err := ed.app.deps.Connections.TestConnection(ctx, d)
+		err := ed.app.Deps.Connections.TestConnection(ctx, d)
 		ms := int(time.Since(start).Milliseconds())
 		canceled := ctx.Err() != nil
 		ed.post(func() {
@@ -567,33 +568,33 @@ func (ed *connectionEditor) save() {
 	ed.saving.Set(true)
 	d := ed.draft()
 	go func() {
-		saved, err := ed.app.deps.Connections.SaveConnection(context.Background(), d)
+		saved, err := ed.app.Deps.Connections.SaveConnection(context.Background(), d)
 		ed.post(func() {
 			ed.saving.Set(false)
 			if err != nil {
 				ed.toast(err.Error())
 				return
 			}
-			ed.app.onConnectionSaved(saved)
-			ed.close()
+			onConnectionSaved(ed.app, saved)
+			ed.Close()
 		})
 	}()
 }
 
-func (ed *connectionEditor) close() {
+func (ed *connectionEditor) Close() {
 	if ed.win != nil {
 		ed.win.Close()
 	}
 }
 
-func (ed *connectionEditor) focus() {
+func (ed *connectionEditor) Focus() {
 	if ed.win != nil {
 		ed.win.Show()
 		ed.win.Focus()
 	}
 }
 
-func (ed *connectionEditor) matches(driver, id string) bool {
+func (ed *connectionEditor) Matches(driver, id string) bool {
 	if id != "" {
 		return ed.targetID == id
 	}
@@ -628,7 +629,7 @@ func (ed *connectionEditor) open() {
 		AutoHideMenuBar: runtime.GOOS != "darwin",
 		Content:         ui.View(ed.view),
 	})
-	ed.win.OnClosed(func() { ed.app.editorClosed(ed) })
+	ed.win.OnClosed(func() { editorClosed(ed.app, ed) })
 }
 
 func (ed *connectionEditor) view() {
@@ -688,7 +689,7 @@ func (ed *connectionEditor) view() {
 		}
 	}, func(a, b string) bool { return a == b })
 	ui.Shortcut(ui.Cmd, ui.KeyS, ed.save)
-	ui.Shortcut(0, ui.KeyEscape, ed.close)
+	ui.Shortcut(0, ui.KeyEscape, ed.Close)
 	// Return runs the dialog's default action, as in a macOS sheet.
 	ui.Shortcut(0, ui.KeyEnter, ed.save)
 }
@@ -797,7 +798,7 @@ func (ed *connectionEditor) fieldsArea() {
 }
 
 func (ed *connectionEditor) fieldsPane(groupKey string) {
-	ui.ScrollView().Style(editorPane, s.Grow(1)).Children(func() {
+	ui.ScrollView().Style(editorPaneStyle, s.Grow(1)).Children(func() {
 		ui.Form(func() {
 			for _, f := range ed.fields {
 				key := f.def.Group
@@ -888,7 +889,7 @@ func (ed *connectionEditor) actionBar() {
 				}).OnClick(ed.test)
 			})
 			ui.Box().Style(s.Grow(1))
-			ui.Button(locales.CommonCancel()).OnClick(ed.close)
+			ui.Button(locales.CommonCancel()).OnClick(ed.Close)
 			ui.PrimaryButton(func() string {
 				if ed.saving.Get() {
 					return locales.CommonSave() + "…"

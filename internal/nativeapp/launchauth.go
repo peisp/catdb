@@ -5,23 +5,15 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/bridge"
+	"catdb/internal/nativeapp/core"
 	"catdb/locales"
 )
-
-// launchAuthRequest is one pending `-con` authentication prompt. The broker
-// parked the launch until resolveLaunchAuth answers it.
-type launchAuthRequest struct {
-	ID     string
-	Name   string
-	User   string
-	passwd *ui.Signal[string]
-}
 
 // subscribeLaunchAuth answers the launcher's password requests: a `-con`
 // without a password, for a connection the keyring has no secret for, parks
 // until the user fills this dialog or cancels it.
-func (a *App) subscribeLaunchAuth() {
-	if a.deps.LaunchAuth == nil {
+func subscribeLaunchAuth(a *core.App) {
+	if a.Deps.LaunchAuth == nil {
 		return
 	}
 	bridge.Subscribe("connection:password-request", func(data any) {
@@ -29,46 +21,46 @@ func (a *App) subscribeLaunchAuth() {
 		if !ok {
 			return
 		}
-		a.handleLaunchAuthRequest(strOf(m["requestId"]), strOf(m["name"]), strOf(m["user"]))
+		handleLaunchAuthRequest(a, strOf(m["requestId"]), strOf(m["name"]), strOf(m["user"]))
 	})
 }
 
 // handleLaunchAuthRequest shows the password dialog for one request. A second
 // request while one is open is cancelled rather than queued.
-func (a *App) handleLaunchAuthRequest(id, name, user string) {
-	if id == "" || a.deps.LaunchAuth == nil {
+func handleLaunchAuthRequest(a *core.App, id, name, user string) {
+	if id == "" || a.Deps.LaunchAuth == nil {
 		return
 	}
-	if a.launchAuth.Peek() != nil {
-		a.deps.LaunchAuth.Submit(id, "", false)
+	if a.LaunchAuth.Peek() != nil {
+		a.Deps.LaunchAuth.Submit(id, "", false)
 		return
 	}
-	a.launchAuthID = id
-	a.launchAuth.Set(&launchAuthRequest{ID: id, Name: name, User: user, passwd: ui.NewSignal("")})
+	a.LaunchAuthID = id
+	a.LaunchAuth.Set(&core.LaunchAuthRequest{ID: id, Name: name, User: user, Passwd: ui.NewSignal("")})
 }
 
 // resolveLaunchAuth answers the broker and closes the dialog. ok=false means
 // the user cancelled; either way the blocked launch is released.
-func (a *App) resolveLaunchAuth(ok bool) {
-	req := a.launchAuth.Peek()
+func resolveLaunchAuth(a *core.App, ok bool) {
+	req := a.LaunchAuth.Peek()
 	if req == nil {
 		return
 	}
 	password := ""
 	if ok {
-		password = req.passwd.Peek()
+		password = req.Passwd.Peek()
 	}
-	a.launchAuthID = ""
-	a.launchAuth.Set(nil)
-	if a.deps.LaunchAuth != nil {
-		a.deps.LaunchAuth.Submit(req.ID, password, ok)
+	a.LaunchAuthID = ""
+	a.LaunchAuth.Set(nil)
+	if a.Deps.LaunchAuth != nil {
+		a.Deps.LaunchAuth.Submit(req.ID, password, ok)
 	}
 }
 
 // launchAuthDialogs installs the dialog and a fallback for a dialog dismissed
 // without a button (Escape / backdrop), which must still release the broker.
-func (a *App) launchAuthDialogs() {
-	ui.DialogFor(a.launchAuth, func(req *launchAuthRequest, panel ui.Element) {
+func launchAuthDialogs(a *core.App) {
+	ui.DialogFor(a.LaunchAuth, func(req *core.LaunchAuthRequest, panel ui.Element) {
 		panel.Style(s.Width(400))
 		ui.Column().Style(gap(10)).Children(func() {
 			ui.Text(locales.LaunchAuthTitle(req.Name)).Style(fs(15),
@@ -79,13 +71,13 @@ func (a *App) launchAuthDialogs() {
 					s.TextColor(colorTextSecondary))
 				ui.Text(req.User).Style(fs(12), s.Font("monospace"), s.TextColor(colorTextPrimary))
 			})
-			ui.TextInput(req.passwd).Password(true).
-				OnSubmit(func() { a.resolveLaunchAuth(true) }).
+			ui.TextInput(req.Passwd).Password(true).
+				OnSubmit(func() { resolveLaunchAuth(a, true) }).
 				Label(locales.LaunchAuthPassword()).
 				Style(s.Width(s.Fill), s.Height(28), fs(12))
 			ui.Row().Style(gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(locales.CommonCancel()).OnClick(func() { a.resolveLaunchAuth(false) })
-				ui.PrimaryButton(locales.LaunchAuthConnect()).OnClick(func() { a.resolveLaunchAuth(true) })
+				ui.Button(locales.CommonCancel()).OnClick(func() { resolveLaunchAuth(a, false) })
+				ui.PrimaryButton(locales.LaunchAuthConnect()).OnClick(func() { resolveLaunchAuth(a, true) })
 			})
 		})
 	})
@@ -93,11 +85,11 @@ func (a *App) launchAuthDialogs() {
 	// DialogFor dismisses by setting the signal to nil without telling the
 	// broker; the launch would then hang until its five-minute timeout.
 	ui.Effect(func() {
-		if a.launchAuth.Get() == nil && a.launchAuthID != "" {
-			id := a.launchAuthID
-			a.launchAuthID = ""
-			if a.deps.LaunchAuth != nil {
-				a.deps.LaunchAuth.Submit(id, "", false)
+		if a.LaunchAuth.Get() == nil && a.LaunchAuthID != "" {
+			id := a.LaunchAuthID
+			a.LaunchAuthID = ""
+			if a.Deps.LaunchAuth != nil {
+				a.Deps.LaunchAuth.Submit(id, "", false)
 			}
 		}
 	})

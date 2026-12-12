@@ -15,8 +15,8 @@ func TestMoveConnectionToGroup(t *testing.T) {
 		groups: []storage.Group{{ID: "g1", Name: "Work"}},
 	}
 	a := newTestApp(t, conns)
-	tt := ui.NewTester(a.view, 1200, 760)
-	a.moveConnection("1", "g1")
+	tt := tester(a)
+	moveConnection(a, "1", "g1")
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -33,7 +33,7 @@ func TestDragConnectionToGroup(t *testing.T) {
 		groups: []storage.Group{{ID: "g1", Name: "Work"}},
 	}
 	a := newTestApp(t, conns)
-	tt := ui.NewTester(a.view, 1200, 760)
+	tt := tester(a)
 	from, ok := tt.Find("Local")
 	if !ok {
 		t.Fatalf("connection row missing: %q", tt.Texts())

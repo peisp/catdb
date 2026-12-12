@@ -5,8 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
+	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 )
@@ -16,27 +15,27 @@ func TestApplyLaunchOpensFiles(t *testing.T) {
 		conns: []storage.ConnectionProfile{testConn("1", "One", "")},
 		live:  []string{"1"},
 	})
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
+	selectConn(a, "1")
+	tt := tester(a)
 	path := filepath.Join(t.TempDir(), "script.sql")
 	if err := os.WriteFile(path, []byte("select 1;\nselect 2;"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	a.applyLaunch(services.LaunchOutcome{Files: []string{path}})
+	applyLaunch(a, services.LaunchOutcome{Files: []string{path}})
 	tt.Frame()
-	var found *workspaceTab
-	for _, tab := range a.tabs.Peek() {
-		if tab.kind == tabQuery {
+	var found *wtab.WorkspaceTab
+	for _, tab := range a.Tabs.Peek() {
+		if tab.Kind == wtab.TabQuery {
 			found = tab
 		}
 	}
 	if found == nil {
-		t.Fatalf("no query tab opened: %+v", a.tabs.Peek())
+		t.Fatalf("no query tab opened: %+v", a.Tabs.Peek())
 	}
-	if found.title.Peek() != "script.sql" {
-		t.Fatalf("title = %q", found.title.Peek())
+	if found.Title.Peek() != "script.sql" {
+		t.Fatalf("title = %q", found.Title.Peek())
 	}
-	if got := found.buffer.String(); got != "select 1;\nselect 2;" {
+	if got := found.Buffer.String(); got != "select 1;\nselect 2;" {
 		t.Fatalf("buffer = %q", got)
 	}
 }

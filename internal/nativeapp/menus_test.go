@@ -3,8 +3,6 @@ package nativeapp
 import (
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"catdb/internal/storage"
 	"catdb/locales"
 )
@@ -12,7 +10,7 @@ import (
 func TestConnectionMenuDeletes(t *testing.T) {
 	fake := &fakeConnections{conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")}}
 	a := newTestApp(t, fake)
-	tt := ui.NewTester(a.view, 1200, 760)
+	tt := tester(a)
 
 	if err := tt.RightClick("Local MySQL"); err != nil {
 		t.Fatal(err)
@@ -34,7 +32,7 @@ func TestGroupMenuCreatesGroup(t *testing.T) {
 		groups: []storage.Group{{ID: "g1", Name: "Work"}},
 	}
 	a := newTestApp(t, fake)
-	tt := ui.NewTester(a.view, 1200, 760)
+	tt := tester(a)
 
 	if err := tt.RightClick("Work"); err != nil {
 		t.Fatal(err)

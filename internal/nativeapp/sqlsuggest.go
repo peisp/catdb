@@ -9,6 +9,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"catdb/internal/nativeapp/core"
+	wtab "catdb/internal/nativeapp/tab"
 	"catdb/locales"
 )
 
@@ -34,48 +36,31 @@ var (
 	sqlOrderKeywords = []string{"ASC", "DESC"}
 )
 
-// sqlSuggestion is one completion: the word and what kind of word it is.
-type sqlSuggestion struct {
-	word string
-	kind int
-}
-
-// sqlSuggestState is the completion of one input: whether its suggestions
-// show, which they are, and the one Highlighted.
-type sqlSuggestState struct {
-	open   *ui.Signal[bool]
-	items  *ui.Signal[[]sqlSuggestion]
-	active *ui.Signal[int]
-	// justAccepted suppresses the refresh the accepted edit causes, so the
-	// list does not spring back after a word is taken.
-	justAccepted bool
-}
-
-func newSQLSuggestState() *sqlSuggestState {
-	return &sqlSuggestState{
-		open:   ui.NewSignal(false),
-		items:  ui.NewSignalFunc[[]sqlSuggestion](nil, func(a, b []sqlSuggestion) bool { return slices.Equal(a, b) }),
-		active: ui.NewSignal(0),
+func newSQLSuggestState() *wtab.SQLSuggestState {
+	return &wtab.SQLSuggestState{
+		Open:   ui.NewSignal(false),
+		Items:  ui.NewSignalFunc[[]wtab.SQLSuggestion](nil, func(a, b []wtab.SQLSuggestion) bool { return slices.Equal(a, b) }),
+		Active: ui.NewSignal(0),
 	}
 }
 
 // sqlFragmentInput returns the input of a WHERE / ORDER BY snippet, which
 // suggests the table's columns and the clause's keywords below it: Up and
 // Down move among them, Enter or Tab takes one, Escape closes them.
-func (a *App) sqlFragmentInput(t *tableState, value *ui.Signal[string], order bool, state *sqlSuggestState) *ui.TextInputElement {
+func sqlFragmentInput(a *core.App, t *wtab.TableState, value *ui.Signal[string], order bool, state *wtab.SQLSuggestState) *ui.TextInputElement {
 	input := ui.TextInput(value)
 	// Leaving the data pane closes the suggestions it was showing.
-	ui.OnCleanup(func() { state.open.Set(false) })
-	ui.Popover(input.Element, state.open, func(panel ui.Element) {
+	ui.OnCleanup(func() { state.Open.Set(false) })
+	ui.Popover(input.Element, state.Open, func(panel ui.Element) {
 		panel.Style(s.MinWidth(180), s.MaxWidth(360), s.Padding(4))
 		ui.ScrollView().Style(s.MaxHeight(220), s.NoShrink(true)).Children(func() {
 			ui.Column().Style(gap(1)).Children(func() {
-				ui.For(state.items, func(it sqlSuggestion) string { return it.word }, func(it sqlSuggestion) {
-					word := it.word
+				ui.For(state.Items, func(it wtab.SQLSuggestion) string { return it.Word }, func(it wtab.SQLSuggestion) {
+					word := it.Word
 					active := func() bool {
-						for i, x := range state.items.Get() {
-							if x.word == word {
-								return i == state.active.Get()
+						for i, x := range state.Items.Get() {
+							if x.Word == word {
+								return i == state.Active.Get()
 							}
 						}
 						return false
@@ -89,50 +74,50 @@ func (a *App) sqlFragmentInput(t *tableState, value *ui.Signal[string], order bo
 							}
 							return s.Transparent
 						})).
-						OnClick(func() { a.acceptSQLSuggestion(input, value, state, word) }).
+						OnClick(func() { acceptSQLSuggestion(a, input, value, state, word) }).
 						Children(func() {
-							ui.Text(it.word).Style(gridCell)
+							ui.Text(it.Word).Style(gridCell)
 							ui.Box().Style(s.Grow(1))
-							ui.Text(sqlSuggestionKind(it.kind)).Style(fs(10), s.TextColor(colorTextTertiary))
+							ui.Text(sqlSuggestionKind(it.Kind)).Style(fs(10), s.TextColor(colorTextTertiary))
 						})
 				})
 			})
 		})
 	}, ui.Placement{Align: s.Start, MatchWidth: true})
 	ui.Watch(func() string { return value.Get() }, func(string, string) {
-		a.refreshSQLSuggestions(t, input, value, order, state)
+		refreshSQLSuggestions(a, t, input, value, order, state)
 	})
 	input.OnTextKey(func(k ui.TextKey) bool {
-		if !state.open.Peek() {
+		if !state.Open.Peek() {
 			return false
 		}
-		items := state.items.Peek()
+		items := state.Items.Peek()
 		switch k.Key {
 		case ui.KeyDown:
-			if i := state.active.Peek(); i+1 < len(items) {
-				state.active.Set(i + 1)
+			if i := state.Active.Peek(); i+1 < len(items) {
+				state.Active.Set(i + 1)
 			}
 			return true
 		case ui.KeyUp:
-			if i := state.active.Peek(); i > 0 {
-				state.active.Set(i - 1)
+			if i := state.Active.Peek(); i > 0 {
+				state.Active.Set(i - 1)
 			}
 			return true
 		case ui.KeyEnter, ui.KeyTab:
 			if k.Mods != 0 {
 				return false
 			}
-			if i := state.active.Peek(); i >= 0 && i < len(items) {
-				a.acceptSQLSuggestion(input, value, state, items[i].word)
+			if i := state.Active.Peek(); i >= 0 && i < len(items) {
+				acceptSQLSuggestion(a, input, value, state, items[i].Word)
 				return true
 			}
-			state.open.Set(false)
+			state.Open.Set(false)
 			return false
 		case ui.KeyEscape:
-			state.open.Set(false)
+			state.Open.Set(false)
 			return true
 		case ui.KeyLeft, ui.KeyRight, ui.KeyHome, ui.KeyEnd:
-			state.open.Set(false)
+			state.Open.Set(false)
 		}
 		return false
 	})
@@ -140,14 +125,14 @@ func (a *App) sqlFragmentInput(t *tableState, value *ui.Signal[string], order bo
 }
 
 // refreshSQLSuggestions shows the words of the token before the caret.
-func (a *App) refreshSQLSuggestions(t *tableState, input *ui.TextInputElement, value *ui.Signal[string], order bool, state *sqlSuggestState) {
-	if state.justAccepted {
-		state.justAccepted = false
-		state.open.Set(false)
+func refreshSQLSuggestions(a *core.App, t *wtab.TableState, input *ui.TextInputElement, value *ui.Signal[string], order bool, state *wtab.SQLSuggestState) {
+	if state.JustAccepted {
+		state.JustAccepted = false
+		state.Open.Set(false)
 		return
 	}
 	if !input.Focused() {
-		state.open.Set(false)
+		state.Open.Set(false)
 		return
 	}
 	text := []rune(value.Peek())
@@ -155,12 +140,12 @@ func (a *App) refreshSQLSuggestions(t *tableState, input *ui.TextInputElement, v
 	start, _ := sqlTokenAt(text, caret)
 	items := sqlSuggestions(t, order, string(text[start:caret]))
 	if len(items) == 0 {
-		state.open.Set(false)
+		state.Open.Set(false)
 		return
 	}
-	state.items.Set(items)
-	state.active.Set(0)
-	state.open.Set(true)
+	state.Items.Set(items)
+	state.Active.Set(0)
+	state.Open.Set(true)
 }
 
 // sqlSuggestions matches the table's columns and the clause's words with
@@ -169,7 +154,7 @@ func (a *App) refreshSQLSuggestions(t *tableState, input *ui.TextInputElement, v
 // the other prefixes; the words order by score, then alphabetically. A
 // list holding only the token itself is no suggestion at all, so Enter
 // still runs the filter once the word is complete.
-func sqlSuggestions(t *tableState, order bool, prefix string) []sqlSuggestion {
+func sqlSuggestions(t *wtab.TableState, order bool, prefix string) []wtab.SQLSuggestion {
 	prefix = strings.ToUpper(strings.TrimSpace(prefix))
 	if prefix == "" {
 		return nil
@@ -223,7 +208,7 @@ func sqlSuggestions(t *tableState, order bool, prefix string) []sqlSuggestion {
 		seen[key] = true
 		found = append(found, scored{word: word, kind: kind, score: score})
 	}
-	if br := t.browse.Peek(); br != nil {
+	if br := t.Browse.Peek(); br != nil {
 		for _, c := range br.Columns {
 			consider(c.Name, suggColumn)
 		}
@@ -247,16 +232,16 @@ func sqlSuggestions(t *tableState, order bool, prefix string) []sqlSuggestion {
 	if len(found) == 1 && strings.EqualFold(found[0].word, prefix) {
 		return nil
 	}
-	out := make([]sqlSuggestion, len(found))
+	out := make([]wtab.SQLSuggestion, len(found))
 	for i, f := range found {
-		out[i] = sqlSuggestion{word: f.word, kind: f.kind}
+		out[i] = wtab.SQLSuggestion{Word: f.word, Kind: f.kind}
 	}
 	return out
 }
 
 // acceptSQLSuggestion replaces the word being typed with a suggestion, and
 // a space after it unless what follows is a separator already.
-func (a *App) acceptSQLSuggestion(input *ui.TextInputElement, value *ui.Signal[string], state *sqlSuggestState, word string) {
+func acceptSQLSuggestion(a *core.App, input *ui.TextInputElement, value *ui.Signal[string], state *wtab.SQLSuggestState, word string) {
 	text := []rune(value.Peek())
 	_, caret := input.TextSelection()
 	start, end := sqlTokenAt(text, caret)
@@ -264,9 +249,9 @@ func (a *App) acceptSQLSuggestion(input *ui.TextInputElement, value *ui.Signal[s
 	if end >= len(text) || !sqlSeparator(text[end]) {
 		insert += " "
 	}
-	state.justAccepted = true
+	state.JustAccepted = true
 	input.ReplaceText(start, end, insert)
-	state.open.Set(false)
+	state.Open.Set(false)
 	input.Focus()
 }
 

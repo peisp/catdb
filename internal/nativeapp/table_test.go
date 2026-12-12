@@ -13,12 +13,14 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/internal/dbdriver"
+	"catdb/internal/nativeapp/core"
+	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 	"catdb/locales"
 )
 
-func tableApp(t *testing.T, browse services.BrowseResult) (*App, *fakeMetadata, *fakeEdit) {
+func tableApp(t *testing.T, browse services.BrowseResult) (*core.App, *fakeMetadata, *fakeEdit) {
 	t.Helper()
 	meta := &fakeMetadata{browse: browse}
 	edit := &fakeEdit{result: services.RowChangeResult{RowsAffected: 1, SQL: "UPDATE t SET name='x' WHERE id=1"}}
@@ -26,17 +28,17 @@ func tableApp(t *testing.T, browse services.BrowseResult) (*App, *fakeMetadata, 
 		conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")},
 		live:  []string{"1"},
 	})
-	a.deps.Metadata = meta
-	a.deps.Edit = edit
+	a.Deps.Metadata = meta
+	a.Deps.Edit = edit
 	return a, meta, edit
 }
 
-func waitTable(t *testing.T, tt *ui.Tester, tst *tableState) {
+func waitTable(t *testing.T, tt *ui.Tester, tst *wtab.TableState) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if !tst.loading.Peek() && tst.browse.Peek() != nil {
+		if !tst.Loading.Peek() && tst.Browse.Peek() != nil {
 			tt.Frame()
 			return
 		}
@@ -55,10 +57,10 @@ func TestTableBrowseAndSaveEdits(t *testing.T) {
 		HasUniqueKey: true,
 	}
 	a, _, edit := tableApp(t, browse)
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
 
 	for _, want := range []string{"Data", "Structure", "id", "name", "Ada", "Bob", "Page"} {
 		if !tt.HasText(want) {
@@ -66,23 +68,23 @@ func TestTableBrowseAndSaveEdits(t *testing.T) {
 		}
 	}
 
-	cell := tab.table.cellFor(0, 2, "Ada", browse.Columns[1])
-	a.beginCellEdit(tab.table, cell)
-	tab.table.editDraft.Set("Ada Lovelace")
-	a.commitTableCell(tab.table, cell)
+	cell := tab.Table.CellFor(0, 2, "Ada", browse.Columns[1])
+	beginCellEdit(a, tab.Table, cell)
+	tab.Table.EditDraft.Set("Ada Lovelace")
+	commitTableCell(a, tab.Table, cell)
 	tt.Frame()
-	if tab.table.pendingCount() != 1 {
-		t.Fatalf("pending = %d", tab.table.pendingCount())
+	if tab.Table.PendingCount() != 1 {
+		t.Fatalf("pending = %d", tab.Table.PendingCount())
 	}
 	if !tt.HasText("Save 1 change(s)") {
 		t.Fatalf("missing save label: %q", tt.Texts())
 	}
 
-	a.saveTableChanges(tab.table)
+	saveTableChanges(a, tab.Table)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(edit.changes) > 0 && !tab.table.applying.Peek() {
+		if len(edit.changes) > 0 && !tab.Table.Applying.Peek() {
 			break
 		}
 	}
@@ -108,20 +110,20 @@ func TestTableReadOnlyWithoutUniqueKey(t *testing.T) {
 		HasUniqueKey: false,
 	}
 	a, _, _ := tableApp(t, browse)
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
 
 	if !tt.HasText(locales.TableReadOnlyBanner()) {
 		t.Fatalf("missing read-only banner: %q", tt.Texts())
 	}
-	cell := tab.table.cellFor(0, 1, "Ada", browse.Columns[0])
-	if cell.editable {
+	cell := tab.Table.CellFor(0, 1, "Ada", browse.Columns[0])
+	if cell.Editable {
 		t.Fatal("a keyless table must not be editable")
 	}
-	if tab.table.pendingCount() != 0 {
-		t.Fatalf("pending = %d", tab.table.pendingCount())
+	if tab.Table.PendingCount() != 0 {
+		t.Fatalf("pending = %d", tab.Table.PendingCount())
 	}
 }
 
@@ -140,22 +142,22 @@ func TestTableStructureRenders(t *testing.T) {
 		ForeignKeys: []dbdriver.ForeignKeyInfo{{Name: "fk_owner", Columns: []string{"owner_id"}, ReferencedTable: "users", ReferencedColumns: []string{"id"}, OnDelete: "CASCADE"}},
 	}
 	meta.ddl = "CREATE TABLE `t` (\n  `id` int NOT NULL\n)"
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
 
-	tab.table.mode.Set(1)
-	a.ensureStructure(tab.table)
+	tab.Table.Mode.Set(1)
+	ensureStructure(a, tab.Table)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if tab.table.structLoaded.Peek() {
+		if tab.Table.StructLoaded.Peek() {
 			tt.Frame()
 			break
 		}
 	}
-	if got := tab.table.ddl.Peek(); got != "CREATE TABLE `t` (\n  `id` int NOT NULL\n)" {
+	if got := tab.Table.Ddl.Peek(); got != "CREATE TABLE `t` (\n  `id` int NOT NULL\n)" {
 		t.Fatalf("ddl = %q", got)
 	}
 	for _, want := range []string{"DDL", "Copy DDL", "Columns", "Indexes", "Foreign keys", "fk_owner", "CASCADE"} {
@@ -178,7 +180,7 @@ func TestCoerceEditValue(t *testing.T) {
 		{"hello", dbdriver.ColumnMeta{LogicalType: dbdriver.TypeString}, "hello"},
 	}
 	for _, c := range cases {
-		if got := coerceEditValue(c.raw, c.meta); got != c.want {
+		if got := wtab.CoerceEditValue(c.raw, c.meta); got != c.want {
 			t.Errorf("coerce(%q) = %#v, want %#v", c.raw, got, c.want)
 		}
 	}
@@ -195,10 +197,10 @@ func TestTableCellDoubleClickEditsInline(t *testing.T) {
 		HasUniqueKey: true,
 	}
 	a, _, _ := tableApp(t, browse)
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
 
 	rect, ok := tt.Find("Ada")
 	if !ok {
@@ -212,35 +214,35 @@ func TestTableCellDoubleClickEditsInline(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 
-	if tab.table.pendingCount() != 1 {
-		t.Fatalf("pending = %d after inline edit", tab.table.pendingCount())
+	if tab.Table.PendingCount() != 1 {
+		t.Fatalf("pending = %d after inline edit", tab.Table.PendingCount())
 	}
-	cell := tab.table.cellFor(0, 2, "Ada", browse.Columns[1])
-	if cell.text.Peek() != "Zed" {
-		t.Fatalf("cell = %q", cell.text.Peek())
+	cell := tab.Table.CellFor(0, 2, "Ada", browse.Columns[1])
+	if cell.Text.Peek() != "Zed" {
+		t.Fatalf("cell = %q", cell.Text.Peek())
 	}
 }
 
 func TestOpenTableTabDeduplicates(t *testing.T) {
 	a, _, _ := tableApp(t, services.BrowseResult{})
-	a.selectConn("1")
-	node := &treeNode{kind: treeTable, db: "db", table: "t", label: "t"}
-	a.openTableTab(node)
-	a.openTableTab(node)
-	if n := len(a.tabs.Peek()); n != 1 {
+	selectConn(a, "1")
+	node := &core.TreeNode{Kind: core.TreeTable, Db: "db", Table: "t", Label: "t"}
+	openTableTab(a, node)
+	openTableTab(a, node)
+	if n := len(a.Tabs.Peek()); n != 1 {
 		t.Fatalf("tabs = %d after opening the same table twice", n)
 	}
-	tab := a.tabs.Peek()[0]
-	if tab.kind != tabTable || tab.title.Peek() != "db.t" {
-		t.Fatalf("tab = %+v title=%q", tab, tab.title.Peek())
+	tab := a.Tabs.Peek()[0]
+	if tab.Kind != wtab.TabTable || tab.Title.Peek() != "db.t" {
+		t.Fatalf("tab = %+v title=%q", tab, tab.Title.Peek())
 	}
 }
 
 func TestTableTabShowsDatabaseAboveTable(t *testing.T) {
 	a, _, _ := tableApp(t, services.BrowseResult{})
-	a.selectConn("1")
-	tab := a.newTableTab("1", "shop", "", "orders", false)
-	tt := ui.NewTester(a.view, 1200, 760)
+	selectConn(a, "1")
+	tab := newTableTab(a, "1", "shop", "", "orders", false)
+	tt := tester(a)
 	tt.Frame()
 	for _, want := range []string{"shop (Local MySQL)", "orders"} {
 		if !tt.HasText(want) {
@@ -255,16 +257,16 @@ func TestTableTabShowsDatabaseAboveTable(t *testing.T) {
 	if scope.H >= name.H {
 		t.Fatalf("the database should be the smaller line: shop=%v orders=%v", scope, name)
 	}
-	if tab.title.Peek() != "shop.orders" {
-		t.Fatalf("title = %q, want the full title for menus and restore", tab.title.Peek())
+	if tab.Title.Peek() != "shop.orders" {
+		t.Fatalf("title = %q, want the full title for menus and restore", tab.Title.Peek())
 	}
 }
 
 func TestTableTabCapsItsWidth(t *testing.T) {
 	a, _, _ := tableApp(t, services.BrowseResult{})
-	a.selectConn("1")
-	a.newTableTab("1", "a_database_with_a_long_name", "", "a_table_with_a_long_name", false)
-	tt := ui.NewTester(a.view, 1200, 760)
+	selectConn(a, "1")
+	newTableTab(a, "1", "a_database_with_a_long_name", "", "a_table_with_a_long_name", false)
+	tt := tester(a)
 	tt.Frame()
 	tab, ok := tt.Find("a_database_with_a_long_name.a_table_with_a_long_name")
 	if !ok {
@@ -279,13 +281,13 @@ func TestTableTabCapsItsWidth(t *testing.T) {
 	}
 }
 
-func loadTable(t *testing.T, browse services.BrowseResult) (*App, *fakeEdit, *ui.Tester, *workspaceTab) {
+func loadTableFor(t *testing.T, browse services.BrowseResult) (*core.App, *fakeEdit, *ui.Tester, *wtab.WorkspaceTab) {
 	t.Helper()
 	a, _, edit := tableApp(t, browse)
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
 	return a, edit, tt, tab
 }
 
@@ -302,9 +304,9 @@ func editableBrowse() services.BrowseResult {
 }
 
 func TestInsertTableRow(t *testing.T) {
-	a, edit, _, tab := loadTable(t, editableBrowse())
+	a, edit, _, tab := loadTableFor(t, editableBrowse())
 	drafts := []*ui.Signal[string]{ui.NewSignal(""), ui.NewSignal("Grace")}
-	a.insertTableRow(tab, drafts)
+	insertTableRow(a, tab, drafts)
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
@@ -329,8 +331,8 @@ func TestInsertTableRow(t *testing.T) {
 }
 
 func TestInsertDialogOpens(t *testing.T) {
-	a, _, tt, tab := loadTable(t, editableBrowse())
-	a.beginAddRow(tab)
+	a, _, tt, tab := loadTableFor(t, editableBrowse())
+	beginAddRow(a, tab)
 	tt.Frame()
 	if !tt.HasText(locales.TableAddRowTitle()) || !tt.HasText(locales.TableInsert()) {
 		t.Fatalf("insert dialog missing: %q", tt.Texts())
@@ -338,29 +340,29 @@ func TestInsertDialogOpens(t *testing.T) {
 	if err := tt.Click(locales.CommonCancel()); err != nil {
 		t.Fatal(err)
 	}
-	if a.addRow.Peek() != nil {
+	if a.AddRow.Peek() != nil {
 		t.Fatal("cancel should close the insert dialog")
 	}
 }
 
 func TestDeleteRowPendingAndSave(t *testing.T) {
-	a, edit, tt, tab := loadTable(t, editableBrowse())
-	tst := tab.table
-	tst.selected.Set(0)
-	a.tableDeleteSelectedRow(tst)
+	a, edit, tt, tab := loadTableFor(t, editableBrowse())
+	tst := tab.Table
+	tst.Selected.Set(0)
+	tableDeleteSelectedRow(a, tst)
 	tt.Frame()
-	if tst.pendingCount() != 1 {
-		t.Fatalf("pending = %d after marking delete", tst.pendingCount())
+	if tst.PendingCount() != 1 {
+		t.Fatalf("pending = %d after marking delete", tst.PendingCount())
 	}
 	if !tt.HasText("Save 1 change(s)") {
 		t.Fatalf("missing save label: %q", tt.Texts())
 	}
 
-	a.saveTableChanges(tst)
+	saveTableChanges(a, tst)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(edit.changes) > 0 && !tst.applying.Peek() {
+		if len(edit.changes) > 0 && !tst.Applying.Peek() {
 			break
 		}
 	}
@@ -374,38 +376,38 @@ func TestDeleteRowPendingAndSave(t *testing.T) {
 }
 
 func TestDeleteRowUndo(t *testing.T) {
-	a, _, _, tab := loadTable(t, editableBrowse())
-	tst := tab.table
-	tst.selected.Set(1)
-	a.tableDeleteSelectedRow(tst)
-	if tst.pendingCount() != 1 {
-		t.Fatalf("pending = %d", tst.pendingCount())
+	a, _, _, tab := loadTableFor(t, editableBrowse())
+	tst := tab.Table
+	tst.Selected.Set(1)
+	tableDeleteSelectedRow(a, tst)
+	if tst.PendingCount() != 1 {
+		t.Fatalf("pending = %d", tst.PendingCount())
 	}
-	a.tableDeleteSelectedRow(tst)
-	if tst.pendingCount() != 0 {
-		t.Fatalf("undo left pending = %d", tst.pendingCount())
+	tableDeleteSelectedRow(a, tst)
+	if tst.PendingCount() != 0 {
+		t.Fatalf("undo left pending = %d", tst.PendingCount())
 	}
 }
 
 func TestSetCellNull(t *testing.T) {
-	a, edit, tt, tab := loadTable(t, editableBrowse())
-	tst := tab.table
-	cell := tst.cellFor(0, 2, "Ada", editableBrowse().Columns[1])
-	a.setCellNull(tst, cell)
+	a, edit, tt, tab := loadTableFor(t, editableBrowse())
+	tst := tab.Table
+	cell := tst.CellFor(0, 2, "Ada", editableBrowse().Columns[1])
+	setCellNull(a, tst, cell)
 	tt.Frame()
-	if !cell.dirty() || tst.pendingCount() != 1 {
-		t.Fatalf("null cell: dirty=%v pending=%d", cell.dirty(), tst.pendingCount())
+	if !cell.Dirty() || tst.PendingCount() != 1 {
+		t.Fatalf("null cell: dirty=%v pending=%d", cell.Dirty(), tst.PendingCount())
 	}
-	changes := tst.pendingChanges()
-	if len(changes) != 1 || changes[0].value != nil {
+	changes := tst.PendingChanges()
+	if len(changes) != 1 || changes[0].Value != nil {
 		t.Fatalf("changes = %+v", changes)
 	}
 
-	a.saveTableChanges(tst)
+	saveTableChanges(a, tst)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(edit.changes) > 0 && !tst.applying.Peek() {
+		if len(edit.changes) > 0 && !tst.Applying.Peek() {
 			break
 		}
 	}
@@ -415,34 +417,34 @@ func TestSetCellNull(t *testing.T) {
 }
 
 func TestPendingBlocksPaging(t *testing.T) {
-	a, _, _, tab := loadTable(t, editableBrowse())
-	tst := tab.table
-	cell := tst.cellFor(0, 2, "Ada", editableBrowse().Columns[1])
-	a.beginCellEdit(tst, cell)
-	tst.editDraft.Set("Ada2")
-	a.commitTableCell(tst, cell)
-	a.tableNextPage(tst)
-	if tst.page.Peek() != 1 {
-		t.Fatalf("page advanced to %d with pending edits", tst.page.Peek())
+	a, _, _, tab := loadTableFor(t, editableBrowse())
+	tst := tab.Table
+	cell := tst.CellFor(0, 2, "Ada", editableBrowse().Columns[1])
+	beginCellEdit(a, tst, cell)
+	tst.EditDraft.Set("Ada2")
+	commitTableCell(a, tst, cell)
+	tableNextPage(a, tst)
+	if tst.Page.Peek() != 1 {
+		t.Fatalf("page advanced to %d with pending edits", tst.Page.Peek())
 	}
 }
 
 func TestTablesOverview(t *testing.T) {
 	a, _, _ := tableApp(t, services.BrowseResult{})
-	meta := a.deps.Metadata.(*fakeMetadata)
+	meta := a.Deps.Metadata.(*fakeMetadata)
 	meta.tables = map[string][]dbdriver.TableInfo{
 		scopeKey("db", ""): {
 			{Name: "users", Rows: 10, DataLength: 2048, Comment: "People", Options: map[string]string{"engine": "InnoDB", "collation": "utf8mb4_general_ci"}},
 			{Name: "orders", Rows: 3, DataLength: 0, Comment: "Sales", Options: map[string]string{"engine": "InnoDB", "collation": "utf8mb4_bin"}},
 		},
 	}
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.openTablesTab(&treeNode{kind: treeDatabase, db: "db"})
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := openTablesTab(a, &core.TreeNode{Kind: core.TreeDatabase, Db: "db"})
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if !tab.tables.loading.Peek() && tab.tables.rows.Peek() != nil {
+		if !tab.Tables.Loading.Peek() && tab.Tables.Rows.Peek() != nil {
 			break
 		}
 	}
@@ -453,20 +455,20 @@ func TestTablesOverview(t *testing.T) {
 		}
 	}
 
-	if got := tab.tables.sortedTables(); got[0].Name != "users" {
+	if got := tab.Tables.SortedTables(); got[0].Name != "users" {
 		t.Fatalf("default order = %+v", got)
 	}
-	tab.tables.sort.Set(ui.SortOrder{Column: "rows", Descending: true})
-	if got := tab.tables.sortedTables(); got[0].Name != "users" || got[1].Name != "orders" {
+	tab.Tables.Sort.Set(ui.SortOrder{Column: "rows", Descending: true})
+	if got := tab.Tables.SortedTables(); got[0].Name != "users" || got[1].Name != "orders" {
 		t.Fatalf("rows sort = %+v", got)
 	}
-	tab.tables.chosen.Set("users")
-	tab.tables.filter.Set("order")
+	tab.Tables.Chosen.Set("users")
+	tab.Tables.Filter.Set("order")
 	tt.Frame()
-	if got := tab.tables.chosen.Peek(); got != "" {
+	if got := tab.Tables.Chosen.Peek(); got != "" {
 		t.Fatalf("hidden choice kept: %q", got)
 	}
-	tab.tables.filter.Set("user")
+	tab.Tables.Filter.Set("user")
 	tt.Frame()
 	if !tt.HasText("1 table") || !tt.HasText("users") {
 		t.Fatalf("filter did not apply: %q", tt.Texts())
@@ -481,14 +483,14 @@ func TestTablesOverview(t *testing.T) {
 	}
 	tt.ClickCount(rect.Center(), 2)
 	tt.Frame()
-	var opened *workspaceTab
-	for _, tb := range a.tabs.Peek() {
-		if tb.kind == tabTable && tb.title.Peek() == "db.users" {
+	var opened *wtab.WorkspaceTab
+	for _, tb := range a.Tabs.Peek() {
+		if tb.Kind == wtab.TabTable && tb.Title.Peek() == "db.users" {
 			opened = tb
 		}
 	}
 	if opened == nil {
-		t.Fatalf("double click did not open the table: %v", a.tabs.Peek())
+		t.Fatalf("double click did not open the table: %v", a.Tabs.Peek())
 	}
 }
 
@@ -502,26 +504,26 @@ func TestMultiRowDelete(t *testing.T) {
 		PrimaryKey:   []string{"id"},
 		HasUniqueKey: true,
 	})
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
-	tst := tab.table
-	tst.picked.Replace(0, 2)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
+	tst := tab.Table
+	tst.Picked.Replace(0, 2)
 
-	a.tableDeleteSelectedRow(tst)
-	if !tst.deleted[0] || !tst.deleted[2] || tst.deleted[1] {
-		t.Fatalf("deleted = %+v", tst.deleted)
+	tableDeleteSelectedRow(a, tst)
+	if !tst.Deleted[0] || !tst.Deleted[2] || tst.Deleted[1] {
+		t.Fatalf("deleted = %+v", tst.Deleted)
 	}
-	if tst.pendingCount() != 2 {
-		t.Fatalf("pending = %d", tst.pendingCount())
+	if tst.PendingCount() != 2 {
+		t.Fatalf("pending = %d", tst.PendingCount())
 	}
-	if label := a.deleteRowsLabel(tst); !strings.Contains(label, "2") {
+	if label := deleteRowsLabel(a, tst); !strings.Contains(label, "2") {
 		t.Fatalf("label = %q", label)
 	}
-	a.tableDeleteSelectedRow(tst)
-	if len(tst.deleted) != 0 || tst.pendingCount() != 0 {
-		t.Fatalf("undo left %+v", tst.deleted)
+	tableDeleteSelectedRow(a, tst)
+	if len(tst.Deleted) != 0 || tst.PendingCount() != 0 {
+		t.Fatalf("undo left %+v", tst.Deleted)
 	}
 }
 
@@ -531,18 +533,18 @@ func TestGridCopyText(t *testing.T) {
 		{int64(1), "a\tb", nil},
 		{"NULL", true, "x\ny"},
 	}
-	got := gridCopyText(names, rows, true)
+	got := wtab.GridCopyText(names, rows, true)
 	want := "id\tname\tnote\n1\t\"a\tb\"\tNULL\n\"NULL\"\ttrue\t\"x\ny\""
 	if got != want {
 		t.Fatalf("TSV:\n got: %q\nwant: %q", got, want)
 	}
-	if gridCopyText(names, nil, false) != "" {
+	if wtab.GridCopyText(names, nil, false) != "" {
 		t.Fatal("empty rows should produce empty text")
 	}
-	if got := gridCopyText(names[:1], [][]any{{"a\nb"}}, false); got != "a\nb" {
+	if got := wtab.GridCopyText(names[:1], [][]any{{"a\nb"}}, false); got != "a\nb" {
 		t.Fatalf("single cell = %q, want it whole", got)
 	}
-	if got := gridCopyText(names[:2], rows[:1], true); got != "id\tname\n1\t\"a\tb\"" {
+	if got := wtab.GridCopyText(names[:2], rows[:1], true); got != "id\tname\n1\t\"a\tb\"" {
 		t.Fatalf("headers of a block = %q", got)
 	}
 }
@@ -558,10 +560,10 @@ func TestTableGridSelectionCopy(t *testing.T) {
 		HasUniqueKey: true,
 	}
 	a, _, _ := tableApp(t, browse)
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
 	tt.Frame()
 
 	// A click chooses its cell, and Copy takes its value.
@@ -571,30 +573,30 @@ func TestTableGridSelectionCopy(t *testing.T) {
 	}
 	tt.ClickAt(rect.Center())
 	tt.Frame()
-	if got := tab.table.selectionText(); got != "Ada" {
+	if got := tab.Table.SelectionText(); got != "Ada" {
 		t.Fatalf("cell copy = %q", got)
 	}
 
 	// A click on the row number chooses the whole row.
 	tt.ClickAt(ui.Point{X: 240, Y: rect.Y + rect.H/2})
 	tt.Frame()
-	if cols := tab.table.tableEl.SelectedColumns(); len(cols) != 2 {
+	if cols := tab.Table.TableEl.SelectedColumns(); len(cols) != 2 {
 		t.Fatalf("row header chose %v columns, want the whole row", cols)
 	}
-	if got := tab.table.picked.PeekKeys(); len(got) != 1 || got[0] != 0 {
+	if got := tab.Table.Picked.PeekKeys(); len(got) != 1 || got[0] != 0 {
 		t.Fatalf("row header picked %v", got)
 	}
 
 	// A block of columns copies as TSV, the pending text of edited cells
 	// included.
-	tab.table.tableEl.SelectColumns("c0", "c1")
+	tab.Table.TableEl.SelectColumns("c0", "c1")
 	tt.Frame()
-	if got := tab.table.selectionText(); got != "1\tAda\n2\tBob" {
+	if got := tab.Table.SelectionText(); got != "1\tAda\n2\tBob" {
 		t.Fatalf("block copy = %q", got)
 	}
-	cell := tab.table.cellFor(0, 2, "Ada", browse.Columns[1])
-	cell.text.Set("Ada Lovelace")
-	if got := tab.table.selectionText(); got != "1\tAda Lovelace\n2\tBob" {
+	cell := tab.Table.CellFor(0, 2, "Ada", browse.Columns[1])
+	cell.Text.Set("Ada Lovelace")
+	if got := tab.Table.SelectionText(); got != "1\tAda Lovelace\n2\tBob" {
 		t.Fatalf("pending copy = %q", got)
 	}
 }
@@ -610,10 +612,10 @@ func TestTableHeaderSelectsTheColumn(t *testing.T) {
 		HasUniqueKey: true,
 	}
 	a, meta, _ := tableApp(t, browse)
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
 
 	// A click on the header highlights its column, and sorts nothing:
 	// that is what the arrows at its end do.
@@ -621,19 +623,19 @@ func TestTableHeaderSelectsTheColumn(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if got := tab.table.colPick.Peek(); got != "c1" {
+	if got := tab.Table.ColPick.Peek(); got != "c1" {
 		t.Fatalf("chosen column = %q, want c1", got)
 	}
-	if got := tab.table.picked.Len(); got != 0 {
+	if got := tab.Table.Picked.Len(); got != 0 {
 		t.Fatalf("the click chose %d rows, want none", got)
 	}
-	if sorts := tab.table.sort.Peek(); len(sorts) != 0 {
+	if sorts := tab.Table.Sort.Peek(); len(sorts) != 0 {
 		t.Fatalf("the header sorted: %+v", sorts)
 	}
 	if meta.sortSeen != "" {
 		t.Fatalf("the click reloaded with an order: %q", meta.sortSeen)
 	}
-	if got, want := tab.table.selectionText(), "Ada\nBob"; got != want {
+	if got, want := tab.Table.SelectionText(), "Ada\nBob"; got != want {
 		t.Fatalf("column copy = %q, want %q", got, want)
 	}
 }
@@ -649,10 +651,10 @@ func TestTableHeaderShowsTypesAndSortsWithArrows(t *testing.T) {
 		HasUniqueKey: true,
 	}
 	a, meta, _ := tableApp(t, browse)
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
 	tt.Frame()
 
 	// The type and length show in the header itself.
@@ -669,7 +671,7 @@ func TestTableHeaderShowsTypesAndSortsWithArrows(t *testing.T) {
 		deadline := time.Now().Add(2 * time.Second)
 		for time.Now().Before(deadline) {
 			tt.Advance(2 * time.Millisecond)
-			if meta.sortSeen == "name" && meta.dirSeen == wantDir && !tab.table.loading.Peek() {
+			if meta.sortSeen == "name" && meta.dirSeen == wantDir && !tab.Table.Loading.Peek() {
 				return
 			}
 		}
@@ -677,7 +679,7 @@ func TestTableHeaderShowsTypesAndSortsWithArrows(t *testing.T) {
 	}
 	clickArrow(locales.TableSortAscBy("name"), "ASC")
 	clickArrow(locales.TableSortDescBy("name"), "DESC")
-	if sorts := tab.table.sort.Peek(); len(sorts) != 1 || sorts[0].Column != "c1" || !sorts[0].Descending {
+	if sorts := tab.Table.Sort.Peek(); len(sorts) != 1 || sorts[0].Column != "c1" || !sorts[0].Descending {
 		t.Fatalf("sort signal = %+v", sorts)
 	}
 
@@ -689,11 +691,11 @@ func TestTableHeaderShowsTypesAndSortsWithArrows(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(tab.table.sort.Peek()) == 0 && meta.sortSeen == "" && !tab.table.loading.Peek() {
+		if len(tab.Table.Sort.Peek()) == 0 && meta.sortSeen == "" && !tab.Table.Loading.Peek() {
 			return
 		}
 	}
-	t.Fatalf("the sort did not clear: sort=%+v meta=%q", tab.table.sort.Peek(), meta.sortSeen)
+	t.Fatalf("the sort did not clear: sort=%+v meta=%q", tab.Table.Sort.Peek(), meta.sortSeen)
 }
 
 func TestTableSortWaitsForPendingChanges(t *testing.T) {
@@ -707,14 +709,14 @@ func TestTableSortWaitsForPendingChanges(t *testing.T) {
 		HasUniqueKey: true,
 	}
 	a, meta, _ := tableApp(t, browse)
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
 
-	cell := tab.table.cellFor(0, 2, "Ada", browse.Columns[1])
-	cell.text.Set("Ada Lovelace")
-	tab.table.pendingRev.Update(func(v int) int { return v + 1 })
+	cell := tab.Table.CellFor(0, 2, "Ada", browse.Columns[1])
+	cell.Text.Set("Ada Lovelace")
+	tab.Table.PendingRev.Update(func(v int) int { return v + 1 })
 	tt.Frame()
 
 	if err := tt.Click(locales.TableSortAscBy("name")); err != nil {
@@ -724,7 +726,7 @@ func TestTableSortWaitsForPendingChanges(t *testing.T) {
 	if meta.sortSeen != "" {
 		t.Fatalf("sorted with edits pending: %q %q", meta.sortSeen, meta.dirSeen)
 	}
-	if sorts := tab.table.sort.Peek(); len(sorts) != 0 {
+	if sorts := tab.Table.Sort.Peek(); len(sorts) != 0 {
 		t.Fatalf("the sort arrow stayed on %+v", sorts)
 	}
 }
@@ -740,10 +742,10 @@ func TestTableClearSortWaitsForPendingChanges(t *testing.T) {
 		HasUniqueKey: true,
 	}
 	a, meta, _ := tableApp(t, browse)
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
 
 	if err := tt.Click(locales.TableSortAscBy("name")); err != nil {
 		t.Fatal(err)
@@ -751,22 +753,22 @@ func TestTableClearSortWaitsForPendingChanges(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if meta.dirSeen == "ASC" && !tab.table.loading.Peek() {
+		if meta.dirSeen == "ASC" && !tab.Table.Loading.Peek() {
 			break
 		}
 	}
 
 	// With an edit pending, the active arrow does not clear the sort and
 	// reload over the edit.
-	cell := tab.table.cellFor(0, 2, "Ada", browse.Columns[1])
-	cell.text.Set("Ada Lovelace")
-	tab.table.pendingRev.Update(func(v int) int { return v + 1 })
+	cell := tab.Table.CellFor(0, 2, "Ada", browse.Columns[1])
+	cell.Text.Set("Ada Lovelace")
+	tab.Table.PendingRev.Update(func(v int) int { return v + 1 })
 	tt.Frame()
 	if err := tt.Click(locales.TableClearSort()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if sorts := tab.table.sort.Peek(); len(sorts) != 1 || sorts[0].Column != "c1" || sorts[0].Descending {
+	if sorts := tab.Table.Sort.Peek(); len(sorts) != 1 || sorts[0].Column != "c1" || sorts[0].Descending {
 		t.Fatalf("the sort cleared with edits pending: %+v", sorts)
 	}
 	if meta.dirSeen != "ASC" {
@@ -786,22 +788,22 @@ func TestTableColumnLayoutPersists(t *testing.T) {
 	}
 	settings := &fakeSettings{}
 	a, _, _ := tableApp(t, browse)
-	a.deps.Settings = settings
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
+	a.Deps.Settings = settings
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
 
 	lay := ui.TableLayout{Order: []string{"row", "c1", "c0"}, Widths: map[string]float32{"c1": 240}}
-	tab.table.layout.Set(lay)
+	tab.Table.Layout.Set(lay)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if settings.layout(tab.table.layoutKey) != "" {
+		if settings.layout(tab.Table.LayoutKey) != "" {
 			break
 		}
 	}
-	raw := settings.layout(tab.table.layoutKey)
+	raw := settings.layout(tab.Table.LayoutKey)
 	if raw == "" {
 		t.Fatal("the column layout was not saved")
 	}
@@ -814,16 +816,16 @@ func TestTableColumnLayoutPersists(t *testing.T) {
 	}
 
 	// A new tab of the same table starts with the saved arrangement.
-	tab2 := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab2.table)
+	tab2 := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab2.Table)
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if tab2.table.layout.Peek().Equal(lay) {
+		if tab2.Table.Layout.Peek().Equal(lay) {
 			return
 		}
 	}
-	t.Fatalf("the new tab took %+v", tab2.table.layout.Peek())
+	t.Fatalf("the new tab took %+v", tab2.Table.Layout.Peek())
 }
 
 func TestTableColumnAlignmentPersists(t *testing.T) {
@@ -838,11 +840,11 @@ func TestTableColumnAlignmentPersists(t *testing.T) {
 	}
 	settings := &fakeSettings{}
 	a, _, _ := tableApp(t, browse)
-	a.deps.Settings = settings
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
+	a.Deps.Settings = settings
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
 
 	// The header menu places the column in the middle, its header too.
 	if err := tt.RightClick("name"); err != nil {
@@ -851,18 +853,18 @@ func TestTableColumnAlignmentPersists(t *testing.T) {
 	if err := tt.ChooseMenuItem(locales.TableAlign(), locales.TableAlignCenter()); err != nil {
 		t.Fatal(err)
 	}
-	if got := tab.table.aligns.Peek()["c1"]; got != s.Center {
+	if got := tab.Table.Aligns.Peek()["c1"]; got != s.Center {
 		t.Fatalf("alignment = %v, want center", got)
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if settings.layout(tab.table.layoutKey) != "" {
+		if settings.layout(tab.Table.LayoutKey) != "" {
 			break
 		}
 	}
-	var saved gridLayout
-	if err := json.Unmarshal([]byte(settings.layout(tab.table.layoutKey)), &saved); err != nil {
+	var saved wtab.GridLayout
+	if err := json.Unmarshal([]byte(settings.layout(tab.Table.LayoutKey)), &saved); err != nil {
 		t.Fatal(err)
 	}
 	if saved.Align["c1"] != "center" {
@@ -870,16 +872,16 @@ func TestTableColumnAlignmentPersists(t *testing.T) {
 	}
 
 	// Another tab of the table starts with it.
-	tab2 := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab2.table)
+	tab2 := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab2.Table)
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if tab2.table.aligns.Peek()["c1"] == s.Center {
+		if tab2.Table.Aligns.Peek()["c1"] == s.Center {
 			break
 		}
 	}
-	if got := tab2.table.aligns.Peek()["c1"]; got != s.Center {
+	if got := tab2.Table.Aligns.Peek()["c1"]; got != s.Center {
 		t.Fatalf("restored alignment = %v, want center", got)
 	}
 
@@ -890,7 +892,7 @@ func TestTableColumnAlignmentPersists(t *testing.T) {
 	if err := tt.ChooseMenuItem(locales.TableAlign(), locales.TableAlignDefault()); err != nil {
 		t.Fatal(err)
 	}
-	if aligns := tab2.table.aligns.Peek(); len(aligns) != 0 {
+	if aligns := tab2.Table.Aligns.Peek(); len(aligns) != 0 {
 		t.Fatalf("alignment after following the type = %v, want none", aligns)
 	}
 }
@@ -906,30 +908,30 @@ func TestTableColumnsHideAndShow(t *testing.T) {
 		HasUniqueKey: true,
 	}
 	a, _, _ := tableApp(t, browse)
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
 
-	a.toggleTableColumn(tab.table, "c1")
+	toggleTableColumn(a, tab.Table, "c1")
 	tt.Frame()
 	if tt.HasText("Ada") || tt.HasText("name") {
 		t.Fatalf("the hidden column still shows: %q", tt.Texts())
 	}
 
-	a.showAllTableColumns(tab.table)
+	showAllTableColumns(a, tab.Table)
 	tt.Frame()
 	if !tt.HasText("Ada") || !tt.HasText("name") {
 		t.Fatalf("the column did not come back: %q", tt.Texts())
 	}
 
 	// An edit keeps its cell as columns come and go.
-	cell := tab.table.cellFor(0, 2, "Ada", browse.Columns[1])
-	cell.text.Set("Ada Lovelace")
-	tab.table.pendingRev.Update(func(v int) int { return v + 1 })
-	a.toggleTableColumn(tab.table, "c1")
+	cell := tab.Table.CellFor(0, 2, "Ada", browse.Columns[1])
+	cell.Text.Set("Ada Lovelace")
+	tab.Table.PendingRev.Update(func(v int) int { return v + 1 })
+	toggleTableColumn(a, tab.Table, "c1")
 	tt.Frame()
-	a.showAllTableColumns(tab.table)
+	showAllTableColumns(a, tab.Table)
 	tt.Frame()
 	if !tt.HasText("Ada Lovelace") {
 		t.Fatalf("the pending edit did not survive hiding: %q", tt.Texts())
@@ -945,10 +947,10 @@ func TestTableEmptyState(t *testing.T) {
 		HasUniqueKey: true,
 	}
 	a, _, _ := tableApp(t, browse)
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
 	tt.Frame()
 	if !tt.HasText(locales.WorkspaceNoRows()) || !tt.HasText(locales.TableEmptyHint()) {
 		t.Fatalf("no empty state: %q", tt.Texts())
@@ -966,10 +968,10 @@ func TestTableSortAddsColumnsWithShift(t *testing.T) {
 		HasUniqueKey: true,
 	}
 	a, meta, _ := tableApp(t, browse)
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
 
 	if err := tt.Click(locales.TableSortAscBy("name")); err != nil {
 		t.Fatal(err)
@@ -985,7 +987,7 @@ func TestTableSortAddsColumnsWithShift(t *testing.T) {
 	if !waitSorts(t, tt, meta, []services.BrowseSort{{Column: "name"}, {Column: "id"}}) {
 		t.Fatalf("added sort = %#v", meta.sortsSeen)
 	}
-	if sorts := tab.table.sort.Peek(); len(sorts) != 2 || sorts[1].Column != "c0" {
+	if sorts := tab.Table.Sort.Peek(); len(sorts) != 2 || sorts[1].Column != "c0" {
 		t.Fatalf("sort state = %+v", sorts)
 	}
 	if !tt.HasText(locales.TableSortBy()) {
@@ -1041,13 +1043,13 @@ func TestTableFilterRunsSQLAndKeepsRowsOnError(t *testing.T) {
 		HasUniqueKey: true,
 	}
 	a, meta, _ := tableApp(t, browse)
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
 
 	// The typed SQL is trimmed of its semicolon and run.
-	tab.table.where.Set("id > 1;")
+	tab.Table.Where.Set("id > 1;")
 	tt.Frame()
 	if err := tt.Click(locales.TableFilterApply()); err != nil {
 		t.Fatal(err)
@@ -1055,23 +1057,23 @@ func TestTableFilterRunsSQLAndKeepsRowsOnError(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if meta.whereSeen == "id > 1" && !tab.table.loading.Peek() {
+		if meta.whereSeen == "id > 1" && !tab.Table.Loading.Peek() {
 			break
 		}
 	}
 	if meta.whereSeen != "id > 1" {
 		t.Fatalf("where = %q", meta.whereSeen)
 	}
-	if got := tab.table.where.Peek(); got != "id > 1" {
+	if got := tab.Table.Where.Peek(); got != "id > 1" {
 		t.Fatalf("input = %q", got)
 	}
-	if h := tab.table.history.Peek(); len(h) != 1 || h[0].Where != "id > 1" {
+	if h := tab.Table.History.Peek(); len(h) != 1 || h[0].Where != "id > 1" {
 		t.Fatalf("history = %#v", h)
 	}
 
 	// A query the database refuses keeps the rows and reports in the bar.
 	meta.browseErr = errors.New(`Unknown column 'nope' in 'where clause'`)
-	tab.table.where.Set("nope = 1")
+	tab.Table.Where.Set("nope = 1")
 	tt.Frame()
 	if err := tt.Click(locales.TableFilterApply()); err != nil {
 		t.Fatal(err)
@@ -1079,21 +1081,21 @@ func TestTableFilterRunsSQLAndKeepsRowsOnError(t *testing.T) {
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if tab.table.filterErr.Peek() != "" && !tab.table.loading.Peek() {
+		if tab.Table.FilterErr.Peek() != "" && !tab.Table.Loading.Peek() {
 			break
 		}
 	}
-	if !strings.Contains(tab.table.filterErr.Peek(), "Unknown column") {
-		t.Fatalf("filter error = %q", tab.table.filterErr.Peek())
+	if !strings.Contains(tab.Table.FilterErr.Peek(), "Unknown column") {
+		t.Fatalf("filter error = %q", tab.Table.FilterErr.Peek())
 	}
-	if br := tab.table.browse.Peek(); br == nil || len(br.Rows) != 2 {
+	if br := tab.Table.Browse.Peek(); br == nil || len(br.Rows) != 2 {
 		t.Fatalf("the rows went away: %#v", br)
 	}
-	if !tt.HasText(locales.TableFilterFailed(tab.table.filterErr.Peek())) {
+	if !tt.HasText(locales.TableFilterFailed(tab.Table.FilterErr.Peek())) {
 		t.Fatalf("no inline error: %q", tt.Texts())
 	}
-	if tab.table.page.Peek() != 1 {
-		t.Fatalf("page = %d", tab.table.page.Peek())
+	if tab.Table.Page.Peek() != 1 {
+		t.Fatalf("page = %d", tab.Table.Page.Peek())
 	}
 
 	// The history menu puts a past filter back and runs it.
@@ -1102,7 +1104,7 @@ func TestTableFilterRunsSQLAndKeepsRowsOnError(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	entryLabel := filterEntryLabel(tab.table.history.Peek()[0])
+	entryLabel := filterEntryLabel(tab.Table.History.Peek()[0])
 	if err := tt.ChooseMenuItem(entryLabel); err != nil {
 		t.Fatalf("choose history entry %q: %v (menu %q)", entryLabel, err, tt.Menu())
 	}
@@ -1110,12 +1112,12 @@ func TestTableFilterRunsSQLAndKeepsRowsOnError(t *testing.T) {
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if meta.whereSeen == "id > 1" && tab.table.filterErr.Peek() == "" {
+		if meta.whereSeen == "id > 1" && tab.Table.FilterErr.Peek() == "" {
 			break
 		}
 	}
-	if meta.whereSeen != "id > 1" || tab.table.filterErr.Peek() != "" {
-		t.Fatalf("history apply: where=%q err=%q", meta.whereSeen, tab.table.filterErr.Peek())
+	if meta.whereSeen != "id > 1" || tab.Table.FilterErr.Peek() != "" {
+		t.Fatalf("history apply: where=%q err=%q", meta.whereSeen, tab.Table.FilterErr.Peek())
 	}
 }
 
@@ -1129,10 +1131,10 @@ func TestTableTypedOrderByReplacesTheSort(t *testing.T) {
 		HasUniqueKey: true,
 	}
 	a, meta, _ := tableApp(t, browse)
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
 
 	if err := tt.Click(locales.TableSortAscBy("id")); err != nil {
 		t.Fatal(err)
@@ -1141,7 +1143,7 @@ func TestTableTypedOrderByReplacesTheSort(t *testing.T) {
 		t.Fatalf("sort = %#v", meta.sortsSeen)
 	}
 
-	tab.table.orderBy.Set("id DESC")
+	tab.Table.OrderBy.Set("id DESC")
 	tt.Frame()
 	if err := tt.Click(locales.TableFilterApply()); err != nil {
 		t.Fatal(err)
@@ -1149,14 +1151,14 @@ func TestTableTypedOrderByReplacesTheSort(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if meta.orderSeen == "id DESC" && len(meta.sortsSeen) == 0 && !tab.table.loading.Peek() {
+		if meta.orderSeen == "id DESC" && len(meta.sortsSeen) == 0 && !tab.Table.Loading.Peek() {
 			break
 		}
 	}
 	if meta.orderSeen != "id DESC" || len(meta.sortsSeen) != 0 {
 		t.Fatalf("order applied: order=%q sorts=%#v", meta.orderSeen, meta.sortsSeen)
 	}
-	if sorts := tab.table.sort.Peek(); len(sorts) != 0 {
+	if sorts := tab.Table.Sort.Peek(); len(sorts) != 0 {
 		t.Fatalf("the chips stayed: %+v", sorts)
 	}
 }
@@ -1174,10 +1176,10 @@ func TestTableFilterCompletesColumnsAndKeywords(t *testing.T) {
 		HasUniqueKey: true,
 	}
 	a, meta, _ := tableApp(t, browse)
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
 
 	// A column name completes from the word being typed.
 	if err := tt.Click(locales.TableFilterWhere()); err != nil {
@@ -1190,7 +1192,7 @@ func TestTableFilterCompletesColumnsAndKeywords(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if got := tab.table.where.Peek(); got != "email " {
+	if got := tab.Table.Where.Peek(); got != "email " {
 		t.Fatalf("column completion = %q", got)
 	}
 	if meta.whereSeen != "" {
@@ -1205,7 +1207,7 @@ func TestTableFilterCompletesColumnsAndKeywords(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if got := tab.table.where.Peek(); got != "email  = 1 AND " {
+	if got := tab.Table.Where.Peek(); got != "email  = 1 AND " {
 		t.Fatalf("keyword completion = %q", got)
 	}
 
@@ -1217,13 +1219,13 @@ func TestTableFilterCompletesColumnsAndKeywords(t *testing.T) {
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if got := tab.table.orderBy.Peek(); got != "created_at DESC " {
+	if got := tab.Table.OrderBy.Peek(); got != "created_at DESC " {
 		t.Fatalf("order completion = %q", got)
 	}
 
 	// A click takes a suggestion too.
-	tab.table.orderBy.Set("")
-	tab.table.where.Set("")
+	tab.Table.OrderBy.Set("")
+	tab.Table.Where.Set("")
 	tt.Frame()
 	if err := tt.Click(locales.TableFilterWhere()); err != nil {
 		t.Fatal(err)
@@ -1234,11 +1236,11 @@ func TestTableFilterCompletesColumnsAndKeywords(t *testing.T) {
 		t.Fatalf("click suggestion: %v", err)
 	}
 	tt.Frame()
-	if got := tab.table.where.Peek(); got != "NULL " {
+	if got := tab.Table.Where.Peek(); got != "NULL " {
 		t.Fatalf("clicked completion = %q", got)
 	}
-	tab.table.where.Set("email = 1 AND")
-	tab.table.orderBy.Set("created_at DESC")
+	tab.Table.Where.Set("email = 1 AND")
+	tab.Table.OrderBy.Set("created_at DESC")
 	tt.Frame()
 
 	// Apply runs the two fragments.
@@ -1268,10 +1270,10 @@ func TestTableFilterCompletesOperatorAndPhraseKeywords(t *testing.T) {
 		HasUniqueKey: true,
 	}
 	a, meta, _ := tableApp(t, browse)
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
 
 	if err := tt.Click(locales.TableFilterWhere()); err != nil {
 		t.Fatal(err)
@@ -1284,12 +1286,12 @@ func TestTableFilterCompletesOperatorAndPhraseKeywords(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if got := tab.table.where.Peek(); got != "!= " {
+	if got := tab.Table.Where.Peek(); got != "!= " {
 		t.Fatalf("operator completion = %q", got)
 	}
 
 	// A phrase completes from its first word.
-	tab.table.where.Set("")
+	tab.Table.Where.Set("")
 	tt.Frame()
 	if err := tt.Click(locales.TableFilterWhere()); err != nil {
 		t.Fatal(err)
@@ -1305,12 +1307,12 @@ func TestTableFilterCompletesOperatorAndPhraseKeywords(t *testing.T) {
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if got := tab.table.where.Peek(); got != "IS NOT NULL " {
+	if got := tab.Table.Where.Peek(); got != "IS NOT NULL " {
 		t.Fatalf("phrase completion = %q", got)
 	}
 
 	// NOT offers the phrases it begins.
-	tab.table.where.Set("")
+	tab.Table.Where.Set("")
 	tt.Frame()
 	if err := tt.Click(locales.TableFilterWhere()); err != nil {
 		t.Fatal(err)
@@ -1324,7 +1326,7 @@ func TestTableFilterCompletesOperatorAndPhraseKeywords(t *testing.T) {
 	}
 
 	// A word shows with the phrase it belongs to.
-	tab.table.where.Set("")
+	tab.Table.Where.Set("")
 	tt.Frame()
 	if err := tt.Click(locales.TableFilterWhere()); err != nil {
 		t.Fatal(err)
@@ -1338,7 +1340,7 @@ func TestTableFilterCompletesOperatorAndPhraseKeywords(t *testing.T) {
 	}
 
 	// A complete word alone leaves no list: Enter runs the filter.
-	tab.table.where.Set("")
+	tab.Table.Where.Set("")
 	tt.Frame()
 	if err := tt.Click(locales.TableFilterWhere()); err != nil {
 		t.Fatal(err)
@@ -1373,43 +1375,43 @@ func TestCellNullEditing(t *testing.T) {
 		HasUniqueKey: true,
 	}
 	a, _, _ := tableApp(t, browse)
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
-	tst := tab.table
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
+	tst := tab.Table
 
-	num := tst.cellFor(0, 2, int64(5), browse.Columns[1])
-	a.beginCellEdit(tst, num)
-	if got := tst.editDraft.Peek(); got != "5" {
+	num := tst.CellFor(0, 2, int64(5), browse.Columns[1])
+	beginCellEdit(a, tst, num)
+	if got := tst.EditDraft.Peek(); got != "5" {
 		t.Fatalf("numeric seed = %q", got)
 	}
-	tst.editDraft.Set("")
-	a.commitTableCell(tst, num)
-	if !num.null.Peek() || num.text.Peek() != "NULL" {
-		t.Fatalf("empty number = null=%v text=%q", num.null.Peek(), num.text.Peek())
+	tst.EditDraft.Set("")
+	commitTableCell(a, tst, num)
+	if !num.Null.Peek() || num.Text.Peek() != "NULL" {
+		t.Fatalf("empty number = null=%v text=%q", num.Null.Peek(), num.Text.Peek())
 	}
-	changes := tst.pendingChanges()
-	if len(changes) != 1 || changes[0].value != nil {
+	changes := tst.PendingChanges()
+	if len(changes) != 1 || changes[0].Value != nil {
 		t.Fatalf("changes = %+v", changes)
 	}
 
-	note := tst.cellFor(0, 3, "hi", browse.Columns[2])
-	a.beginCellEdit(tst, note)
-	tst.editDraft.Set("")
-	a.commitTableCell(tst, note)
-	if note.null.Peek() || note.text.Peek() != "" {
-		t.Fatalf("empty text = null=%v text=%q", note.null.Peek(), note.text.Peek())
+	note := tst.CellFor(0, 3, "hi", browse.Columns[2])
+	beginCellEdit(a, tst, note)
+	tst.EditDraft.Set("")
+	commitTableCell(a, tst, note)
+	if note.Null.Peek() || note.Text.Peek() != "" {
+		t.Fatalf("empty text = null=%v text=%q", note.Null.Peek(), note.Text.Peek())
 	}
 
-	nullCell := tst.cellFor(1, 2, nil, browse.Columns[1])
-	a.beginCellEdit(tst, nullCell)
-	if got := tst.editDraft.Peek(); got != "" {
+	nullCell := tst.CellFor(1, 2, nil, browse.Columns[1])
+	beginCellEdit(a, tst, nullCell)
+	if got := tst.EditDraft.Peek(); got != "" {
 		t.Fatalf("NULL seed = %q, want empty", got)
 	}
-	a.commitTableCell(tst, nullCell)
-	for _, ch := range tst.pendingChanges() {
-		if ch.row == 1 {
+	commitTableCell(a, tst, nullCell)
+	for _, ch := range tst.PendingChanges() {
+		if ch.Row == 1 {
 			t.Fatalf("committing an untouched NULL queued %+v", ch)
 		}
 	}
@@ -1417,64 +1419,64 @@ func TestCellNullEditing(t *testing.T) {
 
 func TestSetCellNullSkipsPrimaryKey(t *testing.T) {
 	a, _, table := tableCopyApp(t)
-	br := table.browse.Peek()
-	id := table.cellFor(0, 1, br.Rows[0][0], br.Columns[0])
-	a.setCellNull(table, id)
-	if id.null.Peek() {
+	br := table.Browse.Peek()
+	id := table.CellFor(0, 1, br.Rows[0][0], br.Columns[0])
+	setCellNull(a, table, id)
+	if id.Null.Peek() {
 		t.Fatal("a primary key cell was staged as NULL")
 	}
-	name := table.cellFor(0, 2, br.Rows[0][1], br.Columns[1])
-	a.setCellNull(table, name)
-	if !name.null.Peek() {
+	name := table.CellFor(0, 2, br.Rows[0][1], br.Columns[1])
+	setCellNull(a, table, name)
+	if !name.Null.Peek() {
 		t.Fatal("a regular cell was not staged as NULL")
 	}
 }
 
 func TestTablePageJump(t *testing.T) {
 	a, tt, table := tableCopyApp(t)
-	table.total.Set(500)
+	table.Total.Set(500)
 	tt.Frame()
 	if err := tt.Focus(locales.TablePageLabel()); err != nil {
 		t.Fatal(err)
 	}
-	table.pageText.Set("3")
+	table.PageText.Set("3")
 	tt.Key(0, ui.KeyEnter)
 	deadline := time.Now().Add(2 * time.Second)
-	meta := a.deps.Metadata.(*fakeMetadata)
+	meta := a.Deps.Metadata.(*fakeMetadata)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if table.page.Peek() == 3 && meta.offsetSeen == 400 {
+		if table.Page.Peek() == 3 && meta.offsetSeen == 400 {
 			return
 		}
 	}
-	t.Fatalf("page=%d offset=%d", table.page.Peek(), meta.offsetSeen)
+	t.Fatalf("page=%d offset=%d", table.Page.Peek(), meta.offsetSeen)
 }
 
 func TestPasteTableCells(t *testing.T) {
 	a, _, table := tableCopyApp(t)
-	table.picked.Replace(0)
-	table.block.Set(ui.ColumnRange{Cursor: "c1", Anchor: "c1"})
-	a.pasteTableText(table, "A\tB\nC\tD")
-	br := table.browse.Peek()
+	table.Picked.Replace(0)
+	table.Block.Set(ui.ColumnRange{Cursor: "c1", Anchor: "c1"})
+	pasteTableText(a, table, "A\tB\nC\tD")
+	br := table.Browse.Peek()
 	for _, tc := range []struct {
 		row, col int
 		want     string
 	}{{0, 1, "A"}, {0, 2, "B"}, {1, 1, "C"}, {1, 2, "D"}} {
-		cell := table.cellFor(tc.row, tc.col+1, br.Rows[tc.row][tc.col], br.Columns[tc.col])
-		if cell.text.Peek() != tc.want {
-			t.Fatalf("cell %d:%d = %q, want %q", tc.row, tc.col, cell.text.Peek(), tc.want)
+		cell := table.CellFor(tc.row, tc.col+1, br.Rows[tc.row][tc.col], br.Columns[tc.col])
+		if cell.Text.Peek() != tc.want {
+			t.Fatalf("cell %d:%d = %q, want %q", tc.row, tc.col, cell.Text.Peek(), tc.want)
 		}
 	}
-	if got := len(table.pendingChanges()); got != 4 {
+	if got := len(table.PendingChanges()); got != 4 {
 		t.Fatalf("pending changes = %d", got)
 	}
 }
 
 func TestLongTextUsesEditorDialog(t *testing.T) {
 	a, tt, table := tableCopyApp(t)
-	br := table.browse.Peek()
-	cell := table.cellFor(0, 3, "x", br.Columns[2])
-	a.openCellEdit(table, cell)
+	br := table.Browse.Peek()
+	cell := table.CellFor(0, 3, "x", br.Columns[2])
+	openCellEdit(a, table, cell)
 	tt.Frame()
 	if !tt.HasText(locales.TableEditValue()) || !tt.HasText("note") {
 		t.Fatalf("missing long-value editor: %q", tt.Texts())
@@ -1491,19 +1493,19 @@ func TestTableDDLPanel(t *testing.T) {
 	a, meta, _ := tableApp(t, browse)
 	meta.summary = services.TableSummary{Columns: browse.Columns}
 	meta.ddl = "CREATE TABLE `t` (`id` int NOT NULL)"
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
-	a.ensureStructure(tab.table)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
+	ensureStructure(a, tab.Table)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if tab.table.structLoaded.Peek() {
+		if tab.Table.StructLoaded.Peek() {
 			break
 		}
 	}
-	tab.table.ddlOpen.Set(true)
+	tab.Table.DDLOpen.Set(true)
 	tt.Frame()
 	if !tt.HasText("CREATE TABLE `t` (`id` int NOT NULL)") {
 		t.Fatalf("DDL panel missing: %q", tt.Texts())
@@ -1518,12 +1520,12 @@ func TestTableClearFilterFields(t *testing.T) {
 		HasUniqueKey: true,
 	}
 	a, meta, _ := tableApp(t, browse)
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
-	tab.table.where.Set("id = 1")
-	tab.table.orderBy.Set("id DESC")
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
+	tab.Table.Where.Set("id = 1")
+	tab.Table.OrderBy.Set("id DESC")
 	tt.Frame()
 	if err := tt.Click(locales.TableClearWhere()); err != nil {
 		t.Fatal(err)
@@ -1531,73 +1533,73 @@ func TestTableClearFilterFields(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if tab.table.where.Peek() == "" && meta.whereSeen == "" && !tab.table.loading.Peek() {
+		if tab.Table.Where.Peek() == "" && meta.whereSeen == "" && !tab.Table.Loading.Peek() {
 			return
 		}
 	}
-	t.Fatalf("where=%q seen=%q", tab.table.where.Peek(), meta.whereSeen)
+	t.Fatalf("where=%q seen=%q", tab.Table.Where.Peek(), meta.whereSeen)
 }
 
 func TestTableColumnsPanel(t *testing.T) {
 	_, tt, table := tableCopyApp(t)
-	table.columnsOpen.Set(true)
+	table.ColumnsOpen.Set(true)
 	tt.Frame()
 	for _, want := range []string{locales.TableColumns(), "Filter columns", "id", "name", "PK"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in column panel: %q", want, tt.Texts())
 		}
 	}
-	check := table.colChecks["c1"]
+	check := table.ColChecks["c1"]
 	if check == nil || !check.Peek() {
-		t.Fatalf("column check = %+v", table.colChecks)
+		t.Fatalf("column check = %+v", table.ColChecks)
 	}
 	check.Set(false)
 	tt.Frame()
-	if !slices.Contains(table.hidden.Peek(), "c1") {
-		t.Fatalf("unchecking did not hide the column: %+v", table.hidden.Peek())
+	if !slices.Contains(table.Hidden.Peek(), "c1") {
+		t.Fatalf("unchecking did not hide the column: %+v", table.Hidden.Peek())
 	}
-	table.colSearch.Set("note")
-	if got := table.filteredColumnOrder(); len(got) != 1 || got[0] != 2 {
+	table.ColSearch.Set("note")
+	if got := table.FilteredColumnOrder(); len(got) != 1 || got[0] != 2 {
 		t.Fatalf("filtered columns = %+v", got)
 	}
 }
 
 func TestTabMovesToTheNextEditableCell(t *testing.T) {
 	a, _, table := tableCopyApp(t)
-	br := table.browse.Peek()
-	first := table.cellFor(0, 1, br.Rows[0][0], br.Columns[0])
-	a.beginCellEdit(table, first)
-	table.editDraft.Set("11")
-	a.commitTableCell(table, first)
-	a.moveTableCell(table, first, false)
+	br := table.Browse.Peek()
+	first := table.CellFor(0, 1, br.Rows[0][0], br.Columns[0])
+	beginCellEdit(a, table, first)
+	table.EditDraft.Set("11")
+	commitTableCell(a, table, first)
+	moveTableCell(a, table, first, false)
 	secondKey := cellKey(0, 2)
-	if table.editKey.Peek() != secondKey {
-		t.Fatalf("edit key = %q, want %q", table.editKey.Peek(), secondKey)
+	if table.EditKey.Peek() != secondKey {
+		t.Fatalf("edit key = %q, want %q", table.EditKey.Peek(), secondKey)
 	}
-	if !table.picked.PeekHas(0) {
+	if !table.Picked.PeekHas(0) {
 		t.Fatal("the row of the new cell is not selected")
 	}
-	second := table.cells[secondKey]
-	a.moveTableCell(table, second, true)
-	if table.editKey.Peek() != cellKey(0, 1) {
-		t.Fatalf("back edit key = %q", table.editKey.Peek())
+	second := table.Cells[secondKey]
+	moveTableCell(a, table, second, true)
+	if table.EditKey.Peek() != cellKey(0, 1) {
+		t.Fatalf("back edit key = %q", table.EditKey.Peek())
 	}
 }
 
 func TestTablesOverviewDDLPanel(t *testing.T) {
 	a, _, _ := tableApp(t, services.BrowseResult{})
-	meta := a.deps.Metadata.(*fakeMetadata)
+	meta := a.Deps.Metadata.(*fakeMetadata)
 	meta.tables = map[string][]dbdriver.TableInfo{
 		scopeKey("db", ""): {{Name: "users"}},
 	}
 	meta.ddl = "CREATE TABLE `users` (`id` int NOT NULL)"
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.openTablesTab(&treeNode{kind: treeDatabase, db: "db"})
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := openTablesTab(a, &core.TreeNode{Kind: core.TreeDatabase, Db: "db"})
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if !tab.tables.loading.Peek() && len(tab.tables.rows.Peek()) == 1 {
+		if !tab.Tables.Loading.Peek() && len(tab.Tables.Rows.Peek()) == 1 {
 			break
 		}
 	}
@@ -1605,7 +1607,7 @@ func TestTablesOverviewDDLPanel(t *testing.T) {
 	if !tt.HasText(locales.TablesFilterLabel()) {
 		t.Fatalf("filter bar missing: %q", tt.Texts())
 	}
-	tab.tables.chosen.Set("users")
+	tab.Tables.Chosen.Set("users")
 	tt.Frame()
 	if err := tt.Click("DDL"); err != nil {
 		t.Fatal(err)
@@ -1613,13 +1615,13 @@ func TestTablesOverviewDDLPanel(t *testing.T) {
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if tab.tables.ddl.Peek() != "" {
+		if tab.Tables.Ddl.Peek() != "" {
 			break
 		}
 	}
 	tt.Frame()
-	if !tab.tables.ddlOpen.Peek() || !tt.HasText("CREATE TABLE `users` (`id` int NOT NULL)") {
-		t.Fatalf("DDL panel missing: open=%v texts=%q", tab.tables.ddlOpen.Peek(), tt.Texts())
+	if !tab.Tables.DDLOpen.Peek() || !tt.HasText("CREATE TABLE `users` (`id` int NOT NULL)") {
+		t.Fatalf("DDL panel missing: open=%v texts=%q", tab.Tables.DDLOpen.Peek(), tt.Texts())
 	}
 }
 
@@ -1628,17 +1630,17 @@ func TestTablesOverviewDDLPanel(t *testing.T) {
 // grid: a click chooses the row the toolbar and the DDL panel act on.
 func TestTablesOverviewRowSelection(t *testing.T) {
 	a, _, _ := tableApp(t, services.BrowseResult{})
-	meta := a.deps.Metadata.(*fakeMetadata)
+	meta := a.Deps.Metadata.(*fakeMetadata)
 	meta.tables = map[string][]dbdriver.TableInfo{
 		scopeKey("db", ""): {{Name: "users"}, {Name: "orders"}},
 	}
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.openTablesTab(&treeNode{kind: treeDatabase, db: "db"})
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := openTablesTab(a, &core.TreeNode{Kind: core.TreeDatabase, Db: "db"})
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if !tab.tables.loading.Peek() && len(tab.tables.rows.Peek()) == 2 {
+		if !tab.Tables.Loading.Peek() && len(tab.Tables.Rows.Peek()) == 2 {
 			break
 		}
 	}
@@ -1649,17 +1651,17 @@ func TestTablesOverviewRowSelection(t *testing.T) {
 	}
 	tt.ClickAt(rect.Center())
 	tt.Frame()
-	if !tab.tables.picked.Has("orders") || tab.tables.chosen.Peek() != "orders" {
-		t.Fatalf("click chose picked=%v chosen=%q", tab.tables.picked.Keys(), tab.tables.chosen.Peek())
+	if !tab.Tables.Picked.Has("orders") || tab.Tables.Chosen.Peek() != "orders" {
+		t.Fatalf("click chose picked=%v chosen=%q", tab.Tables.Picked.Keys(), tab.Tables.Chosen.Peek())
 	}
 	if !tt.HasText(locales.StructureDdl()) {
 		t.Fatalf("toolbar actions missing: %q", tt.Texts())
 	}
 
-	tab.tables.filter.Set("user")
+	tab.Tables.Filter.Set("user")
 	tt.Frame()
-	if tab.tables.picked.Has("orders") || tab.tables.chosen.Peek() != "" {
+	if tab.Tables.Picked.Has("orders") || tab.Tables.Chosen.Peek() != "" {
 		t.Fatalf("filter kept hidden row: picked=%v chosen=%q",
-			tab.tables.picked.Keys(), tab.tables.chosen.Peek())
+			tab.Tables.Picked.Keys(), tab.Tables.Chosen.Peek())
 	}
 }

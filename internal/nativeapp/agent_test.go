@@ -9,18 +9,19 @@ import (
 
 	"catdb/internal/llm"
 	"catdb/internal/llmconfig"
+	"catdb/internal/nativeapp/core"
 	"catdb/internal/storage"
 	"catdb/locales"
 )
 
-func agentTestWindow(t *testing.T) (*App, *fakeAgent, *agentPanel, *ui.Tester) {
+func agentTestWindow(t *testing.T) (*core.App, *fakeAgent, *agentPanel, *ui.Tester) {
 	t.Helper()
 	a := newTestApp(t, &fakeConnections{
 		conns: []storage.ConnectionProfile{testConn("1", "One", "")},
 		live:  []string{"1"},
 	})
-	a.selectConn("1")
-	fa := a.deps.Agent.(*fakeAgent)
+	selectConn(a, "1")
+	fa := a.Deps.Agent.(*fakeAgent)
 	fa.sessions = []storage.AgentSession{{ID: "s1", ConnID: "1", Mode: "ask", Title: "Chat", Grants: []string{"select"}}}
 	fa.messages = map[string][]storage.AgentMessage{
 		"s1": {
@@ -29,7 +30,7 @@ func agentTestWindow(t *testing.T) (*App, *fakeAgent, *agentPanel, *ui.Tester) {
 		},
 	}
 	w := newAgentPanel(a, "1", "One")
-	a.agent = w
+	a.Agent = w
 	tt := ui.NewTester(w.view, 920, 740)
 	t.Cleanup(w.unsubscribe)
 	return a, fa, w, tt
@@ -58,7 +59,7 @@ func TestAgentProviderSaveAndSend(t *testing.T) {
 	if len(fa.messages) == 0 {
 		t.Fatal("fake messages missing")
 	}
-	fs := a.deps.AgentSettings.(*fakeAgentSettings)
+	fs := a.Deps.AgentSettings.(*fakeAgentSettings)
 	if len(fs.saved) != 1 || len(fs.keys) != 1 || fs.defaults.Model != "test-model" {
 		t.Fatalf("saved=%+v keys=%+v defaults=%+v", fs.saved, fs.keys, fs.defaults)
 	}
@@ -151,27 +152,27 @@ func TestAgentPanelTogglesInMainWindow(t *testing.T) {
 		conns: []storage.ConnectionProfile{testConn("1", "One", ""), testConn("2", "Two", "")},
 		live:  []string{"1", "2"},
 	})
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	a.toggleAgent()
+	selectConn(a, "1")
+	tt := tester(a)
+	toggleAgent(a)
 	tt.Frame()
-	if !a.agentOpen.Peek() || a.agent == nil || a.agent.connID != "1" {
-		t.Fatalf("panel not open: open=%v agent=%+v", a.agentOpen.Peek(), a.agent)
+	if !a.AgentOpen.Peek() || a.Agent == nil || a.Agent.ConnID() != "1" {
+		t.Fatalf("panel not open: open=%v agent=%+v", a.AgentOpen.Peek(), a.Agent)
 	}
 	if !tt.HasText(locales.AgentTitle()) {
 		t.Fatalf("agent panel missing: %q", tt.Texts())
 	}
-	a.selectConn("2")
+	selectConn(a, "2")
 	tt.Frame()
-	if a.agentOpen.Peek() {
+	if a.AgentOpen.Peek() {
 		t.Fatal("panel must close when the connection changes")
 	}
-	a.selectConn("1")
-	a.toggleAgent()
+	selectConn(a, "1")
+	toggleAgent(a)
 	tt.Frame()
-	a.toggleAgent()
+	toggleAgent(a)
 	tt.Frame()
-	if a.agentOpen.Peek() {
+	if a.AgentOpen.Peek() {
 		t.Fatal("second toggle must close the panel")
 	}
 }
@@ -238,7 +239,7 @@ func TestAgentScopeSelection(t *testing.T) {
 	if len(fa.scopes) != 1 {
 		t.Fatalf("unchanged scope persisted twice: %v", fa.scopes)
 	}
-	if w.app.deps.Agent.(*fakeAgent).sessions[0].CurrentDB != "analytics" {
+	if w.app.Deps.Agent.(*fakeAgent).sessions[0].CurrentDB != "analytics" {
 		t.Fatalf("session scope = %+v", fa.sessions[0])
 	}
 }
@@ -301,7 +302,7 @@ func TestAgentCancelEdit(t *testing.T) {
 
 func TestAgentTraceDialog(t *testing.T) {
 	a, _, w, tt := agentTestWindow(t)
-	ft := a.deps.Traces.(*fakeTrace)
+	ft := a.Deps.Traces.(*fakeTrace)
 	ft.text = `{"t":"2026-01-01","kind":"user","data":{"text":"hi"}}`
 
 	w.openTrace()
@@ -324,7 +325,7 @@ func TestAgentTraceDialog(t *testing.T) {
 
 func TestAgentTraceHiddenWithoutService(t *testing.T) {
 	a, _, _, _ := agentTestWindow(t)
-	a.deps.Traces = nil
+	a.Deps.Traces = nil
 	w := newAgentPanel(a, "1", "One")
 	if w.traceOn {
 		t.Fatal("trace enabled without a service")
@@ -386,8 +387,8 @@ func TestAgentProdConnectionIsReadOnly(t *testing.T) {
 		}()},
 		live: []string{"1"},
 	})
-	a.selectConn("1")
-	fa := a.deps.Agent.(*fakeAgent)
+	selectConn(a, "1")
+	fa := a.Deps.Agent.(*fakeAgent)
 	fa.sessions = []storage.AgentSession{{ID: "s1", ConnID: "1", Mode: "agent", Title: "Chat", Grants: []string{"select"}}}
 	fa.messages = map[string][]storage.AgentMessage{}
 	w := newAgentPanel(a, "1", "Prod")
@@ -454,7 +455,7 @@ func TestAgentEnterSends(t *testing.T) {
 
 func TestAgentSQLBlockActions(t *testing.T) {
 	a, _, w, tt := agentTestWindow(t)
-	tab := a.newQueryTab("1", "", "", "", "", "", "")
+	tab := newQueryTab(a, "1", "", "", "", "", "", "")
 	w.messages.Set([]agentMsgView{{id: "m9", role: "assistant", text: "```sql\nSELECT 1\n```"}})
 	tt.Frame()
 	if !tt.HasText(locales.AgentSqlInsert()) || !tt.HasText(locales.AgentSqlNewTab()) {
@@ -463,7 +464,7 @@ func TestAgentSQLBlockActions(t *testing.T) {
 	if err := tt.Click(locales.AgentSqlInsert()); err != nil {
 		t.Fatal(err)
 	}
-	if got := tab.buffer.String(); !strings.Contains(got, "SELECT 1") {
+	if got := tab.Buffer.String(); !strings.Contains(got, "SELECT 1") {
 		t.Fatalf("buffer = %q after insert", got)
 	}
 }
@@ -644,11 +645,11 @@ func TestAgentDraftSessionSavedOnFirstSend(t *testing.T) {
 
 func TestAgentScopeSchema(t *testing.T) {
 	a, fa, w, tt := agentTestWindow(t)
-	meta := a.deps.Metadata.(*fakeMetadata)
+	meta := a.Deps.Metadata.(*fakeMetadata)
 	meta.schemas = map[string][]string{"db": {"public", "sales"}}
-	driver := a.drivers["mysql"]
+	driver := a.Drivers["mysql"]
 	driver.Capabilities.Schemas = true
-	a.drivers["mysql"] = driver
+	a.Drivers["mysql"] = driver
 
 	w.loadAgentSchemas("db")
 	deadline := time.Now().Add(2 * time.Second)

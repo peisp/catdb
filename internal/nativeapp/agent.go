@@ -22,6 +22,8 @@ import (
 	"catdb/bridge"
 	"catdb/internal/llm"
 	"catdb/internal/llmconfig"
+	"catdb/internal/nativeapp/core"
+	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 	"catdb/locales"
@@ -144,7 +146,7 @@ type agentContent struct {
 // agentPanel is the native AI assistant: sessions, messages, streaming
 // deltas, approvals, plans and the task transaction bar.
 type agentPanel struct {
-	app      *App
+	app      *core.App
 	ctx      *ui.Context
 	connID   string
 	connName string
@@ -226,49 +228,58 @@ type agentPanel struct {
 
 // toggleAgent shows or hides the right-side assistant panel. The panel is
 // bound to the selected connection; switching connections closes it.
-func (a *App) toggleAgent() {
-	if a.agentOpen.Peek() {
-		a.closeAgent()
+func toggleAgent(a *core.App) {
+	if a.AgentOpen.Peek() {
+		closeAgent(a)
 		return
 	}
-	conn, ok := a.m.selected()
+	conn, ok := a.M.Selected()
 	if !ok {
-		a.toast(locales.AgentNeedConn())
+		toast(a, locales.AgentNeedConn())
 		return
 	}
-	if a.agent == nil || a.agent.connID != conn.ID {
-		if a.agent != nil {
-			a.agent.unsubscribe()
+	if panel(a) == nil || panel(a).connID != conn.ID {
+		if panel(a) != nil {
+			panel(a).unsubscribe()
 		}
-		a.agent = newAgentPanel(a, conn.ID, conn.Name)
+		a.Agent = newAgentPanel(a, conn.ID, conn.Name)
 	}
-	a.agentOpen.Set(true)
-	a.agent.ensureSubscribed()
+	a.AgentOpen.Set(true)
+	panel(a).ensureSubscribed()
 }
 
-func (a *App) closeAgent() {
-	a.agentOpen.Set(false)
-	if a.agent != nil {
-		a.agent.unsubscribe()
+func closeAgent(a *core.App) {
+	a.AgentOpen.Set(false)
+	if panel(a) != nil {
+		panel(a).unsubscribe()
 	}
 }
+
+// panel is the open Agent panel, or nil.
+func panel(a *core.App) *agentPanel {
+	p, _ := a.Agent.(*agentPanel)
+	return p
+}
+
+// ConnID is the connection the panel is scoped to.
+func (p *agentPanel) ConnID() string { return p.connID }
 
 // agentPane is the embedded right-hand panel: it shares the main window's
 // height and never opens a child window. The split's own 1px divider is
 // its left edge.
-func (a *App) agentPane() {
-	if a.agent == nil {
+func agentPane(a *core.App) {
+	if panel(a) == nil {
 		return
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(colorContent)).Children(func() {
-		a.agent.view()
+		panel(a).view()
 	})
 }
 
-func newAgentPanel(a *App, connID, connName string) *agentPanel {
+func newAgentPanel(a *core.App, connID, connName string) *agentPanel {
 	w := &agentPanel{
 		app: a, connID: connID, connName: connName,
-		traceOn: a.deps.Traces != nil && a.deps.Traces.TraceEnabled(context.Background()),
+		traceOn: a.Deps.Traces != nil && a.Deps.Traces.TraceEnabled(context.Background()),
 		sessions: ui.NewSignalFunc[[]storage.AgentSession](nil, func(a, b []storage.AgentSession) bool {
 			return reflect.DeepEqual(a, b)
 		}),
@@ -344,7 +355,7 @@ func newAgentPanel(a *App, connID, connName string) *agentPanel {
 	// The app's markdown options are shared; the SQL block hook resolves the
 	// panel showing now, so a closed panel is not kept alive by it.
 	agentMarkdown.Code = map[string]func(*markdown.CodeBlockView){"sql": func(b *markdown.CodeBlockView) {
-		if p := a.agent; p != nil {
+		if p := panel(a); p != nil {
 			p.sqlBlock(b)
 			return
 		}
@@ -421,14 +432,14 @@ func (w *agentPanel) header() {
 			Style(tabRow).
 			OnChange(func() {
 				id := w.currentID.Peek()
-				if id == "" || w.app.deps.Agent == nil {
+				if id == "" || w.app.Deps.Agent == nil {
 					return
 				}
 				mode := "ask"
 				if w.mode.Peek() == 1 {
 					mode = "agent"
 				}
-				if err := w.app.deps.Agent.SetMode(context.Background(), id, mode); err != nil {
+				if err := w.app.Deps.Agent.SetMode(context.Background(), id, mode); err != nil {
 					w.status.Set(err.Error())
 				}
 			})
@@ -437,7 +448,7 @@ func (w *agentPanel) header() {
 			ui.Icon(icons.settings).Style(s.Width(14), s.Height(14))
 		})
 		ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().Label(locales.CommonClose()).
-			Tooltip(locales.CommonClose()).OnClick(func() { w.app.closeAgent() }).Children(func() {
+			Tooltip(locales.CommonClose()).OnClick(func() { closeAgent(w.app) }).Children(func() {
 			ui.Icon(icons.close).Style(s.Width(13), s.Height(13))
 		})
 	})
@@ -484,7 +495,7 @@ func (w *agentPanel) setupCard() {
 			})
 			ui.Row().Style(s.Justify(s.End)).Children(func() {
 				ui.Button(locales.AgentOpenSettings()).Style(s.Height(22), fs(11)).
-					OnClick(func() { w.app.openSettingsAt(1) })
+					OnClick(func() { openSettingsAt(w.app, 1) })
 			})
 		})
 	}, func() {})
@@ -551,11 +562,11 @@ func (w *agentPanel) historyButton() {
 // compactSession replaces the earlier turns with a summary so the context
 // fits the model window (the engine posts agent:compacted when done).
 func (w *agentPanel) compactSession(sess *storage.AgentSession) {
-	if w.app.deps.Agent == nil || w.running.Peek() || sess == nil {
+	if w.app.Deps.Agent == nil || w.running.Peek() || sess == nil {
 		return
 	}
 	w.status.Set(locales.AgentCompacting())
-	agent := w.app.deps.Agent
+	agent := w.app.Deps.Agent
 	go func() {
 		err := agent.Compact(context.Background(), sess.ID)
 		w.post(func() {
@@ -609,7 +620,7 @@ func (w *agentPanel) messageRow(m agentMsgView) {
 			if len(m.tools) > 0 {
 				name = m.tools[0]
 			}
-			w.toolCard("hist-"+m.id, name, firstLine(m.result), m.args, m.result, m.isError, false, m.table)
+			w.toolCard("hist-"+m.id, name, wtab.FirstLine(m.result), m.args, m.result, m.isError, false, m.table)
 		} else {
 			for _, name := range m.tools {
 				ui.Text("→ " + name).Style(agentMono)
@@ -941,20 +952,20 @@ func (w *agentPanel) turnHintBar() {
 }
 
 func (w *agentPanel) loadProviders() {
-	if w.app.deps.AgentSettings == nil {
+	if w.app.Deps.AgentSettings == nil {
 		w.setupOpen.Set(true)
 		return
 	}
 	ctx := context.Background()
-	if settings, err := w.app.deps.AgentSettings.GetAgentSettings(ctx); err == nil {
+	if settings, err := w.app.Deps.AgentSettings.GetAgentSettings(ctx); err == nil {
 		w.pricing = settings.Pricing
 	}
-	providers, err := w.app.deps.AgentSettings.ListProviders(ctx)
+	providers, err := w.app.Deps.AgentSettings.ListProviders(ctx)
 	if err != nil {
 		w.status.Set(err.Error())
 	}
 	w.providers = providers
-	def, _ := w.app.deps.AgentSettings.GetDefaults(ctx)
+	def, _ := w.app.Deps.AgentSettings.GetDefaults(ctx)
 	w.providerID, w.providerModel = def.ProviderID, def.Model
 	if w.providerID == "" && len(providers) > 0 {
 		w.providerID, w.providerModel = providers[0].ID, providers[0].DefaultModel
@@ -974,7 +985,7 @@ func (w *agentPanel) loadProviders() {
 		if cur.Type == llmconfig.TypeOpenAICompat {
 			w.provType.Set(1)
 		}
-		if key, err := w.app.deps.AgentSettings.HasProviderKey(ctx, cur.ID); err == nil {
+		if key, err := w.app.Deps.AgentSettings.HasProviderKey(ctx, cur.ID); err == nil {
 			w.hasKey = key
 		}
 	}
@@ -983,10 +994,10 @@ func (w *agentPanel) loadProviders() {
 }
 
 func (w *agentPanel) loadSessions(selectID string) {
-	if w.app.deps.Agent == nil {
+	if w.app.Deps.Agent == nil {
 		return
 	}
-	sessions, err := w.app.deps.Agent.ListSessions(context.Background(), w.connID)
+	sessions, err := w.app.Deps.Agent.ListSessions(context.Background(), w.connID)
 	if err != nil {
 		w.status.Set(err.Error())
 		return
@@ -1035,17 +1046,17 @@ func (w *agentPanel) scope() (string, string) {
 // and @table mentions resolve against the database the user is looking at.
 func (w *agentPanel) initScope() {
 	sess := w.currentSession()
-	if sess == nil || w.app.deps.Agent == nil {
+	if sess == nil || w.app.Deps.Agent == nil {
 		return
 	}
 	if sess.CurrentDB != "" || sess.CurrentSchema != "" {
 		return
 	}
-	db, schema := w.app.treeScope()
+	db, schema := treeScope(w.app)
 	if db == "" && schema == "" {
 		return
 	}
-	if err := w.app.deps.Agent.SetNamespace(context.Background(), sess.ID, db, schema); err != nil {
+	if err := w.app.Deps.Agent.SetNamespace(context.Background(), sess.ID, db, schema); err != nil {
 		return
 	}
 	w.patchSession(sess.ID, func(s *storage.AgentSession) { s.CurrentDB, s.CurrentSchema = db, schema })
@@ -1080,13 +1091,13 @@ func (w *agentPanel) updateScopeLabel() {
 
 func (w *agentPanel) setScope(db, schema string) {
 	sess := w.currentSession()
-	if sess == nil || w.app.deps.Agent == nil {
+	if sess == nil || w.app.Deps.Agent == nil {
 		return
 	}
 	if sess.CurrentDB == db && sess.CurrentSchema == schema {
 		return
 	}
-	if err := w.app.deps.Agent.SetNamespace(context.Background(), sess.ID, db, schema); err != nil {
+	if err := w.app.Deps.Agent.SetNamespace(context.Background(), sess.ID, db, schema); err != nil {
 		w.status.Set(err.Error())
 		return
 	}
@@ -1102,12 +1113,12 @@ func (w *agentPanel) setScope(db, schema string) {
 // loadAgentChoices loads the database list once per panel; the scope menu is
 // built synchronously from this cache because menus cannot fetch.
 func (w *agentPanel) loadAgentChoices() {
-	if w.app.deps.Metadata == nil {
+	if w.app.Deps.Metadata == nil {
 		return
 	}
 	connID := w.connID
 	go func() {
-		dbs, err := w.app.deps.Metadata.ListDatabases(context.Background(), connID)
+		dbs, err := w.app.Deps.Metadata.ListDatabases(context.Background(), connID)
 		if err != nil {
 			return
 		}
@@ -1119,13 +1130,13 @@ func (w *agentPanel) loadAgentChoices() {
 }
 
 func (w *agentPanel) loadMentionTables() {
-	if w.app.deps.Metadata == nil {
+	if w.app.Deps.Metadata == nil {
 		return
 	}
 	db, schema := w.scope()
 	connID := w.connID
 	go func() {
-		tables, err := w.app.deps.Metadata.ListTables(context.Background(), connID, db, schema)
+		tables, err := w.app.Deps.Metadata.ListTables(context.Background(), connID, db, schema)
 		if err != nil {
 			return
 		}
@@ -1146,7 +1157,7 @@ func (w *agentPanel) scopeMenu(m *ui.Menu) {
 		name := name
 		m.Item(name).Radio(db == name).OnClick(func() { w.setScope(name, "") })
 	}
-	if db == "" || !w.app.driverCaps(w.connID).Schemas {
+	if db == "" || !driverCaps(w.app, w.connID).Schemas {
 		return
 	}
 	m.Separator()
@@ -1180,7 +1191,7 @@ var agentGrantKeys = []string{"insert", "update", "delete", "ddl"}
 
 // connEnv is the selected connection's environment label, "" when unmarked.
 func (w *agentPanel) connEnv() string {
-	if conn, ok := w.app.m.lookup(w.connID); ok {
+	if conn, ok := w.app.M.Lookup(w.connID); ok {
 		return conn.Environment
 	}
 	return ""
@@ -1220,7 +1231,7 @@ func (w *agentPanel) hasGrant(name string) bool {
 // statement still needs approval.
 func (w *agentPanel) toggleGrant(name string) {
 	sess := w.currentSession()
-	if sess == nil || w.app.deps.Agent == nil || w.prod() {
+	if sess == nil || w.app.Deps.Agent == nil || w.prod() {
 		return
 	}
 	out := make([]string, 0, len(sess.Grants)+1)
@@ -1235,7 +1246,7 @@ func (w *agentPanel) toggleGrant(name string) {
 	if !found {
 		out = append(out, name)
 	}
-	if err := w.app.deps.Agent.SetGrants(context.Background(), sess.ID, out); err != nil {
+	if err := w.app.Deps.Agent.SetGrants(context.Background(), sess.ID, out); err != nil {
 		w.status.Set(err.Error())
 		return
 	}
@@ -1356,11 +1367,11 @@ func (w *agentPanel) selectSession() {
 
 func (w *agentPanel) loadMessages() {
 	id := w.currentID.Peek()
-	if id == "" || w.app.deps.Agent == nil {
+	if id == "" || w.app.Deps.Agent == nil {
 		w.messages.Set(nil)
 		return
 	}
-	msgs, err := w.app.deps.Agent.GetMessages(context.Background(), id)
+	msgs, err := w.app.Deps.Agent.GetMessages(context.Background(), id)
 	if err != nil {
 		w.status.Set(err.Error())
 		return
@@ -1456,14 +1467,14 @@ func truncateText(text string, max int) string {
 // --- actions ----------------------------------------------------------------
 
 func (w *agentPanel) openTrace() {
-	if !w.traceOn || w.app.deps.Traces == nil {
+	if !w.traceOn || w.app.Deps.Traces == nil {
 		return
 	}
 	id := w.currentID.Peek()
 	if id == "" {
 		return
 	}
-	tr := w.app.deps.Traces
+	tr := w.app.Deps.Traces
 	w.traceOpen.Set(true)
 	w.traceBody.Set("")
 	w.traceBusy.Set(true)
@@ -1481,10 +1492,10 @@ func (w *agentPanel) openTrace() {
 }
 
 func (w *agentPanel) clearTrace() {
-	if w.app.deps.Traces == nil {
+	if w.app.Deps.Traces == nil {
 		return
 	}
-	if err := w.app.deps.Traces.ClearTraces(context.Background()); err != nil {
+	if err := w.app.Deps.Traces.ClearTraces(context.Background()); err != nil {
 		w.status.Set(err.Error())
 		return
 	}
@@ -1550,7 +1561,7 @@ func (w *agentPanel) cancelEdit() {
 }
 
 func (w *agentPanel) send() {
-	if w.running.Peek() || w.app.deps.Agent == nil {
+	if w.running.Peek() || w.app.Deps.Agent == nil {
 		return
 	}
 	if len(w.txStmts.Peek()) > 0 {
@@ -1572,7 +1583,7 @@ func (w *agentPanel) send() {
 		if w.mode.Peek() == 1 {
 			mode = "agent"
 		}
-		created, err := w.app.deps.Agent.CreateSession(context.Background(), w.connID, mode)
+		created, err := w.app.Deps.Agent.CreateSession(context.Background(), w.connID, mode)
 		if err != nil {
 			w.errBar.Set(err.Error())
 			return
@@ -1606,7 +1617,7 @@ func (w *agentPanel) send() {
 		id: fmt.Sprintf("local-%d", time.Now().UnixNano()), role: "user", text: text, mentions: mentions,
 	}))
 	w.scrollBottom()
-	agent := w.app.deps.Agent
+	agent := w.app.Deps.Agent
 	go func() {
 		var err error
 		if edit != nil {
@@ -1645,22 +1656,22 @@ func (w *agentPanel) send() {
 }
 
 func (w *agentPanel) cancel() {
-	if w.app.deps.Agent == nil || w.currentID.Peek() == "" {
+	if w.app.Deps.Agent == nil || w.currentID.Peek() == "" {
 		return
 	}
-	_ = w.app.deps.Agent.Cancel(context.Background(), w.currentID.Peek())
+	_ = w.app.Deps.Agent.Cancel(context.Background(), w.currentID.Peek())
 	w.status.Set(locales.AgentCanceled())
 }
 
 func (w *agentPanel) decide(c agentCard, approve bool, scope, reason string) {
-	if w.app.deps.Agent == nil {
+	if w.app.Deps.Agent == nil {
 		return
 	}
 	var err error
 	if approve {
-		err = w.app.deps.Agent.Approve(context.Background(), c.id, scope)
+		err = w.app.Deps.Agent.Approve(context.Background(), c.id, scope)
 	} else {
-		err = w.app.deps.Agent.Reject(context.Background(), c.id, reason)
+		err = w.app.Deps.Agent.Reject(context.Background(), c.id, reason)
 	}
 	if err != nil {
 		w.errBar.Set(err.Error())
@@ -1757,11 +1768,11 @@ func (w *agentPanel) newSession() {
 }
 
 func (w *agentPanel) tx(commit bool) {
-	if w.app.deps.Agent == nil || w.currentID.Peek() == "" || w.txBusy.Peek() {
+	if w.app.Deps.Agent == nil || w.currentID.Peek() == "" || w.txBusy.Peek() {
 		return
 	}
 	sess := w.currentID.Peek()
-	agent := w.app.deps.Agent
+	agent := w.app.Deps.Agent
 	w.txBusy.Set(true)
 	go func() {
 		var err error
@@ -1785,7 +1796,7 @@ func (w *agentPanel) tx(commit bool) {
 }
 
 func (w *agentPanel) saveProvider() {
-	if w.app.deps.AgentSettings == nil {
+	if w.app.Deps.AgentSettings == nil {
 		return
 	}
 	model := strings.TrimSpace(w.provModel.Peek())
@@ -1806,20 +1817,20 @@ func (w *agentPanel) saveProvider() {
 		BaseURL: strings.TrimSpace(w.provBase.Peek()), DefaultModel: model,
 		Models: []llm.ModelInfo{{ID: model, ContextWindow: 128000, SupportsTools: true}},
 	}
-	saved, err := w.app.deps.AgentSettings.SaveProvider(context.Background(), p)
+	saved, err := w.app.Deps.AgentSettings.SaveProvider(context.Background(), p)
 	if err != nil {
 		w.status.Set(err.Error())
 		return
 	}
 	key := strings.TrimSpace(w.provKey.Peek())
 	if key != "" {
-		if err := w.app.deps.AgentSettings.SetProviderKey(context.Background(), saved.ID, key); err != nil {
+		if err := w.app.Deps.AgentSettings.SetProviderKey(context.Background(), saved.ID, key); err != nil {
 			w.status.Set(err.Error())
 			return
 		}
 		w.hasKey = true
 	}
-	if err := w.app.deps.AgentSettings.SetDefaults(context.Background(), saved.ID, model); err != nil {
+	if err := w.app.Deps.AgentSettings.SetDefaults(context.Background(), saved.ID, model); err != nil {
 		w.status.Set(err.Error())
 		return
 	}
@@ -1832,12 +1843,12 @@ func (w *agentPanel) saveProvider() {
 }
 
 func (w *agentPanel) testProvider() {
-	if w.app.deps.AgentSettings == nil || w.providerID == "" {
+	if w.app.Deps.AgentSettings == nil || w.providerID == "" {
 		w.status.Set(locales.AgentSaveFirst())
 		return
 	}
 	model := strings.TrimSpace(w.provModel.Peek())
-	settings := w.app.deps.AgentSettings
+	settings := w.app.Deps.AgentSettings
 	w.status.Set(locales.AgentTesting())
 	go func() {
 		err := settings.TestProvider(context.Background(), w.providerID, model)
@@ -1972,7 +1983,7 @@ func (w *agentPanel) post(fn func()) {
 		w.ctx.Post(fn)
 		return
 	}
-	w.app.post(fn)
+	post(w.app, fn)
 }
 
 func (w *agentPanel) ensureSubscribed() {
@@ -2124,7 +2135,7 @@ func (w *agentPanel) resultTable(r agentResult) {
 				Label(locales.AgentToolCopyResult()).Tooltip(locales.AgentToolCopyResult()).
 				OnClick(func() {
 					ui.Current().Clipboard().SetText(agentRowsTSV(r.columns, rows.Peek()))
-					w.app.toast(locales.CommonCopied())
+					toast(w.app, locales.CommonCopied())
 				}).Children(func() {
 				ui.Icon(icons.copy).Style(s.Width(11), s.Height(11))
 			})
@@ -2138,7 +2149,7 @@ func (w *agentPanel) resultTable(r agentResult) {
 			if idx >= len(x.cells) {
 				return
 			}
-			ui.Text(displayCell(x.cells[idx])).Style(gridCell)
+			ui.Text(wtab.DisplayCell(x.cells[idx])).Style(gridCell)
 		}).Sort(order).RowHeight(22).Style(s.Width(s.Fill), s.MaxHeight(260))
 	})
 }
@@ -2154,18 +2165,18 @@ func agentCellLess(a, b []any, col int) bool {
 	if aok && bok {
 		return an < bn
 	}
-	return displayCell(a[col]) < displayCell(b[col])
+	return wtab.DisplayCell(a[col]) < wtab.DisplayCell(b[col])
 }
 
 func agentCellEqual(a, b []any, col int) bool {
 	if col < 0 || col >= len(a) || col >= len(b) {
 		return true
 	}
-	return displayCell(a[col]) == displayCell(b[col])
+	return wtab.DisplayCell(a[col]) == wtab.DisplayCell(b[col])
 }
 
 func agentNumber(v any) (float64, bool) {
-	n, err := strconv.ParseFloat(displayCell(v), 64)
+	n, err := strconv.ParseFloat(wtab.DisplayCell(v), 64)
 	return n, err == nil
 }
 
@@ -2180,7 +2191,7 @@ func agentRowsTSV(columns []string, rows []agentRow) string {
 			if i > 0 {
 				b.WriteByte('\t')
 			}
-			text := strings.NewReplacer("\t", " ", "\n", " ", "\r", " ").Replace(displayCell(v))
+			text := strings.NewReplacer("\t", " ", "\n", " ", "\r", " ").Replace(wtab.DisplayCell(v))
 			b.WriteString(text)
 		}
 		b.WriteByte('\n')
@@ -2276,11 +2287,11 @@ func formatSessionTime(v time.Time) string {
 // theirs: the panel shows one connection at a time, so its "clear all" must
 // not reach further.
 func (w *agentPanel) clearSessions() {
-	if w.app.deps.Agent == nil {
+	if w.app.Deps.Agent == nil {
 		return
 	}
 	w.clearAll.Set(false)
-	agent := w.app.deps.Agent
+	agent := w.app.Deps.Agent
 	go func() {
 		sessions, err := agent.ListSessions(context.Background(), w.connID)
 		if err == nil {
@@ -2361,10 +2372,10 @@ func (w *agentPanel) sessionDialogs() {
 		close := func() { w.rename.Set(nil) }
 		save := func() {
 			title := strings.TrimSpace(name.Peek())
-			if title == "" || w.app.deps.Agent == nil {
+			if title == "" || w.app.Deps.Agent == nil {
 				return
 			}
-			if err := w.app.deps.Agent.RenameSession(context.Background(), sess.ID, title); err != nil {
+			if err := w.app.Deps.Agent.RenameSession(context.Background(), sess.ID, title); err != nil {
 				w.status.Set(err.Error())
 				return
 			}
@@ -2386,10 +2397,10 @@ func (w *agentPanel) sessionDialogs() {
 		panel.Style(s.Width(440))
 		close := func() { w.remove.Set(nil) }
 		del := func() {
-			if w.app.deps.Agent == nil {
+			if w.app.Deps.Agent == nil {
 				return
 			}
-			if err := w.app.deps.Agent.DeleteSession(context.Background(), sess.ID); err != nil {
+			if err := w.app.Deps.Agent.DeleteSession(context.Background(), sess.ID); err != nil {
 				w.status.Set(err.Error())
 				return
 			}
@@ -2419,14 +2430,14 @@ func (w *agentPanel) sessionDialogs() {
 		close := func() { w.modelEdit.Set(nil) }
 		save := func() {
 			name := strings.TrimSpace(model.Peek())
-			if name == "" || w.app.deps.Agent == nil {
+			if name == "" || w.app.Deps.Agent == nil {
 				return
 			}
 			provider := sess.ProviderID
 			if provider == "" {
 				provider = w.providerID
 			}
-			if err := w.app.deps.Agent.SetSessionModel(context.Background(), sess.ID, provider, name); err != nil {
+			if err := w.app.Deps.Agent.SetSessionModel(context.Background(), sess.ID, provider, name); err != nil {
 				w.status.Set(err.Error())
 				return
 			}
@@ -2527,20 +2538,20 @@ func (w *agentPanel) sqlBlock(b *markdown.CodeBlockView) {
 
 // insertAgentSQL puts the block at the active query editor's cursor.
 func (w *agentPanel) insertAgentSQL(sql string) {
-	tab := w.app.activeTab()
-	if tab == nil || tab.kind != tabQuery || tab.buffer == nil {
-		w.app.toast(locales.AgentSqlNoEditor())
+	tab := activeTab(w.app)
+	if tab == nil || tab.Kind != wtab.TabQuery || tab.Buffer == nil {
+		toast(w.app, locales.AgentSqlNoEditor())
 		return
 	}
-	pos := tab.state.Cursor()
-	tab.buffer.Edit(editor.Edit{Start: pos, End: pos, Text: sql})
-	w.app.toast(locales.AgentSqlInserted())
+	pos := tab.State.Cursor()
+	tab.Buffer.Edit(editor.Edit{Start: pos, End: pos, Text: sql})
+	toast(w.app, locales.AgentSqlInserted())
 }
 
 // openAgentSQL opens the block in a new query tab in the session's scope.
 func (w *agentPanel) openAgentSQL(sql string) {
 	db, schema := w.scope()
-	w.app.newQueryTab(w.connID, sql, locales.AgentSqlTabTitle(), db, schema, "", "")
+	newQueryTab(w.app, w.connID, sql, locales.AgentSqlTabTitle(), db, schema, "", "")
 }
 
 // agentMarkdownText keeps the single line breaks an assistant writes, as
@@ -2623,7 +2634,7 @@ func (w *agentPanel) toolCard(id, name, summary, args, result string, isError, r
 						Label(locales.AgentToolCopySql()).Tooltip(locales.AgentToolCopySql()).
 						OnClick(func() {
 							ui.Current().Clipboard().SetText(sql)
-							w.app.toast(locales.CommonCopied())
+							toast(w.app, locales.CommonCopied())
 						}).Children(func() {
 						ui.Icon(icons.copy).Style(s.Width(11), s.Height(11))
 					})
@@ -2738,7 +2749,7 @@ func doneHint(stopReason string, deliveryWarning bool) string {
 // loadAgentSchemas caches the schemas of db for the scope menu, which cannot
 // fetch while it is open.
 func (w *agentPanel) loadAgentSchemas(db string) {
-	if db == "" || w.app.deps.Metadata == nil || !w.app.driverCaps(w.connID).Schemas {
+	if db == "" || w.app.Deps.Metadata == nil || !driverCaps(w.app, w.connID).Schemas {
 		return
 	}
 	if w.schemaDB == db {
@@ -2746,7 +2757,7 @@ func (w *agentPanel) loadAgentSchemas(db string) {
 	}
 	w.schemaDB = db
 	w.schemaNames.Set(nil)
-	meta, connID := w.app.deps.Metadata, w.connID
+	meta, connID := w.app.Deps.Metadata, w.connID
 	go func() {
 		schemas, err := meta.ListSchemas(context.Background(), connID, db)
 		if err != nil {

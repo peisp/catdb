@@ -10,6 +10,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/internal/dbdriver"
+	"catdb/internal/nativeapp/core"
+	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/services"
 	"catdb/locales"
 )
@@ -40,243 +42,243 @@ var (
 )
 
 // tablePane is one table tab: its view bar, then the data or structure pane.
-func (a *App) tablePane(tab *workspaceTab) {
-	if tab == nil || tab.table == nil {
+func tablePane(a *core.App, tab *wtab.WorkspaceTab) {
+	if tab == nil || tab.Table == nil {
 		return
 	}
-	t := tab.table
-	if t.creating {
-		a.tableViewBar(t)
-		a.tableStructurePane(t)
+	t := tab.Table
+	if t.Creating {
+		tableViewBar(a, t)
+		tableStructurePane(a, t)
 		return
 	}
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-		a.tableViewBar(t)
-		ui.Show(func() bool { return t.mode.Get() == 0 }, func() {
+		tableViewBar(a, t)
+		ui.Show(func() bool { return t.Mode.Get() == 0 }, func() {
 			ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
-				ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() { a.tableDataPane(t) })
-				ui.Show(func() bool { return t.ddlOpen.Get() }, func() {
-					a.tableDDLPanel(t)
+				ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() { tableDataPane(a, t) })
+				ui.Show(func() bool { return t.DDLOpen.Get() }, func() {
+					tableDDLPanel(a, t)
 				}, func() {})
 			})
 		}, func() {
-			a.tableStructurePane(t)
+			tableStructurePane(a, t)
 		})
 	})
 }
 
-func (a *App) tableViewBar(t *tableState) {
-	if t.creating {
-		a.createTableBar(t)
+func tableViewBar(a *core.App, t *wtab.TableState) {
+	if t.Creating {
+		createTableBar(a, t)
 		return
 	}
 	ui.Row().Style(queryBar).Children(func() {
 		// The Data and Structure tabs look as the connection editor's do:
 		// muted labels, the chosen one underlined in the accent.
-		tabs := ui.Tabs(t.mode, locales.TableData(), locales.TableStructure()).
+		tabs := ui.Tabs(t.Mode, locales.TableData(), locales.TableStructure()).
 			Style(tabRow, s.Height(s.Fill))
 		tabs.OnChange(func() {
-			if t.mode.Peek() == 1 {
-				a.ensureStructure(t)
+			if t.Mode.Peek() == 1 {
+				ensureStructure(a, t)
 			}
 		})
 		ui.Box().Style(s.Grow(1))
-		ui.Show(func() bool { return t.mode.Get() == 0 }, func() {
-			ui.Show(t.canEdit, func() {
+		ui.Show(func() bool { return t.Mode.Get() == 0 }, func() {
+			ui.Show(t.CanEdit, func() {
 				ui.Box().Style(viewBtn).Disabled(func() bool {
-					return t.pendingCount() > 0 || t.applying.Get()
-				}).OnClick(func() { a.beginAddRow(t.tab) }).Children(func() {
+					return t.PendingCount() > 0 || t.Applying.Get()
+				}).OnClick(func() { beginAddRow(a, t.Tab) }).Children(func() {
 					ui.Text(locales.TableAddRow()).Style(s.NoWrap(true))
 				})
 			}, func() {})
-			ui.Show(t.canEdit, func() {
+			ui.Show(t.CanEdit, func() {
 				ui.Box().Style(viewBtn).Disabled(func() bool {
-					return t.picked.Len() == 0 || t.applying.Get()
-				}).OnClick(func() { a.tableDeleteSelectedRow(t) }).Children(func() {
-					ui.Text(func() string { return a.deleteRowsLabel(t) }).Style(s.NoWrap(true))
+					return t.Picked.Len() == 0 || t.Applying.Get()
+				}).OnClick(func() { tableDeleteSelectedRow(a, t) }).Children(func() {
+					ui.Text(func() string { return deleteRowsLabel(a, t) }).Style(s.NoWrap(true))
 				})
 			}, func() {})
-			ui.Show(func() bool { return t.copySelectionLabel() != "" }, func() {
+			ui.Show(func() bool { return t.CopySelectionLabel() != "" }, func() {
 				ui.Box().Style(viewBtn).Disabled(func() bool {
-					return t.browse.Get() == nil || t.applying.Get()
-				}).OnClick(func() { a.copyTableSelection(t) }).Children(func() {
-					ui.Text(func() string { return t.copySelectionLabel() }).Style(s.NoWrap(true))
+					return t.Browse.Get() == nil || t.Applying.Get()
+				}).OnClick(func() { copyTableSelection(a, t) }).Children(func() {
+					ui.Text(func() string { return t.CopySelectionLabel() }).Style(s.NoWrap(true))
 				})
 			}, func() {})
 			ui.Box().Style(viewBtn).Disabled(func() bool {
-				return t.applying.Get() || t.inserting.Get()
-			}).OnClick(func() { a.importReq.Set(t.tab) }).Children(func() {
+				return t.Applying.Get() || t.Inserting.Get()
+			}).OnClick(func() { a.ImportReq.Set(t.Tab) }).Children(func() {
 				ui.Text(locales.ImportButton()).Style(s.NoWrap(true))
 			})
 			ui.Box().Style(viewBtn).Disabled(func() bool {
-				return t.applying.Get() || t.browse.Get() == nil
-			}).OnClick(func() { a.openTableExport(t.tab) }).Children(func() {
+				return t.Applying.Get() || t.Browse.Get() == nil
+			}).OnClick(func() { openTableExport(a, t.Tab) }).Children(func() {
 				ui.Text(locales.ExportButton()).Style(s.NoWrap(true))
 			})
-			ui.Show(func() bool { return t.applying.Get() }, func() {
+			ui.Show(func() bool { return t.Applying.Get() }, func() {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
 			}, func() {})
 			ui.PrimaryButton(func() string {
-				if n := t.pendingCount(); n > 0 {
+				if n := t.PendingCount(); n > 0 {
 					return locales.TableSaveChangesN(strconv.Itoa(n))
 				}
 				return locales.TableSaveChanges()
 			}).Style(s.Height(24), fs(12), pad(0, 10)).Disabled(func() bool {
-				return t.applying.Get() || t.pendingCount() == 0
-			}).OnClick(func() { a.saveTableChanges(t) })
-			ui.Show(func() bool { return t.pendingCount() > 0 }, func() {
-				a.viewButton(locales.TableDiscard(), func() { a.reloadTableData(t) })
+				return t.Applying.Get() || t.PendingCount() == 0
+			}).OnClick(func() { saveTableChanges(a, t) })
+			ui.Show(func() bool { return t.PendingCount() > 0 }, func() {
+				viewButton(a, locales.TableDiscard(), func() { reloadTableData(a, t) })
 			}, func() {})
 			columns := ui.Box().Style(viewBtn).Role(ui.RoleButton).Focusable().
 				Label(locales.TableColumns()).Tooltip(locales.TableColumns()).
 				OnClick(func() {
-					a.ensureStructure(t)
-					t.columnsOpen.Set(!t.columnsOpen.Peek())
+					ensureStructure(a, t)
+					t.ColumnsOpen.Set(!t.ColumnsOpen.Peek())
 				}).Children(func() {
 				ui.Text(locales.TableColumns()).Style(s.NoWrap(true))
 				ui.Icon(icons.chevronDown).Style(s.Width(10), s.Height(10), s.TextColor(colorTextSecondary))
 			})
-			ui.Popover(columns, t.columnsOpen, func(panel ui.Element) {
+			ui.Popover(columns, t.ColumnsOpen, func(panel ui.Element) {
 				panel.Style(s.Width(340), s.MaxHeight(420))
-				a.tableColumnsPanel(t, panel)
+				tableColumnsPanel(a, t, panel)
 			}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 4})
 			ui.Box().Style(viewBtn).Role(ui.RoleButton).Focusable().
 				Label(locales.StructureDdl()).Tooltip(locales.StructureDdl()).
 				Style(s.Background(func() s.Color {
-					if t.ddlOpen.Get() {
+					if t.DDLOpen.Get() {
 						return colorAccentSoft
 					}
 					return s.Transparent
 				})).
 				OnClick(func() {
-					if !t.ddlOpen.Peek() {
-						a.ensureStructure(t)
+					if !t.DDLOpen.Peek() {
+						ensureStructure(a, t)
 					}
-					t.ddlOpen.Set(!t.ddlOpen.Peek())
+					t.DDLOpen.Set(!t.DDLOpen.Peek())
 				}).Children(func() {
 				ui.Text("DDL").Style(s.NoWrap(true))
 			})
 			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
 				Label(locales.ObjectTreeRefreshTree()).Tooltip(locales.ObjectTreeRefreshTree()).
-				Disabled(func() bool { return t.loading.Get() || t.pendingCount() > 0 }).
-				OnClick(func() { a.reloadTableData(t) }).Children(func() {
+				Disabled(func() bool { return t.Loading.Get() || t.PendingCount() > 0 }).
+				OnClick(func() { reloadTableData(a, t) }).Children(func() {
 				ui.Icon(icons.refresh).Style(s.Width(14), s.Height(14))
 			})
 		}, func() {
-			ui.Show(func() bool { return t.editingCols.Get() }, func() {
+			ui.Show(func() bool { return t.EditingCols.Get() }, func() {
 				ui.Box().Style(viewBtn).Disabled(func() bool {
-					return t.planning.Get() || t.altering.Get()
-				}).OnClick(func() { a.previewStructureEdit(t) }).Children(func() {
+					return t.Planning.Get() || t.Altering.Get()
+				}).OnClick(func() { previewStructureEdit(a, t) }).Children(func() {
 					ui.Text(locales.StructureApplyPlan()).Style(s.NoWrap(true))
 				})
 				ui.Box().Style(viewBtn).Disabled(func() bool {
-					return t.planning.Get() || t.altering.Get()
-				}).OnClick(func() { a.cancelStructureEdit(t) }).Children(func() {
+					return t.Planning.Get() || t.Altering.Get()
+				}).OnClick(func() { cancelStructureEdit(a, t) }).Children(func() {
 					ui.Text(locales.CommonCancel()).Style(s.NoWrap(true))
 				})
 			}, func() {
 				ui.Box().Style(viewBtn).Disabled(func() bool {
-					return t.structLoading.Get() || !t.structLoaded.Get()
-				}).OnClick(func() { a.startStructureEdit(t) }).Children(func() {
+					return t.StructLoading.Get() || !t.StructLoaded.Get()
+				}).OnClick(func() { startStructureEdit(a, t) }).Children(func() {
 					ui.Text(locales.StructureEditColumns()).Style(s.NoWrap(true))
 				})
 			})
-			ui.Show(func() bool { return t.planning.Get() || t.altering.Get() }, func() {
+			ui.Show(func() bool { return t.Planning.Get() || t.Altering.Get() }, func() {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
 			}, func() {})
 			ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
 				Label(locales.ObjectTreeRefreshTree()).Tooltip(locales.ObjectTreeRefreshTree()).
-				Disabled(func() bool { return t.structLoading.Get() || t.editingCols.Get() }).
-				OnClick(func() { a.reloadStructure(t) }).Children(func() {
+				Disabled(func() bool { return t.StructLoading.Get() || t.EditingCols.Get() }).
+				OnClick(func() { reloadStructure(a, t) }).Children(func() {
 				ui.Icon(icons.refresh).Style(s.Width(14), s.Height(14))
 			})
 			ui.MenuButton("⋯", func(m *ui.Menu) {
-				m.Item(locales.TableRenameTable()).OnClick(func() { a.askRenameTable(t) })
-				m.Item(locales.TableTruncateTable()).OnClick(func() { a.askTruncateTable(t) })
+				m.Item(locales.TableRenameTable()).OnClick(func() { askRenameTable(a, t) })
+				m.Item(locales.TableTruncateTable()).OnClick(func() { askTruncateTable(a, t) })
 				m.Separator()
-				m.Item(locales.TableDropTable()).Danger().OnClick(func() { a.askDropTable(t) })
+				m.Item(locales.TableDropTable()).Danger().OnClick(func() { askDropTable(a, t) })
 			}).Style(s.Width(26), s.Height(24), fs(12))
 		})
 	})
 }
 
-func (a *App) createTableBar(t *tableState) {
+func createTableBar(a *core.App, t *wtab.TableState) {
 	ui.Row().Style(queryBar).Children(func() {
 		ui.Text(locales.StructureNewTable()).Style(sectionTitle)
-		ui.TextInput(t.name).Placeholder(locales.StructureTableName()).
+		ui.TextInput(t.Name).Placeholder(locales.StructureTableName()).
 			Label(locales.StructureTableName()).
 			Style(s.Width(240), s.Height(24), fs(12))
 		ui.Box().Style(s.Grow(1))
-		ui.Show(func() bool { return t.planning.Get() || t.altering.Get() }, func() {
+		ui.Show(func() bool { return t.Planning.Get() || t.Altering.Get() }, func() {
 			ui.Spinner().Style(s.Width(12), s.Height(12))
 		}, func() {})
-		a.viewButton(locales.StructureCreateTable(), func() { a.previewCreateTable(t) })
-		a.viewButton(locales.CommonCancel(), func() { a.closeTabNow(t.tab) })
+		viewButton(a, locales.StructureCreateTable(), func() { previewCreateTable(a, t) })
+		viewButton(a, locales.CommonCancel(), func() { closeTabNow(a, t.Tab) })
 	})
 }
 
-func (a *App) tableDataPane(t *tableState) {
+func tableDataPane(a *core.App, t *wtab.TableState) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(filterBar).Children(func() {
 			ui.Text(locales.TableFilterWhereLabel()).Style(filterLabel)
-			a.sqlFragmentInput(t, t.where, false, t.whereSuggest).
+			sqlFragmentInput(a, t, t.Where, false, t.WhereSuggest).
 				Placeholder(locales.TableFilterWhereHint()).
-				OnSubmit(func() { a.tableApplyFilter(t) }).
+				OnSubmit(func() { tableApplyFilter(a, t) }).
 				Label(locales.TableFilterWhere()).
 				Style(filterInput)
 			ui.Box().Style(iconButton, s.Width(18), s.Height(18), s.Radius(3)).Role(ui.RoleButton).Focusable().
 				Label(locales.TableClearWhere()).Tooltip(locales.TableClearWhere()).
-				Disabled(func() bool { return t.where.Get() == "" || t.pendingCount() > 0 || t.loading.Get() }).
+				Disabled(func() bool { return t.Where.Get() == "" || t.PendingCount() > 0 || t.Loading.Get() }).
 				OnClick(func() {
-					t.where.Set("")
-					a.tableApplyFilter(t)
+					t.Where.Set("")
+					tableApplyFilter(a, t)
 				}).Children(func() {
 				ui.Icon(icons.close).Style(s.Width(9), s.Height(9))
 			})
 			ui.Text(locales.TableFilterOrderLabel()).Style(filterLabel)
-			a.sqlFragmentInput(t, t.orderBy, true, t.orderSuggest).
+			sqlFragmentInput(a, t, t.OrderBy, true, t.OrderSuggest).
 				Placeholder(locales.TableFilterOrderHint()).
-				OnSubmit(func() { a.tableApplyFilter(t) }).
+				OnSubmit(func() { tableApplyFilter(a, t) }).
 				Label(locales.TableFilterOrder()).
 				Style(filterInput)
 			ui.Box().Style(iconButton, s.Width(18), s.Height(18), s.Radius(3)).Role(ui.RoleButton).Focusable().
 				Label(locales.TableClearOrder()).Tooltip(locales.TableClearOrder()).
-				Disabled(func() bool { return t.orderBy.Get() == "" || t.pendingCount() > 0 || t.loading.Get() }).
+				Disabled(func() bool { return t.OrderBy.Get() == "" || t.PendingCount() > 0 || t.Loading.Get() }).
 				OnClick(func() {
-					t.orderBy.Set("")
-					a.tableApplyFilter(t)
+					t.OrderBy.Set("")
+					tableApplyFilter(a, t)
 				}).Children(func() {
 				ui.Icon(icons.close).Style(s.Width(9), s.Height(9))
 			})
-			a.tableHistoryButton(t)
+			tableHistoryButton(a, t)
 			ui.Box().Style(viewBtn).Disabled(func() bool {
-				return t.pendingCount() > 0 || t.loading.Get()
-			}).OnClick(func() { a.tableApplyFilter(t) }).Children(func() {
+				return t.PendingCount() > 0 || t.Loading.Get()
+			}).OnClick(func() { tableApplyFilter(a, t) }).Children(func() {
 				ui.Text(locales.TableFilterApply()).Style(s.NoWrap(true))
 			})
 			ui.Box().Style(viewBtn).Disabled(func() bool {
-				return t.pendingCount() > 0 || t.loading.Get()
-			}).OnClick(func() { a.tableClearFilter(t) }).Children(func() {
+				return t.PendingCount() > 0 || t.Loading.Get()
+			}).OnClick(func() { tableClearFilter(a, t) }).Children(func() {
 				ui.Text(locales.TableFilterClear()).Style(s.NoWrap(true))
 			})
 		})
-		ui.Show(func() bool { return t.filterErr.Get() != "" }, func() {
+		ui.Show(func() bool { return t.FilterErr.Get() != "" }, func() {
 			ui.Row().Style(filterErrorBar).Children(func() {
 				ui.Text(func() string {
-					return locales.TableFilterFailed(t.filterErr.Get())
+					return locales.TableFilterFailed(t.FilterErr.Get())
 				}).Style(filterErrorText, s.Grow(1)).Selectable()
 				ui.Box().Style(iconButton, s.Width(18), s.Height(18), s.Radius(4)).
 					Role(ui.RoleButton).Focusable().
 					Label(locales.CommonClose()).Tooltip(locales.CommonClose()).
-					OnClick(func() { t.filterErr.Set("") }).Children(func() {
+					OnClick(func() { t.FilterErr.Set("") }).Children(func() {
 					ui.Icon(icons.close).Style(s.Width(9), s.Height(9), s.TextColor(colorTextTertiary))
 				})
 			})
 		})
-		ui.Show(func() bool { return len(t.sort.Get()) > 0 }, func() { a.tableSortBar(t) })
+		ui.Show(func() bool { return len(t.Sort.Get()) > 0 }, func() { tableSortBar(a, t) })
 		ui.Show(func() bool {
-			br := t.browse.Get()
-			return br != nil && (!br.HasUniqueKey || len(br.PrimaryKey) == 0) && !t.loading.Get()
+			br := t.Browse.Get()
+			return br != nil && (!br.HasUniqueKey || len(br.PrimaryKey) == 0) && !t.Loading.Get()
 		}, func() {
 			ui.Row().Style(readOnlyBar).Children(func() {
 				ui.Icon(icons.lock).Style(s.Width(12), s.Height(12), s.TextColor(colorTextSecondary))
@@ -284,26 +286,26 @@ func (a *App) tableDataPane(t *tableState) {
 			})
 		}, func() {})
 		ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-			ui.Show(func() bool { return t.loading.Get() }, func() {
+			ui.Show(func() bool { return t.Loading.Get() }, func() {
 				ui.Column().Style(resultHintBox).Children(func() {
 					ui.Spinner().Style(s.Width(16), s.Height(16))
 					ui.Text(locales.ObjectTreeLoading()).Style(resultHint)
 				})
 			}, func() {})
-			ui.Show(func() bool { return !t.loading.Get() && t.err.Get() != "" }, func() {
+			ui.Show(func() bool { return !t.Loading.Get() && t.Err.Get() != "" }, func() {
 				ui.Column().Style(resultHintBox).Children(func() {
-					ui.Text(func() string { return locales.TableBrowseFailed(t.err.Get()) }).Style(resultError).Selectable()
-					ui.Button(locales.SidebarRetry()).OnClick(func() { a.loadTableData(t) })
+					ui.Text(func() string { return locales.TableBrowseFailed(t.Err.Get()) }).Style(resultError).Selectable()
+					ui.Button(locales.SidebarRetry()).OnClick(func() { loadTableData(a, t) })
 				})
 			}, func() {})
 			ui.Show(func() bool {
-				return !t.loading.Get() && t.err.Get() == "" && t.browse.Get() != nil
+				return !t.Loading.Get() && t.Err.Get() == "" && t.Browse.Get() != nil
 			}, func() {
-				ui.DynamicOn(func() int { return t.gridRev.Get() }, func(int) { a.tableGrid(t) })
+				ui.DynamicOn(func() int { return t.GridRev.Get() }, func(int) { tableGrid(a, t) })
 			}, func() {})
 			ui.Show(func() bool {
-				br := t.browse.Get()
-				return !t.loading.Get() && t.err.Get() == "" && br != nil && len(br.Rows) == 0
+				br := t.Browse.Get()
+				return !t.Loading.Get() && t.Err.Get() == "" && br != nil && len(br.Rows) == 0
 			}, func() {
 				ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
 					s.Align(s.Center), s.Justify(s.Center), gap(8)).Children(func() {
@@ -312,24 +314,24 @@ func (a *App) tableDataPane(t *tableState) {
 				})
 			}, func() {})
 		})
-		a.tableFooter(t)
+		tableFooter(a, t)
 	})
 }
 
 // tableHistoryButton opens the filters the table ran, newest first; a click
 // puts one back in the inputs and runs it.
-func (a *App) tableHistoryButton(t *tableState) {
+func tableHistoryButton(a *core.App, t *wtab.TableState) {
 	ui.Box().Style(iconButton).Role(ui.RoleButton).Focusable().
 		Label(locales.TableFilterHistory()).Tooltip(locales.TableFilterHistory()).
-		Disabled(func() bool { return len(t.history.Get()) == 0 }).
+		Disabled(func() bool { return len(t.History.Get()) == 0 }).
 		Menu(func(m *ui.Menu) {
-			for _, e := range t.history.Peek() {
+			for _, e := range t.History.Peek() {
 				entry := e
-				m.Item(filterEntryLabel(entry)).OnClick(func() { a.applyTableFilterEntry(t, entry) })
+				m.Item(filterEntryLabel(entry)).OnClick(func() { applyTableFilterEntry(a, t, entry) })
 			}
-			if len(t.history.Peek()) > 0 {
+			if len(t.History.Peek()) > 0 {
 				m.Separator()
-				m.Item(locales.TableClearFilterHistory()).OnClick(func() { a.clearTableFilterHistory(t) })
+				m.Item(locales.TableClearFilterHistory()).OnClick(func() { clearTableFilterHistory(a, t) })
 			}
 		}).Children(func() {
 		ui.Icon(icons.history).Style(s.Width(13), s.Height(13), s.TextColor(colorTextSecondary))
@@ -338,16 +340,16 @@ func (a *App) tableHistoryButton(t *tableState) {
 
 // tableSortBar shows the headers' sort, each column a chip that flips its
 // direction or goes.
-func (a *App) tableSortBar(t *tableState) {
+func tableSortBar(a *core.App, t *wtab.TableState) {
 	ui.Row().Style(sortBar).Children(func() {
 		ui.Text(locales.TableSortBy()).Style(filterLabel)
-		ui.For(t.sort, func(so ui.SortOrder) string { return so.Column }, func(so ui.SortOrder) {
-			a.tableSortChip(t, so.Column)
+		ui.For(t.Sort, func(so ui.SortOrder) string { return so.Column }, func(so ui.SortOrder) {
+			tableSortChip(a, t, so.Column)
 		})
 		ui.Box().Style(iconButton, s.Width(18), s.Height(18), s.Radius(4)).
 			Role(ui.RoleButton).Focusable().
 			Label(locales.TableClearSort()).Tooltip(locales.TableClearSort()).
-			OnClick(func() { a.clearTableSort(t) }).Children(func() {
+			OnClick(func() { clearTableSort(a, t) }).Children(func() {
 			ui.Icon(icons.close).Style(s.Width(9), s.Height(9), s.TextColor(colorTextTertiary))
 		})
 		ui.Box().Style(s.Grow(1))
@@ -357,10 +359,10 @@ func (a *App) tableSortBar(t *tableState) {
 
 // tableSortChip shows one column of the sort: its name and direction, a
 // click flipping the direction, and the cross beside it dropping it.
-func (a *App) tableSortChip(t *tableState, id string) {
-	name := t.tableColumnName(id)
+func tableSortChip(a *core.App, t *wtab.TableState, id string) {
+	name := t.TableColumnName(id)
 	descending := func() bool {
-		for _, so := range t.sort.Get() {
+		for _, so := range t.Sort.Get() {
 			if so.Column == id {
 				return so.Descending
 			}
@@ -373,7 +375,7 @@ func (a *App) tableSortChip(t *tableState, id string) {
 		ui.Row().Style(s.Height(s.Fill), pad(0, 6), gap(4), s.Align(s.Center),
 			s.Cursor(s.CursorPointer), s.Hover(s.Background(colorSelectionSoft))).
 			Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).
-			OnClick(func() { a.toggleTableSortDirection(t, id) }).Children(func() {
+			OnClick(func() { toggleTableSortDirection(a, t, id) }).Children(func() {
 			ui.Text(name).Style(filterChip)
 			ui.Icon(icons.chevronDown).Style(s.Width(9), s.Height(9), s.TextColor(colorTextSecondary),
 				s.Rotate(func() float32 {
@@ -387,29 +389,24 @@ func (a *App) tableSortChip(t *tableState, id string) {
 		ui.Box().Style(s.Width(16), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center),
 			s.Cursor(s.CursorPointer), s.Hover(s.Background(colorSelectionSoft))).
 			Role(ui.RoleButton).Focusable().Label(remove).Tooltip(remove).
-			OnClick(func() { a.removeTableSort(t, id) }).Children(func() {
+			OnClick(func() { removeTableSort(a, t, id) }).Children(func() {
 			ui.Icon(icons.close).Style(s.Width(8), s.Height(8), s.TextColor(colorTextTertiary))
 		})
 	})
 }
 
-type browseRow struct {
-	index int
-	cells []any
-}
-
-func (a *App) tableGrid(t *tableState) {
-	br := t.browse.Peek()
+func tableGrid(a *core.App, t *wtab.TableState) {
+	br := t.Browse.Peek()
 	if br == nil {
 		return
 	}
-	rows := make([]browseRow, len(br.Rows))
+	rows := make([]wtab.BrowseRow, len(br.Rows))
 	for i, cells := range br.Rows {
-		rows[i] = browseRow{index: i, cells: cells}
+		rows[i] = wtab.BrowseRow{Index: i, Cells: cells}
 	}
 	// The columns the user hid are left out; dataOf maps a column of the
 	// table to its column of the result, the row numbers to -1.
-	hidden := t.hidden.Peek()
+	hidden := t.Hidden.Peek()
 	visible := make([]int, 0, len(br.Columns))
 	for i := range br.Columns {
 		if !slices.Contains(hidden, "c"+strconv.Itoa(i)) {
@@ -420,7 +417,7 @@ func (a *App) tableGrid(t *tableState) {
 	for _, di := range visible {
 		meta := br.Columns[di]
 		meta.IsPrimaryKey = slices.Contains(br.PrimaryKey, meta.Name)
-		cols = append(cols, gridColumnFor(meta, "c"+strconv.Itoa(di), t.aligns.Peek()))
+		cols = append(cols, gridColumnFor(meta, "c"+strconv.Itoa(di), t.Aligns.Peek()))
 	}
 	dataOf := make([]int, len(cols)+1)
 	dataOf[0] = -1
@@ -430,31 +427,31 @@ func (a *App) tableGrid(t *tableState) {
 	// The headers read and change the sort: Shift-click adds a column.
 	sortState := gridSort{
 		order: func(id string) (int, bool) {
-			for i, so := range t.sort.Get() {
+			for i, so := range t.Sort.Get() {
 				if so.Column == id {
 					return i + 1, so.Descending
 				}
 			}
 			return 0, false
 		},
-		total:  func() int { return len(t.sort.Get()) },
-		choose: func(id string, desc, add bool) { a.tableChooseSort(t, id, desc, add) },
-		clear:  func() { a.clearTableSort(t) },
+		total:  func() int { return len(t.Sort.Get()) },
+		choose: func(id string, desc, add bool) { tableChooseSort(a, t, id, desc, add) },
+		clear:  func() { clearTableSort(a, t) },
 		extend: true,
 	}
-	table := gridView(rows, gridSpec[browseRow, int]{
-		Key:     func(r browseRow) int { return r.index },
+	table := gridView(rows, gridSpec[wtab.BrowseRow, int]{
+		Key:     func(r wtab.BrowseRow) int { return r.Index },
 		Columns: cols,
-		Cell: func(r browseRow, col int, frame ui.Element) {
+		Cell: func(r wtab.BrowseRow, col int, frame ui.Element) {
 			di := dataOf[col]
 			align := s.End
 			if di >= 0 && di < len(br.Columns) {
-				align = gridAlign(t.aligns.Peek(), "c"+strconv.Itoa(di), br.Columns[di])
+				align = gridAlign(t.Aligns.Peek(), "c"+strconv.Itoa(di), br.Columns[di])
 			}
 			if di >= 0 {
 				id := "c" + strconv.Itoa(di)
 				frame.Style(s.Background(func() s.Color {
-					if t.colPick.Get() == id {
+					if t.ColPick.Get() == id {
 						return colorSelectionSoft
 					}
 					return s.Transparent
@@ -462,13 +459,13 @@ func (a *App) tableGrid(t *tableState) {
 			}
 			if col == 0 {
 				ui.Row().Style(gap(3), s.Align(s.Center)).Children(func() {
-					ui.Show(func() bool { return t.rowDirty(r.index) }, func() {
+					ui.Show(func() bool { return t.RowDirty(r.Index) }, func() {
 						ui.Box().Style(s.Width(4), s.Height(4), s.Radius(2), s.Background(colorAccent))
 					}, func() {})
-					ui.Text(strconv.Itoa(r.index+1)).Style(gridRowNum,
-						s.Strikethrough(func() bool { return t.isDeleted(r.index) }),
+					ui.Text(strconv.Itoa(r.Index+1)).Style(gridRowNum,
+						s.Strikethrough(func() bool { return t.IsDeleted(r.Index) }),
 						s.TextColor(func() s.Color {
-							if t.isDeleted(r.index) {
+							if t.IsDeleted(r.Index) {
 								return colorDanger
 							}
 							return colorTextTertiary
@@ -477,27 +474,27 @@ func (a *App) tableGrid(t *tableState) {
 				})
 				return
 			}
-			if di < 0 || di >= len(br.Columns) || di >= len(r.cells) {
+			if di < 0 || di >= len(br.Columns) || di >= len(r.Cells) {
 				return
 			}
-			v := r.cells[di]
-			cell := t.cellFor(r.index, di+1, v, br.Columns[di])
-			ui.Show(func() bool { return t.isDeleted(r.index) }, func() {
-				ui.Text(displayCell(v)).Style(gridCell, s.Opacity(0.5), s.Strikethrough(true))
+			v := r.Cells[di]
+			cell := t.CellFor(r.Index, di+1, v, br.Columns[di])
+			ui.Show(func() bool { return t.IsDeleted(r.Index) }, func() {
+				ui.Text(wtab.DisplayCell(v)).Style(gridCell, s.Opacity(0.5), s.Strikethrough(true))
 			}, func() {
-				if cell.editable {
-					key := cellKey(r.index, di+1)
-					ui.Show(func() bool { return t.editKey.Get() == key }, func() {
-						input := ui.TextInput(t.editDraft).
-							OnSubmit(func() { a.commitTableCell(t, cell) })
+				if cell.Editable {
+					key := cellKey(r.Index, di+1)
+					ui.Show(func() bool { return t.EditKey.Get() == key }, func() {
+						input := ui.TextInput(t.EditDraft).
+							OnSubmit(func() { commitTableCell(a, t, cell) })
 						input.OnKey(func(e ui.KeyEvent) bool {
 							switch e.Key {
 							case ui.KeyEscape:
-								a.cancelTableCell(t)
+								cancelTableCell(a, t)
 								return true
 							case ui.KeyTab:
-								a.commitTableCell(t, cell)
-								a.moveTableCell(t, cell, e.Mods&ui.Shift != 0)
+								commitTableCell(a, t, cell)
+								moveTableCell(a, t, cell, e.Mods&ui.Shift != 0)
 								return true
 							}
 							return false
@@ -507,23 +504,23 @@ func (a *App) tableGrid(t *tableState) {
 						// spreadsheet; Escape already closed it, so this sees
 						// the key cleared and does nothing then.
 						input.OnFocusLeave(func() {
-							if t.editKey.Peek() == key {
-								a.commitTableCell(t, cell)
+							if t.EditKey.Peek() == key {
+								commitTableCell(a, t, cell)
 							}
 						})
 						input.Style(gridEditInput, s.TextAlign(align))
 						input.Focus()
-						input.SetTextSelection(0, len([]rune(t.editDraft.Peek())))
+						input.SetTextSelection(0, len([]rune(t.EditDraft.Peek())))
 					}, func() {
-						ui.Text(func() string { return cell.text.Get() }).Style(gridCell, s.Grow(1),
+						ui.Text(func() string { return cell.Text.Get() }).Style(gridCell, s.Grow(1),
 							s.TextAlign(align),
 							s.Background(func() s.Color {
-								if cell.dirty() {
+								if cell.Dirty() {
 									return colorAccentSoft
 								}
 								return s.Transparent
 							}),
-							s.Italic(func() bool { return cell.null.Get() || cell.orig == nil }),
+							s.Italic(func() bool { return cell.Null.Get() || cell.Orig == nil }),
 						)
 					})
 					return
@@ -532,128 +529,128 @@ func (a *App) tableGrid(t *tableState) {
 					ui.Text("NULL").Style(gridNull)
 					return
 				}
-				ui.Text(displayCell(v)).Style(gridCell)
+				ui.Text(wtab.DisplayCell(v)).Style(gridCell)
 			})
 		},
-		Picked:       t.picked,
-		Cells:        t.block,
+		Picked:       t.Picked,
+		Cells:        t.Block,
 		Sort:         &sortState,
-		Layout:       t.layout,
-		PickColumn:   func(id string) { a.pickTableColumn(t, id) },
-		ColumnPicked: func(id string) bool { return t.colPick.Get() == id },
+		Layout:       t.Layout,
+		PickColumn:   func(id string) { pickTableColumn(a, t, id) },
+		ColumnPicked: func(id string) bool { return t.ColPick.Get() == id },
 	}).MenuKeepsSelection().
-		CellMenu(func(m *ui.Menu, r browseRow, col int) {
+		CellMenu(func(m *ui.Menu, r wtab.BrowseRow, col int) {
 			di := -1
 			if col >= 0 && col < len(dataOf) {
 				di = dataOf[col]
 			}
-			a.tableMenuChoose(t, r.index, col, di)
+			tableMenuChoose(a, t, r.Index, col, di)
 			if di < 0 {
-				a.tableRowMenu(t, m)
+				tableRowMenu(a, t, m)
 				return
 			}
-			if di >= len(r.cells) || di >= len(br.Columns) {
+			if di >= len(r.Cells) || di >= len(br.Columns) {
 				return
 			}
-			v := r.cells[di]
-			cell := t.cellFor(r.index, di+1, v, br.Columns[di])
+			v := r.Cells[di]
+			cell := t.CellFor(r.Index, di+1, v, br.Columns[di])
 			m.Item(locales.CommonCopy()).Shortcut(ui.Cmd, ui.KeyC).OnClick(func() {
-				if text := t.selectionText(); text != "" {
+				if text := t.SelectionText(); text != "" {
 					ui.Current().Clipboard().SetText(text)
 					return
 				}
-				ui.Current().Clipboard().SetText(copyCell(cellValueOf(cell, v)))
+				ui.Current().Clipboard().SetText(wtab.CopyCell(wtab.CellValueOf(cell, v)))
 			})
 			m.Item(locales.TableCopyRowsColumns()).OnClick(func() {
-				a.copyTableSelectionWithHeader(t)
+				copyTableSelectionWithHeader(a, t)
 			})
-			if t.canCopyInsert(false) {
-				m.Item(locales.TableCopyInsert()).OnClick(func() { a.copyWithToast(t.insertSQL(false)) })
-				if t.canCopyUpdate(false) {
-					m.Item(locales.TableCopyUpdate()).OnClick(func() { a.copyWithToast(t.updateSQL(false)) })
+			if t.CanCopyInsert(false) {
+				m.Item(locales.TableCopyInsert()).OnClick(func() { copyWithToast(a, t.InsertSQL(false)) })
+				if t.CanCopyUpdate(false) {
+					m.Item(locales.TableCopyUpdate()).OnClick(func() { copyWithToast(a, t.UpdateSQL(false)) })
 				}
 			}
-			m.Item(locales.TableCopyRow()).OnClick(func() { a.copyTableRows(t, r.index, false) })
-			if t.picked.Len() > 1 {
-				m.Item(locales.TableCopyRowsN(strconv.Itoa(t.picked.Len()))).
-					OnClick(func() { a.copyTableRows(t, -1, false) })
+			m.Item(locales.TableCopyRow()).OnClick(func() { copyTableRows(a, t, r.Index, false) })
+			if t.Picked.Len() > 1 {
+				m.Item(locales.TableCopyRowsN(strconv.Itoa(t.Picked.Len()))).
+					OnClick(func() { copyTableRows(a, t, -1, false) })
 			}
 			m.Separator()
 			m.Item(locales.TableViewValue()).OnClick(func() {
-				a.openCellView(br.Columns[di].Name, r.index+1, cellValueOf(cell, v))
+				openCellView(a, br.Columns[di].Name, r.Index+1, wtab.CellValueOf(cell, v))
 			})
-			if cell.editable && longTextType(br.Columns[di].LogicalType) {
-				m.Item(locales.TableEditValue()).OnClick(func() { a.openCellEdit(t, cell) })
+			if cell.Editable && longTextType(br.Columns[di].LogicalType) {
+				m.Item(locales.TableEditValue()).OnClick(func() { openCellEdit(a, t, cell) })
 			}
-			if t.deleted[r.index] || !cell.editable {
+			if t.Deleted[r.Index] || !cell.Editable {
 				return
 			}
-			if t.canEdit() {
+			if t.CanEdit() {
 				m.Separator()
 				label := locales.TableDeleteRow()
-				if t.picked.Len() > 1 {
-					label = locales.TableDeleteRowsN(strconv.Itoa(t.picked.Len()))
+				if t.Picked.Len() > 1 {
+					label = locales.TableDeleteRowsN(strconv.Itoa(t.Picked.Len()))
 				}
-				m.Item(label).OnClick(func() { a.tableDeleteSelectedRow(t) })
+				m.Item(label).OnClick(func() { tableDeleteSelectedRow(a, t) })
 			}
-			if !cell.null.Peek() {
+			if !cell.Null.Peek() {
 				m.Item(locales.TableSetNull()).OnClick(func() {
-					a.setCellNull(t, cell)
+					setCellNull(a, t, cell)
 				})
 			}
-			if cell.dirty() {
+			if cell.Dirty() {
 				m.Separator()
 				m.Item(locales.TableRevertCell()).OnClick(func() {
-					a.revertTableCell(t, cell)
+					revertTableCell(a, t, cell)
 				})
 			}
 		}).
 		Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
-	t.tableEl = table
+	t.TableEl = table
 	table.OnKey(func(e ui.KeyEvent) bool {
-		if e.Key == ui.KeyV && e.Mods&ui.Cmd != 0 && t.editKey.Peek() == "" {
-			a.pasteTableCells(t)
+		if e.Key == ui.KeyV && e.Mods&ui.Cmd != 0 && t.EditKey.Peek() == "" {
+			pasteTableCells(a, t)
 			return true
 		}
 		return false
 	})
 	// A chosen cell or row takes the highlight from a header's column.
-	ui.Watch(func() ui.ColumnRange { return t.block.Get() }, func(cr, _ ui.ColumnRange) {
-		if cr.All || t.picked.Len() > 0 {
-			t.colPick.Set("")
+	ui.Watch(func() ui.ColumnRange { return t.Block.Get() }, func(cr, _ ui.ColumnRange) {
+		if cr.All || t.Picked.Len() > 0 {
+			t.ColPick.Set("")
 		}
 	})
-	table.OnActivate(func(r browseRow) {
-		ci := gridColumnIndex(t.block.Peek().Cursor)
-		if ci < 0 || ci >= len(br.Columns) || ci >= len(r.cells) || t.isDeleted(r.index) {
+	table.OnActivate(func(r wtab.BrowseRow) {
+		ci := wtab.GridColumnIndex(t.Block.Peek().Cursor)
+		if ci < 0 || ci >= len(br.Columns) || ci >= len(r.Cells) || t.IsDeleted(r.Index) {
 			return
 		}
-		t.selected.Set(r.index)
-		cell := t.cellFor(r.index, ci+1, r.cells[ci], br.Columns[ci])
-		if cell.editable {
+		t.Selected.Set(r.Index)
+		cell := t.CellFor(r.Index, ci+1, r.Cells[ci], br.Columns[ci])
+		if cell.Editable {
 			if longTextType(br.Columns[ci].LogicalType) {
-				a.openCellEdit(t, cell)
+				openCellEdit(a, t, cell)
 				return
 			}
-			a.beginCellEdit(t, cell)
+			beginCellEdit(a, t, cell)
 			return
 		}
-		a.openCellView(br.Columns[ci].Name, r.index+1, cellValueOf(cell, r.cells[ci]))
+		openCellView(a, br.Columns[ci].Name, r.Index+1, wtab.CellValueOf(cell, r.Cells[ci]))
 	})
 	// The columns as the user arranges them, kept per table.
-	ui.WatchFunc(func() ui.TableLayout { return t.layout.Get() }, func(l, _ ui.TableLayout) {
-		a.saveTableLayout(t, l)
+	ui.WatchFunc(func() ui.TableLayout { return t.Layout.Get() }, func(l, _ ui.TableLayout) {
+		saveTableLayout(a, t, l)
 	}, ui.TableLayout.Equal)
 	table.HeaderMenu(func(m *ui.Menu, col int) {
 		if col < 0 || col >= len(dataOf) {
-			a.tableHeaderBlankMenu(t, m)
+			tableHeaderBlankMenu(a, t, m)
 			return
 		}
 		di := dataOf[col]
 		if di < 0 {
 			// The row numbers: a click chooses every row, so the menu does
 			// too.
-			br := t.browse.Peek()
+			br := t.Browse.Peek()
 			if br == nil || len(br.Rows) == 0 {
 				return
 			}
@@ -661,28 +658,28 @@ func (a *App) tableGrid(t *tableState) {
 			for i := range rows {
 				rows[i] = i
 			}
-			t.picked.Replace(rows...)
-			t.block.Set(ui.ColumnRange{All: true})
-			t.colPick.Set("")
-			a.tableRowMenu(t, m)
+			t.Picked.Replace(rows...)
+			t.Block.Set(ui.ColumnRange{All: true})
+			t.ColPick.Set("")
+			tableRowMenu(a, t, m)
 			return
 		}
 		if di >= len(br.Columns) {
 			return
 		}
 		id := "c" + strconv.Itoa(di)
-		a.pickTableColumn(t, id)
+		pickTableColumn(a, t, id)
 		m.Item(locales.TableCopyColumnName()).OnClick(func() {
 			ui.Current().Clipboard().SetText(br.Columns[di].Name)
 		})
-		m.Item(locales.TableCopyColumnValues()).OnClick(func() { a.copyTableColumn(t, di, false) })
+		m.Item(locales.TableCopyColumnValues()).OnClick(func() { copyTableColumn(a, t, di, false) })
 		m.Separator()
-		gridHeaderAlignMenu(m, t.aligns.Peek(), id, br.Columns[di], func(name string) {
-			a.alignTableColumn(t, id, name)
+		gridHeaderAlignMenu(m, t.Aligns.Peek(), id, br.Columns[di], func(name string) {
+			alignTableColumn(a, t, id, name)
 		})
 		m.Separator()
 		p, desc := 0, false
-		for i, so := range t.sort.Peek() {
+		for i, so := range t.Sort.Peek() {
 			if so.Column == id {
 				p, desc = i+1, so.Descending
 				break
@@ -690,44 +687,28 @@ func (a *App) tableGrid(t *tableState) {
 		}
 		gridSortMenu(m, id, p, desc, sortState)
 		m.Separator()
-		m.Item(locales.TableHideColumn()).OnClick(func() { a.toggleTableColumn(t, id) })
-		if hidden := t.hidden.Peek(); len(hidden) > 0 {
-			m.Item(locales.TableShowAllColumns()).OnClick(func() { a.showAllTableColumns(t) })
+		m.Item(locales.TableHideColumn()).OnClick(func() { toggleTableColumn(a, t, id) })
+		if hidden := t.Hidden.Peek(); len(hidden) > 0 {
+			m.Item(locales.TableShowAllColumns()).OnClick(func() { showAllTableColumns(a, t) })
 		}
-		lay := t.layout.Peek()
-		if len(t.aligns.Peek()) > 0 || len(lay.Order) > 0 || len(lay.Widths) > 0 {
-			m.Item(locales.TableResetColumns()).OnClick(func() { a.resetTableLayout(t) })
+		lay := t.Layout.Peek()
+		if len(t.Aligns.Peek()) > 0 || len(lay.Order) > 0 || len(lay.Widths) > 0 {
+			m.Item(locales.TableResetColumns()).OnClick(func() { resetTableLayout(a, t) })
 		}
 	})
 }
 
-// cellValueOf shows the pending text when a cell was edited, so copying a
-// dirty cell copies what the user typed; the values the grid only shows cut
-// short stay whole for the clipboard and the viewer.
-func cellValueOf(cell *tableCell, v any) any {
-	if cell == nil {
-		return v
-	}
-	if cell.null.Peek() {
-		return nil
-	}
-	if cell.editable && cell.text.Peek() != cell.origText {
-		return cell.text.Peek()
-	}
-	return v
-}
-
-func (a *App) tableFooter(t *tableState) {
+func tableFooter(a *core.App, t *wtab.TableState) {
 	sizes := []string{"200", "500", "1000", locales.ResultFooterAllRows()}
-	ui.Watch(t.page.Get, func(v, _ int) { t.pageText.Set(strconv.Itoa(v)) })
+	ui.Watch(t.Page.Get, func(v, _ int) { t.PageText.Set(strconv.Itoa(v)) })
 	commitPage := func() {
-		n, err := strconv.Atoi(strings.TrimSpace(t.pageText.Peek()))
+		n, err := strconv.Atoi(strings.TrimSpace(t.PageText.Peek()))
 		if err != nil || n < 1 {
-			t.pageText.Set(strconv.Itoa(t.page.Peek()))
+			t.PageText.Set(strconv.Itoa(t.Page.Peek()))
 			return
 		}
-		if size := t.pageSize.Peek(); size != tableAllRows && size > 0 {
-			if total := t.total.Peek(); total >= 0 {
+		if size := t.PageSize.Peek(); size != wtab.TableAllRows && size > 0 {
+			if total := t.Total.Peek(); total >= 0 {
 				last := int((total + int64(size) - 1) / int64(size))
 				if last < 1 {
 					last = 1
@@ -737,35 +718,35 @@ func (a *App) tableFooter(t *tableState) {
 				}
 			}
 		}
-		if n == t.page.Peek() {
-			t.pageText.Set(strconv.Itoa(n))
+		if n == t.Page.Peek() {
+			t.PageText.Set(strconv.Itoa(n))
 			return
 		}
-		t.page.Set(n)
-		a.loadTableData(t)
+		t.Page.Set(n)
+		loadTableData(a, t)
 	}
-	ui.Row().Style(resultFooter).Children(func() {
-		ui.Select(t.sizeName, sizes).Style(s.Width(84), s.Height(22), fs(11)).
-			Disabled(func() bool { return t.pendingCount() > 0 }).
-			OnChange(func() { a.tableSizeChanged(t) })
+	ui.Row().Style(resultFooterStyle).Children(func() {
+		ui.Select(t.SizeName, sizes).Style(s.Width(84), s.Height(22), fs(11)).
+			Disabled(func() bool { return t.PendingCount() > 0 }).
+			OnChange(func() { tableSizeChanged(a, t) })
 		ui.Box().Style(iconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
 			Label(locales.ResultFooterPrevPage()).Tooltip(locales.ResultFooterPrevPage()).
-			Disabled(func() bool { return t.page.Get() <= 1 || t.pageSize.Get() == tableAllRows || t.pendingCount() > 0 }).
-			OnClick(func() { a.tablePrevPage(t) }).Children(func() {
+			Disabled(func() bool { return t.Page.Get() <= 1 || t.PageSize.Get() == wtab.TableAllRows || t.PendingCount() > 0 }).
+			OnClick(func() { tablePrevPage(a, t) }).Children(func() {
 			ui.Icon(icons.chevronDown).Style(s.Width(12), s.Height(12), s.Rotate(90))
 		})
-		page := ui.TextInput(t.pageText)
+		page := ui.TextInput(t.PageText)
 		page.OnSubmit(commitPage)
 		page.OnFocusLeave(commitPage)
 		page.Label(locales.TablePageLabel())
 		page.Style(s.Width(48), s.Height(22), fs(11), s.TextAlign(s.Center))
-		page.Disabled(func() bool { return t.pageSize.Get() == tableAllRows })
+		page.Disabled(func() bool { return t.PageSize.Get() == wtab.TableAllRows })
 		ui.Show(func() bool {
-			return t.total.Get() >= 0 && t.pageSize.Get() != tableAllRows && t.pageSize.Get() > 0
+			return t.Total.Get() >= 0 && t.PageSize.Get() != wtab.TableAllRows && t.PageSize.Get() > 0
 		}, func() {
 			ui.Text(func() string {
-				size := int64(t.pageSize.Get())
-				last := (t.total.Get() + size - 1) / size
+				size := int64(t.PageSize.Get())
+				last := (t.Total.Get() + size - 1) / size
 				if last < 1 {
 					last = 1
 				}
@@ -774,24 +755,24 @@ func (a *App) tableFooter(t *tableState) {
 		}, func() {})
 		ui.Box().Style(iconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
 			Label(locales.ResultFooterNextPage()).Tooltip(locales.ResultFooterNextPage()).
-			Disabled(func() bool { return t.pendingCount() > 0 || !t.hasNextPage() }).
-			OnClick(func() { a.tableNextPage(t) }).Children(func() {
+			Disabled(func() bool { return t.PendingCount() > 0 || !t.HasNextPage() }).
+			OnClick(func() { tableNextPage(a, t) }).Children(func() {
 			ui.Icon(icons.chevronDown).Style(s.Width(12), s.Height(12), s.Rotate(270))
 		})
 		ui.Box().Style(statusSep)
 		ui.Text(func() string {
-			if total := t.total.Get(); total >= 0 {
+			if total := t.Total.Get(); total >= 0 {
 				return locales.WorkspaceRowsCount(strconv.FormatInt(total, 10))
 			}
-			if br := t.browse.Get(); br != nil {
+			if br := t.Browse.Get(); br != nil {
 				return locales.WorkspaceRowsCount(strconv.Itoa(len(br.Rows)))
 			}
 			return ""
 		}).Style(viewStatus)
-		ui.Show(func() bool { return t.total.Get() < 0 }, func() {
-			a.viewButton(locales.ResultFooterLoadTotal(), func() { a.countTableRows(t) })
+		ui.Show(func() bool { return t.Total.Get() < 0 }, func() {
+			viewButton(a, locales.ResultFooterLoadTotal(), func() { countTableRows(a, t) })
 		}, func() {})
-		ui.Show(func() bool { return t.counting.Get() }, func() {
+		ui.Show(func() bool { return t.Counting.Get() }, func() {
 			ui.Spinner().Style(s.Width(12), s.Height(12))
 		}, func() {})
 		ui.Box().Style(s.Grow(1))
@@ -800,14 +781,14 @@ func (a *App) tableFooter(t *tableState) {
 
 // tableDDLPanel shows the table's CREATE statement beside the data, with Copy
 // and Refresh.
-func (a *App) tableDDLPanel(t *tableState) {
-	a.ddlSidePanel(t.ddl, t.structLoading, t.ddlErr, func() { a.reloadStructure(t) },
-		func() { t.ddlOpen.Set(false) })
+func tableDDLPanel(a *core.App, t *wtab.TableState) {
+	ddlSidePanel(a, t.Ddl, t.StructLoading, t.DDLErr, func() { reloadStructure(a, t) },
+		func() { t.DDLOpen.Set(false) })
 }
 
 // ddlSidePanel is the DDL side panel shared by table data and the tables
 // overview: header with Copy, Refresh and Close, then loading/error/SQL.
-func (a *App) ddlSidePanel(ddl *ui.Signal[string], loading *ui.Signal[bool], errText *ui.Signal[string], refresh, close func()) {
+func ddlSidePanel(a *core.App, ddl *ui.Signal[string], loading *ui.Signal[bool], errText *ui.Signal[string], refresh, close func()) {
 	ui.Column().Style(s.Width(340), s.MinWidth(240), s.MaxWidth(560), s.Height(s.Fill),
 		s.Background(colorContent), s.BorderWidth(0, 0, 0, 1), s.BorderColor(colorSeparator)).Children(func() {
 		ui.Row().Style(pad(6, 10), gap(6), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0),
@@ -819,7 +800,7 @@ func (a *App) ddlSidePanel(ddl *ui.Signal[string], loading *ui.Signal[bool], err
 				Disabled(func() bool { return strings.TrimSpace(ddl.Get()) == "" }).
 				OnClick(func() {
 					ui.Current().Clipboard().SetText(ddl.Peek())
-					a.toast(locales.StructureCopied())
+					toast(a, locales.StructureCopied())
 				}).Children(func() {
 				ui.Icon(icons.copy).Style(s.Width(11), s.Height(11))
 			})
@@ -860,33 +841,33 @@ func (a *App) ddlSidePanel(ddl *ui.Signal[string], loading *ui.Signal[bool], err
 
 // --- structure ---------------------------------------------------------------
 
-func (a *App) tableStructurePane(t *tableState) {
+func tableStructurePane(a *core.App, t *wtab.TableState) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-		ui.Show(func() bool { return t.structLoading.Get() }, func() {
+		ui.Show(func() bool { return t.StructLoading.Get() }, func() {
 			ui.Column().Style(resultHintBox).Children(func() {
 				ui.Spinner().Style(s.Width(16), s.Height(16))
 				ui.Text(locales.ObjectTreeLoading()).Style(resultHint)
 			})
 		}, func() {})
-		ui.Show(func() bool { return !t.structLoading.Get() && t.structErr.Get() != "" }, func() {
+		ui.Show(func() bool { return !t.StructLoading.Get() && t.StructErr.Get() != "" }, func() {
 			ui.Column().Style(resultHintBox).Children(func() {
-				ui.Text(func() string { return locales.StructureFailed(t.structErr.Get()) }).Style(resultError).Selectable()
-				ui.Button(locales.SidebarRetry()).OnClick(func() { a.reloadStructure(t) })
+				ui.Text(func() string { return locales.StructureFailed(t.StructErr.Get()) }).Style(resultError).Selectable()
+				ui.Button(locales.SidebarRetry()).OnClick(func() { reloadStructure(a, t) })
 			})
 		}, func() {})
-		ui.Show(func() bool { return !t.structLoading.Get() && t.structErr.Get() == "" && t.structLoaded.Get() }, func() {
-			ui.Show(func() bool { return t.editingCols.Get() }, func() {
-				a.structureEditor(t)
+		ui.Show(func() bool { return !t.StructLoading.Get() && t.StructErr.Get() == "" && t.StructLoaded.Get() }, func() {
+			ui.Show(func() bool { return t.EditingCols.Get() }, func() {
+				structureEditor(a, t)
 			}, func() {
 				ui.ScrollView().Style(s.Grow(1)).Children(func() {
 					ui.Column().Style(pad(16), gap(16)).Children(func() {
-						a.ddlSection(t)
-						summary := t.structure.Peek()
+						ddlSection(a, t)
+						summary := t.Structure.Peek()
 						if summary != nil {
-							a.optionsSection(*summary)
-							a.columnsSection(*summary)
-							a.indexesSection(*summary)
-							a.foreignKeysSection(*summary)
+							optionsSection(a, *summary)
+							columnsSection(a, *summary)
+							indexesSection(a, *summary)
+							foreignKeysSection(a, *summary)
 						}
 					})
 				})
@@ -895,26 +876,26 @@ func (a *App) tableStructurePane(t *tableState) {
 	})
 }
 
-func (a *App) ddlSection(t *tableState) {
+func ddlSection(a *core.App, t *wtab.TableState) {
 	ui.Column().Style(gap(6)).Children(func() {
 		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(locales.StructureDdl()).Style(sectionTitle)
 			ui.Box().Style(s.Grow(1))
-			a.viewButton(locales.StructureCopyDdl(), func() {
-				ui.Current().Clipboard().SetText(t.ddl.Peek())
-				a.toast(locales.StructureCopied())
+			viewButton(a, locales.StructureCopyDdl(), func() {
+				ui.Current().Clipboard().SetText(t.Ddl.Peek())
+				toast(a, locales.StructureCopied())
 			})
 		})
-		if errText := t.ddlErr.Peek(); errText != "" {
+		if errText := t.DDLErr.Peek(); errText != "" {
 			ui.Text(func() string { return locales.StructureDdlFailed(errText) }).Style(resultError).Selectable()
 			return
 		}
-		ui.TextArea(t.ddl).Lines(4, 16).ReadOnly(true).
+		ui.TextArea(t.Ddl).Lines(4, 16).ReadOnly(true).
 			Style(ddlText, s.Width(s.Fill), s.MinHeight(120), s.MaxHeight(260))
 	})
 }
 
-func (a *App) optionsSection(summary services.TableSummary) {
+func optionsSection(a *core.App, summary services.TableSummary) {
 	if len(summary.Options) == 0 && summary.Comment == "" {
 		return
 	}
@@ -936,7 +917,7 @@ func (a *App) optionsSection(summary services.TableSummary) {
 	})
 }
 
-func (a *App) columnsSection(summary services.TableSummary) {
+func columnsSection(a *core.App, summary services.TableSummary) {
 	ui.Column().Style(gap(6)).Children(func() {
 		ui.Text(locales.StructureColumns()).Style(sectionTitle)
 		cols := []ui.TableColumn{
@@ -973,7 +954,7 @@ func (a *App) columnsSection(summary services.TableSummary) {
 	})
 }
 
-func (a *App) indexesSection(summary services.TableSummary) {
+func indexesSection(a *core.App, summary services.TableSummary) {
 	ui.Column().Style(gap(6)).Children(func() {
 		ui.Text(locales.StructureIndexes()).Style(sectionTitle)
 		if len(summary.Indexes) == 0 {
@@ -1005,7 +986,7 @@ func (a *App) indexesSection(summary services.TableSummary) {
 	})
 }
 
-func (a *App) foreignKeysSection(summary services.TableSummary) {
+func foreignKeysSection(a *core.App, summary services.TableSummary) {
 	ui.Column().Style(gap(6)).Children(func() {
 		ui.Text(locales.StructureForeignKeys()).Style(sectionTitle)
 		if len(summary.ForeignKeys) == 0 {
@@ -1068,76 +1049,56 @@ func fkReference(fk dbdriver.ForeignKeyInfo) string {
 
 // pickTableColumn highlights a column as a click on its header does, and
 // takes the highlight from the rows and cells chosen.
-func (a *App) pickTableColumn(t *tableState, id string) {
+func pickTableColumn(a *core.App, t *wtab.TableState, id string) {
 	if t == nil {
 		return
 	}
-	t.picked.Clear()
-	t.block.Set(ui.ColumnRange{})
-	t.colPick.Set(id)
-}
-
-// copySelectionLabel names what the Data grid's Copy button takes, empty
-// when nothing is chosen: the picked column, the rows chosen, or the block
-// of cells.
-func (t *tableState) copySelectionLabel() string {
-	if t == nil {
-		return ""
-	}
-	if t.colPick.Get() != "" {
-		return locales.TableCopyColumn()
-	}
-	n := t.picked.Len()
-	if n == 0 {
-		return ""
-	}
-	if t.block.Get().All {
-		return locales.TableCopyRowsN(strconv.Itoa(n))
-	}
-	return locales.TableCopySelection()
+	t.Picked.Clear()
+	t.Block.Set(ui.ColumnRange{})
+	t.ColPick.Set(id)
 }
 
 // copyTableSelection puts what the grid has chosen on the clipboard, as
 // Copy (Cmd+C) does.
-func (a *App) copyTableSelection(t *tableState) {
+func copyTableSelection(a *core.App, t *wtab.TableState) {
 	if t == nil {
 		return
 	}
-	a.copyWithToast(t.selectionText())
+	copyWithToast(a, t.SelectionText())
 }
 
 // copyTableSelectionWithHeader is copyTableSelection with the columns' names
 // first.
-func (a *App) copyTableSelectionWithHeader(t *tableState) {
+func copyTableSelectionWithHeader(a *core.App, t *wtab.TableState) {
 	if t == nil {
 		return
 	}
-	a.copyWithToast(t.selectionTextWithHeader(true))
+	copyWithToast(a, t.SelectionTextWithHeader(true))
 }
 
 // copyWithToast puts text on the clipboard and says it copied.
-func (a *App) copyWithToast(text string) {
+func copyWithToast(a *core.App, text string) {
 	if text == "" {
 		return
 	}
 	ui.Current().Clipboard().SetText(text)
-	a.toast(locales.TableCopied())
+	toast(a, locales.TableCopied())
 }
 
 // copyTableColumn puts every row of a column on the clipboard, with its name
 // first when header is set.
-func (a *App) copyTableColumn(t *tableState, di int, header bool) {
+func copyTableColumn(a *core.App, t *wtab.TableState, di int, header bool) {
 	if t == nil {
 		return
 	}
-	a.copyWithToast(t.columnText(di, header))
+	copyWithToast(a, t.ColumnText(di, header))
 }
 
 // tableRowMenu fills the menu of a right-click on the row numbers or the
 // whole rows chosen: the rows as TSV, with or without their names, and their
 // deletion.
-func (a *App) tableRowMenu(t *tableState, m *ui.Menu) {
-	n := t.picked.Len()
+func tableRowMenu(a *core.App, t *wtab.TableState, m *ui.Menu) {
+	n := t.Picked.Len()
 	if n == 0 {
 		return
 	}
@@ -1145,59 +1106,59 @@ func (a *App) tableRowMenu(t *tableState, m *ui.Menu) {
 	if n > 1 {
 		label = locales.TableCopyRowsN(strconv.Itoa(n))
 	}
-	m.Item(label).OnClick(func() { a.copyTableRows(t, -1, false) })
-	m.Item(locales.TableCopyRowsColumns()).OnClick(func() { a.copyTableRows(t, -1, true) })
-	if t.canCopyInsert(true) {
-		m.Item(locales.TableCopyInsert()).OnClick(func() { a.copyWithToast(t.insertSQL(true)) })
-		if t.canCopyUpdate(true) {
-			m.Item(locales.TableCopyUpdate()).OnClick(func() { a.copyWithToast(t.updateSQL(true)) })
+	m.Item(label).OnClick(func() { copyTableRows(a, t, -1, false) })
+	m.Item(locales.TableCopyRowsColumns()).OnClick(func() { copyTableRows(a, t, -1, true) })
+	if t.CanCopyInsert(true) {
+		m.Item(locales.TableCopyInsert()).OnClick(func() { copyWithToast(a, t.InsertSQL(true)) })
+		if t.CanCopyUpdate(true) {
+			m.Item(locales.TableCopyUpdate()).OnClick(func() { copyWithToast(a, t.UpdateSQL(true)) })
 		}
 	}
-	if !t.canEdit() {
+	if !t.CanEdit() {
 		return
 	}
 	m.Separator()
-	m.Item(a.deleteRowsLabel(t)).OnClick(func() { a.tableDeleteSelectedRow(t) })
+	m.Item(deleteRowsLabel(a, t)).OnClick(func() { tableDeleteSelectedRow(a, t) })
 }
 
 // tableHeaderBlankMenu fills the menu of a right-click past the columns:
 // the column layout commands the view bar's Columns menu holds too.
-func (a *App) tableHeaderBlankMenu(t *tableState, m *ui.Menu) {
-	hidden := t.hidden.Peek()
-	lay := t.layout.Peek()
+func tableHeaderBlankMenu(a *core.App, t *wtab.TableState, m *ui.Menu) {
+	hidden := t.Hidden.Peek()
+	lay := t.Layout.Peek()
 	if len(hidden) > 0 {
-		m.Item(locales.TableShowAllColumns()).OnClick(func() { a.showAllTableColumns(t) })
+		m.Item(locales.TableShowAllColumns()).OnClick(func() { showAllTableColumns(a, t) })
 	}
-	if len(hidden) > 0 || len(t.aligns.Peek()) > 0 || len(lay.Order) > 0 || len(lay.Widths) > 0 {
-		m.Item(locales.TableResetColumns()).OnClick(func() { a.resetTableLayout(t) })
+	if len(hidden) > 0 || len(t.Aligns.Peek()) > 0 || len(lay.Order) > 0 || len(lay.Widths) > 0 {
+		m.Item(locales.TableResetColumns()).OnClick(func() { resetTableLayout(a, t) })
 	}
 }
 
 // tableMenuChoose chooses the cell or row a right-click opened the menu on,
 // unless it is already in the block chosen, as Finder leaves a selection.
-func (a *App) tableMenuChoose(t *tableState, row, col, di int) {
-	if t == nil || t.tableEl == nil {
+func tableMenuChoose(a *core.App, t *wtab.TableState, row, col, di int) {
+	if t == nil || t.TableEl == nil {
 		return
 	}
-	if t.tableEl.CellSelected(row, col) {
+	if t.TableEl.CellSelected(row, col) {
 		return
 	}
-	t.picked.Replace(row)
-	t.selected.Set(row)
+	t.Picked.Replace(row)
+	t.Selected.Set(row)
 	if di < 0 {
-		t.block.Set(ui.ColumnRange{All: true})
-		t.colPick.Set("")
+		t.Block.Set(ui.ColumnRange{All: true})
+		t.ColPick.Set("")
 		return
 	}
 	id := "c" + strconv.Itoa(di)
-	t.block.Set(ui.ColumnRange{Cursor: id, Anchor: id})
-	t.colPick.Set("")
+	t.Block.Set(ui.ColumnRange{Cursor: id, Anchor: id})
+	t.ColPick.Set("")
 }
 
 // tableColumnsPanel lists the columns with visibility and comments, and a
 // filter, in a popover under the toolbar's Columns button.
-func (a *App) tableColumnsPanel(t *tableState, panel ui.Element) {
-	br := t.browse.Peek()
+func tableColumnsPanel(a *core.App, t *wtab.TableState, panel ui.Element) {
+	br := t.Browse.Peek()
 	if br == nil {
 		return
 	}
@@ -1207,28 +1168,28 @@ func (a *App) tableColumnsPanel(t *tableState, panel ui.Element) {
 			ui.Box().Style(s.Grow(1))
 			ui.Button(locales.TableShowAllColumns()).Style(s.Height(20), fs(10)).
 				OnClick(func() {
-					a.showAllTableColumns(t)
-					for _, sig := range t.colChecks {
+					showAllTableColumns(a, t)
+					for _, sig := range t.ColChecks {
 						sig.Set(true)
 					}
 				})
 		})
-		ui.TextInput(t.colSearch).Placeholder(locales.TableFilterColumns()).
+		ui.TextInput(t.ColSearch).Placeholder(locales.TableFilterColumns()).
 			Label(locales.TableFilterColumns()).Style(s.Width(s.Fill), s.Height(24), fs(11))
 		ui.ScrollView().Style(s.MaxHeight(300)).Children(func() {
 			ui.Column().Style(gap(1)).Children(func() {
-				ui.For(func() []int { return t.filteredColumnOrder() }, func(ci int) string {
+				ui.For(func() []int { return t.FilteredColumnOrder() }, func(ci int) string {
 					return "c" + strconv.Itoa(ci)
 				}, func(ci int) {
-					a.tableColumnRow(t, ci)
+					tableColumnRow(a, t, ci)
 				})
 			})
 		})
-		if len(t.hidden.Peek()) > 0 || len(t.aligns.Peek()) > 0 {
+		if len(t.Hidden.Peek()) > 0 || len(t.Aligns.Peek()) > 0 {
 			ui.Button(locales.TableResetColumns()).Style(s.Height(20), fs(10)).
 				OnClick(func() {
-					a.resetTableLayout(t)
-					for _, sig := range t.colChecks {
+					resetTableLayout(a, t)
+					for _, sig := range t.ColChecks {
 						sig.Set(true)
 					}
 				})
@@ -1237,18 +1198,18 @@ func (a *App) tableColumnsPanel(t *tableState, panel ui.Element) {
 }
 
 // tableColumnRow is one column in the panel: visible, name, type and comment.
-func (a *App) tableColumnRow(t *tableState, ci int) {
-	br := t.browse.Peek()
+func tableColumnRow(a *core.App, t *wtab.TableState, ci int) {
+	br := t.Browse.Peek()
 	if br == nil || ci < 0 || ci >= len(br.Columns) {
 		return
 	}
 	c := br.Columns[ci]
 	id := "c" + strconv.Itoa(ci)
-	hidden := slices.Contains(t.hidden.Peek(), id)
-	sig := a.columnCheck(t, id, !hidden)
+	hidden := slices.Contains(t.Hidden.Peek(), id)
+	sig := columnCheck(a, t, id, !hidden)
 	ui.Watch(sig.Get, func(on, _ bool) {
-		if on == slices.Contains(t.hidden.Peek(), id) {
-			a.toggleTableColumn(t, id)
+		if on == slices.Contains(t.Hidden.Peek(), id) {
+			toggleTableColumn(a, t, id)
 		}
 	})
 	ui.Row().Style(pad(2, 2), gap(6), s.Align(s.Center), s.Radius(4),
@@ -1261,8 +1222,8 @@ func (a *App) tableColumnRow(t *tableState, ci int) {
 					ui.Text("PK").Style(treeBadge)
 				}
 			})
-			ui.Show(func() bool { return a.columnComment(t, c.Name) != "" }, func() {
-				ui.Text(func() string { return a.columnComment(t, c.Name) }).Style(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true))
+			ui.Show(func() bool { return columnComment(a, t, c.Name) != "" }, func() {
+				ui.Text(func() string { return columnComment(a, t, c.Name) }).Style(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true))
 			}, func() {})
 		})
 		ui.Text(c.NativeType).Style(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true))
@@ -1270,59 +1231,22 @@ func (a *App) tableColumnRow(t *tableState, ci int) {
 }
 
 // columnCheck is a column's visibility flag, kept across renders.
-func (a *App) columnCheck(t *tableState, id string, visible bool) *ui.Signal[bool] {
-	if t.colChecks == nil {
-		t.colChecks = map[string]*ui.Signal[bool]{}
+func columnCheck(a *core.App, t *wtab.TableState, id string, visible bool) *ui.Signal[bool] {
+	if t.ColChecks == nil {
+		t.ColChecks = map[string]*ui.Signal[bool]{}
 	}
-	if sig, ok := t.colChecks[id]; ok {
+	if sig, ok := t.ColChecks[id]; ok {
 		return sig
 	}
 	sig := ui.NewSignal(visible)
-	t.colChecks[id] = sig
+	t.ColChecks[id] = sig
 	return sig
-}
-
-// filteredColumnOrder lists column data indexes in layout order, including
-// hidden ones, narrowed by the panel's filter.
-func (t *tableState) filteredColumnOrder() []int {
-	br := t.browse.Peek()
-	if br == nil {
-		return nil
-	}
-	order := make([]int, 0, len(br.Columns))
-	seen := make(map[int]bool, len(br.Columns))
-	add := func(ci int) {
-		if ci < 0 || ci >= len(br.Columns) || seen[ci] {
-			return
-		}
-		seen[ci] = true
-		order = append(order, ci)
-	}
-	for _, id := range t.layout.Peek().Order {
-		add(gridColumnIndex(id))
-	}
-	for ci := range br.Columns {
-		add(ci)
-	}
-	q := strings.ToLower(strings.TrimSpace(t.colSearch.Get()))
-	if q == "" {
-		return order
-	}
-	out := make([]int, 0, len(order))
-	for _, ci := range order {
-		c := br.Columns[ci]
-		if strings.Contains(strings.ToLower(c.Name), q) ||
-			strings.Contains(strings.ToLower(c.NativeType), q) {
-			out = append(out, ci)
-		}
-	}
-	return out
 }
 
 // columnComment returns a column's comment when the structure summary is
 // loaded.
-func (a *App) columnComment(t *tableState, name string) string {
-	sum := t.structure.Get()
+func columnComment(a *core.App, t *wtab.TableState, name string) string {
+	sum := t.Structure.Get()
 	if sum == nil {
 		return ""
 	}

@@ -5,6 +5,7 @@ import (
 	"github.com/egoist/mygo/plugins/updater"
 
 	"catdb/bridge"
+	"catdb/internal/nativeapp/core"
 	"catdb/locales"
 )
 
@@ -13,7 +14,7 @@ const repoURL = "https://github.com/peisp/catdb"
 
 // buildMenu builds the native application menu in the current locale. It runs
 // on the UI thread and again whenever the language changes.
-func (a *App) buildMenu() {
+func buildMenu(a *core.App) {
 	click := func(fn func()) func(*mygo.MenuItem, *mygo.Window) {
 		return func(*mygo.MenuItem, *mygo.Window) { fn() }
 	}
@@ -23,7 +24,7 @@ func (a *App) buildMenu() {
 			{Role: mygo.RoleAbout},
 			updater.MenuItem(),
 			mygo.Separator(),
-			{Label: locales.MenuSettings(), Accelerator: "CmdOrCtrl+,", Click: click(a.openSettings)},
+			{Label: locales.MenuSettings(), Accelerator: "CmdOrCtrl+,", Click: click(func() { openSettings(a) })},
 			mygo.Separator(),
 			{Role: mygo.RoleHide},
 			{Role: mygo.RoleHideOthers},
@@ -33,30 +34,30 @@ func (a *App) buildMenu() {
 		}},
 		{Label: locales.MenuFile(), Submenu: []*mygo.MenuItem{
 			{Label: locales.MenuNewConnection(), Accelerator: "CmdOrCtrl+N", Click: click(func() {
-				a.openConnectionEditor("", "")
+				openConnectionEditor(a, "", "")
 			})},
-			{Label: locales.MenuNewQuery(), Accelerator: "CmdOrCtrl+T", Click: click(a.newQueryForSelected)},
+			{Label: locales.MenuNewQuery(), Accelerator: "CmdOrCtrl+T", Click: click(func() { newQueryForSelected(a) })},
 			mygo.Separator(),
-			{Label: locales.MenuSaveSql(), Accelerator: "CmdOrCtrl+S", Click: click(a.saveActiveQuery)},
+			{Label: locales.MenuSaveSql(), Accelerator: "CmdOrCtrl+S", Click: click(func() { saveActiveQuery(a) })},
 			{Label: locales.MenuCloseTab(), Accelerator: "CmdOrCtrl+W", Click: click(func() {
-				a.requestCloseTab(a.activeTab())
+				requestCloseTab(a, activeTab(a))
 			})},
 		}},
 		{Role: mygo.RoleEditMenu},
 		{Label: locales.MenuQuery(), Submenu: []*mygo.MenuItem{
 			{Label: locales.MenuRun(), Accelerator: "CmdOrCtrl+Enter", Click: click(func() {
-				a.runActiveQuery(true)
+				runActiveQuery(a, true)
 			})},
 			{Label: locales.MenuRunAll(), Accelerator: "CmdOrCtrl+Shift+Enter", Click: click(func() {
-				a.runActiveQuery(false)
+				runActiveQuery(a, false)
 			})},
 			mygo.Separator(),
-			{Label: locales.MenuExplain(), Accelerator: "CmdOrCtrl+E", Click: click(func() { a.explainQuery(a.activeTab()) })},
-			{Label: locales.WorkspaceFormat(), Click: click(func() { a.formatQuery(a.activeTab()) })},
-			{Label: locales.MenuCancel(), Accelerator: "CmdOrCtrl+.", Click: click(a.cancelActiveQuery)},
+			{Label: locales.MenuExplain(), Accelerator: "CmdOrCtrl+E", Click: click(func() { explainQuery(a, activeTab(a)) })},
+			{Label: locales.WorkspaceFormat(), Click: click(func() { formatQuery(a, activeTab(a)) })},
+			{Label: locales.MenuCancel(), Accelerator: "CmdOrCtrl+.", Click: click(func() { cancelActiveQuery(a) })},
 		}},
 		{Label: locales.MenuView(), Submenu: []*mygo.MenuItem{
-			{Label: locales.MenuToggleSidebar(), Accelerator: "CmdOrCtrl+\\", Click: click(a.toggleSidebar)},
+			{Label: locales.MenuToggleSidebar(), Accelerator: "CmdOrCtrl+\\", Click: click(func() { toggleSidebar(a) })},
 			mygo.Separator(),
 			{Role: mygo.RoleToggleFullScreen},
 		}},

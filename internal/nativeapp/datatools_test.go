@@ -7,12 +7,13 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/internal/dbdriver"
+	"catdb/internal/nativeapp/core"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 	"catdb/locales"
 )
 
-func dataToolApp(t *testing.T) (*App, *ui.Tester) {
+func dataToolApp(t *testing.T) (*core.App, *ui.Tester) {
 	t.Helper()
 	a := newTestApp(t, &fakeConnections{
 		conns: []storage.ConnectionProfile{
@@ -21,14 +22,14 @@ func dataToolApp(t *testing.T) (*App, *ui.Tester) {
 		},
 		live: []string{"1"},
 	})
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
+	selectConn(a, "1")
+	tt := tester(a)
 	return a, tt
 }
 
 func TestDataToolDialogOpens(t *testing.T) {
 	a, tt := dataToolApp(t)
-	a.openDataTool(toolDataSync)
+	openDataTool(a, toolDataSync)
 	tt.Frame()
 	for _, want := range []string{locales.ToolsTitle(), locales.ToolsDataSync(),
 		locales.ToolsSource(), locales.ToolsTarget(), locales.ToolsCompare(), locales.ToolsApply()} {
@@ -40,9 +41,9 @@ func TestDataToolDialogOpens(t *testing.T) {
 
 func TestDataToolTransfer(t *testing.T) {
 	a, tt := dataToolApp(t)
-	st := newDataToolState(a, &dataToolRequest{mode: toolTransfer, sourceConnID: "1", sourceDB: "db", table: "t"})
+	st := newDataToolState(a, &core.DataToolRequest{Mode: toolTransfer, SourceConnID: "1", SourceDB: "db", Table: "t"})
 	st.tgtDB.Set("db2")
-	ft := a.deps.Transfer.(*fakeTransfer)
+	ft := a.Deps.Transfer.(*fakeTransfer)
 	ft.transferRes = services.DataTransferResult{TableResults: map[string]*services.TableTransferResult{
 		"t": {Rows: 3},
 	}}
@@ -68,8 +69,8 @@ func TestDataToolTransfer(t *testing.T) {
 
 func TestDataToolStructureCompareAndApply(t *testing.T) {
 	a, tt := dataToolApp(t)
-	st := newDataToolState(a, &dataToolRequest{mode: toolStructureSync, sourceConnID: "1", sourceDB: "db"})
-	fs := a.deps.Sync.(*fakeSync)
+	st := newDataToolState(a, &core.DataToolRequest{Mode: toolStructureSync, SourceConnID: "1", SourceDB: "db"})
+	fs := a.Deps.Sync.(*fakeSync)
 	fs.schemaRes = services.SchemaCompareResult{Objects: []services.SchemaObjectDiff{
 		{Name: "t", Kind: "table", Status: "alter", Statements: []string{"ALTER TABLE t ADD c int"}},
 		{Name: "old", Kind: "table", Status: "drop", Destructive: true, Statements: []string{"DROP TABLE old"}},
@@ -127,8 +128,8 @@ func TestDataToolStructureCompareAndApply(t *testing.T) {
 
 func TestDataToolDataCompareAndApply(t *testing.T) {
 	a, tt := dataToolApp(t)
-	st := newDataToolState(a, &dataToolRequest{mode: toolDataSync, sourceConnID: "1", sourceDB: "db"})
-	fs := a.deps.Sync.(*fakeSync)
+	st := newDataToolState(a, &core.DataToolRequest{Mode: toolDataSync, SourceConnID: "1", SourceDB: "db"})
+	fs := a.Deps.Sync.(*fakeSync)
 	fs.dataRes = services.DataCompareResult{Tables: []services.DataTableDiff{
 		{Table: "t", Inserts: 2, Updates: 1},
 		{Table: "same"},
@@ -159,7 +160,7 @@ func TestDataToolDataCompareAndApply(t *testing.T) {
 
 func TestDataToolRejectsSameSourceAndTarget(t *testing.T) {
 	a, _ := dataToolApp(t)
-	st := newDataToolState(a, &dataToolRequest{mode: toolTransfer, sourceConnID: "1", sourceDB: "db", table: "t"})
+	st := newDataToolState(a, &core.DataToolRequest{Mode: toolTransfer, SourceConnID: "1", SourceDB: "db", Table: "t"})
 	if !st.sameEndpoint() {
 		t.Fatal("the prefilled target names the source")
 	}
@@ -171,7 +172,7 @@ func TestDataToolRejectsSameSourceAndTarget(t *testing.T) {
 	if !st.sameEndpoint() {
 		t.Fatal("the same connection and database must be refused")
 	}
-	st.tgtName.Set(a.m.rows()[1].label)
+	st.tgtName.Set(a.M.Rows()[1].Label)
 	if st.sameEndpoint() {
 		t.Fatal("another connection is a different endpoint")
 	}
@@ -179,7 +180,7 @@ func TestDataToolRejectsSameSourceAndTarget(t *testing.T) {
 
 func TestDataToolCancel(t *testing.T) {
 	a, _ := dataToolApp(t)
-	st := newDataToolState(a, &dataToolRequest{mode: toolTransfer, sourceConnID: "1", sourceDB: "db", table: "t"})
+	st := newDataToolState(a, &core.DataToolRequest{Mode: toolTransfer, SourceConnID: "1", SourceDB: "db", Table: "t"})
 	ctx := st.begin()
 	if !st.busy.Peek() || ctx.Err() != nil {
 		t.Fatal("begin did not start the operation")
@@ -195,7 +196,7 @@ func TestDataToolCancel(t *testing.T) {
 
 func TestDataToolPerObjectSelection(t *testing.T) {
 	a, tt := dataToolApp(t)
-	st := newDataToolState(a, &dataToolRequest{mode: toolStructureSync, sourceConnID: "1", sourceDB: "db"})
+	st := newDataToolState(a, &core.DataToolRequest{Mode: toolStructureSync, SourceConnID: "1", SourceDB: "db"})
 	st.tgtDB.Set("db2")
 	objs := []services.SchemaObjectDiff{
 		{Name: "t", Kind: "table", Status: "alter", Statements: []string{"ALTER TABLE t ADD c int"}},
@@ -206,7 +207,7 @@ func TestDataToolPerObjectSelection(t *testing.T) {
 		t.Fatalf("default selection = %+v", st.objChecks)
 	}
 	st.objChecks[objectKey(objs[1])].Set(false)
-	fs := a.deps.Sync.(*fakeSync)
+	fs := a.Deps.Sync.(*fakeSync)
 	st.apply(toolStructureSync)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
@@ -225,7 +226,7 @@ func TestDataToolPerObjectSelection(t *testing.T) {
 
 func TestDataToolSelectsChangedTables(t *testing.T) {
 	a, _ := dataToolApp(t)
-	st := newDataToolState(a, &dataToolRequest{mode: toolDataSync, sourceConnID: "1", sourceDB: "db"})
+	st := newDataToolState(a, &core.DataToolRequest{Mode: toolDataSync, SourceConnID: "1", SourceDB: "db"})
 	diffs := []services.DataTableDiff{
 		{Table: "a", Inserts: 2},
 		{Table: "b", Skipped: "no key"},
@@ -239,10 +240,10 @@ func TestDataToolSelectsChangedTables(t *testing.T) {
 
 func TestDataToolDatabaseAndTablePickers(t *testing.T) {
 	a, tt := dataToolApp(t)
-	meta := a.deps.Metadata.(*fakeMetadata)
+	meta := a.Deps.Metadata.(*fakeMetadata)
 	meta.dbs = []string{"db", "db2"}
 	meta.tables = map[string][]dbdriver.TableInfo{"db": {{Name: "users"}, {Name: "orders"}}}
-	st := newDataToolState(a, &dataToolRequest{mode: toolTransfer, sourceConnID: "1", sourceDB: "db", table: "users"})
+	st := newDataToolState(a, &core.DataToolRequest{Mode: toolTransfer, SourceConnID: "1", SourceDB: "db", Table: "users"})
 
 	st.loadDatabases(st.srcDBs, st.names[0])
 	deadline := time.Now().Add(2 * time.Second)

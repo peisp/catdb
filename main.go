@@ -120,7 +120,7 @@ func main() {
 			bridge.FocusMainWindow()
 			return
 		}
-		go app.HandleLaunch(launcher.ExecuteLaunch(context.Background(), req))
+		go nativeapp.HandleLaunch(app, launcher.ExecuteLaunch(context.Background(), req))
 	})
 
 	mygo.App.WhenReady(func() {
@@ -130,8 +130,8 @@ func main() {
 		// The stored language wins; "" follows the user's languages, as MyGo
 		// keeps the choice and its language for the next launches.
 		bridge.InitLocale(storedLocale)
-		app.Start()
-		go app.HandleLaunch(launcher.ConsumePendingLaunch(context.Background()))
+		nativeapp.Start(app)
+		go nativeapp.HandleLaunch(app, launcher.ConsumePendingLaunch(context.Background()))
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

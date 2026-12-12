@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/bridge"
+	"catdb/internal/nativeapp/core"
 	"catdb/locales"
 )
 
@@ -25,7 +26,7 @@ var (
 // settingsWindow is the native preferences window: appearance, language,
 // updates and about.
 type settingsWindow struct {
-	app *App
+	app *core.App
 	win *mygo.Window
 	ctx *ui.Context
 
@@ -36,7 +37,7 @@ type settingsWindow struct {
 	ai        *settingsAI
 }
 
-func newSettingsWindow(a *App) *settingsWindow {
+func newSettingsWindow(a *core.App) *settingsWindow {
 	sw := &settingsWindow{
 		app:       a,
 		themeIdx:  ui.NewSignal(themeIndex(string(mygo.Theme.Source()))),
@@ -86,22 +87,33 @@ func localeIndex(locale string) int {
 
 // openSettingsAt opens the settings window on a section: 0 General,
 // 1 AI, 2 Updates, 3 About.
-func (a *App) openSettingsAt(section int) {
-	a.openSettings()
-	if a.settings != nil {
-		a.settings.section.Set(section)
+func openSettingsAt(a *core.App, section int) {
+	openSettings(a)
+	if a.Settings != nil {
+		a.Settings.Reopen(section)
 	}
 }
 
-func (a *App) openSettings() {
-	if a.settings != nil {
-		a.settings.win.Show()
-		a.settings.win.Focus()
+func openSettings(a *core.App) {
+	if a.Settings != nil {
+		a.Settings.Focus()
 		return
 	}
 	sw := newSettingsWindow(a)
-	a.settings = sw
+	a.Settings = sw
 	sw.open()
+}
+
+// Focus brings the open window to the front.
+func (sw *settingsWindow) Focus() {
+	sw.win.Show()
+	sw.win.Focus()
+}
+
+// Reopen shows the window again, on a section.
+func (sw *settingsWindow) Reopen(section int) {
+	sw.section.Set(section)
+	sw.Focus()
 }
 
 func (sw *settingsWindow) open() {
@@ -118,8 +130,8 @@ func (sw *settingsWindow) open() {
 		Content:  ui.View(sw.view),
 	})
 	sw.win.OnClosed(func() {
-		if sw.app.settings == sw {
-			sw.app.settings = nil
+		if sw.app.Settings == sw {
+			sw.app.Settings = nil
 		}
 	})
 }
@@ -157,7 +169,7 @@ func (sw *settingsWindow) generalCards() {
 			Style(tabRow).
 			OnChange(func() {
 				pref := themePrefOf(sw.themeIdx.Peek())
-				if err := sw.app.deps.Settings.SetTheme(context.Background(), pref); err != nil {
+				if err := sw.app.Deps.Settings.SetTheme(context.Background(), pref); err != nil {
 					log.Printf("settings: set theme: %v", err)
 				}
 			})
@@ -171,7 +183,7 @@ func (sw *settingsWindow) generalCards() {
 				if sw.localeIdx.Peek() == 1 {
 					locale = "zh-CN"
 				}
-				if err := sw.app.deps.Settings.SetLocale(context.Background(), locale); err != nil {
+				if err := sw.app.Deps.Settings.SetLocale(context.Background(), locale); err != nil {
 					log.Printf("settings: set locale: %v", err)
 					return
 				}
@@ -188,17 +200,17 @@ func (sw *settingsWindow) updatesCards() {
 		ui.Text(locales.SettingsUpdatesHint()).Style(settingsHint)
 		ui.Row().Style(gap(8), s.Align(s.Center)).Children(func() {
 			ui.Button(locales.SettingsCheckUpdates()).OnClick(func() {
-				if sw.app.updatesReady {
+				if sw.app.UpdatesReady {
 					updater.CheckForUpdates()
 				}
 			})
-			if sw.app.updatesReady {
+			if sw.app.UpdatesReady {
 				if v := updater.AvailableVersion(); v != "" {
 					ui.Text(v).Style(settingsHint)
 				}
 			}
 		})
-		if sw.app.updatesReady {
+		if sw.app.UpdatesReady {
 			auto := ui.NewSignal(updater.AutomaticChecks())
 			ui.Watch(auto.Get, func(on, _ bool) { updater.SetAutomaticChecks(on) })
 			ui.Checkbox(auto, locales.SettingsAutomaticChecks()).Style(fs(12))

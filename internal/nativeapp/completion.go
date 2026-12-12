@@ -6,6 +6,10 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui/editor"
+
+	wtab "catdb/internal/nativeapp/tab"
+
+	"catdb/internal/nativeapp/core"
 )
 
 // sqlKeywords is the editor's static completion vocabulary. Schema objects
@@ -74,21 +78,21 @@ func qualifierBefore(sql string, caret int) string {
 }
 
 // installCompletion wires schema-aware completion into a query tab.
-func (a *App) installCompletion(t *workspaceTab) {
-	if t == nil || t.state == nil {
+func installCompletion(a *core.App, t *wtab.WorkspaceTab) {
+	if t == nil || t.State == nil {
 		return
 	}
-	a.loadCompletionTables(t)
-	t.state.OnCompletion = func(r editor.CompletionRequest) { a.complete(t, r) }
+	loadCompletionTables(a, t)
+	t.State.OnCompletion = func(r editor.CompletionRequest) { complete(a, t, r) }
 }
 
 // loadCompletionTables caches the tab database's table names.
-func (a *App) loadCompletionTables(t *workspaceTab) {
-	if a.deps.Metadata == nil || t.connID == "" {
+func loadCompletionTables(a *core.App, t *wtab.WorkspaceTab) {
+	if a.Deps.Metadata == nil || t.ConnID == "" {
 		return
 	}
-	meta := a.deps.Metadata
-	connID, db, schema := t.connID, t.db, t.schema
+	meta := a.Deps.Metadata
+	connID, db, schema := t.ConnID, t.Db, t.Schema
 	go func() {
 		tables, err := meta.ListTables(context.Background(), connID, db, schema)
 		if err != nil {
@@ -98,20 +102,20 @@ func (a *App) loadCompletionTables(t *workspaceTab) {
 		for _, tb := range tables {
 			names = append(names, tb.Name)
 		}
-		a.post(func() { t.completionTables = names })
+		post(a, func() { t.CompletionTables = names })
 	}()
 }
 
 // completionItems builds the candidates for sql at offset: keywords and the
 // dialect's functions, tables from the cached list, the columns of the tables
 // the statement names, and a qualified table's cached columns.
-func (a *App) completionItems(t *workspaceTab, sql string, offset int) []editor.Completion {
+func completionItems(a *core.App, t *wtab.WorkspaceTab, sql string, offset int) []editor.Completion {
 	items := sqlCompletionItems()
 	seen := make(map[string]bool, len(items))
 	for _, it := range items {
 		seen[it.Label] = true
 	}
-	ui := a.uiDialect(t.connID)
+	ui := uiDialect(a, t.ConnID)
 	for _, kw := range ui.Keywords {
 		if !seen[kw] {
 			seen[kw] = true
@@ -129,7 +133,7 @@ func (a *App) completionItems(t *workspaceTab, sql string, offset int) []editor.
 		}
 		items = append(items, editor.Completion{Label: fn.Name, Kind: editor.CompletionFunction, Detail: detail})
 	}
-	for _, name := range t.completionTables {
+	for _, name := range t.CompletionTables {
 		if seen[name] {
 			continue
 		}
@@ -138,14 +142,14 @@ func (a *App) completionItems(t *workspaceTab, sql string, offset int) []editor.
 	}
 	if qualifier := qualifierBefore(sql, offset); qualifier != "" {
 		if table := tableForQualifier(sql, offset, qualifier); table != "" {
-			for _, c := range t.completionCols[table] {
+			for _, c := range t.CompletionCols[table] {
 				items = append(items, editor.Completion{Label: c, Kind: editor.CompletionField, Detail: table})
 			}
 		}
 		return items
 	}
 	for _, table := range referencedTables(sql, offset) {
-		for _, c := range t.completionCols[table] {
+		for _, c := range t.CompletionCols[table] {
 			if seen[c] {
 				continue
 			}
@@ -186,56 +190,56 @@ func qualifiedTableFor(sql string, offset int) string {
 
 // complete answers the editor's completion request: keywords always, tables
 // from the cached list, and a qualified table's columns (loaded on demand).
-func (a *App) complete(t *workspaceTab, r editor.CompletionRequest) {
-	sql := t.buffer.String()
+func complete(a *core.App, t *wtab.WorkspaceTab, r editor.CompletionRequest) {
+	sql := t.Buffer.String()
 	if table := qualifiedTableFor(sql, r.Offset); table != "" {
-		if _, ok := t.completionCols[table]; !ok {
-			a.loadCompletionColumns(t, table, r)
+		if _, ok := t.CompletionCols[table]; !ok {
+			loadCompletionColumns(a, t, table, r)
 		}
 	}
 	for _, table := range referencedTables(sql, r.Offset) {
-		if _, ok := t.completionCols[table]; !ok {
-			a.loadCompletionColumns(t, table, r)
+		if _, ok := t.CompletionCols[table]; !ok {
+			loadCompletionColumns(a, t, table, r)
 		}
 	}
-	t.state.ShowCompletions(r.Offset-len(r.Prefix), a.completionItems(t, sql, r.Offset))
+	t.State.ShowCompletions(r.Offset-len(r.Prefix), completionItems(a, t, sql, r.Offset))
 }
 
 // loadCompletionColumns fetches one table's columns, then reopens the
 // completion list if the caret has not moved meanwhile.
-func (a *App) loadCompletionColumns(t *workspaceTab, table string, r editor.CompletionRequest) {
-	if a.deps.Metadata == nil || t.completionLoading[table] {
+func loadCompletionColumns(a *core.App, t *wtab.WorkspaceTab, table string, r editor.CompletionRequest) {
+	if a.Deps.Metadata == nil || t.CompletionLoading[table] {
 		return
 	}
-	if t.completionCols == nil {
-		t.completionCols = map[string][]string{}
+	if t.CompletionCols == nil {
+		t.CompletionCols = map[string][]string{}
 	}
-	if t.completionLoading == nil {
-		t.completionLoading = map[string]bool{}
+	if t.CompletionLoading == nil {
+		t.CompletionLoading = map[string]bool{}
 	}
-	t.completionLoading[table] = true
-	meta := a.deps.Metadata
-	connID, db, schema, version := t.connID, t.db, t.schema, r.Version
+	t.CompletionLoading[table] = true
+	meta := a.Deps.Metadata
+	connID, db, schema, version := t.ConnID, t.Db, t.Schema, r.Version
 	go func() {
 		cols, err := meta.ListColumns(context.Background(), connID, db, schema, table)
 		if err != nil {
-			a.post(func() { delete(t.completionLoading, table) })
+			post(a, func() { delete(t.CompletionLoading, table) })
 			return
 		}
 		names := make([]string, 0, len(cols))
 		for _, c := range cols {
 			names = append(names, c.Name)
 		}
-		a.post(func() {
-			delete(t.completionLoading, table)
-			if a.tabByID(t.id) == nil {
+		post(a, func() {
+			delete(t.CompletionLoading, table)
+			if tabByID(a, t.Id) == nil {
 				return
 			}
-			t.completionCols[table] = names
-			if t.state.Version() != version {
+			t.CompletionCols[table] = names
+			if t.State.Version() != version {
 				return
 			}
-			a.complete(t, r)
+			complete(a, t, r)
 		})
 	}()
 }

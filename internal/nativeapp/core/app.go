@@ -1,0 +1,119 @@
+package core
+
+import (
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	wtab "catdb/internal/nativeapp/tab"
+	"catdb/internal/services"
+	"catdb/internal/storage"
+)
+
+// Deps are the services the main window talks to.
+type Deps struct {
+	Connections   connectionsService
+	Metadata      metadataService
+	Query         queryService
+	Edit          editService
+	Transfer      transferService
+	Sync          syncService
+	Agent         agentService
+	AgentSettings agentSettingsService
+	Traces        traceService
+	LaunchAuth    launchAuthService
+	SavedQueries  savedQueryService
+	Settings      settingsService
+}
+
+// groupEdit is the group named in the group dialog: ID empty for a new one.
+type GroupEdit struct {
+	ID   string
+	Name string
+}
+
+// The connection editor, the settings window and the Agent panel belong to
+// their feature code. The app holds just this much of them.
+type (
+	editorHandle interface {
+		Matches(driver, id string) bool
+		Focus()
+		Close()
+	}
+
+	settingsHandle interface {
+		// Focus brings the open window to the front; Reopen does so on a section.
+		Focus()
+		Reopen(section int)
+	}
+
+	agentHandle interface {
+		ConnID() string
+	}
+)
+
+// App owns the main window: its state, its view and its native menu.
+type App struct {
+	Deps Deps
+	M    *Model
+
+	Win *mygo.Window
+	Ctx *ui.Context
+
+	Collapsed    *ui.Signal[bool]
+	SidebarWidth *ui.Signal[float32]
+	ThemePref    *ui.Signal[string]
+
+	// drivers is the registry snapshot, by name; driverList keeps its order.
+	Drivers    map[string]services.DriverInfo
+	DriverList []services.DriverInfo
+
+	// The connection editor window, when open; the settings window too.
+	Editor        editorHandle
+	Settings      settingsHandle
+	Agent         agentHandle
+	AgentOpen     *ui.Signal[bool]
+	AgentWidth    *ui.Signal[float32]
+	UpdateVersion *ui.Signal[string]
+	UpdatesReady  bool
+	// The object tree's state for the selected connection.
+	Tree      *TreeState
+	TreeSplit *ui.Signal[float32]
+
+	// In-window dialogs: group create/rename, group delete, connection delete.
+	GroupEdit   *ui.Signal[*GroupEdit]
+	GroupDelete *ui.Signal[*storage.Group]
+	ConnDelete  *ui.Signal[*storage.ConnectionProfile]
+
+	// Query tabs, the active one, and the dialogs guarding unsaved SQL.
+	Tabs        *ui.Signal[[]*wtab.WorkspaceTab]
+	ActiveTabID *ui.Signal[string]
+	EditorSplit *ui.Signal[float32]
+	CloseTab    *ui.Signal[*wtab.WorkspaceTab]
+	SaveSQL     *ui.Signal[*wtab.WorkspaceTab]
+	// saveThenClose closes this tab once the save dialog stores it.
+	SaveThenClose *wtab.WorkspaceTab
+	BulkClose     *ui.Signal[*BulkCloseRequest]
+	SavedRename   *ui.Signal[*TreeNode]
+	SavedDelete   *ui.Signal[*TreeNode]
+	AddRow        *ui.Signal[*wtab.WorkspaceTab]
+	ExportReq     *ui.Signal[*ExportRequest]
+	ImportReq     *ui.Signal[*wtab.WorkspaceTab]
+	TableRename   *ui.Signal[*TableRenameRequest]
+	TableDrop     *ui.Signal[*TableDropRequest]
+	TableTrunc    *ui.Signal[*TableTruncateRequest]
+	DBEditor      *ui.Signal[*DBEditorRequest]
+	LaunchAuth    *ui.Signal[*LaunchAuthRequest]
+	LaunchAuthID  string
+	ColEdit       *ui.Signal[*ColumnEditRequest]
+	IndexEdit     *ui.Signal[*IndexEditRequest]
+	FKEdit        *ui.Signal[*FKEditRequest]
+	AlterPreview  *ui.Signal[*AlterPreviewState]
+	DataTool      *ui.Signal[*DataToolRequest]
+	CellView      *ui.Signal[*CellViewReq]
+	CellEdit      *ui.Signal[*CellEditRequest]
+	TabSeq        int
+	LastTab       map[string]string
+
+	PendingLaunch     *services.LaunchOutcome
+	WorkspaceRestored bool
+}

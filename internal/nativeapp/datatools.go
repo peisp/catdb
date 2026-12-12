@@ -12,6 +12,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/bridge"
+	"catdb/internal/nativeapp/core"
+	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 	"catdb/locales"
@@ -23,16 +25,6 @@ const (
 	toolDataSync
 )
 
-// dataToolRequest opens the data tools dialog: transfer, structure sync or
-// data sync, prefilled from the active table tab when there is one.
-type dataToolRequest struct {
-	mode         int
-	sourceConnID string
-	sourceDB     string
-	sourceSchema string
-	table        string
-}
-
 type transferRow struct {
 	name string
 	rows int64
@@ -41,8 +33,8 @@ type transferRow struct {
 
 // dataToolState is the dialog's live state. It lives as long as the dialog.
 type dataToolState struct {
-	app   *App
-	req   *dataToolRequest
+	app   *core.App
+	req   *core.DataToolRequest
 	conns []storage.ConnectionProfile
 	names []string
 
@@ -76,8 +68,8 @@ type dataToolState struct {
 	preview      *ui.Signal[string]
 }
 
-func (a *App) dataToolDialogs() {
-	ui.DialogFor(a.dataTool, func(req *dataToolRequest, panel ui.Element) {
+func dataToolDialogs(a *core.App) {
+	ui.DialogFor(a.DataTool, func(req *core.DataToolRequest, panel ui.Element) {
 		st := newDataToolState(a, req)
 		st.subscribe()
 		ui.OnCleanup(st.unsubscribe)
@@ -102,8 +94,8 @@ func connNames(conns []storage.ConnectionProfile) []string {
 	return names
 }
 
-func newDataToolState(a *App, req *dataToolRequest) *dataToolState {
-	conns := a.m.conns.Peek()
+func newDataToolState(a *core.App, req *core.DataToolRequest) *dataToolState {
+	conns := a.M.Conns.Peek()
 	names := connNames(conns)
 	pick := func(id string) string {
 		for i, c := range conns {
@@ -116,23 +108,23 @@ func newDataToolState(a *App, req *dataToolRequest) *dataToolState {
 		}
 		return ""
 	}
-	src := pick(req.sourceConnID)
+	src := pick(req.SourceConnID)
 	tgt := src
 	tables := ""
-	if req.mode == toolTransfer {
-		tables = req.table
+	if req.Mode == toolTransfer {
+		tables = req.Table
 	}
 	st := &dataToolState{
-		app: a, req: req, conns: conns, names: names, mode: req.mode,
+		app: a, req: req, conns: conns, names: names, mode: req.Mode,
 		srcName:      ui.NewSignal(src),
 		tgtName:      ui.NewSignal(tgt),
-		srcDB:        ui.NewSignal(req.sourceDB),
-		tgtDB:        ui.NewSignal(req.sourceDB),
+		srcDB:        ui.NewSignal(req.SourceDB),
+		tgtDB:        ui.NewSignal(req.SourceDB),
 		tables:       ui.NewSignal(tables),
-		srcDBs:       ui.NewSignalFunc[[]string](nil, equalSlices[string]),
-		tgtDBs:       ui.NewSignalFunc[[]string](nil, equalSlices[string]),
+		srcDBs:       ui.NewSignalFunc[[]string](nil, core.EqualSlices[string]),
+		tgtDBs:       ui.NewSignalFunc[[]string](nil, core.EqualSlices[string]),
 		tablePick:    ui.NewSignal(false),
-		tableOpts:    ui.NewSignalFunc[[]string](nil, equalSlices[string]),
+		tableOpts:    ui.NewSignalFunc[[]string](nil, core.EqualSlices[string]),
 		tableSearch:  ui.NewSignal(""),
 		tableLoading: ui.NewSignal(false),
 		tableErr:     ui.NewSignal(""),
@@ -163,7 +155,7 @@ func (st *dataToolState) view(panel ui.Element) {
 			ui.Text(locales.ToolsNoConn()).Style(welcomeHint)
 			ui.Row().Style(s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonClose()).Disabled(func() bool { return st.busy.Get() }).
-					OnClick(func() { st.app.dataTool.Set(nil) })
+					OnClick(func() { st.app.DataTool.Set(nil) })
 				ui.Show(func() bool { return st.busy.Get() }, func() {
 					ui.Button(locales.CommonCancel()).OnClick(st.stop)
 				}, func() {})
@@ -225,7 +217,7 @@ func (st *dataToolState) view(panel ui.Element) {
 			ui.Show(func() bool { return st.busy.Get() }, func() {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
 			}, func() {})
-			ui.Button(locales.CommonClose()).OnClick(func() { st.app.dataTool.Set(nil) })
+			ui.Button(locales.CommonClose()).OnClick(func() { st.app.DataTool.Set(nil) })
 			ui.Show(func() bool { return mode.Get() == toolTransfer }, func() {
 				ui.PrimaryButton(locales.ToolsStart()).Disabled(func() bool {
 					return st.busy.Get() || st.sameEndpoint()
@@ -373,17 +365,17 @@ func (st *dataToolState) view(panel ui.Element) {
 // loadDatabases fills a database combo for the chosen connection.
 func (st *dataToolState) loadDatabases(into *ui.Signal[[]string], connName string) {
 	connID := st.connID(connName)
-	if connID == "" || st.app.deps.Metadata == nil {
+	if connID == "" || st.app.Deps.Metadata == nil {
 		into.Set(nil)
 		return
 	}
-	meta := st.app.deps.Metadata
+	meta := st.app.Deps.Metadata
 	go func() {
 		dbs, err := meta.ListDatabases(context.Background(), connID)
 		if err != nil {
 			return
 		}
-		st.app.post(func() { into.Set(dbs) })
+		post(st.app, func() { into.Set(dbs) })
 	}()
 }
 
@@ -400,7 +392,7 @@ func (st *dataToolState) openTablePicker() {
 
 func (st *dataToolState) loadTableChoices() {
 	connID, db := st.connID(st.srcName.Peek()), strings.TrimSpace(st.srcDB.Peek())
-	if connID == "" || db == "" || st.app.deps.Metadata == nil {
+	if connID == "" || db == "" || st.app.Deps.Metadata == nil {
 		st.tableErr.Set(locales.ToolsNeedDB())
 		return
 	}
@@ -410,10 +402,10 @@ func (st *dataToolState) loadTableChoices() {
 	}
 	st.tableLoading.Set(true)
 	st.tableErr.Set("")
-	meta := st.app.deps.Metadata
+	meta := st.app.Deps.Metadata
 	go func() {
 		tables, err := meta.ListTables(context.Background(), connID, db, "")
-		st.app.post(func() {
+		post(st.app, func() {
 			st.tableLoading.Set(false)
 			if err != nil {
 				st.tableErr.Set(err.Error())
@@ -566,7 +558,7 @@ func (st *dataToolState) runTransfer() {
 		st.status.Set(locales.ToolsNeedDB())
 		return
 	}
-	tables := st.tableNames(st.req.table)
+	tables := st.tableNames(st.req.Table)
 	if len(tables) == 0 {
 		st.status.Set(locales.ToolsNeedTables())
 		return
@@ -576,16 +568,16 @@ func (st *dataToolState) runTransfer() {
 		mode = "overwrite"
 	}
 	req := services.DataTransferRequest{
-		SourceConnID: src, SourceDB: srcDB, SourceSchema: st.req.sourceSchema,
+		SourceConnID: src, SourceDB: srcDB, SourceSchema: st.req.SourceSchema,
 		TargetConnID: tgt, TargetDB: tgtDB, Tables: tables,
 		CreateTable: st.createTable.Peek(), TransferMode: mode, BatchSize: 500,
 	}
 	ctx := st.begin()
-	transfer := st.app.deps.Transfer
+	transfer := st.app.Deps.Transfer
 	go func() {
 		res, err := transfer.StartTransfer(ctx, req)
 		canceled := ctx.Err() != nil
-		st.app.post(func() {
+		post(st.app, func() {
 			st.busy.Set(false)
 			st.cancel = nil
 			if canceled {
@@ -594,7 +586,7 @@ func (st *dataToolState) runTransfer() {
 			}
 			if err != nil {
 				st.status.Set(locales.ToolsTransferFailed(err.Error()))
-				st.app.toastError(st.status.Peek())
+				toastError(st.app, st.status.Peek())
 				return
 			}
 			rows := make([]transferRow, 0, len(res.TableResults))
@@ -609,13 +601,13 @@ func (st *dataToolState) runTransfer() {
 			sort.Slice(rows, func(i, j int) bool { return rows[i].name < rows[j].name })
 			st.transferRows.Set(rows)
 			st.status.Set(locales.ToolsTransferDone(strconv.FormatInt(total, 10)))
-			st.app.toast(st.status.Peek())
+			toast(st.app, st.status.Peek())
 		})
 	}()
 }
 
 func (st *dataToolState) compare(mode int) {
-	if st.busy.Peek() || st.app.deps.Sync == nil {
+	if st.busy.Peek() || st.app.Deps.Sync == nil {
 		return
 	}
 	src, tgt := st.connID(st.srcName.Peek()), st.connID(st.tgtName.Peek())
@@ -630,16 +622,16 @@ func (st *dataToolState) compare(mode int) {
 	}
 	tables := st.tableNames("")
 	ctx := st.begin()
-	sync := st.app.deps.Sync
+	sync := st.app.Deps.Sync
 	if mode == toolStructureSync {
 		req := services.SchemaCompareRequest{
-			SourceConnID: src, SourceDB: srcDB, SourceSchema: st.req.sourceSchema,
+			SourceConnID: src, SourceDB: srcDB, SourceSchema: st.req.SourceSchema,
 			TargetConnID: tgt, TargetDB: tgtDB, Tables: tables,
 		}
 		go func() {
 			res, err := sync.CompareSchemas(ctx, req)
 			canceled := ctx.Err() != nil
-			st.app.post(func() {
+			post(st.app, func() {
 				st.busy.Set(false)
 				st.cancel = nil
 				if canceled {
@@ -648,7 +640,7 @@ func (st *dataToolState) compare(mode int) {
 				}
 				if err != nil {
 					st.status.Set(locales.ToolsCompareFailed(err.Error()))
-					st.app.toastError(st.status.Peek())
+					toastError(st.app, st.status.Peek())
 					return
 				}
 				st.setObjects(res.Objects)
@@ -659,13 +651,13 @@ func (st *dataToolState) compare(mode int) {
 		return
 	}
 	req := services.DataCompareRequest{
-		SourceConnID: src, SourceDB: srcDB, SourceSchema: st.req.sourceSchema,
+		SourceConnID: src, SourceDB: srcDB, SourceSchema: st.req.SourceSchema,
 		TargetConnID: tgt, TargetDB: tgtDB, Tables: tables, BatchSize: 500,
 	}
 	go func() {
 		res, err := sync.CompareData(ctx, req)
 		canceled := ctx.Err() != nil
-		st.app.post(func() {
+		post(st.app, func() {
 			st.busy.Set(false)
 			st.cancel = nil
 			if canceled {
@@ -674,7 +666,7 @@ func (st *dataToolState) compare(mode int) {
 			}
 			if err != nil {
 				st.status.Set(locales.ToolsCompareFailed(err.Error()))
-				st.app.toastError(st.status.Peek())
+				toastError(st.app, st.status.Peek())
 				return
 			}
 			st.setDiffs(res.Tables)
@@ -695,7 +687,7 @@ func (st *dataToolState) structurePreview(objs []services.SchemaObjectDiff) stri
 }
 
 func (st *dataToolState) apply(mode int) {
-	if st.busy.Peek() || st.app.deps.Sync == nil {
+	if st.busy.Peek() || st.app.Deps.Sync == nil {
 		return
 	}
 	tgt := st.connID(st.tgtName.Peek())
@@ -721,11 +713,11 @@ func (st *dataToolState) apply(mode int) {
 		}
 		req := services.SchemaSyncExecRequest{TargetConnID: tgt, TargetDB: tgtDB, Statements: statements}
 		ctx := st.begin()
-		sync := st.app.deps.Sync
+		sync := st.app.Deps.Sync
 		go func() {
 			res, err := sync.ExecuteSchemaSync(ctx, req)
 			canceled := ctx.Err() != nil
-			st.app.post(func() {
+			post(st.app, func() {
 				st.busy.Set(false)
 				st.cancel = nil
 				if canceled {
@@ -734,11 +726,11 @@ func (st *dataToolState) apply(mode int) {
 				}
 				if err != nil {
 					st.status.Set(locales.ToolsSchemaFailed(err.Error()))
-					st.app.toastError(st.status.Peek())
+					toastError(st.app, st.status.Peek())
 					return
 				}
 				st.status.Set(locales.ToolsSchemaDone(strconv.Itoa(res.Executed), strconv.Itoa(res.Failed)))
-				st.app.toast(st.status.Peek())
+				toast(st.app, st.status.Peek())
 			})
 		}()
 		return
@@ -761,16 +753,16 @@ func (st *dataToolState) apply(mode int) {
 	src := st.connID(st.srcName.Peek())
 	srcDB := strings.TrimSpace(st.srcDB.Peek())
 	req := services.DataSyncExecRequest{
-		SourceConnID: src, SourceDB: srcDB, SourceSchema: st.req.sourceSchema,
+		SourceConnID: src, SourceDB: srcDB, SourceSchema: st.req.SourceSchema,
 		TargetConnID: tgt, TargetDB: tgtDB, Tables: tables,
 		AllowDelete: st.allowDelete.Peek(), BatchSize: 500,
 	}
 	ctx := st.begin()
-	sync := st.app.deps.Sync
+	sync := st.app.Deps.Sync
 	go func() {
 		res, err := sync.ExecuteDataSync(ctx, req)
 		canceled := ctx.Err() != nil
-		st.app.post(func() {
+		post(st.app, func() {
 			st.busy.Set(false)
 			st.cancel = nil
 			if canceled {
@@ -779,7 +771,7 @@ func (st *dataToolState) apply(mode int) {
 			}
 			if err != nil {
 				st.status.Set(locales.ToolsDataFailed(err.Error()))
-				st.app.toastError(st.status.Peek())
+				toastError(st.app, st.status.Peek())
 				return
 			}
 			var ins, upd, del int64
@@ -789,25 +781,25 @@ func (st *dataToolState) apply(mode int) {
 				del += d.Deletes
 			}
 			st.status.Set(locales.ToolsDataDone(strconv.FormatInt(ins, 10), strconv.FormatInt(upd, 10), strconv.FormatInt(del, 10)))
-			st.app.toast(st.status.Peek())
+			toast(st.app, st.status.Peek())
 		})
 	}()
 }
 
 // openDataTool opens the data tools dialog, prefilled from the active table
 // tab when there is one.
-func (a *App) openDataTool(mode int) {
-	req := &dataToolRequest{mode: mode}
-	if conn, ok := a.m.selected(); ok {
-		req.sourceConnID = conn.ID
+func openDataTool(a *core.App, mode int) {
+	req := &core.DataToolRequest{Mode: mode}
+	if conn, ok := a.M.Selected(); ok {
+		req.SourceConnID = conn.ID
 	}
-	if tab := a.activeTab(); tab != nil && tab.kind == tabTable && tab.table != nil {
-		req.sourceConnID = tab.connID
-		req.sourceDB = tab.table.db
-		req.sourceSchema = tab.table.schema
-		req.table = tab.table.table
+	if tab := activeTab(a); tab != nil && tab.Kind == wtab.TabTable && tab.Table != nil {
+		req.SourceConnID = tab.ConnID
+		req.SourceDB = tab.Table.Db
+		req.SourceSchema = tab.Table.Schema
+		req.Table = tab.Table.Table
 	}
-	a.dataTool.Set(req)
+	a.DataTool.Set(req)
 }
 
 // subscribe follows the services' progress events while an operation runs.

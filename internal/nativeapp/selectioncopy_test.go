@@ -8,11 +8,13 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/internal/dbdriver"
+	"catdb/internal/nativeapp/core"
+	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/services"
 	"catdb/locales"
 )
 
-func tableCopyApp(t *testing.T) (*App, *ui.Tester, *tableState) {
+func tableCopyApp(t *testing.T) (*core.App, *ui.Tester, *wtab.TableState) {
 	t.Helper()
 	browse := services.BrowseResult{
 		Columns: []dbdriver.ColumnMeta{
@@ -25,23 +27,23 @@ func tableCopyApp(t *testing.T) (*App, *ui.Tester, *tableState) {
 		HasUniqueKey: true,
 	}
 	a, _, _ := tableApp(t, browse)
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
-	waitTableDialect(t, tt, tab.table)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
+	waitTableDialect(t, tt, tab.Table)
 	tt.Frame()
-	return a, tt, tab.table
+	return a, tt, tab.Table
 }
 
 // waitTableDialect waits for the table's driver dialect, which Copy as INSERT
 // and UPDATE need.
-func waitTableDialect(t *testing.T, tt *ui.Tester, table *tableState) {
+func waitTableDialect(t *testing.T, tt *ui.Tester, table *wtab.TableState) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if table.dialect != nil {
+		if table.Dialect != nil {
 			return
 		}
 	}
@@ -50,12 +52,12 @@ func waitTableDialect(t *testing.T, tt *ui.Tester, table *tableState) {
 
 // waitTableRowKeys waits for the unique key Copy as UPDATE matches rows by
 // when the table has no primary key.
-func waitTableRowKeys(t *testing.T, tt *ui.Tester, table *tableState) {
+func waitTableRowKeys(t *testing.T, tt *ui.Tester, table *wtab.TableState) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(table.rowKeys) > 0 {
+		if len(table.RowKeys) > 0 {
 			return
 		}
 	}
@@ -71,11 +73,11 @@ func TestTableRowHeaderContextMenu(t *testing.T) {
 	tt.RightClickAt(ui.Point{X: 240, Y: rect.Y + rect.H/2})
 	tt.Frame()
 
-	if got := table.picked.PeekKeys(); len(got) != 1 || got[0] != 0 {
+	if got := table.Picked.PeekKeys(); len(got) != 1 || got[0] != 0 {
 		t.Fatalf("the right-click chose %v rows, want [0]", got)
 	}
-	if !table.block.Peek().All {
-		t.Fatalf("the row header chose block %+v, want every column", table.block.Peek())
+	if !table.Block.Peek().All {
+		t.Fatalf("the row header chose block %+v, want every column", table.Block.Peek())
 	}
 	menu := tt.Menu()
 	for _, want := range []string{
@@ -94,8 +96,8 @@ func TestTableRowHeaderContextMenu(t *testing.T) {
 
 func TestTableRowHeaderKeepsChosenRows(t *testing.T) {
 	_, tt, table := tableCopyApp(t)
-	table.picked.Replace(0, 1)
-	table.block.Set(ui.ColumnRange{All: true})
+	table.Picked.Replace(0, 1)
+	table.Block.Set(ui.ColumnRange{All: true})
 	tt.Frame()
 
 	rect, ok := tt.Find("Ada")
@@ -104,7 +106,7 @@ func TestTableRowHeaderKeepsChosenRows(t *testing.T) {
 	}
 	tt.RightClickAt(ui.Point{X: 240, Y: rect.Y + rect.H/2})
 	tt.Frame()
-	if got := table.picked.PeekKeys(); len(got) != 2 {
+	if got := table.Picked.PeekKeys(); len(got) != 2 {
 		t.Fatalf("the right-click collapsed the chosen rows to %v", got)
 	}
 }
@@ -126,10 +128,10 @@ func TestTableRowHeaderShiftExtendsRows(t *testing.T) {
 	tt.HoldModifiers(0)
 	tt.Frame()
 
-	if got := table.picked.PeekKeys(); len(got) != 2 {
+	if got := table.Picked.PeekKeys(); len(got) != 2 {
 		t.Fatalf("Shift-click chose %v rows, want both", got)
 	}
-	if got, want := table.selectionText(), "1\tAda\tx\n2\tBob\ty"; got != want {
+	if got, want := table.SelectionText(), "1\tAda\tx\n2\tBob\ty"; got != want {
 		t.Fatalf("rows copy = %q, want %q", got, want)
 	}
 }
@@ -140,11 +142,11 @@ func TestTableRowNumberHeaderMenuChoosesEveryRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if got := len(table.picked.PeekKeys()); got != 2 {
+	if got := len(table.Picked.PeekKeys()); got != 2 {
 		t.Fatalf("the row-number header chose %d rows, want 2", got)
 	}
-	if !table.block.Peek().All {
-		t.Fatalf("the row-number header chose block %+v, want every column", table.block.Peek())
+	if !table.Block.Peek().All {
+		t.Fatalf("the row-number header chose block %+v, want every column", table.Block.Peek())
 	}
 	if !slices.Contains(tt.Menu(), locales.TableCopyRowsN("2")) {
 		t.Fatalf("row-number menu %q lacks the rows copy", tt.Menu())
@@ -153,7 +155,7 @@ func TestTableRowNumberHeaderMenuChoosesEveryRow(t *testing.T) {
 
 func TestTableCellRightClickChoosesItsCell(t *testing.T) {
 	_, tt, table := tableCopyApp(t)
-	table.tableEl.SelectColumns("c0", "c0")
+	table.TableEl.SelectColumns("c0", "c0")
 	tt.Frame()
 
 	rect, ok := tt.Find("Ada")
@@ -162,10 +164,10 @@ func TestTableCellRightClickChoosesItsCell(t *testing.T) {
 	}
 	tt.RightClickAt(rect.Center())
 	tt.Frame()
-	if got := table.picked.PeekKeys(); len(got) != 1 || got[0] != 0 {
+	if got := table.Picked.PeekKeys(); len(got) != 1 || got[0] != 0 {
 		t.Fatalf("the right-click chose %v, want [0]", got)
 	}
-	if got := table.block.Peek().Cursor; got != "c1" {
+	if got := table.Block.Peek().Cursor; got != "c1" {
 		t.Fatalf("the right-click left the block on %q, want c1", got)
 	}
 	if !slices.Contains(tt.Menu(), locales.CommonCopy()) {
@@ -179,10 +181,10 @@ func TestTableHeaderRightClickPicksColumn(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if got := table.colPick.Peek(); got != "c1" {
+	if got := table.ColPick.Peek(); got != "c1" {
 		t.Fatalf("right-click picked %q, want c1", got)
 	}
-	if got := table.picked.Len(); got != 0 {
+	if got := table.Picked.Len(); got != 0 {
 		t.Fatalf("the header chose %d rows, want none", got)
 	}
 	if !slices.Contains(tt.Menu(), locales.TableCopyColumnValues()) {
@@ -191,67 +193,67 @@ func TestTableHeaderRightClickPicksColumn(t *testing.T) {
 	if err := tt.ChooseMenuItem(locales.TableCopyColumnValues()); err != nil {
 		t.Fatal(err)
 	}
-	if got := table.copySelectionLabel(); got != locales.TableCopyColumn() {
+	if got := table.CopySelectionLabel(); got != locales.TableCopyColumn() {
 		t.Fatalf("copy button = %q, want the column", got)
 	}
 
 	// Hiding the column picked drops the pick with it.
-	a.toggleTableColumn(table, "c1")
+	toggleTableColumn(a, table, "c1")
 	tt.Frame()
-	if got := table.colPick.Peek(); got != "" {
+	if got := table.ColPick.Peek(); got != "" {
 		t.Fatalf("hiding the column left %q picked", got)
 	}
 }
 
 func TestTableCopyReadsPendingAndShownColumns(t *testing.T) {
 	a, tt, table := tableCopyApp(t)
-	a.toggleTableColumn(table, "c2")
+	toggleTableColumn(a, table, "c2")
 	tt.Frame()
 
-	cell := table.cellFor(0, 2, "Ada", dbdriver.ColumnMeta{Name: "name", LogicalType: dbdriver.TypeString})
-	cell.text.Set("Ada Lovelace")
+	cell := table.CellFor(0, 2, "Ada", dbdriver.ColumnMeta{Name: "name", LogicalType: dbdriver.TypeString})
+	cell.Text.Set("Ada Lovelace")
 	tt.Frame()
 
-	if got, want := table.rowSelectionText(0, false), "1\tAda Lovelace"; got != want {
+	if got, want := table.RowSelectionText(0, false), "1\tAda Lovelace"; got != want {
 		t.Fatalf("row copy = %q, want %q", got, want)
 	}
-	if got, want := table.rowSelectionText(0, true), "id\tname\n1\tAda Lovelace"; got != want {
+	if got, want := table.RowSelectionText(0, true), "id\tname\n1\tAda Lovelace"; got != want {
 		t.Fatalf("row copy with names = %q, want %q", got, want)
 	}
-	if got, want := table.columnText(1, false), "Ada Lovelace\nBob"; got != want {
+	if got, want := table.ColumnText(1, false), "Ada Lovelace\nBob"; got != want {
 		t.Fatalf("column copy = %q, want %q", got, want)
 	}
 
-	table.tableEl.SelectColumns("c0", "c0")
+	table.TableEl.SelectColumns("c0", "c0")
 	tt.Frame()
-	if got, want := table.selectionTextWithHeader(true), "id\n1\n2"; got != want {
+	if got, want := table.SelectionTextWithHeader(true), "id\n1\n2"; got != want {
 		t.Fatalf("block copy with names = %q, want %q", got, want)
 	}
-	table.tableEl.SelectColumns("c0", "c1")
+	table.TableEl.SelectColumns("c0", "c1")
 	tt.Frame()
-	if got, want := table.selectionText(), "1\tAda Lovelace\n2\tBob"; got != want {
+	if got, want := table.SelectionText(), "1\tAda Lovelace\n2\tBob"; got != want {
 		t.Fatalf("block copy = %q, want %q", got, want)
 	}
-	if got := table.copySelectionLabel(); got != locales.TableCopySelection() {
+	if got := table.CopySelectionLabel(); got != locales.TableCopySelection() {
 		t.Fatalf("copy button = %q, want the selection", got)
 	}
 
 	// Every row chosen by the row numbers copies whole rows, names first or
 	// not.
-	table.picked.Replace(0, 1)
-	table.block.Set(ui.ColumnRange{All: true})
+	table.Picked.Replace(0, 1)
+	table.Block.Set(ui.ColumnRange{All: true})
 	tt.Frame()
-	if got, want := table.selectionTextWithHeader(true), "id\tname\n1\tAda Lovelace\n2\tBob"; got != want {
+	if got, want := table.SelectionTextWithHeader(true), "id\tname\n1\tAda Lovelace\n2\tBob"; got != want {
 		t.Fatalf("rows copy with names = %q, want %q", got, want)
 	}
-	if got := table.copySelectionLabel(); got != locales.TableCopyRowsN("2") {
+	if got := table.CopySelectionLabel(); got != locales.TableCopyRowsN("2") {
 		t.Fatalf("copy button = %q, want the rows", got)
 	}
 
 	// A row copied follows the order the columns are shown in.
-	table.layout.Set(ui.TableLayout{Order: []string{"c1", "c0"}})
+	table.Layout.Set(ui.TableLayout{Order: []string{"c1", "c0"}})
 	tt.Frame()
-	if got, want := table.rowSelectionText(0, false), "Ada Lovelace\t1"; got != want {
+	if got, want := table.RowSelectionText(0, false), "Ada Lovelace\t1"; got != want {
 		t.Fatalf("row copy after a column move = %q, want %q", got, want)
 	}
 }
@@ -278,7 +280,7 @@ func TestTableCopyButtonNamesTheSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if got := table.colPick.Peek(); got != "c1" {
+	if got := table.ColPick.Peek(); got != "c1" {
 		t.Fatalf("the header picked %q, want c1", got)
 	}
 	if !tt.HasText(locales.TableCopyColumn()) {
@@ -297,24 +299,24 @@ func TestTableCopyKeepsWholeValues(t *testing.T) {
 		HasUniqueKey: true,
 	}
 	a, _, _ := tableApp(t, browse)
-	a.selectConn("1")
-	tt := ui.NewTester(a.view, 1200, 760)
-	tab := a.newTableTab("1", "db", "", "t", false)
-	waitTable(t, tt, tab.table)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := newTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
 	tt.Frame()
 
-	tab.table.picked.Replace(0)
-	tab.table.block.Set(ui.ColumnRange{Cursor: "c1", Anchor: "c1"})
+	tab.Table.Picked.Replace(0)
+	tab.Table.Block.Set(ui.ColumnRange{Cursor: "c1", Anchor: "c1"})
 	tt.Frame()
-	if got, want := tab.table.selectionText(), "first line\nsecond line"; got != want {
+	if got, want := tab.Table.SelectionText(), "first line\nsecond line"; got != want {
 		t.Fatalf("cell copy = %q, want %q", got, want)
 	}
 }
 
 func TestResultCopyFollowsRowOrder(t *testing.T) {
 	a := liveApp(t)
-	tab := a.newQueryTab("1", "SELECT id, name FROM t", "Query 1", "", "", "", "")
-	a.applyRunResult(tab, services.QueryRunResult{
+	tab := newQueryTab(a, "1", "SELECT id, name FROM t", "Query 1", "", "", "", "")
+	applyRunResult(a, tab, services.QueryRunResult{
 		Columns: []dbdriver.ColumnMeta{
 			{Name: "id", LogicalType: dbdriver.TypeInt},
 			{Name: "name", LogicalType: dbdriver.TypeString},
@@ -322,19 +324,19 @@ func TestResultCopyFollowsRowOrder(t *testing.T) {
 		Rows:      [][]any{{int64(3), "Zoe"}, {int64(1), "Ada"}, {int64(2), "Bob"}},
 		RowsTotal: 3, Done: true, IsResultSet: true,
 	})
-	tab.status.Set(int(queryDone))
-	tt := ui.NewTester(a.view, 1200, 760)
+	tab.Status.Set(int(queryDone))
+	tt := tester(a)
 	tt.Frame()
 
-	tab.resultTable.SelectColumns("c0", "c1")
+	tab.ResultTable.SelectColumns("c0", "c1")
 	tt.Frame()
-	if got, want := tab.resultSelectionText(), "3\tZoe\n1\tAda\n2\tBob"; got != want {
+	if got, want := tab.ResultSelectionText(), "3\tZoe\n1\tAda\n2\tBob"; got != want {
 		t.Fatalf("block copy = %q, want the shown order %q", got, want)
 	}
-	if got, want := tab.resultRowsText(0, false), "3\tZoe"; got != want {
+	if got, want := tab.ResultRowsText(0, false), "3\tZoe"; got != want {
 		t.Fatalf("row copy = %q, want %q", got, want)
 	}
-	if got, want := tab.resultColumnText(1, false), "Zoe\nAda\nBob"; got != want {
+	if got, want := tab.ResultColumnText(1, false), "Zoe\nAda\nBob"; got != want {
 		t.Fatalf("column copy = %q, want %q", got, want)
 	}
 
@@ -342,7 +344,7 @@ func TestResultCopyFollowsRowOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if got := tab.colPick.Peek(); got != "c1" {
+	if got := tab.ColPick.Peek(); got != "c1" {
 		t.Fatalf("right-click picked %q, want c1", got)
 	}
 	if !slices.Contains(tt.Menu(), locales.TableCopyColumnValues()) {
@@ -353,7 +355,7 @@ func TestResultCopyFollowsRowOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if got := len(tab.picked.PeekKeys()); got != 3 {
+	if got := len(tab.Picked.PeekKeys()); got != 3 {
 		t.Fatalf("the row-number header chose %d rows, want 3", got)
 	}
 	if !slices.Contains(tt.Menu(), locales.TableCopyRowsN("3")) {
