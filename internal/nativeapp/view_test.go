@@ -2,6 +2,7 @@ package nativeapp
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -66,6 +67,8 @@ func TestToggleSidebar(t *testing.T) {
 	if err := tt.Click("Hide Sidebar"); err != nil {
 		t.Fatal(err)
 	}
+	// The pane closes over its spring before the list goes.
+	tt.Advance(600 * time.Millisecond)
 	if tt.HasText("Local MySQL") {
 		t.Fatalf("sidebar should be hidden, texts %q", tt.Texts())
 	}
@@ -75,8 +78,32 @@ func TestToggleSidebar(t *testing.T) {
 	if err := tt.Click("Show Sidebar"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(600 * time.Millisecond)
 	if !tt.HasText("Local MySQL") {
 		t.Fatalf("sidebar should be back, texts %q", tt.Texts())
+	}
+}
+
+// TestSidebarDividerResizes checks the sidebar's edge: the pointer drags it
+// between its limits, and a double click puts it back at its default.
+func TestSidebarDividerResizes(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")},
+	})
+	tt := ui.NewTester(a.view, 1200, 760)
+
+	tt.Drag(ui.Point{X: defaultSidebar, Y: 300}, ui.Point{X: 300, Y: 300})
+	if got := a.sidebarWidth.Peek(); got != 300 {
+		t.Fatalf("dragged to %v, want 300", got)
+	}
+	tt.Drag(ui.Point{X: 300, Y: 300}, ui.Point{X: 100, Y: 300})
+	if got := a.sidebarWidth.Peek(); got != sidebarMin {
+		t.Fatalf("dragged past the minimum to %v, want %v", got, sidebarMin)
+	}
+	tt.PressButton(ui.Point{X: sidebarMin, Y: 300}, 0, 2)
+	tt.ReleaseButton(ui.Point{X: sidebarMin, Y: 300}, 0)
+	if got := a.sidebarWidth.Peek(); got != defaultSidebar {
+		t.Fatalf("double click left %v, want %v", got, defaultSidebar)
 	}
 }
 

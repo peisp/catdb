@@ -3,8 +3,10 @@ package nativeapp
 import (
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -17,7 +19,7 @@ var (
 	rootRow = s.Of(s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
 
 	// Sidebar: 24px rows, 11px section labels. Over the window material it
-	// draws no background; the split's own 1px divider is its right edge.
+	// draws no background; the divider beside it is its right edge.
 	sidebarColumn   = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical))
 	sidebarHeader   = s.Of(s.Height(28), s.NoShrink(true), pad(0, 8, 0, 10), gap(2), s.Align(s.Center))
 	sidebarTitle    = s.Of(fs(11), tracking(0.5), s.TextColor(colorTextSecondary), s.Opacity(0.75), s.NoWrap(true), s.Grow(1))
@@ -31,13 +33,20 @@ var (
 	connDriver = s.Of(fs(10), s.TextColor(colorTextTertiary), s.NoWrap(true))
 	liveDot    = s.Of(s.Width(6), s.Height(6), s.Radius(3))
 
+	// sidebarMotion closes and opens the sidebar, and turns the toggle's
+	// icon: quick, as macOS's sidebar control, and in place where the
+	// desktop asks for less motion.
+	sidebarMotion     = ui.Animation{Duration: 250 * time.Millisecond, Ease: ui.EaseOut}
+	sidebarIconMotion = &ui.Transition{Pose: true, Animation: sidebarMotion}
+
 	iconButton = s.Of(s.Width(24), s.Height(24), s.Radius(6), s.Align(s.Center), s.Justify(s.Center),
 		s.TextColor(colorTextSecondary), s.Hover(s.Background(colorHoverFill)),
 		s.Pressed(s.Background(colorPressedFill)), s.Disabled(s.Opacity(0.4)))
 
-	// Main pane.
-	mainColumn = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical), s.Background(colorContent))
-	toolbar    = s.Of(s.Height(toolbarHeight), s.NoShrink(true), s.Align(s.Center), gap(2), s.Background(colorChrome),
+	// Main pane. It takes what the sidebar leaves, as a row's growing child.
+	mainColumn = s.Of(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Direction(s.Vertical),
+		s.Background(colorContent))
+	toolbar = s.Of(s.Height(toolbarHeight), s.NoShrink(true), s.Align(s.Center), gap(2), s.Background(colorChrome),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorSeparator))
 	toolbarBtn = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(24), pad(0, 10), s.Radius(6), gap(5),
 		s.Background(s.Transparent), s.Hover(s.Background(colorHoverFill)), s.Pressed(s.Background(colorPressedFill)),
@@ -83,20 +92,22 @@ func (a *App) view() {
 		return s.Background(colorContent)
 	}))
 
+	// closed is how far the sidebar has closed, from 0 to its width: the
+	// pane shrinks by it as the sidebar hides, and the toolbar follows the
+	// pane's edge, so that both move as one.
+	closed := ui.AnimateTo(func() float32 {
+		if a.collapsed.Get() {
+			return a.sidebarWidth.Get()
+		}
+		return 0
+	}, sidebarMotion)
+
 	ui.Box().Style(rootBox).Children(func() {
 		ui.Row().Style(rootRow).Children(func() {
-			ui.Show(func() bool { return !a.collapsed.Get() }, func() {
-				ui.Split(a.sidebarWidth,
-					func() { a.sidebar(vibrant, active) },
-					func() { a.mainPane(bar) },
-				).Reset(defaultSidebar).
-					Limits(ui.SplitLimits{FirstMin: 180, FirstMax: 480}).
-					Style(s.Width(s.Fill), s.Height(s.Fill))
-			}, func() {
-				a.mainPane(bar)
-			})
+			a.sidebarPane(vibrant, active, closed)
+			a.mainPane(bar, closed)
 		})
-		a.sidebarToggle(bar)
+		a.sidebarToggle(bar, vibrant, c.NativeGlassSupported())
 	})
 	a.dialogs()
 
@@ -108,34 +119,137 @@ func (a *App) view() {
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter, func() { a.runQuery(a.activeTab(), false) })
 }
 
+// sidebarPane is the sidebar beside the main pane, and the divider the
+// pointer drags to size it. The pane closes to nothing as the sidebar hides
+// and opens back as it shows, its content laid out at its width and clipped
+// by the edge as it goes, so that the list does not reflow on the way.
+func (a *App) sidebarPane(vibrant ui.Reader[bool], active ui.Reader[bool], closed *ui.Animated) {
+	ui.Box().Style(
+		s.Width(func() float32 { return max(float32(0), a.sidebarWidth.Get()-closed.Get()) }),
+		s.Height(s.Fill), s.NoShrink(true), s.Overflow(s.Clip),
+	).Children(func() {
+		// The list goes once the pane has closed, as it comes back as the
+		// pane opens, so that a closed sidebar holds no focus and no
+		// assistive technology reads it.
+		ui.Show(func() bool { return closed.Get() < a.sidebarWidth.Get()-0.5 }, func() {
+			ui.Box().Style(s.Width(func() float32 { return a.sidebarWidth.Get() }),
+				s.Height(s.Fill), s.NoShrink(true)).Children(func() {
+				a.sidebar(vibrant, active)
+			})
+		}, func() {})
+	})
+	a.sidebarDivider(closed)
+}
+
+// sidebarDivider is the line between the sidebar and the main pane: the
+// pointer drags it to size the sidebar within its limits, a double click
+// puts it back at its default, and the arrows do the same once it has the
+// focus. It goes with the sidebar's edge as the sidebar hides.
+func (a *App) sidebarDivider(closed *ui.Animated) {
+	dragging := ui.NewSignal(false)
+	var from, at float32
+	el := ui.Box().Style(
+		s.Width(func() float32 {
+			if closed.Get() >= a.sidebarWidth.Get()-0.5 {
+				return 0
+			}
+			return 1
+		}),
+		s.Height(s.Fill), s.NoShrink(true),
+		s.Background(func() s.Color {
+			if dragging.Get() {
+				return colorAccent
+			}
+			return colorSeparator
+		}),
+		s.Hover(s.Background(colorAccent)),
+		s.Cursor(s.CursorResizeEW),
+	).Focusable().Role(ui.RoleSplitter).Label(locales.SidebarTitle()).
+		Disabled(func() bool { return a.collapsed.Get() }).
+		OnKey(func(k ui.KeyEvent) bool {
+			if k.Mods != 0 {
+				return false
+			}
+			switch k.Key {
+			case ui.KeyLeft:
+				a.sidebarWidth.Set(max(sidebarMin, a.sidebarWidth.Peek()-sidebarStep))
+			case ui.KeyRight:
+				a.sidebarWidth.Set(min(sidebarMax, a.sidebarWidth.Peek()+sidebarStep))
+			case ui.KeyHome:
+				a.sidebarWidth.Set(sidebarMin)
+			case ui.KeyEnd:
+				a.sidebarWidth.Set(sidebarMax)
+			default:
+				return false
+			}
+			return true
+		})
+	el.Children(func() {
+		// The handle, a few DIPs over either pane, where the pointer drags.
+		ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.X(-2.5), s.Width(6),
+			s.Top(0), s.Bottom(0), s.Cursor(s.CursorResizeEW)).
+			OnPointer(func(ev ui.PointerEvent) {
+				if ev.Button != 0 {
+					return
+				}
+				switch ev.Kind {
+				case ui.PointerPress:
+					el.Focus()
+					if ev.Clicks >= 2 {
+						a.sidebarWidth.Set(defaultSidebar)
+						dragging.Set(false)
+						return
+					}
+					from, at = a.sidebarWidth.Peek(), ev.Window.X
+					dragging.Set(true)
+				case ui.PointerMove:
+					if dragging.Peek() {
+						a.sidebarWidth.Set(min(max(from+ev.Window.X-at, sidebarMin), sidebarMax))
+					}
+				case ui.PointerRelease, ui.PointerCancel:
+					dragging.Set(false)
+				}
+			})
+	})
+}
+
 // sidebarToggle floats beside the window controls, over whichever pane shows.
-func (a *App) sidebarToggle(bar ui.Reader[ui.TitleBar]) {
+// native says the window draws the system's glass (macOS 26 and later).
+func (a *App) sidebarToggle(bar ui.Reader[ui.TitleBar], vibrant ui.Reader[bool], native bool) {
 	label := func() string {
 		if a.collapsed.Get() {
 			return locales.SidebarExpand()
 		}
 		return locales.SidebarCollapse()
 	}
+	// A control of the window's Liquid Glass, as macOS's toolbar controls
+	// are: the system draws it where it can, sampling the window's material
+	// under it. The shader samples what the frame painted, and the sidebar
+	// paints nothing over the material, so where the system has no glass the
+	// control takes a tint of the theme's surface, not a gray disc over
+	// black.
+	var face ui.Material = glass.Glass{Native: true}
+	if !native && vibrant.Peek() {
+		face = glass.Glass{Tint: s.Palette.Surface, Interactive: true}
+	}
 	ui.Box().Style(s.Dynamic(func() s.Attr {
 		return s.Of(
 			s.Position(s.Absolute),
 			s.Left(bar.Get().Left+12),
 			s.Top(10),
-			s.Width(35), s.Height(35), s.Radius(999),
+			s.Width(35), s.Height(35), s.Radius(17.5),
 			s.Align(s.Center), s.Justify(s.Center),
-			// A control face of the theme, over the sidebar's material.
-			s.Background(s.Palette.Surface),
-			s.BorderWidth(1),
-			s.BorderColor(colorSeparator),
-			s.TextColor(colorTextSecondary),
-			s.Hover(s.Background(s.Palette.SurfaceHover)),
+			s.TextColor(colorTextPrimary),
 		)
-	})).Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).OnClick(a.toggleSidebar).Children(func() {
+	})).Material(face).
+		Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).OnClick(a.toggleSidebar).Children(func() {
+		// The icon turns over as the sidebar changes sides, as the control
+		// says which way it goes.
 		ui.Icon(icons.sidebar).Style(s.Dynamic(func() s.Attr {
 			if a.collapsed.Get() {
-				return s.Of(s.Width(16), s.Height(16), s.Rotate(180))
+				return s.Of(s.Width(18), s.Height(18), s.Rotate(180), ui.Animate(sidebarIconMotion))
 			}
-			return s.Of(s.Width(16), s.Height(16))
+			return s.Of(s.Width(18), s.Height(18), ui.Animate(sidebarIconMotion))
 		}))
 	})
 }
@@ -322,10 +436,11 @@ func (a *App) connRow(r sidebarRow, active ui.Reader[bool]) {
 	})
 }
 
-// mainPane is the toolbar, the workspace and the status bar.
-func (a *App) mainPane(bar ui.Reader[ui.TitleBar]) {
+// mainPane is the toolbar, the workspace and the status bar. closed is how
+// far the sidebar has closed, which the toolbar follows.
+func (a *App) mainPane(bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
 	ui.Column().Style(mainColumn).Children(func() {
-		a.toolbar(bar)
+		a.toolbar(bar, closed)
 		ui.Show(func() bool { _, ok := a.m.selected(); return ok && a.agentOpen.Get() }, func() {
 			ui.Split(a.agentWidth,
 				func() {
@@ -350,17 +465,17 @@ func (a *App) mainPane(bar ui.Reader[ui.TitleBar]) {
 	})
 }
 
-func (a *App) toolbar(bar ui.Reader[ui.TitleBar]) {
+func (a *App) toolbar(bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
 	ui.Row().Style(s.Dynamic(func() s.Attr {
-		left := float32(8)
-		if a.collapsed.Get() {
-			// Clear of the window controls and the floating sidebar toggle.
-			if runtime.GOOS == "darwin" {
-				left = 150
-			} else {
-				left = 58
-			}
+		// The window controls and the floating toggle sit over the pane
+		// while the sidebar closes: the toolbar's content clears them as
+		// the pane's edge comes near, and stays put once it passes, rather
+		// than jumping as the sidebar is toggled.
+		clear := float32(58)
+		if runtime.GOOS == "darwin" {
+			clear = 150
 		}
+		left := max(float32(8), clear-(a.sidebarWidth.Get()-closed.Get()))
 		// On Windows the window controls live in this band at the right edge.
 		return s.Of(toolbar, s.PaddingLeft(left), s.PaddingRight(bar.Get().Right+8))
 	})).DragWindow().Children(func() {

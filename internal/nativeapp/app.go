@@ -123,6 +123,9 @@ const (
 	workspaceTabHeight = 42
 	statusHeight       = 24
 	defaultSidebar     = 210
+	sidebarMin         = 180
+	sidebarMax         = 480
+	sidebarStep        = 10
 )
 
 // New makes the app state. Start is called once the framework is ready.
