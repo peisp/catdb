@@ -498,7 +498,7 @@
   "structure_ddlFailed": "读取 DDL 失败：{error}",
   "structure_default": "默认值",
   "structure_defaultNone": "留空 = 无默认值",
-  "structure_defaultValueHint": "留空 = DEFAULT ''",
+  "structure_defaultValueHint": "留空 = DEFAULT ''''",
   "structure_deleteColumn": "删除列",
   "structure_edit": "编辑结构",
   "structure_editColumn": "编辑列",

@@ -6022,13 +6022,13 @@ func (msgs Messages) StructureDefaultNone() string {
 	return Catalog.Format(msgs.locale, "structure_defaultNone", nil)
 }
 
-// StructureDefaultValueHint says "empty = DEFAULT ”"
+// StructureDefaultValueHint says "empty = DEFAULT ””"
 // in the language the app shows.
 func StructureDefaultValueHint() string {
 	return i18n.Say(func(l string) string { return In(l).StructureDefaultValueHint() })
 }
 
-// StructureDefaultValueHint says "empty = DEFAULT ”"
+// StructureDefaultValueHint says "empty = DEFAULT ””"
 // in the language of msgs.
 func (msgs Messages) StructureDefaultValueHint() string {
 	return Catalog.Format(msgs.locale, "structure_defaultValueHint", nil)

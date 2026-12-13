@@ -498,7 +498,7 @@
   "structure_ddlFailed": "Could not load the DDL: {error}",
   "structure_default": "Default",
   "structure_defaultNone": "empty = no default",
-  "structure_defaultValueHint": "empty = DEFAULT ''",
+  "structure_defaultValueHint": "empty = DEFAULT ''''",
   "structure_deleteColumn": "Delete column",
   "structure_edit": "Edit Structure",
   "structure_editColumn": "Edit column",
