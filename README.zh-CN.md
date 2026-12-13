@@ -11,7 +11,7 @@
 ![mygo](https://img.shields.io/badge/UI-MyGo%20native-4B32C3)
 ![license](https://img.shields.io/badge/license-Apache--2.0-green)
 
-> **原生 UI**：catdb 使用 **MyGo 原生界面**（全 Go，无 WebView）；旧的 Wails/Vue 前端已删除。
+> **原生 UI**：catdb 使用 **MyGo 原生界面**（全 Go，无 WebView）。
 > 分层与驱动契约见 [`ARCHITECTURE.md`](ARCHITECTURE.md)，仓库规约与当前实现见
 > [`CLAUDE.md`](CLAUDE.md)。
 

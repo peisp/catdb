@@ -11,9 +11,9 @@
 ![mygo](https://img.shields.io/badge/UI-MyGo%20native-4B32C3)
 ![license](https://img.shields.io/badge/license-Apache--2.0-green)
 
-> **Native UI:** catdb runs on **MyGo native UI** (all Go, no WebView). The old Wails/Vue
-> frontend has been removed; see [`ARCHITECTURE.md`](ARCHITECTURE.md) for the layering and
-> [`CLAUDE.md`](CLAUDE.md) for the repository rules and current implementation notes.
+> **Native UI:** catdb runs on **MyGo native UI** (all Go, no WebView). See
+> [`ARCHITECTURE.md`](ARCHITECTURE.md) for the layering and [`CLAUDE.md`](CLAUDE.md) for
+> repository rules and implementation notes.
 
 ## Features
 

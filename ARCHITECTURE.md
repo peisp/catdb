@@ -1,7 +1,6 @@
 # 架构设计文档（ARCHITECTURE.md）
 
-> UI 已从 Wails v3 + Vue 迁移到 **MyGo 原生界面**（`github.com/egoist/mygo`，Go 直接绘制窗口，
-> 无 WebView、无 TypeScript 绑定）。本文描述当前实现；旧 WebView 架构只在 git 历史里。
+> 当前 UI 使用 **MyGo 原生界面**（`github.com/egoist/mygo`，Go 直接绘制窗口，无 WebView、无 TypeScript 绑定）。
 
 > 本文档说明系统**为什么这样分层、接口契约是什么、数据如何流动、关键取舍的理由**。在动接口、写核心层、加新驱动前应先读本文。操作规约见 `CLAUDE.md`。
 

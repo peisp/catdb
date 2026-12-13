@@ -177,7 +177,7 @@ type ExternalCompat interface {
    仅在存在 `-con` 启动请求时创建（冷启动 pending 非空 / 二次实例转发时，幂等）。
    已知局限：同机同时运行真 DBeaver 时对方可能找错实例——这是其按 class 全局找窗口的固有缺陷。
 2. **认证对话框探测**：顶层窗口、标题**逐字节**等于 `'{连接名}' 身份验证`（zh；≤100s）。
-   → 独立的原生 Win32 对话框（MyGo 自绘 UI 与 WebView 都不行：`FindWindow` 找不到、`WM_SETTEXT` 塞不进自绘输入框）。
+   → 独立的原生 Win32 对话框（MyGo 自绘控件不是 Win32 子控件，外部工具无法用 `FindWindow` 定位或用 `WM_SETTEXT` 填入密码）。
    标题语言随 `-nl`（见 6.3），zh 格式必须精确含单引号与空格。
 3. **子控件识别**：`EnumChildWindows` 找「class 含 Edit 且文本=账号」（账号框）、「class 含 Edit 且文本≠账号」（密码框）、「文本字面量= `OK` 的控件」。
    → 三个原生控件：只读 Edit 预填 user（逐字符等于 spec 的 `user=`）、`ES_PASSWORD` Edit（初始空）、BUTTON 文本 **`OK`**（任何语言下都不译成「确定」）。

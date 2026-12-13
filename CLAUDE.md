@@ -8,7 +8,7 @@
 
 ## 当前实现（MyGo native）
 
-UI 已从 Wails v3 + Vue 3 完整迁移到 **MyGo 原生界面**（`github.com/egoist/mygo`，Go 直接绘制窗口，无 WebView、无前端构建链）。仓库只保留 Go 原生实现；新增代码不要再写 Wails/Vue。
+UI 使用 **MyGo 原生界面**（`github.com/egoist/mygo`，Go 直接绘制窗口，无 WebView、无前端构建链）。新增界面使用 MyGo 原生控件，不重新引入 Wails、WebView 或 Vue 前端。
 
 - `main.go`：装配 storage / session / 设置 / 连接 / Agent 服务，处理单实例与 `-con`，启动 MyGo App。
 - `internal/nativeapp/`：主窗口（隐藏标题栏 + 侧栏毛玻璃 + 记忆位置）、连接侧栏（真实数据、分组、右键菜单、连接/断开、状态）、工具栏、Tab 条、状态栏、原生菜单、明暗主题；
@@ -23,11 +23,10 @@ UI 已从 Wails v3 + Vue 3 完整迁移到 **MyGo 原生界面**（`github.com/e
 - **系统能力**：MyGo `plugins/updater` 自动更新（About 下方菜单项）、单实例（`RequestSingleInstanceLock` + `OnSecondInstance`）、`-con` / DBeaver 命令行（`internal/cli` + `internal/launch`）、启动鉴权弹窗（`LaunchPasswordBroker` → `connection:password-request` → 原生密码对话框）。
 - **AI Agent**：`main.go` 装配 `agent.Engine`（`llmconfig.Resolve`）+ `AgentService` / `AgentSettingsService`；右侧面板消费 `agent:*` 事件并回写审批 / 计划 / 事务决策。
 - **未迁移**：DBeaver 的 `-newInstance`（评估结论：单实例 + 共享 SQLite/钥匙串下不实现，识别并警告）。
-- **刻意适配**：结果内联编辑只在“单表 SELECT + 结果含主键 + 非手动事务”时启用（原生结果网格没有旧 Vue 的整表编辑状态）；发布更新仍需在 `mygo.json` 补 `updates` 源，仓库内不虚构签名源。
-- **适配记录**：旧 Vue 的全屏会话历史页不再照搬，改为原生 sheet（搜索 + 列表 + 右键重命名/删除）；清空只作用于当前连接，与原生面板“一次只显示一个连接”的模型一致。
+- **刻意适配**：结果内联编辑只在“单表 SELECT + 结果含主键 + 非手动事务”时启用；发布更新仍需在 `mygo.json` 补 `updates` 源，仓库内不虚构签名源。
 - **刻意适配（连接侧栏）**：侧栏保留自绘，没有换成 `ui.Sidebar`——`ui.SidebarSection` 的分组头不能作为拖放目标，换控件会丢掉“把连接拖进分组”；`ui.Split` 等适用控件已经用上。
-- **MyGo 1.0.0-beta.12（当前锁定版本）**：已采用 `mygo_nowebview` 发布构建、`App.SetLocale("")` 跟随系统、`mygo.App.ChosenLocale` 读当前语言、`ui.Current().Clipboard()`；`go tool mygo skills` 提供与锁定版本一致的 agent 指南。还有几处贴合现有手写代码的能力**尚未采用**（可选后续）：`ui.TabsBase` 的 `Reorder`/`OnClose`（Tab 条）、`ui.Table` 的 `EditableText`/`TypeToEdit`/`EditChosen`（单元格就地编辑）、`apptest` 假桌面（应用装配层的测试）、`ui.SelectNamed`（下拉显示本地化名字、信号里存值）。
-- 旧 `frontend/`（Vue）、Wails 打包配置与 `wailsbridge/` 已删除；`build/` 现在是 `go tool mygo build` 的输出目录（gitignored）。**新增代码不要再写 Wails/Vue。**
+- **MyGo 1.0.0-beta.12（当前锁定版本）**：发布构建使用 `mygo_nowebview`，语言切换与剪贴板走 MyGo API；`go tool mygo skills` 提供与锁定版本一致的 agent 指南。构建输出在 `build/`（gitignored）。
+- **框架约束**：UI 使用 MyGo 原生控件；不要重新引入 Wails、WebView 或 Vue 前端。
 
 ## 技术栈（不要擅自替换）
 
