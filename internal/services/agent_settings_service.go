@@ -22,7 +22,7 @@ import (
 // AgentSettingsService exposes AI Agent Provider configuration to the settings
 // window: Provider CRUD + keyring-backed API keys + default provider/model +
 // a connectivity test. It is a thin service — all persistence logic lives in
-// internal/llmconfig; keys live in keyring (never SQLite), per CLAUDE.md #8.
+// internal/llmconfig; keys live in keyring (never SQLite), per AGENT.md #8.
 type AgentSettingsService struct {
 	store   *storage.Store
 	secrets *storage.Secrets

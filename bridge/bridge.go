@@ -1,7 +1,7 @@
 // Package bridge is the SOLE place in Go that talks to the UI framework
 // (github.com/egoist/mygo). Services, core and plugins reach the window,
 // dialogs, menus, theme and locale through it, so that a framework upgrade
-// only changes this package (see CLAUDE.md #1).
+// only changes this package (see AGENT.md #1).
 //
 // The native UI is in-process: "events" here are a publish/subscribe bus whose
 // listeners run on the UI's main thread.

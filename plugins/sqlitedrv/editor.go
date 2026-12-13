@@ -11,7 +11,7 @@ import (
 )
 
 // editor implements dbdriver.Editor for SQLite. Same safety rules as the
-// other drivers (CLAUDE.md #4): UPDATE/DELETE keyed on the PK or a unique
+// other drivers (AGENT.md #4): UPDATE/DELETE keyed on the PK or a unique
 // non-null index, parameterized SQL only, no key → read-only.
 type editor struct {
 	db      *sql.DB

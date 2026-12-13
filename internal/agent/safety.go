@@ -14,7 +14,7 @@ import (
 // wiring live with the run_sql tool.
 
 // Deny slugs — stable, mapped to error.* / agent.* i18n keys on the UI.
-// Never localized here (CLAUDE.md i18n rules).
+// Never localized here (AGENT.md i18n rules).
 const (
 	slugEnvReadonly  = "agent.env-readonly"   // prod is hard read-only for the agent
 	slugForbidden    = "agent.stmt-forbidden" // ADMIN / UNKNOWN class — no grant can enable it

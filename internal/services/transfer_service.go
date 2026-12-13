@@ -707,7 +707,7 @@ func (s *TransferService) StartTransfer(ctx context.Context, req DataTransferReq
 const maxInsertParams = 60000
 
 // transferBatch inserts rows through multi-value parameterized INSERTs
-// (CLAUDE.md #4): values cross drivers as bind parameters, never as literals,
+// (AGENT.md #4): values cross drivers as bind parameters, never as literals,
 // so each driver applies its own escaping and type coercion.
 func (s *TransferService) transferBatch(ctx context.Context, q dbdriver.Querier, qualifiedTable string, colNames []string, rows [][]any, d dbdriver.Dialect) error {
 	if len(rows) == 0 || len(colNames) == 0 {

@@ -13,7 +13,7 @@
 //     Errors are reserved for a command line that cannot be read at all.
 //   - No dialect knowledge. Foreign driver ids, JDBC URLs and JDBC property
 //     names are translated by the driver itself through the optional
-//     dbdriver.ExternalCompat extension (CLAUDE.md #12). What this package
+//     dbdriver.ExternalCompat extension (AGENT.md #12). What this package
 //     knows are catdb's own keys and the SSH tunnel, which is a catdb-generic
 //     capability.
 package cli
@@ -49,7 +49,7 @@ type LaunchRequest struct {
 	Locale string
 	// Warnings are argument-level diagnostics (recognized-but-unimplemented
 	// flags, unknown flags). Technical log text, deliberately English:
-	// CLAUDE.md's i18n rule covers user-visible copy, not launch logs.
+	// AGENT.md's i18n rule covers user-visible copy, not launch logs.
 	Warnings []string
 }
 

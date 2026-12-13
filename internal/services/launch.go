@@ -20,7 +20,7 @@ import (
 // back in the types declared below.
 
 // LaunchError is one user-visible failure from a `-con` specification. Slug is
-// a stable identifier the UI maps to `error.launch.<slug>` (CLAUDE.md's i18n
+// a stable identifier the UI maps to `error.launch.<slug>` (AGENT.md's i18n
 // rule: no localized text crosses the Go boundary); Name is the connection the
 // failure concerns and Detail the raw technical message, both fed to the
 // message as {name} / {error}.

@@ -2,7 +2,7 @@
 // drivers. The goal is small and reusable: take an SSHConfig and return a
 // *ssh.Client plus a DialContext function the driver can register.
 //
-// Key rules (see ARCHITECTURE.md §6.2 and CLAUDE.md #8):
+// Key rules (see ARCHITECTURE.md §6.2 and AGENT.md #8):
 //   - Host keys are ALWAYS verified. InsecureIgnoreHostKey is never used.
 //     Empty known_hosts path → fall back to the user's ~/.ssh/known_hosts.
 //   - Auth methods are tried in order: explicit private key → password →

@@ -5,7 +5,7 @@
 // settings windows. This file wires storage, sessions and services, handles
 // the single-instance lock and the `-con` command line, and starts the app.
 //
-// IMPORTANT: per CLAUDE.md #1, framework calls stay behind bridge/ (dialogs,
+// IMPORTANT: per AGENT.md #1, framework calls stay behind bridge/ (dialogs,
 // menus, theme/locale, updates) and internal/nativeapp/ (window and view).
 // Everything else — services, core, plugins — stays framework-agnostic.
 package main

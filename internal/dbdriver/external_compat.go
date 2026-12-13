@@ -27,7 +27,7 @@ type ExternalURLParts struct {
 // Its only consumer today is the CLI compatibility layer for DBeaver's `-con`
 // command line (see docs/CLI_CON_DESIGN.md): the generic layer knows nothing
 // about JDBC URLs or Connector/J property names, it just asks whichever driver
-// claims the alias to do the translation (CLAUDE.md #12 — database-specific
+// claims the alias to do the translation (AGENT.md #12 — database-specific
 // knowledge lives in the interface primitives or inside the plugin, nowhere
 // else).
 //

@@ -284,7 +284,7 @@ type Dialect interface {
 
 // Editor builds parameterized write statements for the row-edit feature.
 //
-// Rule (see CLAUDE.md #4): UPDATE/DELETE MUST be keyed on a primary or unique
+// Rule (see AGENT.md #4): UPDATE/DELETE MUST be keyed on a primary or unique
 // key. Tables with no such key are flagged read-only by the core layer; no
 // write statement is produced for them.
 //

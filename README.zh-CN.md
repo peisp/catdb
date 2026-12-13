@@ -13,7 +13,7 @@
 
 > **原生 UI**：catdb 使用 **MyGo 原生界面**（全 Go，无 WebView）。
 > 分层与驱动契约见 [`ARCHITECTURE.md`](ARCHITECTURE.md)，仓库规约与当前实现见
-> [`CLAUDE.md`](CLAUDE.md)。
+> [`CLAUDE.md`](AGENT.md)。
 
 ## 功能
 
@@ -79,7 +79,7 @@ plugins/                # MySQL / MariaDB / PostgreSQL / SQLite / DM 驱动
 ## 文档
 
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) — 分层、驱动契约与数据流。
-- [`CLAUDE.md`](CLAUDE.md) — 仓库规约与当前实现说明。
+- [`CLAUDE.md`](AGENT.md) — 仓库规约与当前实现说明。
 - [`docs/AGENT_DESIGN.md`](docs/AGENT_DESIGN.md) — AI Agent 设计。
 - [`docs/CLI_CON_DESIGN.md`](docs/CLI_CON_DESIGN.md) — DBeaver `-con` 兼容方案。
 - [`docs/异构数据库同步与传输方案.md`](docs/异构数据库同步与传输方案.md) — 跨库同步方案。

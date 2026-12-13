@@ -12,7 +12,7 @@ import (
 
 // editor implements dbdriver.Editor for MySQL.
 //
-// Safety rules (CLAUDE.md #4):
+// Safety rules (AGENT.md #4):
 //   - UPDATE/DELETE MUST be keyed on the PK (or chosen unique key); no
 //     unkeyed writes — those would fan out on shared schemas.
 //   - PrimaryKeys returns the primary key, or — if absent — the first unique

@@ -12,7 +12,7 @@
 ![license](https://img.shields.io/badge/license-Apache--2.0-green)
 
 > **Native UI:** catdb runs on **MyGo native UI** (all Go, no WebView). See
-> [`ARCHITECTURE.md`](ARCHITECTURE.md) for the layering and [`CLAUDE.md`](CLAUDE.md) for
+> [`ARCHITECTURE.md`](ARCHITECTURE.md) for the layering and [`CLAUDE.md`](AGENT.md) for
 > repository rules and implementation notes.
 
 ## Features
@@ -84,7 +84,7 @@ plugins/                # MySQL / MariaDB / PostgreSQL / SQLite / DM drivers
 ## Docs
 
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) — layering, driver contracts, data flow.
-- [`CLAUDE.md`](CLAUDE.md) — repository rules and current implementation notes.
+- [`CLAUDE.md`](AGENT.md) — repository rules and current implementation notes.
 - [`docs/AGENT_DESIGN.md`](docs/AGENT_DESIGN.md) — AI agent design.
 - [`docs/CLI_CON_DESIGN.md`](docs/CLI_CON_DESIGN.md) — DBeaver `-con` compatibility.
 - [`docs/异构数据库同步与传输方案.md`](docs/异构数据库同步与传输方案.md) — cross-database sync plan.

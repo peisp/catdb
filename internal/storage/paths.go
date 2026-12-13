@@ -2,7 +2,7 @@
 // SQLite and the matching passwords in the OS keyring. Nothing else should
 // touch either of those directly — go through this package.
 //
-// Key rule (CLAUDE.md #8): passwords NEVER live in SQLite. They are written
+// Key rule (AGENT.md #8): passwords NEVER live in SQLite. They are written
 // to the OS keyring keyed on the connection's UUID; SQLite only carries the
 // non-secret fields.
 package storage

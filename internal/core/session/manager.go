@@ -99,7 +99,7 @@ func (m *Manager) Open(ctx context.Context, connID string) (dbdriver.Connection,
 // shared cache. The caller owns the returned Connection and must Close it.
 // Long-running exclusive work (data sync's write transactions, bulk loads)
 // uses this so it never blocks the shared connection other windows are on
-// (CLAUDE.md rule 9).
+// (AGENT.md rule 9).
 func (m *Manager) OpenDedicated(ctx context.Context, connID string) (dbdriver.Connection, error) {
 	prof, err := m.store.GetConnection(ctx, connID)
 	if err != nil {

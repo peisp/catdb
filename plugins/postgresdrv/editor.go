@@ -13,7 +13,7 @@ import (
 
 // editor implements dbdriver.Editor for PostgreSQL.
 //
-// Safety rules (CLAUDE.md #4) match mysqldrv: UPDATE/DELETE are keyed on the
+// Safety rules (AGENT.md #4) match mysqldrv: UPDATE/DELETE are keyed on the
 // PK (or chosen unique index); tables with neither surface an empty key list
 // and are treated read-only by the core layer. All Build* output is
 // parameterized with $n placeholders.
