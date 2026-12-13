@@ -1652,8 +1652,8 @@ func TestTableColumnsDrawerLocatesAndScrolls(t *testing.T) {
 	if !ok {
 		t.Fatal("the far column's header went missing")
 	}
-	if tab.Table.ColPick.Peek() != "" {
-		t.Fatalf("locating a field chose the column: %q", tab.Table.ColPick.Peek())
+	if tab.Table.ColPick.Peek() != "c9" {
+		t.Fatalf("locating a field chose %q, want c9", tab.Table.ColPick.Peek())
 	}
 	if after.X >= before.X {
 		t.Fatalf("the column did not scroll sideways: before %+v after %+v", before, after)

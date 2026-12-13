@@ -1356,14 +1356,17 @@ func ShowAllTableColumns(a *core.App, t *wtab.TableState) {
 	SaveTableLayout(a, t, t.Layout.Peek())
 }
 
-// LocateTableColumn scrolls the grid sideways to show a column, the way the
-// drawer's rows locate their fields. Only a cell the grid built can be
-// revealed, so the cell of a row in view is preferred; the ring of cells kept
-// per column outlives the rows that scrolled away.
+// LocateTableColumn chooses a column and scrolls the grid sideways to show
+// it, the way the drawer's rows locate their fields. Only a cell the grid
+// built can be revealed, so the cell of a row in view is preferred; the ring
+// of cells kept per column outlives the rows that scrolled away.
 func LocateTableColumn(a *core.App, t *wtab.TableState, id string) {
 	if t == nil || id == "" {
 		return
 	}
+	t.Picked.Clear()
+	t.Block.Set(ui.ColumnRange{})
+	t.ColPick.Set(id)
 	di := wtab.GridColumnIndex(id)
 	if di < 0 {
 		return

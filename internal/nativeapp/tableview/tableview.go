@@ -1163,22 +1163,19 @@ func tableColumnsDrawer(a *core.App, t *wtab.TableState) {
 				})
 			})
 		}, func() {})
-		// The drawer chooses a row to locate its field, without coloring it:
-		// its own signal keeps that apart from the grid's chosen column.
-		pick := ui.NewSignal("")
 		ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 			list := ui.List(func() []string { return t.FilteredColumnIDs() },
 				func(id string) string { return id },
-				func(id string, row ui.ListRow) { tableColumnRow(a, t, id, row, pick) }).
-				Select(pick)
+				func(id string, row ui.ListRow) { tableColumnRow(a, t, id, row, t.ColPick) }).
+				Select(t.ColPick)
 			list.RowLabel(func(id string) string { return t.TableColumnName(id) })
 			list.Label(locales.TableColumns())
 			list.SelectionColor(s.Transparent)
 			list.SelectionTextColor(widgets.ColorTextPrimary)
-			list.RowHeight(ui.Untrack(func() float32 { return ui.Current().Theme().Rem(34.0 / 13.0) }))
+			list.RowHeight(ui.Untrack(func() float32 { return ui.Current().Theme().Rem(30.0 / 13.0) }))
 			list.Style(s.Grow(1), s.MinWidth(0))
 			list.OnChange(func() {
-				if id := pick.Peek(); id != "" {
+				if id := t.ColPick.Peek(); id != "" {
 					tbl.LocateTableColumn(a, t, id)
 				}
 			})
@@ -1259,7 +1256,7 @@ func tableColumnsFooter(a *core.App, t *wtab.TableState) {
 
 // tableColumnRow is one field of the drawer: shown, name, type and
 // comment. Choosing it locates the column in the grid.
-func tableColumnRow(a *core.App, t *wtab.TableState, id string, row ui.ListRow, pick *ui.Signal[string]) {
+func tableColumnRow(a *core.App, t *wtab.TableState, id string, row ui.ListRow, chosen *ui.Signal[string]) {
 	br := t.Browse.Peek()
 	di := wtab.GridColumnIndex(id)
 	if br == nil || di < 0 || di >= len(br.Columns) {
@@ -1290,10 +1287,10 @@ func tableColumnRow(a *core.App, t *wtab.TableState, id string, row ui.ListRow, 
 		}
 		return locales.TableHideColumnNamed(c.Name)
 	}
-	ui.Row().Style(widgets.Pad(2, 2), widgets.Gap(6), s.Align(s.Start), s.Height(s.Fill),
+	ui.Row().Style(widgets.Pad(1, 2), widgets.Gap(6), s.Align(s.Start), s.Height(s.Fill),
 		s.BorderWidth(0, 0, 0, 2),
 		s.BorderColor(func() s.Color {
-			if pick.Get() == id {
+			if chosen.Get() == id {
 				return widgets.ColorAccent
 			}
 			return s.Transparent
