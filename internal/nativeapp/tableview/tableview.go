@@ -23,6 +23,10 @@ import (
 var (
 	FilterBar = s.Of(s.Height(34), s.NoShrink(true), widgets.Pad(0, 8), widgets.Gap(6), s.Align(s.Center),
 		s.Background(widgets.ColorContent), s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
+	// The side panels' title bar is as high as the filter bar beside it, so
+	// their bottom borders line up.
+	drawerHeader = s.Of(s.Height(34), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center),
+		s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
 	FilterLabel = s.Of(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
 	// The WHERE / ORDER BY inputs are SQL, in the monospace the filter bar
 	// used before the native UI, as the cells they filter.
@@ -55,6 +59,9 @@ func TablePane(a *core.App, tab *wtab.WorkspaceTab) {
 		ui.Show(func() bool { return t.Mode.Get() == 0 }, func() {
 			ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 				ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() { tableDataPane(a, t) })
+				ui.Show(func() bool { return t.ColumnsOpen.Get() }, func() {
+					tableColumnsDrawer(a, t)
+				}, func() {})
 				ui.Show(func() bool { return t.DDLOpen.Get() }, func() {
 					tableDDLPanel(a, t)
 				}, func() {})
@@ -127,19 +134,24 @@ func tableViewBar(a *core.App, t *wtab.TableState) {
 			ui.Show(func() bool { return t.PendingCount() > 0 }, func() {
 				widgets.Button(locales.TableDiscard(), func() { tbl.ReloadTableData(a, t) })
 			}, func() {})
-			columns := ui.Box().Style(widgets.ButtonStyle).Role(ui.RoleButton).Focusable().
+			ui.Box().Style(widgets.ButtonStyle, s.Background(func() s.Color {
+				if t.ColumnsOpen.Get() {
+					return widgets.ColorAccentSoft
+				}
+				return s.Transparent
+			})).Role(ui.RoleButton).Focusable().Expanded(t.ColumnsOpen).
 				Label(locales.TableColumns()).Tooltip(locales.TableColumns()).
+				Disabled(func() bool { return t.Browse.Get() == nil || t.Loading.Get() }).
 				OnClick(func() {
-					tbl.EnsureStructure(a, t)
+					if !t.ColumnsOpen.Peek() {
+						t.DDLOpen.Set(false)
+						tbl.EnsureStructure(a, t)
+					}
 					t.ColumnsOpen.Set(!t.ColumnsOpen.Peek())
 				}).Children(func() {
+				ui.Icon(widgets.Icons.StructureSync).Style(s.Width(11), s.Height(11), s.TextColor(widgets.ColorTextSecondary))
 				ui.Text(locales.TableColumns()).Style(s.NoWrap(true))
-				ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(10), s.Height(10), s.TextColor(widgets.ColorTextSecondary))
 			})
-			ui.Popover(columns, t.ColumnsOpen, func(panel ui.Element) {
-				panel.Style(s.Width(340), s.MaxHeight(420))
-				tableColumnsPanel(a, t, panel)
-			}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 4})
 			ui.Box().Style(widgets.ButtonStyle).Role(ui.RoleButton).Focusable().
 				Label(locales.StructureDdl()).Tooltip(locales.StructureDdl()).
 				Style(s.Background(func() s.Color {
@@ -150,6 +162,7 @@ func tableViewBar(a *core.App, t *wtab.TableState) {
 				})).
 				OnClick(func() {
 					if !t.DDLOpen.Peek() {
+						t.ColumnsOpen.Set(false)
 						tbl.EnsureStructure(a, t)
 					}
 					t.DDLOpen.Set(!t.DDLOpen.Peek())
@@ -437,11 +450,22 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 		Clear:  func() { tbl.ClearTableSort(a, t) },
 		Extend: true,
 	}
+	// The last cells built per column, for the drawer to scroll a field into
+	// view; the rows that scroll away stop being valid by themselves.
+	cellRefs := map[int][]wtab.GridCellRef{}
 	table := widgets.GridView(rows, widgets.GridSpec[wtab.BrowseRow, int]{
 		Key:     func(r wtab.BrowseRow) int { return r.Index },
 		Columns: cols,
 		Cell: func(r wtab.BrowseRow, col int, frame ui.Element) {
 			di := dataOf[col]
+			if di >= 0 {
+				refs := append(cellRefs[di], wtab.GridCellRef{Row: r.Index, El: frame})
+				if len(refs) > 64 {
+					copy(refs, refs[len(refs)-64:])
+					refs = refs[:64]
+				}
+				cellRefs[di] = refs
+			}
 			align := s.End
 			if di >= 0 && di < len(br.Columns) {
 				align = widgets.GridAlign(t.Aligns.Peek(), "c"+strconv.Itoa(di), br.Columns[di])
@@ -604,6 +628,7 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 			}
 		}).
 		Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
+	t.ColumnCells = cellRefs
 	t.TableEl = table
 	table.OnKey(func(e ui.KeyEvent) bool {
 		if e.Key == ui.KeyV && e.Mods&ui.Cmd != 0 && t.EditKey.Peek() == "" {
@@ -789,8 +814,7 @@ func tableDDLPanel(a *core.App, t *wtab.TableState) {
 func DDLSidePanel(a *core.App, ddl *ui.Signal[string], loading *ui.Signal[bool], errText *ui.Signal[string], refresh, close func()) {
 	ui.Column().Style(s.Width(340), s.MinWidth(240), s.MaxWidth(560), s.Height(s.Fill),
 		s.Background(widgets.ColorContent), s.BorderWidth(0, 0, 0, 1), s.BorderColor(widgets.ColorSeparator)).Children(func() {
-		ui.Row().Style(widgets.Pad(6, 10), widgets.Gap(6), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0),
-			s.BorderColor(widgets.ColorSeparator)).Children(func() {
+		ui.Row().Style(drawerHeader).Children(func() {
 			ui.Text(locales.StructureDdl()).Style(widgets.SectionTitle)
 			ui.Box().Style(s.Grow(1))
 			ui.Box().Style(widgets.IconButton, s.Width(20), s.Height(20), s.Radius(4)).Role(ui.RoleButton).Focusable().
@@ -1117,97 +1141,203 @@ func tableMenuChoose(a *core.App, t *wtab.TableState, row, col, di int) {
 	t.ColPick.Set("")
 }
 
-// tableColumnsPanel lists the columns with visibility and comments, and a
-// filter, in a popover under the toolbar's Columns button.
-func tableColumnsPanel(a *core.App, t *wtab.TableState, panel ui.Element) {
-	br := t.Browse.Peek()
-	if br == nil {
-		return
-	}
-	ui.Column().Style(widgets.Gap(8), widgets.Pad(4)).Children(func() {
-		ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Children(func() {
-			ui.Text(locales.TableColumns()).Style(widgets.SectionTitle)
-			ui.Box().Style(s.Grow(1))
-			ui.Button(locales.TableShowAllColumns()).Style(s.Height(20), widgets.Fs(10)).
-				OnClick(func() {
-					tbl.ShowAllTableColumns(a, t)
-					for _, sig := range t.ColChecks {
-						sig.Set(true)
-					}
-				})
-		})
-		ui.TextInput(t.ColSearch).Placeholder(locales.TableFilterColumns()).
-			Label(locales.TableFilterColumns()).Style(s.Width(s.Fill), s.Height(24), widgets.Fs(11))
-		ui.ScrollView().Style(s.MaxHeight(300)).Children(func() {
-			ui.Column().Style(widgets.Gap(1)).Children(func() {
-				ui.For(func() []int { return t.FilteredColumnOrder() }, func(ci int) string {
-					return "c" + strconv.Itoa(ci)
-				}, func(ci int) {
-					tableColumnRow(a, t, ci)
+// tableColumnsDrawer lists the columns beside the data: a field's visibility,
+// name, type and comment, a filter, and a click that locates its column in
+// the grid. It docks on the right as the data pane's inspector.
+func tableColumnsDrawer(a *core.App, t *wtab.TableState) {
+	ui.Column().Style(s.Width(300), s.MinWidth(240), s.MaxWidth(420), s.Height(s.Fill),
+		s.Background(widgets.ColorContent), s.BorderWidth(0, 0, 0, 1), s.BorderColor(widgets.ColorSeparator)).Children(func() {
+		tableColumnsHeader(a, t)
+		ui.Show(func() bool {
+			return !t.StructLoading.Get() && t.StructErr.Get() != ""
+		}, func() {
+			ui.Row().Style(widgets.Pad(4, 10), widgets.Gap(4), s.NoShrink(true), s.Align(s.Center),
+				s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator)).Children(func() {
+				ui.Text(func() string { return locales.StructureFailed(t.StructErr.Get()) }).
+					Style(widgets.Fs(10), s.TextColor(widgets.ColorDanger), s.MaxLines(2), s.Grow(1))
+				ui.Box().Style(widgets.IconButton, s.Width(18), s.Height(18), s.Radius(4)).
+					Role(ui.RoleButton).Focusable().
+					Label(locales.SidebarRetry()).Tooltip(locales.SidebarRetry()).
+					OnClick(func() { tbl.ReloadStructure(a, t) }).Children(func() {
+					ui.Icon(widgets.Icons.Refresh).Style(s.Width(11), s.Height(11))
 				})
 			})
-		})
-		if len(t.Hidden.Peek()) > 0 || len(t.Aligns.Peek()) > 0 {
-			ui.Button(locales.TableResetColumns()).Style(s.Height(20), widgets.Fs(10)).
-				OnClick(func() {
-					tbl.ResetTableLayout(a, t)
-					for _, sig := range t.ColChecks {
-						sig.Set(true)
-					}
-				})
-		}
-	})
-}
-
-// tableColumnRow is one column in the panel: visible, name, type and comment.
-func tableColumnRow(a *core.App, t *wtab.TableState, ci int) {
-	br := t.Browse.Peek()
-	if br == nil || ci < 0 || ci >= len(br.Columns) {
-		return
-	}
-	c := br.Columns[ci]
-	id := "c" + strconv.Itoa(ci)
-	hidden := slices.Contains(t.Hidden.Peek(), id)
-	sig := columnCheck(a, t, id, !hidden)
-	ui.Watch(sig.Get, func(on, _ bool) {
-		if on == slices.Contains(t.Hidden.Peek(), id) {
-			tbl.ToggleTableColumn(a, t, id)
-		}
-	})
-	ui.Row().Style(widgets.Pad(2, 2), widgets.Gap(6), s.Align(s.Center), s.Radius(4),
-		s.Hover(s.Background(widgets.ColorHoverFill))).Children(func() {
-		ui.Checkbox(sig, "")
-		ui.Column().Style(widgets.Gap(0), s.Grow(1), s.MinWidth(0)).Children(func() {
-			ui.Row().Style(widgets.Gap(4), s.Align(s.Center)).Children(func() {
-				ui.Text(c.Name).Style(widgets.Fs(12), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true))
-				if c.IsPrimaryKey {
-					ui.Text("PK").Style(widgets.TreeBadge)
+		}, func() {})
+		// The drawer chooses a row to locate its field, without coloring it:
+		// its own signal keeps that apart from the grid's chosen column.
+		pick := ui.NewSignal("")
+		ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+			list := ui.List(func() []string { return t.FilteredColumnIDs() },
+				func(id string) string { return id },
+				func(id string, row ui.ListRow) { tableColumnRow(a, t, id, row, pick) }).
+				Select(pick)
+			list.RowLabel(func(id string) string { return t.TableColumnName(id) })
+			list.Label(locales.TableColumns())
+			list.SelectionColor(s.Transparent)
+			list.SelectionTextColor(widgets.ColorTextPrimary)
+			list.RowHeight(ui.Untrack(func() float32 { return ui.Current().Theme().Rem(34.0 / 13.0) }))
+			list.Style(s.Grow(1), s.MinWidth(0))
+			list.OnChange(func() {
+				if id := pick.Peek(); id != "" {
+					tbl.LocateTableColumn(a, t, id)
 				}
 			})
-			ui.Show(func() bool { return columnComment(a, t, c.Name) != "" }, func() {
-				ui.Text(func() string { return columnComment(a, t, c.Name) }).Style(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
+			list.OnActivate(func(id string) { tbl.LocateTableColumn(a, t, id) })
+			ui.Show(func() bool { return len(t.FilteredColumnIDs()) == 0 }, func() {
+				ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
+					s.Align(s.Center), s.Justify(s.Center), widgets.Pad(16)).Children(func() {
+					ui.Text(locales.TableNoColumnsMatch()).Style(widgets.ResultHint)
+				})
 			}, func() {})
 		})
-		ui.Text(c.NativeType).Style(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
+		tableColumnsFooter(a, t)
 	})
 }
 
-// columnCheck is a column's visibility flag, kept across renders.
-func columnCheck(a *core.App, t *wtab.TableState, id string, visible bool) *ui.Signal[bool] {
-	if t.ColChecks == nil {
-		t.ColChecks = map[string]*ui.Signal[bool]{}
+// tableColumnsHeader names the drawer, filters and counts the columns, and
+// closes it.
+func tableColumnsHeader(a *core.App, t *wtab.TableState) {
+	ui.Row().Style(drawerHeader).Children(func() {
+		ui.Text(locales.TableColumns()).Style(widgets.SectionTitle, s.NoWrap(true), s.NoShrink(true))
+		ui.Text(func() string {
+			br := t.Browse.Get()
+			if br == nil {
+				return ""
+			}
+			hidden := t.Hidden.Get()
+			shown := 0
+			for i := range br.Columns {
+				if !slices.Contains(hidden, "c"+strconv.Itoa(i)) {
+					shown++
+				}
+			}
+			return locales.TableColumnsShown(strconv.Itoa(shown), strconv.Itoa(len(br.Columns)))
+		}).Style(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true), s.NoShrink(true))
+		search := ui.SearchField(t.ColSearch)
+		search.Placeholder(locales.TableFilterColumns())
+		search.Label(locales.TableFilterColumns())
+		search.Style(s.Grow(1), s.MinWidth(60), s.Height(24), widgets.Fs(11))
+		search.OnSubmit(func() {
+			if ids := t.FilteredColumnIDs(); len(ids) > 0 {
+				tbl.LocateTableColumn(a, t, ids[0])
+			}
+		})
+		search.OnKey(func(e ui.KeyEvent) bool {
+			if e.Key == ui.KeyEscape && t.ColSearch.Peek() == "" {
+				t.ColumnsOpen.Set(false)
+				return true
+			}
+			return false
+		})
+		ui.Show(func() bool { return t.StructLoading.Get() }, func() {
+			ui.Spinner().Style(s.Width(10), s.Height(10))
+		}, func() {})
+		ui.Box().Style(widgets.IconButton, s.Width(20), s.Height(20), s.Radius(4)).Role(ui.RoleButton).Focusable().
+			Label(locales.TableCloseColumns()).Tooltip(locales.TableCloseColumns()).
+			OnClick(func() { t.ColumnsOpen.Set(false) }).Children(func() {
+			ui.Icon(widgets.Icons.Close).Style(s.Width(10), s.Height(10))
+		})
+	})
+}
+
+// tableColumnsFooter shows every hidden column again, or puts the columns
+// back as they started.
+func tableColumnsFooter(a *core.App, t *wtab.TableState) {
+	ui.Row().Style(widgets.Pad(6, 10), widgets.Gap(6), s.NoShrink(true), s.Align(s.Center),
+		s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator)).Children(func() {
+		widgets.ButtonWhen(locales.TableShowAllColumns(), func() bool {
+			return len(t.Hidden.Get()) == 0
+		}, func() { tbl.ShowAllTableColumns(a, t) })
+		ui.Box().Style(s.Grow(1))
+		widgets.ButtonWhen(locales.TableResetColumns(), func() bool {
+			lay := t.Layout.Get()
+			return len(t.Hidden.Get()) == 0 && len(t.Aligns.Get()) == 0 &&
+				len(lay.Order) == 0 && len(lay.Widths) == 0
+		}, func() { tbl.ResetTableLayout(a, t) })
+	})
+}
+
+// tableColumnRow is one field of the drawer: shown, name, type and
+// comment. Choosing it locates the column in the grid.
+func tableColumnRow(a *core.App, t *wtab.TableState, id string, row ui.ListRow, pick *ui.Signal[string]) {
+	br := t.Browse.Peek()
+	di := wtab.GridColumnIndex(id)
+	if br == nil || di < 0 || di >= len(br.Columns) {
+		return
 	}
-	if sig, ok := t.ColChecks[id]; ok {
-		return sig
+	c := br.Columns[di]
+	hidden := func() bool { return slices.Contains(t.Hidden.Get(), id) }
+	row.Element().ContextMenu(func(m *ui.Menu) {
+		tbl.LocateTableColumn(a, t, id)
+		m.Item(locales.TableCopyColumnName()).OnClick(func() {
+			ui.Current().Clipboard().SetText(c.Name)
+		})
+		m.Item(locales.TableCopyColumnValues()).OnClick(func() { copyTableColumn(a, t, di, false) })
+		m.Separator()
+		widgets.GridHeaderAlignMenu(m, t.Aligns.Peek(), id, c, func(name string) {
+			tbl.AlignTableColumn(a, t, id, name)
+		})
+		m.Separator()
+		if hidden() {
+			m.Item(locales.TableShowColumn()).OnClick(func() { tbl.ToggleTableColumn(a, t, id) })
+		} else {
+			m.Item(locales.TableHideColumn()).OnClick(func() { tbl.ToggleTableColumn(a, t, id) })
+		}
+	})
+	visibility := func() string {
+		if hidden() {
+			return locales.TableColumnVisibility(c.Name)
+		}
+		return locales.TableHideColumnNamed(c.Name)
 	}
-	sig := ui.NewSignal(visible)
-	t.ColChecks[id] = sig
-	return sig
+	ui.Row().Style(widgets.Pad(2, 2), widgets.Gap(6), s.Align(s.Start), s.Height(s.Fill),
+		s.BorderWidth(0, 0, 0, 2),
+		s.BorderColor(func() s.Color {
+			if pick.Get() == id {
+				return widgets.ColorAccent
+			}
+			return s.Transparent
+		})).Children(func() {
+		ui.Box().Style(widgets.IconButton, s.Width(20), s.Height(20), s.Radius(4), s.NoShrink(true)).
+			Role(ui.RoleButton).Focusable().
+			Label(visibility).Tooltip(visibility).
+			OnClick(func() { tbl.ToggleTableColumn(a, t, id) }).Children(func() {
+			ui.Show(func() bool { return !hidden() }, func() {
+				ui.Icon(widgets.Icons.Eye).Style(s.Width(14), s.Height(14), s.TextColor(widgets.ColorTextSecondary))
+			}, func() {
+				ui.Icon(widgets.Icons.EyeOff).Style(s.Width(14), s.Height(14), s.TextColor(widgets.ColorTextTertiary))
+			})
+		})
+		ui.Column().Style(widgets.Gap(1), s.Grow(1), s.MinWidth(0)).Children(func() {
+			ui.Row().Style(widgets.Gap(4), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(widgets.Gap(4), s.Align(s.Center), s.Grow(1), s.MinWidth(0)).Children(func() {
+					ui.Text(c.Name).Style(widgets.Fs(12), s.Font("monospace"), s.SingleLine(true),
+						s.Grow(1), s.MinWidth(0),
+						s.TextColor(func() s.Color {
+							if hidden() {
+								return widgets.ColorTextSecondary
+							}
+							return widgets.ColorTextPrimary
+						}))
+					if c.IsPrimaryKey {
+						ui.Text("PK").Style(widgets.TreeBadge)
+					}
+				})
+				ui.Text(c.NativeType).Style(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary),
+					s.SingleLine(true), s.MaxWidth(120), s.NoShrink(true)).Tooltip(c.NativeType)
+			})
+			ui.Show(func() bool { return columnComment(t, c.Name) != "" }, func() {
+				ui.Text(func() string { return columnComment(t, c.Name) }).
+					Style(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.SingleLine(true)).
+					Tooltip(func() string { return columnComment(t, c.Name) })
+			}, func() {})
+		})
+	})
 }
 
 // columnComment returns a column's comment when the structure summary is
 // loaded.
-func columnComment(a *core.App, t *wtab.TableState, name string) string {
+func columnComment(t *wtab.TableState, name string) string {
 	sum := t.Structure.Get()
 	if sum == nil {
 		return ""

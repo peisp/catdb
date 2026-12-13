@@ -679,6 +679,9 @@ type TableState struct {
 	// grid made last, for its chosen columns.
 	Block   *ui.Signal[ui.ColumnRange]
 	TableEl *ui.TableElement[BrowseRow, int]
+	// ColumnCells holds, per data column, the cells the grid built last: the
+	// drawer scrolls one into view when its column is chosen.
+	ColumnCells map[int][]GridCellRef
 	// sort orders the query (SELECT … ORDER BY), which a click on a column's
 	// header asks for, in priority order; appliedSort is the order the query
 	// shows.
@@ -698,7 +701,6 @@ type TableState struct {
 	ColPick     *ui.Signal[string]
 	ColumnsOpen *ui.Signal[bool]
 	ColSearch   *ui.Signal[string]
-	ColChecks   map[string]*ui.Signal[bool]
 	LayoutKey   string
 	SavedLayout GridLayout
 
@@ -757,6 +759,13 @@ type TableCell struct {
 	OrigText string
 	Editable bool
 	Null     *ui.Signal[bool]
+}
+
+// GridCellRef is a cell of the data grid a scrolling column can be shown
+// by: the row it belongs to, and the cell's element.
+type GridCellRef struct {
+	Row int
+	El  ui.Element
 }
 
 // HasNextPage guesses whether another page exists: from the total once
@@ -1200,9 +1209,10 @@ func (t *TableState) CopySelectionLabel() string {
 }
 
 // FilteredColumnOrder lists column data indexes in layout order, including
-// hidden ones, narrowed by the panel's filter.
+// hidden ones, narrowed by the panel's filter: a column matches by its
+// name, its type or its comment.
 func (t *TableState) FilteredColumnOrder() []int {
-	br := t.Browse.Peek()
+	br := t.Browse.Get()
 	if br == nil {
 		return nil
 	}
@@ -1215,7 +1225,7 @@ func (t *TableState) FilteredColumnOrder() []int {
 		seen[ci] = true
 		order = append(order, ci)
 	}
-	for _, id := range t.Layout.Peek().Order {
+	for _, id := range t.Layout.Get().Order {
 		add(GridColumnIndex(id))
 	}
 	for ci := range br.Columns {
@@ -1225,15 +1235,33 @@ func (t *TableState) FilteredColumnOrder() []int {
 	if q == "" {
 		return order
 	}
+	comments := map[string]string{}
+	if sum := t.Structure.Get(); sum != nil {
+		for _, c := range sum.Columns {
+			comments[c.Name] = c.Comment
+		}
+	}
 	out := make([]int, 0, len(order))
 	for _, ci := range order {
 		c := br.Columns[ci]
 		if strings.Contains(strings.ToLower(c.Name), q) ||
-			strings.Contains(strings.ToLower(c.NativeType), q) {
+			strings.Contains(strings.ToLower(c.NativeType), q) ||
+			strings.Contains(strings.ToLower(comments[c.Name]), q) {
 			out = append(out, ci)
 		}
 	}
 	return out
+}
+
+// FilteredColumnIDs is FilteredColumnOrder as the grid's column IDs, the
+// order the drawer lists them in.
+func (t *TableState) FilteredColumnIDs() []string {
+	order := t.FilteredColumnOrder()
+	ids := make([]string, len(order))
+	for i, ci := range order {
+		ids[i] = "c" + strconv.Itoa(ci)
+	}
+	return ids
 }
 
 // ResultRowsText renders the chosen rows (or row) of the result, every

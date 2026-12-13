@@ -46,6 +46,8 @@ var Icons = struct {
 	Search        *ui.SVG
 	History       *ui.SVG
 	Copy          *ui.SVG
+	Eye           *ui.SVG
+	EyeOff        *ui.SVG
 }{
 	Sidebar:       mustIcon("sidebar.left"),
 	Plus:          mustIcon("plus"),
@@ -72,4 +74,6 @@ var Icons = struct {
 	Search:        mustIcon("search"),
 	History:       mustIcon("history"),
 	Copy:          mustIcon("copy"),
+	Eye:           mustIcon("eye"),
+	EyeOff:        mustIcon("eye-off"),
 }

@@ -1542,7 +1542,7 @@ func TestTableClearFilterFields(t *testing.T) {
 	t.Fatalf("where=%q seen=%q", tab.Table.Where.Peek(), meta.whereSeen)
 }
 
-func TestTableColumnsPanel(t *testing.T) {
+func TestTableColumnsDrawerRenders(t *testing.T) {
 	_, tt, table := tableCopyApp(t)
 	table.ColumnsOpen.Set(true)
 	tt.Frame()
@@ -1551,18 +1551,139 @@ func TestTableColumnsPanel(t *testing.T) {
 			t.Fatalf("missing %q in column panel: %q", want, tt.Texts())
 		}
 	}
-	check := table.ColChecks["c1"]
-	if check == nil || !check.Peek() {
-		t.Fatalf("column check = %+v", table.ColChecks)
-	}
-	check.Set(false)
-	tt.Frame()
-	if !slices.Contains(table.Hidden.Peek(), "c1") {
-		t.Fatalf("unchecking did not hide the column: %+v", table.Hidden.Peek())
+	if tt.HasText(locales.TableNoColumnsMatch()) {
+		t.Fatal("the empty state showed while columns match")
 	}
 	table.ColSearch.Set("note")
 	if got := table.FilteredColumnOrder(); len(got) != 1 || got[0] != 2 {
 		t.Fatalf("filtered columns = %+v", got)
+	}
+}
+
+func TestTableColumnsDrawerTogglesVisibility(t *testing.T) {
+	_, tt, table := tableCopyApp(t)
+	table.ColumnsOpen.Set(true)
+	tt.Frame()
+	if err := tt.Click(locales.TableHideColumnNamed("name")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !slices.Contains(table.Hidden.Peek(), "c1") {
+		t.Fatalf("clicking the eye did not hide the column: %+v", table.Hidden.Peek())
+	}
+	if err := tt.Click(locales.TableColumnVisibility("name")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if slices.Contains(table.Hidden.Peek(), "c1") {
+		t.Fatalf("clicking the eye again did not show the column: %+v", table.Hidden.Peek())
+	}
+}
+
+func TestTableColumnsFilterMatchesComments(t *testing.T) {
+	_, tt, table := tableCopyApp(t)
+	table.Structure.Set(&services.TableSummary{Columns: []dbdriver.ColumnMeta{
+		{Name: "id", NativeType: "INT", Comment: "primary key"},
+		{Name: "name", NativeType: "VARCHAR", Comment: "user full name"},
+		{Name: "note", NativeType: "TEXT"},
+	}})
+	table.ColumnsOpen.Set(true)
+	tt.Frame()
+	heights := map[string]float32{}
+	for _, n := range tt.AccessAll() {
+		if n.Role == ui.RoleListItem && (n.Name == "id" || n.Name == "note") && n.Bounds.H > 0 {
+			heights[n.Name] = n.Bounds.H
+		}
+	}
+	if heights["id"] == 0 || heights["id"] != heights["note"] {
+		t.Fatalf("rows with and without a comment differ in height: %+v", heights)
+	}
+	table.ColSearch.Set("full name")
+	tt.Frame()
+	if got := table.FilteredColumnOrder(); len(got) != 1 || got[0] != 1 {
+		t.Fatalf("comment filter = %+v", got)
+	}
+	table.ColSearch.Set("nothing like it")
+	tt.Frame()
+	if !tt.HasText(locales.TableNoColumnsMatch()) {
+		t.Fatalf("missing the empty state: %q", tt.Texts())
+	}
+}
+
+func TestTableColumnsDrawerLocatesAndScrolls(t *testing.T) {
+	cols := make([]dbdriver.ColumnMeta, 20)
+	rows := make([][]any, 3)
+	for i := range cols {
+		cols[i] = dbdriver.ColumnMeta{Name: "field" + string(rune('A'+i)), NativeType: "VARCHAR",
+			LogicalType: dbdriver.TypeString}
+	}
+	for r := range rows {
+		rows[r] = make([]any, len(cols))
+		for c := range rows[r] {
+			rows[r][c] = "v"
+		}
+	}
+	a, _, _ := tableApp(t, services.BrowseResult{
+		Columns: cols, Rows: rows, PrimaryKey: []string{"fieldA"}, HasUniqueKey: true,
+	})
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := tbl.NewTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
+	tab.Table.ColumnsOpen.Set(true)
+	tt.Frame()
+	before, ok := tt.Find("fieldJ")
+	if !ok {
+		t.Fatal("the far column's header did not show")
+	}
+	var row ui.Rect
+	found := false
+	for _, n := range tt.AccessAll() {
+		if n.Role == ui.RoleListItem && n.Name == "fieldJ" && n.Bounds.X > 800 && n.Bounds.W > 0 {
+			row, found = n.Bounds, true
+		}
+	}
+	if !found {
+		t.Fatal("the drawer's row for the last field did not show")
+	}
+	tt.ClickAt(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
+	tt.Frame()
+	after, ok := tt.Find("fieldJ")
+	if !ok {
+		t.Fatal("the far column's header went missing")
+	}
+	if tab.Table.ColPick.Peek() != "" {
+		t.Fatalf("locating a field chose the column: %q", tab.Table.ColPick.Peek())
+	}
+	if after.X >= before.X {
+		t.Fatalf("the column did not scroll sideways: before %+v after %+v", before, after)
+	}
+}
+
+func TestTableColumnsAndDdlPanelsAreExclusive(t *testing.T) {
+	_, tt, table := tableCopyApp(t)
+	table.ColumnsOpen.Set(true)
+	tt.Frame()
+	if err := tt.Click(locales.StructureDdl()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if table.ColumnsOpen.Peek() || !table.DDLOpen.Peek() {
+		t.Fatalf("DDL open = %v, columns open = %v", table.DDLOpen.Peek(), table.ColumnsOpen.Peek())
+	}
+	if err := tt.Click(locales.TableColumns()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !table.ColumnsOpen.Peek() || table.DDLOpen.Peek() {
+		t.Fatalf("DDL open = %v, columns open = %v", table.DDLOpen.Peek(), table.ColumnsOpen.Peek())
+	}
+	if err := tt.Click(locales.TableCloseColumns()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if table.ColumnsOpen.Peek() {
+		t.Fatal("the drawer stayed open after its close button")
 	}
 }
 

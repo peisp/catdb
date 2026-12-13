@@ -48,6 +48,7 @@ func NewTableState(connID, db, schema, table string, isView bool) *wtab.TableSta
 		Selected:      ui.NewSignal(-1),
 		Picked:        ui.NewSet[int](),
 		Block:         ui.NewSignal(ui.ColumnRange{}),
+		ColumnCells:   map[int][]wtab.GridCellRef{},
 		Sort:          ui.NewSignalFunc[[]ui.SortOrder](nil, equalSortOrders),
 		Layout:        ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
 		Hidden:        ui.NewSignalFunc[[]string](nil, core.EqualSlices[string]),
@@ -1353,6 +1354,42 @@ func ShowAllTableColumns(a *core.App, t *wtab.TableState) {
 	t.Hidden.Set(nil)
 	t.GridRev.Update(func(v int) int { return v + 1 })
 	SaveTableLayout(a, t, t.Layout.Peek())
+}
+
+// LocateTableColumn scrolls the grid sideways to show a column, the way the
+// drawer's rows locate their fields. Only a cell the grid built can be
+// revealed, so the cell of a row in view is preferred; the ring of cells kept
+// per column outlives the rows that scrolled away.
+func LocateTableColumn(a *core.App, t *wtab.TableState, id string) {
+	if t == nil || id == "" {
+		return
+	}
+	di := wtab.GridColumnIndex(id)
+	if di < 0 {
+		return
+	}
+	refs := t.ColumnCells[di]
+	first, last := -1, -1
+	if t.TableEl != nil {
+		first, last = t.TableEl.Rows.Visible()
+	}
+	var fallback ui.Element
+	for i := len(refs) - 1; i >= 0; i-- {
+		ref := refs[i]
+		if !ref.El.Valid() {
+			continue
+		}
+		if first < 0 || (ref.Row >= first && ref.Row < last) {
+			ref.El.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
+			return
+		}
+		if !fallback.Valid() {
+			fallback = ref.El
+		}
+	}
+	if fallback.Valid() {
+		fallback.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
+	}
 }
 
 // MoveTableCell starts editing the next (or previous with back) editable cell

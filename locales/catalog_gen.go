@@ -6922,6 +6922,30 @@ func (msgs Messages) TableClearWhere() string {
 	return Catalog.Format(msgs.locale, "table_clearWhere", nil)
 }
 
+// TableCloseColumns says "Close columns"
+// in the language the app shows.
+func TableCloseColumns() string {
+	return i18n.Say(func(l string) string { return In(l).TableCloseColumns() })
+}
+
+// TableCloseColumns says "Close columns"
+// in the language of msgs.
+func (msgs Messages) TableCloseColumns() string {
+	return Catalog.Format(msgs.locale, "table_closeColumns", nil)
+}
+
+// TableColumnVisibility says "Show {name}"
+// in the language the app shows.
+func TableColumnVisibility(name string) string {
+	return i18n.Say(func(l string) string { return In(l).TableColumnVisibility(name) })
+}
+
+// TableColumnVisibility says "Show {name}"
+// in the language of msgs.
+func (msgs Messages) TableColumnVisibility(name string) string {
+	return Catalog.Format(msgs.locale, "table_columnVisibility", map[string]any{"name": name})
+}
+
 // TableColumns says "Columns"
 // in the language the app shows.
 func TableColumns() string {
@@ -6932,6 +6956,18 @@ func TableColumns() string {
 // in the language of msgs.
 func (msgs Messages) TableColumns() string {
 	return Catalog.Format(msgs.locale, "table_columns", nil)
+}
+
+// TableColumnsShown says "{shown}/{total}"
+// in the language the app shows.
+func TableColumnsShown(shown string, total string) string {
+	return i18n.Say(func(l string) string { return In(l).TableColumnsShown(shown, total) })
+}
+
+// TableColumnsShown says "{shown}/{total}"
+// in the language of msgs.
+func (msgs Messages) TableColumnsShown(shown string, total string) string {
+	return Catalog.Format(msgs.locale, "table_columnsShown", map[string]any{"shown": shown, "total": total})
 }
 
 // TableCopied says "Copied"
@@ -7378,6 +7414,18 @@ func (msgs Messages) TableHideColumn() string {
 	return Catalog.Format(msgs.locale, "table_hideColumn", nil)
 }
 
+// TableHideColumnNamed says "Hide {name}"
+// in the language the app shows.
+func TableHideColumnNamed(name string) string {
+	return i18n.Say(func(l string) string { return In(l).TableHideColumnNamed(name) })
+}
+
+// TableHideColumnNamed says "Hide {name}"
+// in the language of msgs.
+func (msgs Messages) TableHideColumnNamed(name string) string {
+	return Catalog.Format(msgs.locale, "table_hideColumnNamed", map[string]any{"name": name})
+}
+
 // TableInsert says "Insert"
 // in the language the app shows.
 func TableInsert() string {
@@ -7424,6 +7472,18 @@ func TableNewName() string {
 // in the language of msgs.
 func (msgs Messages) TableNewName() string {
 	return Catalog.Format(msgs.locale, "table_newName", nil)
+}
+
+// TableNoColumnsMatch says "No columns match"
+// in the language the app shows.
+func TableNoColumnsMatch() string {
+	return i18n.Say(func(l string) string { return In(l).TableNoColumnsMatch() })
+}
+
+// TableNoColumnsMatch says "No columns match"
+// in the language of msgs.
+func (msgs Messages) TableNoColumnsMatch() string {
+	return Catalog.Format(msgs.locale, "table_noColumnsMatch", nil)
 }
 
 // TablePage says "Page {n}"
@@ -7676,6 +7736,18 @@ func TableShowAllColumns() string {
 // in the language of msgs.
 func (msgs Messages) TableShowAllColumns() string {
 	return Catalog.Format(msgs.locale, "table_showAllColumns", nil)
+}
+
+// TableShowColumn says "Show Column"
+// in the language the app shows.
+func TableShowColumn() string {
+	return i18n.Say(func(l string) string { return In(l).TableShowColumn() })
+}
+
+// TableShowColumn says "Show Column"
+// in the language of msgs.
+func (msgs Messages) TableShowColumn() string {
+	return Catalog.Format(msgs.locale, "table_showColumn", nil)
 }
 
 // TableSortAsc says "Sort Ascending"
