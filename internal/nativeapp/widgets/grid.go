@@ -426,6 +426,8 @@ func GridView[T any, K comparable, V ui.ListValue[T]](rows V, spec GridSpec[T, K
 		SelectMany(spec.Picked).
 		CellSelect(spec.Cells)
 	if spec.Layout != nil {
+		// A table's own Columns method, not the style attribute of that name:
+		// it keeps the order and the widths the user gives the columns.
 		table.Columns(spec.Layout)
 	}
 	var heads []gridHeaderCell

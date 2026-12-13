@@ -38,7 +38,7 @@
 | 层 | 选择 |
 |---|---|
 | 语言 | Go 1.27+ |
-| UI | [MyGo](https://github.com/egoist/mygo) `v1.0.0-beta.11`（原生 Go 绘制窗口，版本锁定） |
+| UI | [MyGo](https://github.com/egoist/mygo) `v1.0.0-beta.12`（原生 Go 绘制窗口，版本锁定） |
 | SQL 编辑器 | MyGo `ui/editor` + `editor.DefaultTheme` |
 | 表格 | MyGo `ui.Table`（查询结果、表数据、结构列表） |
 | 状态 | MyGo `ui.Signal` / 视图；业务调用统一走 Go services |

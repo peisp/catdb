@@ -14,7 +14,7 @@
 | 多库可扩展 | 统一 `dbdriver` 抽象接口 + 编译期注册插件 |
 | 大结果集不卡死 | 后端分批 fetch + `ui.Table` 虚拟化 + 流式导出 |
 | 长查询可取消/可超时 | 全链路 `context.Context` |
-| 框架风险可控 | 锁定 MyGo `v1.0.0-beta.11`；`bridge/` 隔离框架 API |
+| 框架风险可控 | 锁定 MyGo `v1.0.0-beta.12`；`bridge/` 隔离框架 API |
 | 跨平台单二进制分发 | 纯 Go 依赖优先（modernc sqlite），避免 CGO |
 | 长事务不拖垮共享连接 | 会话管理器 + 独占连接 |
 
@@ -401,7 +401,7 @@ UI 全部是 Go 绘制的 MyGo 控件，没有 HTML/CSS/前端框架：
 
 | 约束 | 缓解 |
 |---|---|
-| MyGo 仍是 beta，API 可能 break | 锁 `v1.0.0-beta.11`；`bridge/` 隔离框架 API |
+| MyGo 仍是 beta，API 可能 break | 锁 `v1.0.0-beta.12`；`bridge/` 隔离框架 API |
 | 自绘 UI 的控件能力有限 | 优先用 MyGo `ui`；缺口先看模块 `docs/ui/`，不手搓一套设计系统 |
 | macOS 最低 13、Windows 目标 | 不为 Linux/移动端写平台特例（MyGo 能跑，但不是交付目标） |
 | CGO 复杂化交叉编译 | SQLite 用 modernc 纯 Go；依赖优先纯 Go，发布构建带 `-tags=mygo_nowebview` |

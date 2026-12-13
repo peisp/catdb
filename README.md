@@ -43,7 +43,7 @@
 | Layer | Choice |
 |---|---|
 | Language | Go 1.27+ |
-| UI | [MyGo](https://github.com/egoist/mygo) `v1.0.0-beta.11` (native Go-rendered windows; pinned) |
+| UI | [MyGo](https://github.com/egoist/mygo) `v1.0.0-beta.12` (native Go-rendered windows; pinned) |
 | SQL editor | MyGo `ui/editor` with `editor.DefaultTheme` |
 | Tables | MyGo `ui.Table` (query results, table data, structure lists) |
 | State | MyGo `ui.Signal` / views; all service calls through the Go services layer |

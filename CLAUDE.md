@@ -26,12 +26,12 @@ UI 已从 Wails v3 + Vue 3 完整迁移到 **MyGo 原生界面**（`github.com/e
 - **刻意适配**：结果内联编辑只在“单表 SELECT + 结果含主键 + 非手动事务”时启用（原生结果网格没有旧 Vue 的整表编辑状态）；发布更新仍需在 `mygo.json` 补 `updates` 源，仓库内不虚构签名源。
 - **适配记录**：旧 Vue 的全屏会话历史页不再照搬，改为原生 sheet（搜索 + 列表 + 右键重命名/删除）；清空只作用于当前连接，与原生面板“一次只显示一个连接”的模型一致。
 - **刻意适配（连接侧栏）**：侧栏保留自绘，没有换成 `ui.Sidebar`——`ui.SidebarSection` 的分组头不能作为拖放目标，换控件会丢掉“把连接拖进分组”；`ui.Split` 等适用控件已经用上。
-- **MyGo 1.0.0-beta.11（当前锁定版本）**：已采用 `mygo_nowebview` 发布构建、`App.SetLocale("")` 跟随系统、`mygo.App.ChosenLocale` 读当前语言、`ui.Current().Clipboard()`；`go tool mygo skills` 提供与锁定版本一致的 agent 指南。beta.11 还有三处贴合现有手写代码的能力**尚未采用**（可选后续）：`ui.TabsBase` 的 `Reorder`/`OnClose`（Tab 条）、`ui.Table` 的 `EditableText`/`TypeToEdit`/`EditChosen`（单元格就地编辑）、`apptest` 假桌面（应用装配层的测试）。
+- **MyGo 1.0.0-beta.12（当前锁定版本）**：已采用 `mygo_nowebview` 发布构建、`App.SetLocale("")` 跟随系统、`mygo.App.ChosenLocale` 读当前语言、`ui.Current().Clipboard()`；`go tool mygo skills` 提供与锁定版本一致的 agent 指南。还有几处贴合现有手写代码的能力**尚未采用**（可选后续）：`ui.TabsBase` 的 `Reorder`/`OnClose`（Tab 条）、`ui.Table` 的 `EditableText`/`TypeToEdit`/`EditChosen`（单元格就地编辑）、`apptest` 假桌面（应用装配层的测试）、`ui.SelectNamed`（下拉显示本地化名字、信号里存值）。
 - 旧 `frontend/`（Vue）、Wails 打包配置与 `wailsbridge/` 已删除；`build/` 现在是 `go tool mygo build` 的输出目录（gitignored）。**新增代码不要再写 Wails/Vue。**
 
 ## 技术栈（不要擅自替换）
 
-- **后端/UI**：Go 1.27+，MyGo **锁定 `v1.0.0-beta.11`**（`go.mod` 与 `go tool mygo` 都钉死，禁止 `@latest`）。原生界面用 `ui` / `style` 包，经 `bridge/` 与 `internal/nativeapp/` 使用。
+- **后端/UI**：Go 1.27+，MyGo **锁定 `v1.0.0-beta.12`**（`go.mod` 与 `go tool mygo` 都钉死，禁止 `@latest`）。原生界面用 `ui` / `style` 包，经 `bridge/` 与 `internal/nativeapp/` 使用。
 - **无前端构建链**：旧 Vue / Vite / Node 工程已删除；native UI 直接由 Go 绘制，没有 TypeScript 绑定。
 - **多语言**：MyGo catalog（`locales/en.json` + `locales/zh-CN.json`，`go tool mygo generate` 生成 `locales/catalog_gen.go`），运行时用 `mygo.App.SetLocale` 切换；规约见下方「多语言（i18n）」。
 - **UI 规范**：不维护自建设计 token/规范文件，外观一律用 MyGo 的推荐值——默认主题跟随桌面外观/强调色/对比度/字号（`mygo.Theme.SetSource`），颜色只用 `style.Palette`，控件只用 MyGo `ui` / `style`，SQL 编辑器用 `editor.DefaultTheme`。
@@ -130,6 +130,7 @@ plugins/
 ### 目录与生成
 - 键用下划线分段（`table_renameFailed`），生成器把键变成函数名（`TableRenameFailed`）；参数写 `{name}`，生成器按出现顺序给出 typed 参数：`locales.TableRenamed(name string)`。
 - 源语言在 `mygo.json` 的 `"i18n": {"dir": "locales", "source": "en"}`。加一条文案 = **两个 catalog 都加** + `go tool mygo generate .`；`go tool mygo i18n check .` 校验解析、参数、复数形式和缺失条目。
+- 消息文本按 MyGo catalog 的引号规则解析：两个单引号只算一个（要显示 SQL 的 `DEFAULT ''` 就写 `DEFAULT ''''`，见 `structure_defaultValueHint`），`'{'` 是字面花括号；普通撇号（`don't`）不用转义。
 - `locales/catalog_gen.go` 要提交：`main.go` 空导入 `_ "catdb/locales"` 把语言注册给 MyGo。
 
 ### 在视图里用

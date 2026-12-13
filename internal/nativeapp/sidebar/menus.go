@@ -104,7 +104,6 @@ func nextGroupOrder(a *core.App) int {
 // Dialogs mounts the sidebar's own dialogs: group create/rename, group
 // delete and connection delete.
 func Dialogs(a *core.App) {
-
 	ui.DialogFor(a.GroupEdit, func(g *core.GroupEdit, panel ui.Element) {
 		panel.Style(s.Width(380))
 		title := locales.GroupNewTitle()
