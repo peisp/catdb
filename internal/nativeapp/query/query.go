@@ -1133,6 +1133,7 @@ func NewQueryTab(a *core.App, connID, sql, title, db, schema, savedID, savedName
 			{Mods: ui.Cmd | ui.Shift, Key: ui.KeyEnter, Command: editor.NoCommand},
 		},
 	}
+	widgets.RefreshEditorCommands(st)
 	if title == "" {
 		n := 0
 		for _, t := range core.TabsForConn(a, connID) {

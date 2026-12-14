@@ -5,6 +5,23 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
+// RefreshEditorCommands makes an editor state redraw after the Edit menu's
+// commands (Select All, Cut, Paste), which MyGo applies without asking the
+// view to paint until the next pointer or key event.
+func RefreshEditorCommands(st *editor.State) {
+	if st == nil {
+		return
+	}
+	prev := st.OnInput
+	st.OnInput = func(ev editor.InputEvent) bool {
+		if ev.Kind == editor.InputCommand {
+			c := ui.Current()
+			c.Post(st.Refresh)
+		}
+		return prev != nil && prev(ev)
+	}
+}
+
 // DDLCode shows SQL DDL in a read-only editor with the app's SQL
 // highlighting: every DDL preview shares it, so MySQL, PostgreSQL, SQLite
 // and DM statements read alike. It has no line numbers, folds or active
@@ -24,6 +41,7 @@ func DDLCode(text *ui.Signal[string], label string) ui.Element {
 		CursorShape:     editor.CursorNone,
 		Label:           label,
 	}
+	RefreshEditorCommands(st)
 	ui.Watch(text.Get, func(s, _ string) {
 		if buf.String() != s {
 			buf.Reset(s)
