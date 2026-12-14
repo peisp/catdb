@@ -90,7 +90,7 @@ func TestTableBrowseAndSaveEdits(t *testing.T) {
 	if tab.Table.PendingCount() != 1 {
 		t.Fatalf("pending = %d", tab.Table.PendingCount())
 	}
-	if !tt.HasText("Save 1 change(s)") {
+	if !tt.HasText(locales.CommonSave()) {
 		t.Fatalf("missing save label: %q", tt.Texts())
 	}
 
@@ -246,33 +246,52 @@ func TestNullCellDiffersFromTheWord(t *testing.T) {
 	}
 }
 
-func TestTableRowButtonsSitByThePageSize(t *testing.T) {
+func TestTableRowButtonsSitInTheTopBar(t *testing.T) {
 	_, _, tt, tab := loadTableFor(t, editableBrowse())
 	tst := tab.Table
-	plus, ok := tt.Find("+")
+	plus, ok := tt.Find(locales.TableAddRow())
 	if !ok {
 		t.Fatalf("no add row button: %q", tt.Texts())
 	}
-	minus, ok := tt.Find("-")
+	minus, ok := tt.Find(locales.TableDeleteRow())
 	if !ok {
 		t.Fatalf("no delete row button: %q", tt.Texts())
-	}
-	size, ok := tt.Find("200")
-	if !ok {
-		t.Fatalf("no page size: %q", tt.Texts())
 	}
 	bob, ok := tt.Find("Bob")
 	if !ok {
 		t.Fatalf("no rows: %q", tt.Texts())
 	}
-	if plus.X >= size.X || minus.X >= size.X {
-		t.Fatalf("row buttons +%v -%v sit right of the page size %v", plus, minus, size)
+	if plus.Y >= bob.Y || minus.Y >= bob.Y {
+		t.Fatalf("row buttons +%v -%v are not above the grid", plus, minus)
 	}
-	if plus.Y <= bob.Y || minus.Y <= bob.Y {
-		t.Fatalf("row buttons +%v -%v are not below the grid", plus, minus)
+	where, ok := tt.Find(locales.TableFilterWhereLabel())
+	if !ok {
+		t.Fatalf("no WHERE filter: %q", tt.Texts())
+	}
+	if plus.X >= where.X || minus.X >= where.X {
+		t.Fatalf("row buttons +%v -%v do not lead the filter %v", plus, minus, where)
+	}
+	if plus.Y+plus.H <= where.Y || where.Y+where.H <= plus.Y {
+		t.Fatalf("row buttons +%v and filter %v are not in the same bar", plus, where)
+	}
+	if tt.HasText(locales.ImportButton()) {
+		t.Fatalf("the table toolbar should not offer import: %q", tt.Texts())
+	}
+	if tt.HasExactText(locales.TableStructure()) {
+		t.Fatalf("the data tab should not show the structure switch: %q", tt.Texts())
+	}
+	placeholder := false
+	for _, info := range tt.AccessAll() {
+		if info.Placeholder == locales.TableFilterWhereHint() {
+			placeholder = true
+			break
+		}
+	}
+	if !placeholder {
+		t.Fatalf("the WHERE input lacks its hint: %+v", tt.AccessAll())
 	}
 
-	if err := tt.Click("+"); err != nil {
+	if err := tt.Click(locales.TableAddRow()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -285,7 +304,7 @@ func TestTableRowButtonsSitByThePageSize(t *testing.T) {
 
 	tst.Picked.Replace(0)
 	tt.Frame()
-	if err := tt.Click("-"); err != nil {
+	if err := tt.Click(locales.TableDeleteRow()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -308,6 +327,9 @@ func TestTableReadOnlyWithoutUniqueKey(t *testing.T) {
 
 	if !tt.HasText(locales.TableReadOnlyBanner()) {
 		t.Fatalf("missing read-only banner: %q", tt.Texts())
+	}
+	if !tt.HasText(locales.TableReadOnlyTag()) {
+		t.Fatalf("missing read-only tag: %q", tt.Texts())
 	}
 	cell := tab.Table.CellFor(0, 1, "Ada", browse.Columns[0])
 	if cell.Editable {
@@ -541,7 +563,7 @@ func TestDeleteRowPendingAndSave(t *testing.T) {
 	if tst.PendingCount() != 1 {
 		t.Fatalf("pending = %d after marking delete", tst.PendingCount())
 	}
-	if !tt.HasText("Save 1 change(s)") {
+	if !tt.HasText(locales.CommonSave()) {
 		t.Fatalf("missing save label: %q", tt.Texts())
 	}
 
@@ -1714,6 +1736,66 @@ func TestTablePageJump(t *testing.T) {
 		}
 	}
 	t.Fatalf("page=%d offset=%d", table.Page.Peek(), meta.offsetSeen)
+}
+
+func TestTableFooterShowsTheSQLAndCopiesIt(t *testing.T) {
+	browse := editableBrowse()
+	browse.SQL = "SELECT id, name FROM `db`.`t` LIMIT 200 OFFSET 0"
+	_, _, tt, _ := loadTableFor(t, browse)
+	tt.Frame()
+
+	sql, ok := tt.Find(browse.SQL)
+	if !ok {
+		t.Fatalf("the footer does not show the SQL: %q", tt.Texts())
+	}
+	bob, ok := tt.Find("Bob")
+	if !ok {
+		t.Fatalf("no rows: %q", tt.Texts())
+	}
+	if sql.Y <= bob.Y {
+		t.Fatalf("the SQL %v is not in the footer below the rows %v", sql, bob)
+	}
+	size, ok := tt.Find("200")
+	if !ok {
+		t.Fatalf("no page size: %q", tt.Texts())
+	}
+	if sql.X >= size.X {
+		t.Fatalf("the page size %v should follow the SQL %v", size, sql)
+	}
+
+	if err := tt.Click(locales.CommonCopy()); err != nil {
+		t.Fatal(err)
+	}
+	if got := tt.Clipboard(); got != browse.SQL {
+		t.Fatalf("clipboard = %q, want the SQL", got)
+	}
+}
+
+func TestTableFooterShowsTheLastSavedDML(t *testing.T) {
+	a, edit, tt, tab := loadTableFor(t, editableBrowse())
+	tst := tab.Table
+	editCell(t, a, tst, 0, 2, "Ada Lovelace")
+	tbl.SaveTableChanges(a, tst)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(edit.changes) > 0 && !tst.Applying.Peek() && !tst.Loading.Peek() && tst.Dml.Peek() != "" {
+			break
+		}
+	}
+	tt.Frame()
+	if !tt.HasText(edit.result.SQL) {
+		t.Fatalf("the footer does not show the saved SQL %q: %q", edit.result.SQL, tt.Texts())
+	}
+	if !tt.HasText("UPDATE") {
+		t.Fatalf("the saved SQL has no statement tag: %q", tt.Texts())
+	}
+	if err := tt.Click(locales.CommonCopy()); err != nil {
+		t.Fatal(err)
+	}
+	if got := tt.Clipboard(); got != edit.result.SQL {
+		t.Fatalf("clipboard = %q, want the saved SQL", got)
+	}
 }
 
 func TestPasteTableCells(t *testing.T) {

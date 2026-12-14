@@ -102,6 +102,28 @@ func TestExportDialogOpens(t *testing.T) {
 	}
 }
 
+func TestTableExportMenuOffersFormats(t *testing.T) {
+	_, _, tt, _ := loadTableFor(t, editableBrowse())
+	tt.Frame()
+	if err := tt.Click(locales.ExportButton()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	menu := tt.Menu()
+	for _, want := range []string{"CSV", "Excel", "JSON", "SQL"} {
+		found := false
+		for _, item := range menu {
+			if item == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("export menu %q lacks %q", menu, want)
+		}
+	}
+}
+
 func TestImportDialogOpens(t *testing.T) {
 	a, _, tt, tab := loadTableFor(t, editableBrowse())
 	a.ImportReq.Set(tab)

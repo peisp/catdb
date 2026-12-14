@@ -55,6 +55,11 @@ var sqlFieldBox = s.Of(s.Height(24), s.Padding(0, 6, 0, 8), widgets.Gap(4), s.Al
 var sqlFieldInput = s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill),
 	s.Padding(0), s.BorderWidth(0), s.Radius(0), s.Background(s.Transparent))
 
+// sqlFieldKeyword names the clause inside the field, as the legacy filter
+// bar did.
+var sqlFieldKeyword = s.Of(widgets.Fs(10), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorAccent),
+	s.NoWrap(true), s.NoShrink(true))
+
 // SQLFragmentInput returns the field of a WHERE / ORDER BY snippet: the
 // input with its clear button at the end and the suggestions of the table's
 // columns and the clause's keywords below it: Up and Down move among them,
@@ -63,9 +68,11 @@ var sqlFieldInput = s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fi
 // only while the input holds a value and stays out of reach while the table
 // is busy with a filter or a pending edit.
 func SQLFragmentInput(a *core.App, t *wtab.TableState, value *ui.Signal[string], order bool, state *wtab.SQLSuggestState, apply, clear func()) ui.Element {
-	label, hint, clearLabel := locales.TableFilterWhere(), locales.TableFilterWhereHint(), locales.TableClearWhere()
+	keyword, label, hint, clearLabel := locales.TableFilterWhereKeyword(), locales.TableFilterWhere(),
+		locales.TableFilterWhereHint(), locales.TableClearWhere()
 	if order {
-		label, hint, clearLabel = locales.TableFilterOrder(), locales.TableFilterOrderHint(), locales.TableClearOrder()
+		keyword, label, hint, clearLabel = locales.TableFilterOrderKeyword(), locales.TableFilterOrder(),
+			locales.TableFilterOrderHint(), locales.TableClearOrder()
 	}
 	field := ui.Row().Style(sqlFieldBox)
 	field.Style(s.BorderColor(func() s.Color {
@@ -76,6 +83,7 @@ func SQLFragmentInput(a *core.App, t *wtab.TableState, value *ui.Signal[string],
 	}))
 	var input *ui.TextInputElement
 	field.Children(func() {
+		ui.Text(keyword).Style(sqlFieldKeyword)
 		input = ui.TextInput(value)
 		input.Placeholder(hint)
 		input.Label(label)

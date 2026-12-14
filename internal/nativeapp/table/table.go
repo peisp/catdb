@@ -410,7 +410,7 @@ func LoadTableData(a *core.App, t *wtab.TableState) {
 		if err == nil {
 			scrollTableTop(t)
 		}
-	})
+	}, true)
 }
 
 // scrollTableTop puts the rows back at the first row after a load that shows
@@ -435,7 +435,7 @@ func sameBrowseColumns(a, b *services.BrowseResult) bool {
 // loadTable reads a page. When onDone is set, the rows shown stay on failure
 // and the error goes to it, as the filter bar does, so a bad WHERE does not
 // replace the table; otherwise the grid shows the error itself.
-func loadTable(a *core.App, t *wtab.TableState, onDone func(error)) {
+func loadTable(a *core.App, t *wtab.TableState, onDone func(error), clearDML bool) {
 	if t == nil || a.Deps.Metadata == nil || t.Loading.Peek() {
 		return
 	}
@@ -490,7 +490,9 @@ func loadTable(a *core.App, t *wtab.TableState, onDone func(error)) {
 				t.GridRev.Update(func(v int) int { return v + 1 })
 			}
 			t.EditKey.Set("")
-			t.Dml.Set("")
+			if clearDML {
+				t.Dml.Set("")
+			}
 			t.Deleted = map[int]bool{}
 			if t.Selected.Peek() >= len(res.Rows) {
 				t.Selected.Set(-1)
@@ -549,7 +551,7 @@ func TableApplyFilter(a *core.App, t *wtab.TableState) {
 		t.Total.Set(-1)
 		scrollTableTop(t)
 		rememberTableFilter(a, t, where, order)
-	})
+	}, true)
 }
 
 // TableClearFilter drops the WHERE / ORDER BY typed and the headers' sort.
@@ -722,7 +724,11 @@ func SaveTableChanges(a *core.App, t *wtab.TableState) {
 			t.Dml.Set(lastSQL)
 			core.Toast(a, locales.TableSavedChanges(strconv.Itoa(saved)))
 			t.Total.Set(-1)
-			LoadTableData(a, t)
+			loadTable(a, t, func(err error) {
+				if err == nil {
+					scrollTableTop(t)
+				}
+			}, false)
 		})
 	}()
 }
@@ -1177,7 +1183,7 @@ func InsertTableRow(a *core.App, tab *wtab.WorkspaceTab, drafts []*ui.Signal[str
 	connID, db, schema, tableName := t.ConnID, t.Db, t.Schema, t.Table
 	edit := a.Deps.Edit
 	go func() {
-		_, err := edit.ApplyChange(context.Background(), connID, services.RowChange{
+		res, err := edit.ApplyChange(context.Background(), connID, services.RowChange{
 			Op: "insert", DB: db, Schema: schema, Table: tableName, Values: values,
 		})
 		core.Post(a, func() {
@@ -1189,7 +1195,12 @@ func InsertTableRow(a *core.App, tab *wtab.WorkspaceTab, drafts []*ui.Signal[str
 			a.AddRow.Set(nil)
 			core.Toast(a, locales.TableRowInserted())
 			t.Total.Set(-1)
-			LoadTableData(a, t)
+			t.Dml.Set(res.SQL)
+			loadTable(a, t, func(err error) {
+				if err == nil {
+					scrollTableTop(t)
+				}
+			}, false)
 		})
 	}()
 }
@@ -1350,7 +1361,7 @@ func tableSetAndLoad(a *core.App, t *wtab.TableState, prev, next []ui.SortOrder)
 	}
 	// On the first page a sort keeps the view where it is: the rows reorder
 	// under it instead of the grid starting again at its first column.
-	loadTable(a, t, nil)
+	loadTable(a, t, nil, true)
 }
 
 // ClearTableSort drops the whole sort.

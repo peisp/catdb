@@ -2086,6 +2086,18 @@ func (msgs Messages) CommonCopy() string {
 	return Catalog.Format(msgs.locale, "common_copy", nil)
 }
 
+// CommonCopySql says "Copy SQL"
+// in the language the app shows.
+func CommonCopySql() string {
+	return i18n.Say(func(l string) string { return In(l).CommonCopySql() })
+}
+
+// CommonCopySql says "Copy SQL"
+// in the language of msgs.
+func (msgs Messages) CommonCopySql() string {
+	return Catalog.Format(msgs.locale, "common_copySql", nil)
+}
+
 // CommonDelete says "Delete"
 // in the language the app shows.
 func CommonDelete() string {
@@ -7342,13 +7354,13 @@ func (msgs Messages) TableFilterOrder() string {
 	return Catalog.Format(msgs.locale, "table_filterOrder", nil)
 }
 
-// TableFilterOrderHint says "Column, ASC / DESC"
+// TableFilterOrderHint says "Sort condition…"
 // in the language the app shows.
 func TableFilterOrderHint() string {
 	return i18n.Say(func(l string) string { return In(l).TableFilterOrderHint() })
 }
 
-// TableFilterOrderHint says "Column, ASC / DESC"
+// TableFilterOrderHint says "Sort condition…"
 // in the language of msgs.
 func (msgs Messages) TableFilterOrderHint() string {
 	return Catalog.Format(msgs.locale, "table_filterOrderHint", nil)
@@ -7390,13 +7402,13 @@ func (msgs Messages) TableFilterWhere() string {
 	return Catalog.Format(msgs.locale, "table_filterWhere", nil)
 }
 
-// TableFilterWhereHint says "Column, operator, value"
+// TableFilterWhereHint says "Filter condition…"
 // in the language the app shows.
 func TableFilterWhereHint() string {
 	return i18n.Say(func(l string) string { return In(l).TableFilterWhereHint() })
 }
 
-// TableFilterWhereHint says "Column, operator, value"
+// TableFilterWhereHint says "Filter condition…"
 // in the language of msgs.
 func (msgs Messages) TableFilterWhereHint() string {
 	return Catalog.Format(msgs.locale, "table_filterWhereHint", nil)
@@ -7580,6 +7592,18 @@ func TableReadOnlyBanner() string {
 // in the language of msgs.
 func (msgs Messages) TableReadOnlyBanner() string {
 	return Catalog.Format(msgs.locale, "table_readOnlyBanner", nil)
+}
+
+// TableReadOnlyTag says "Read only"
+// in the language the app shows.
+func TableReadOnlyTag() string {
+	return i18n.Say(func(l string) string { return In(l).TableReadOnlyTag() })
+}
+
+// TableReadOnlyTag says "Read only"
+// in the language of msgs.
+func (msgs Messages) TableReadOnlyTag() string {
+	return Catalog.Format(msgs.locale, "table_readOnlyTag", nil)
 }
 
 // TableRename says "Rename"

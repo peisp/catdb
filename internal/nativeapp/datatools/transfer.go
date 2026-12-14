@@ -49,6 +49,38 @@ func OpenTableExport(a *core.App, tab *wtab.WorkspaceTab) {
 	a.ExportReq.Set(&core.ExportRequest{Tab: tab})
 }
 
+// ExportTableMenu fills the table view's Export menu: a format starts the
+// file export directly with the legacy defaults.
+func ExportTableMenu(a *core.App, tab *wtab.WorkspaceTab) func(*ui.Menu) {
+	return func(m *ui.Menu) {
+		if tab == nil || tab.Table == nil || a.Deps.Transfer == nil {
+			return
+		}
+		for _, f := range exportFormats {
+			f := f
+			m.Item(f.label).OnClick(func() {
+				path, err := bridge.SaveFileSimple(locales.ExportTitle(),
+					exportTableName(tab)+"."+f.ext,
+					[]bridge.SimpleFilter{{DisplayName: f.label, Pattern: "*." + f.ext}})
+				if err != nil || path == "" {
+					return
+				}
+				RunExport(a, &core.ExportRequest{Tab: tab}, f.format, f.ext, path,
+					f.format == services.FormatCSV || f.format == services.FormatXLSX,
+					f.format == services.FormatSQL)
+			})
+		}
+	}
+}
+
+func exportTableName(tab *wtab.WorkspaceTab) string {
+	t := tab.Table
+	if t.Db != "" {
+		return t.Db + "." + t.Table
+	}
+	return t.Table
+}
+
 func OpenQueryExport(a *core.App, tab *wtab.WorkspaceTab) {
 	if tab == nil || tab.Kind != wtab.TabQuery || a.Deps.Transfer == nil {
 		return
