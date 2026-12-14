@@ -29,8 +29,8 @@ var (
 	ColorAccentSoft   = s.Palette.Selection
 	// Selected rows and columns, and the row of a selected cell: light
 	// enough to keep the palette's text color, deep enough to see.
-	ColorSelectionSoft = s.Palette.Accent.Alpha(0.20)
-	ColorSelectionRow  = s.Palette.Accent.Alpha(0.10)
+	ColorSelectionSoft = s.Palette.Accent.Alpha(0.28)
+	ColorSelectionRow  = s.Palette.Accent.Alpha(0.16)
 	ColorDanger        = s.Palette.Danger
 	ColorSuccess       = s.Palette.Success
 
