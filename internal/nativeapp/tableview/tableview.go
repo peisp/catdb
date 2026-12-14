@@ -1164,10 +1164,9 @@ func tableColumnsHeader(a *core.App, t *wtab.TableState) {
 			}
 			return locales.TableColumnsShown(strconv.Itoa(shown), strconv.Itoa(len(br.Columns)))
 		}).Style(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true), s.NoShrink(true))
-		search := ui.SearchField(t.ColSearch)
-		search.Placeholder(locales.TableFilterColumns())
-		search.Label(locales.TableFilterColumns())
-		search.Style(s.Grow(1), s.MinWidth(60), s.Height(24), widgets.Fs(11))
+		search := widgets.SearchField(t.ColSearch, locales.TableFilterColumns(), locales.TableFilterColumns(),
+			s.Grow(1), s.MinWidth(60))
+		search.Style(widgets.Fs(11))
 		search.OnSubmit(func() {
 			if ids := t.FilteredColumnIDs(); len(ids) > 0 {
 				tbl.LocateTableColumn(a, t, ids[0])

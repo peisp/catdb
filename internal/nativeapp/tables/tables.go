@@ -184,8 +184,15 @@ func TablesPane(a *core.App, tab *wtab.WorkspaceTab) {
 				return locales.TablesCount(strconv.Itoa(n))
 			}).Style(widgets.ViewStatus)
 			ui.Box().Style(s.Width(6))
-			ui.SearchField(t.Filter).Placeholder(locales.TablesFilter()).
-				Label(locales.TablesFilter()).Style(s.Width(180), s.Height(24), widgets.Fs(12))
+			search := widgets.SearchField(t.Filter, locales.TablesFilter(), locales.TablesFilter(), s.Width(180))
+			search.Style(widgets.Fs(12))
+			search.OnKey(func(e ui.KeyEvent) bool {
+				if e.Key == ui.KeyEscape && t.Filter.Peek() != "" {
+					t.Filter.Set("")
+					return true
+				}
+				return false
+			})
 		})
 		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 			ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() {

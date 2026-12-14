@@ -1887,6 +1887,45 @@ func TestTablesOverviewDDLPanel(t *testing.T) {
 	}
 }
 
+// The overview's filter is a field of its own: its text stops where the clear
+// button begins, so a long value runs under neither the magnifier nor the
+// clear button.
+func TestTablesFilterTextStopsBeforeIcons(t *testing.T) {
+	a, _, _ := tableApp(t, services.BrowseResult{})
+	meta := a.Deps.Metadata.(*fakeMetadata)
+	meta.tables = map[string][]dbdriver.TableInfo{
+		scopeKey("db", ""): {{Name: "users", Rows: 10}},
+	}
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := dbtables.OpenTablesTab(a, &core.TreeNode{Kind: core.TreeDatabase, Db: "db"})
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if !tab.Tables.Loading.Peek() && tab.Tables.Rows.Peek() != nil {
+			break
+		}
+	}
+	tab.Tables.Filter.Set("a-very-long-filter-value-that-overflows-the-field")
+	tt.Frame()
+	var input, clear *ui.AccessInfo
+	for _, n := range tt.AccessAll() {
+		n := n
+		if n.Placeholder == locales.TablesFilter() {
+			input = &n
+		}
+		if n.Name == locales.TableFilterClear() {
+			clear = &n
+		}
+	}
+	if input == nil || clear == nil {
+		t.Fatalf("filter input or clear button missing: %+v", tt.AccessAll())
+	}
+	if input.Bounds.X+input.Bounds.W > clear.Bounds.X {
+		t.Fatalf("the filter text runs under an icon: input %+v clear %+v", input.Bounds, clear.Bounds)
+	}
+}
+
 // The overview chooses tables through the grid's own selection, as the data
 // tab does, so its stripes, chosen rows and cell look come from the same
 // grid: a click chooses the row the toolbar and the DDL panel act on.
