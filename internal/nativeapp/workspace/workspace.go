@@ -216,13 +216,34 @@ func tabLines(a *core.App, t *wtab.WorkspaceTab) (scope, name string) {
 }
 
 // tabTooltip is what a tab names in full, which the strip may cut short:
-// its title, and the connection it belongs to.
+// its title, the connection it belongs to, and the account and host it
+// reaches.
 func tabTooltip(a *core.App, t *wtab.WorkspaceTab) string {
 	full := t.Title.Get()
-	if c, ok := a.M.Lookup(t.ConnID); ok && c.Name != "" {
-		return full + "\n" + c.Name
+	c, ok := a.M.Lookup(t.ConnID)
+	if !ok {
+		return full
+	}
+	if c.Name != "" {
+		full += "\n" + c.Name
+	}
+	if addr := connAddress(c.User, c.Host); addr != "" {
+		full += "\n" + addr
 	}
 	return full
+}
+
+// connAddress names the account a connection uses on its host, as user@host,
+// or whichever of the two it has: a file-backed database has a path, no
+// account.
+func connAddress(user, host string) string {
+	switch {
+	case user != "" && host != "":
+		return user + "@" + host
+	case host != "":
+		return host
+	}
+	return user
 }
 
 // --- results -----------------------------------------------------------------

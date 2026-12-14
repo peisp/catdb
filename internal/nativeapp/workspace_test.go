@@ -68,6 +68,28 @@ func TestQueryTabLifecycle(t *testing.T) {
 	}
 }
 
+func TestTabTooltipNamesTheUserAndHost(t *testing.T) {
+	a := liveApp(t)
+	tab := query.NewQueryTab(a, "1", "SELECT 1", "Query 1", "", "", "", "")
+	tt := ui.NewTester(func() { view(a) }, 800, 600)
+	tt.Frame()
+	desc := ""
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleTab && info.Name == tab.Title.Peek() {
+			desc = info.Description
+			break
+		}
+	}
+	if desc == "" {
+		t.Fatalf("the tab has no tooltip: %q", tt.Texts())
+	}
+	for _, want := range []string{"Query 1", "Local MySQL", "root@127.0.0.1"} {
+		if !strings.Contains(desc, want) {
+			t.Fatalf("tab tooltip %q lacks %q", desc, want)
+		}
+	}
+}
+
 func TestNewTabScrollsIntoView(t *testing.T) {
 	a := liveApp(t)
 	tt := ui.NewTester(func() { view(a) }, 640, 760)
