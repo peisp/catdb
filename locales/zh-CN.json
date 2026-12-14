@@ -620,7 +620,7 @@
   "table_hideColumnNamed": "隐藏 {name}",
   "table_insert": "插入",
   "table_insertFailed": "插入失败：{error}",
-  "table_insertPlaceholder": "留空 = 默认值 / NULL",
+  "table_insertPlaceholder": "默认值 / NULL",
   "table_newName": "新表名",
   "table_noColumnsMatch": "没有匹配的列",
   "table_page": "第 {n} 页",

@@ -106,20 +106,26 @@ func tableViewBar(a *core.App, t *wtab.TableState) {
 			// filters, then the panel and file actions, as the legacy table
 			// view toolbar arranged them.
 			tableRowButtons(a, t)
-			ui.Show(func() bool { return t.PendingCount() > 0 }, func() {
+			ui.Show(func() bool { return t.PendingCount() > 0 || t.NewRow.Get() }, func() {
 				ui.PrimaryButton(locales.CommonSave()).Style(s.Height(24), widgets.Fs(12), widgets.Pad(0, 10)).Disabled(func() bool {
-					return t.Applying.Get()
+					return t.Applying.Get() || (t.PendingCount() == 0 && !t.NewRowHasValues())
 				}).OnClick(func() { tbl.SaveTableChanges(a, t) })
 				widgets.ButtonWhen(locales.CommonCancel(), func() bool {
 					return t.Applying.Get() || t.Loading.Get()
-				}, func() { tbl.ReloadTableData(a, t) })
+				}, func() {
+					if t.NewRow.Peek() && t.PendingLoadedCount() == 0 {
+						tbl.CancelNewRow(a, t)
+						return
+					}
+					tbl.ReloadTableData(a, t)
+				})
 			}, func() {})
 			ui.Show(func() bool { return t.Applying.Get() }, func() {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
 			}, func() {})
 			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
 				Label(locales.ObjectTreeRefreshTree()).Tooltip(locales.ObjectTreeRefreshTree()).
-				Disabled(func() bool { return t.Loading.Get() || t.Applying.Get() || t.Inserting.Get() }).
+				Disabled(func() bool { return t.Loading.Get() || t.Applying.Get() }).
 				OnClick(func() {
 					// Reloading the rows also lets go of unsaved edits.
 					if n := t.PendingCount(); n > 0 {
@@ -406,6 +412,9 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 		for i, cells := range br.Rows {
 			out[i] = wtab.BrowseRow{Index: i, Cells: cells}
 		}
+		if t.NewRow.Get() {
+			out = append(out, wtab.BrowseRow{Index: len(br.Rows)})
+		}
 		return out
 	}, nil)
 	// The columns the user hid are left out; dataOf maps a column of the
@@ -466,6 +475,9 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 			if di >= 0 {
 				id := "c" + strconv.Itoa(di)
 				frame.Style(s.Background(func() s.Color {
+					if t.IsNewRow(r.Index) {
+						return widgets.ColorAccent.Alpha(0.06)
+					}
 					if t.ColPick.Get() == id {
 						return widgets.ColorSelectionSoft
 					}
@@ -482,6 +494,9 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 						s.TextColor(func() s.Color {
 							if t.IsDeleted(r.Index) {
 								return widgets.ColorDanger
+							}
+							if t.IsNewRow(r.Index) {
+								return widgets.ColorAccent
 							}
 							return widgets.ColorTextTertiary
 						}),
@@ -523,6 +538,9 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 						// An empty field over a NULL says NULL itself, so the
 						// word does not look like a text value.
 						input.Placeholder(func() string {
+							if t.IsNewRow(r.Index) {
+								return locales.TableInsertPlaceholder()
+							}
 							if cellNull(cell) {
 								return "NULL"
 							}
@@ -553,6 +571,11 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 						input.Focus()
 						input.SetTextSelection(0, len([]rune(t.EditDraft.Peek())))
 					}, func() {
+						if t.IsNewRow(r.Index) {
+							ui.Text(func() string { return wtab.GridText(cell.Text.Get()) }).
+								Style(widgets.GridCell, s.Grow(1), s.TextAlign(align))
+							return
+						}
 						ui.Show(func() bool { return cellNull(cell) }, func() {
 							ui.Row().Style(s.Grow(1), s.Justify(align),
 								s.Background(func() s.Color {
@@ -598,6 +621,10 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 				di = dataOf[col]
 			}
 			tableMenuChoose(a, t, r.Index, col, di)
+			if t.IsNewRow(r.Index) {
+				m.Item(locales.TableDeleteRow()).OnClick(func() { tbl.CancelNewRow(a, t) })
+				return
+			}
 			if di < 0 {
 				tableRowMenu(a, t, m)
 				return
@@ -683,16 +710,21 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 	})
 	table.OnActivate(func(r wtab.BrowseRow) {
 		ci := wtab.GridColumnIndex(t.Block.Peek().Cursor)
-		if ci < 0 || ci >= len(br.Columns) || ci >= len(r.Cells) || t.IsDeleted(r.Index) {
+		draft := t.IsNewRow(r.Index)
+		if ci < 0 || ci >= len(br.Columns) || (!draft && ci >= len(r.Cells)) || t.IsDeleted(r.Index) {
 			return
 		}
 		t.Selected.Set(r.Index)
-		cell := t.CellFor(r.Index, ci+1, r.Cells[ci], br.Columns[ci])
+		var v any
+		if !draft && ci < len(r.Cells) {
+			v = r.Cells[ci]
+		}
+		cell := t.CellFor(r.Index, ci+1, v, br.Columns[ci])
 		if cell.Editable {
 			tbl.BeginCellEdit(a, t, cell)
 			return
 		}
-		core.OpenCellView(a, br.Columns[ci].Name, r.Index+1, wtab.CellValueOf(cell, r.Cells[ci]))
+		core.OpenCellView(a, br.Columns[ci].Name, r.Index+1, wtab.CellValueOf(cell, v))
 	})
 	// The columns as the user arranges them, kept per table.
 	ui.WatchFunc(func() ui.TableLayout { return t.Layout.Get() }, func(l, _ ui.TableLayout) {
@@ -944,7 +976,7 @@ func tableRowButtons(a *core.App, t *wtab.TableState) {
 			Role(ui.RoleButton).Focusable().
 			Label(locales.TableAddRow()).Tooltip(locales.TableAddRow()).
 			Disabled(func() bool {
-				return !t.CanEdit() || t.Loading.Get() || t.PendingCount() > 0 || t.Applying.Get() || t.Inserting.Get()
+				return !t.CanEdit() || t.Loading.Get() || t.PendingCount() > 0 || t.Applying.Get() || t.NewRow.Get()
 			}).OnClick(func() { tbl.BeginAddRow(a, t.Tab) }).Children(func() {
 			ui.Icon(widgets.Icons.RowAdd).Style(s.Width(15), s.Height(15), s.TextColor(widgets.ColorTextPrimary))
 		})

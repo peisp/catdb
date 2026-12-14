@@ -405,7 +405,6 @@ func New(deps Deps) *core.App {
 		SaveSQL:       ui.NewSignal[*wtab.WorkspaceTab](nil),
 		SavedRename:   ui.NewSignal[*core.TreeNode](nil),
 		SavedDelete:   ui.NewSignal[*core.TreeNode](nil),
-		AddRow:        ui.NewSignal[*wtab.WorkspaceTab](nil),
 		ExportReq:     ui.NewSignal[*core.ExportRequest](nil),
 		ImportReq:     ui.NewSignal[*wtab.WorkspaceTab](nil),
 		TableRename:   ui.NewSignal[*core.TableRenameRequest](nil),

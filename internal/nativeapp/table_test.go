@@ -295,11 +295,18 @@ func TestTableRowButtonsSitInTheTopBar(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText(locales.TableAddRowTitle()) {
-		t.Fatalf("+ did not open the insert dialog: %q", tt.Texts())
+	if !tst.NewRow.Peek() {
+		t.Fatal("+ did not add an inline row")
+	}
+	if tt.HasText(locales.TableAddRowTitle()) {
+		t.Fatalf("+ opened the insert dialog: %q", tt.Texts())
 	}
 	if err := tt.Click(locales.CommonCancel()); err != nil {
 		t.Fatal(err)
+	}
+	tt.Frame()
+	if tst.NewRow.Peek() {
+		t.Fatal("cancel left the new row")
 	}
 
 	tst.Picked.Replace(0)
@@ -512,17 +519,46 @@ func editableBrowse() services.BrowseResult {
 	}
 }
 
-func TestInsertTableRow(t *testing.T) {
-	a, edit, _, tab := loadTableFor(t, editableBrowse())
-	drafts := []*ui.Signal[string]{ui.NewSignal(""), ui.NewSignal("Grace")}
-	tbl.InsertTableRow(a, tab, drafts)
-
+func TestAddRowSavesInlineInsert(t *testing.T) {
+	_, edit, tt, tab := loadTableFor(t, editableBrowse())
+	tst := tab.Table
+	if err := tt.Click(locales.TableAddRow()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tst.NewRow.Peek() {
+		t.Fatalf("+ did not add an inline row: %q", tt.Texts())
+	}
+	if tt.HasText(locales.TableAddRowTitle()) {
+		t.Fatalf("+ opened the insert dialog: %q", tt.Texts())
+	}
+	save, ok := tt.AccessByRole(ui.RoleButton, locales.CommonSave())
+	if !ok {
+		t.Fatal("no Save button for the drafted row")
+	}
+	if !save.Disabled {
+		t.Fatal("an empty drafted row should not be saveable")
+	}
+	// The first field starts in edit mode; Tab skips it so the INSERT omits
+	// the auto-increment id, and types only the name.
+	tt.Key(0, ui.KeyTab)
+	tt.Frame()
+	tt.Type("Grace")
+	tt.Frame()
+	tt.Key(0, ui.KeyTab)
+	tt.Frame()
+	if got := tst.PendingCount(); got != 1 {
+		t.Fatalf("pending = %d after typing the new row, want 1", got)
+	}
+	if err := tt.Click(locales.CommonSave()); err != nil {
+		t.Fatal(err)
+	}
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if len(edit.changes) > 0 {
+		if len(edit.changes) > 0 && !tst.Applying.Peek() && !tst.Loading.Peek() {
 			break
 		}
-		time.Sleep(5 * time.Millisecond)
+		tt.Advance(2 * time.Millisecond)
 	}
 	if len(edit.changes) != 1 {
 		t.Fatalf("changes = %+v", edit.changes)
@@ -537,20 +573,140 @@ func TestInsertTableRow(t *testing.T) {
 	if ch.Values["name"] != "Grace" {
 		t.Fatalf("values = %+v", ch.Values)
 	}
+	tt.Frame()
+	if tst.NewRow.Peek() {
+		t.Fatal("the saved row stayed drafted")
+	}
+	if tst.PendingCount() != 0 {
+		t.Fatalf("pending = %d after saving", tst.PendingCount())
+	}
 }
 
-func TestInsertDialogOpens(t *testing.T) {
+func TestAddRowStartsInline(t *testing.T) {
 	a, _, tt, tab := loadTableFor(t, editableBrowse())
+	tst := tab.Table
 	tbl.BeginAddRow(a, tab)
 	tt.Frame()
-	if !tt.HasText(locales.TableAddRowTitle()) || !tt.HasText(locales.TableInsert()) {
-		t.Fatalf("insert dialog missing: %q", tt.Texts())
+	if !tst.NewRow.Peek() {
+		t.Fatal("no inline new row")
+	}
+	if tt.HasText(locales.TableAddRowTitle()) || tt.HasText(locales.TableInsert()) {
+		t.Fatalf("adding a row opened a dialog: %q", tt.Texts())
+	}
+	if got := tst.PendingCount(); got != 0 {
+		t.Fatalf("an untouched new row has %d pending changes", got)
 	}
 	if err := tt.Click(locales.CommonCancel()); err != nil {
 		t.Fatal(err)
 	}
-	if a.AddRow.Peek() != nil {
-		t.Fatal("cancel should close the insert dialog")
+	tt.Frame()
+	if tst.NewRow.Peek() {
+		t.Fatal("cancel did not drop the new row")
+	}
+
+	// The delete button drops the drafted row too, as removing a loaded row
+	// would.
+	tbl.BeginAddRow(a, tab)
+	tt.Frame()
+	if err := tt.Click(locales.TableDeleteRow()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tst.NewRow.Peek() {
+		t.Fatal("delete did not drop the new row")
+	}
+}
+
+func TestAddRowSavesWhileEditing(t *testing.T) {
+	_, edit, tt, tab := loadTableFor(t, editableBrowse())
+	tst := tab.Table
+	if err := tt.Click(locales.TableAddRow()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Type("3")
+	tt.Frame()
+	save, ok := tt.AccessByRole(ui.RoleButton, locales.CommonSave())
+	if !ok || save.Disabled {
+		t.Fatalf("Save is not enabled while typing in the new row: %+v", save)
+	}
+	if err := tt.Click(locales.CommonSave()); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if len(edit.changes) > 0 && !tst.Applying.Peek() && !tst.Loading.Peek() {
+			break
+		}
+		tt.Advance(2 * time.Millisecond)
+	}
+	if len(edit.changes) != 1 {
+		t.Fatalf("changes = %+v", edit.changes)
+	}
+	ch := edit.changes[0]
+	if ch.Op != "insert" || ch.Values["id"] != int64(3) {
+		t.Fatalf("change = %+v", ch)
+	}
+}
+
+func TestAddRowInsertFailureKeepsTheDraft(t *testing.T) {
+	_, edit, tt, tab := loadTableFor(t, editableBrowse())
+	edit.err = errors.New("duplicate key")
+	tst := tab.Table
+	if err := tt.Click(locales.TableAddRow()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Key(0, ui.KeyTab)
+	tt.Frame()
+	tt.Type("Grace")
+	tt.Frame()
+	tt.Key(0, ui.KeyTab)
+	tt.Frame()
+	if err := tt.Click(locales.CommonSave()); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if len(edit.changes) > 0 && !tst.Applying.Peek() {
+			break
+		}
+		tt.Advance(2 * time.Millisecond)
+	}
+	tt.Frame()
+	if !tst.NewRow.Peek() {
+		t.Fatal("a failed insert dropped the drafted row")
+	}
+	if got := tst.PendingCount(); got != 1 {
+		t.Fatalf("pending = %d after the failed insert, want the typed field", got)
+	}
+	if !tt.HasText(locales.TableInsertFailed("duplicate key")) {
+		t.Fatalf("no insert failure toast: %q", tt.Texts())
+	}
+}
+
+func TestAddRowScrollsToTheBottom(t *testing.T) {
+	browse := editableBrowse()
+	browse.Rows = make([][]any, 100)
+	for i := range browse.Rows {
+		browse.Rows[i] = []any{int64(i + 1), "name"}
+	}
+	a, _, tt, tab := loadTableFor(t, browse)
+	tt.Frame()
+	tbl.BeginAddRow(a, tab)
+	tt.Frame()
+	tt.Frame()
+	tst := tab.Table
+	row := tst.NewRowIndex()
+	if row < 0 {
+		t.Fatal("no inline new row")
+	}
+	if got := tst.EditKey.Peek(); got != tbl.CellKey(row, 1) {
+		t.Fatalf("edit key = %q, want the first field of row %d", got, row)
+	}
+	first, last := tst.TableEl.Rows.Visible()
+	if row < first || row >= last {
+		t.Fatalf("new row %d is not in view (%d..%d)", row, first, last)
 	}
 }
 

@@ -7486,13 +7486,13 @@ func (msgs Messages) TableInsertFailed(error string) string {
 	return Catalog.Format(msgs.locale, "table_insertFailed", map[string]any{"error": error})
 }
 
-// TableInsertPlaceholder says "Empty = default / NULL"
+// TableInsertPlaceholder says "Default / NULL"
 // in the language the app shows.
 func TableInsertPlaceholder() string {
 	return i18n.Say(func(l string) string { return In(l).TableInsertPlaceholder() })
 }
 
-// TableInsertPlaceholder says "Empty = default / NULL"
+// TableInsertPlaceholder says "Default / NULL"
 // in the language of msgs.
 func (msgs Messages) TableInsertPlaceholder() string {
 	return Catalog.Format(msgs.locale, "table_insertPlaceholder", nil)

@@ -95,7 +95,6 @@ type App struct {
 	BulkClose     *ui.Signal[*BulkCloseRequest]
 	SavedRename   *ui.Signal[*TreeNode]
 	SavedDelete   *ui.Signal[*TreeNode]
-	AddRow        *ui.Signal[*wtab.WorkspaceTab]
 	ExportReq     *ui.Signal[*ExportRequest]
 	ImportReq     *ui.Signal[*wtab.WorkspaceTab]
 	TableRename   *ui.Signal[*TableRenameRequest]

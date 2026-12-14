@@ -716,9 +716,11 @@ type TableState struct {
 	Cells      map[string]*TableCell
 	CellsRev   *ui.Signal[int]
 
-	Applying  *ui.Signal[bool]
-	Inserting *ui.Signal[bool]
-	Dml       *ui.Signal[string]
+	Applying *ui.Signal[bool]
+	// NewRow marks an insert row drafted at the end of the grid, edited
+	// inline and saved with the table's changes.
+	NewRow *ui.Signal[bool]
+	Dml    *ui.Signal[string]
 
 	Deleted map[int]bool
 
@@ -776,6 +778,24 @@ type GridCellRef struct {
 	El  ui.Element
 }
 
+// NewRowIndex is the grid row index of the inline insert row, or -1 when no
+// row is being added.
+func (t *TableState) NewRowIndex() int {
+	if t == nil || t.NewRow == nil || !t.NewRow.Get() {
+		return -1
+	}
+	br := t.Browse.Get()
+	if br == nil {
+		return -1
+	}
+	return len(br.Rows)
+}
+
+// IsNewRow reports whether row is the inline insert row being drafted.
+func (t *TableState) IsNewRow(row int) bool {
+	return t.NewRowIndex() == row
+}
+
 // HasNextPage guesses whether another page exists: from the total once
 // counted, else from a full page of rows.
 func (t *TableState) HasNextPage() bool {
@@ -795,14 +815,22 @@ func (t *TableState) CellFor(row, col int, v any, meta dbdriver.ColumnMeta) *Tab
 		return c
 	}
 	br := t.Browse.Peek()
+	text := CellEditText(v)
+	orig := v
+	editable := editableCell(br, meta)
+	if t.IsNewRow(row) {
+		// A drafted row has no loaded value: every field starts empty and
+		// can be typed, left out of the INSERT when it stays empty.
+		text, orig, editable = "", nil, true
+	}
 	c := &TableCell{
 		Row: row, Col: col,
 		// The whole value, so a multi-line one keeps its text for the value
 		// dialog and for editing; the grid flattens it for its one line.
-		Text:        ui.NewSignal(CellEditText(v)),
-		Orig:        v,
-		OrigText:    CellEditText(v),
-		Editable:    editableCell(br, meta),
+		Text:        ui.NewSignal(text),
+		Orig:        orig,
+		OrigText:    text,
+		Editable:    editable,
 		Null:        ui.NewSignal(false),
 		EmptyString: ui.NewSignal(false),
 	}
@@ -845,6 +873,30 @@ func (t *TableState) ResetCells() {
 			c.Text.Set(c.OrigText)
 		}
 	}
+}
+
+// DropNewRow removes the inline insert row and its cells, if one is being
+// drafted. Pending edits to loaded rows are left alone.
+func (t *TableState) DropNewRow() {
+	if t == nil || t.NewRow == nil || !t.NewRow.Peek() {
+		return
+	}
+	row := -1
+	if br := t.Browse.Peek(); br != nil {
+		row = len(br.Rows)
+	}
+	if row >= 0 {
+		for key, c := range t.Cells {
+			if c.Row >= row {
+				delete(t.Cells, key)
+			}
+		}
+		if key := t.EditKey.Peek(); strings.HasPrefix(key, strconv.Itoa(row)+":") {
+			t.EditKey.Set("")
+		}
+	}
+	t.NewRow.Set(false)
+	t.PendingRev.Update(func(v int) int { return v + 1 })
 }
 
 // Dirty reads the cell's signal, so a binding showing it follows edits.
@@ -890,6 +942,36 @@ func (t *TableState) PendingChanges() []CellChange {
 }
 
 func (t *TableState) PendingCount() int { return len(t.PendingChanges()) + len(t.Deleted) }
+
+// PendingLoadedCount counts pending changes and deletes on loaded rows, not
+// the inline insert row being drafted.
+func (t *TableState) PendingLoadedCount() int {
+	n := len(t.Deleted)
+	for _, ch := range t.PendingChanges() {
+		if !t.IsNewRow(ch.Row) {
+			n++
+		}
+	}
+	return n
+}
+
+// NewRowHasValues reports whether the inline insert row has a typed field,
+// including text still open in its cell editor.
+func (t *TableState) NewRowHasValues() bool {
+	newRow := t.NewRowIndex()
+	if newRow < 0 {
+		return false
+	}
+	if key := t.EditKey.Get(); strings.HasPrefix(key, strconv.Itoa(newRow)+":") && t.EditDraft.Get() != "" {
+		return true
+	}
+	for _, ch := range t.PendingChanges() {
+		if ch.Row == newRow {
+			return true
+		}
+	}
+	return false
+}
 
 // RowDirty reports whether a row has a pending edit or delete, for the
 // accent dot beside its number.

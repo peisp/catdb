@@ -620,7 +620,7 @@
   "table_hideColumnNamed": "Hide {name}",
   "table_insert": "Insert",
   "table_insertFailed": "Insert failed: {error}",
-  "table_insertPlaceholder": "Empty = default / NULL",
+  "table_insertPlaceholder": "Default / NULL",
   "table_newName": "New name",
   "table_noColumnsMatch": "No columns match",
   "table_page": "Page {n}",

@@ -64,7 +64,7 @@ func NewTableState(connID, db, schema, table string, isView bool) *wtab.TableSta
 		Cells:         map[string]*wtab.TableCell{},
 		CellsRev:      ui.NewSignal(0),
 		Applying:      ui.NewSignal(false),
-		Inserting:     ui.NewSignal(false),
+		NewRow:        ui.NewSignal(false),
 		Dml:           ui.NewSignal(""),
 		Deleted:       map[int]bool{},
 		Structure:     ui.NewSignal[*services.TableSummary](nil),
@@ -471,6 +471,7 @@ func loadTable(a *core.App, t *wtab.TableState, onDone func(error), clearDML boo
 			t.FilterErr.Set("")
 			t.AppliedWhere = where
 			prev := t.Browse.Peek()
+			t.DropNewRow()
 			t.Browse.Set(&res)
 			if len(res.PrimaryKey) == 0 && !t.RowKeysAsked {
 				t.RowKeysAsked = true
@@ -626,13 +627,31 @@ func ReloadTableData(a *core.App, t *wtab.TableState) {
 // --- inline editing ----------------------------------------------------------
 
 // SaveTableChanges writes every pending cell edit as one UPDATE per row,
-// keyed by the row's original primary key.
+// keyed by the row's original primary key, and the drafted new row as one
+// INSERT.
 func SaveTableChanges(a *core.App, t *wtab.TableState) {
 	if t == nil || a.Deps.Edit == nil || t.Applying.Peek() {
 		return
 	}
+	// A click on Save can land before the open editor's blur commits its
+	// text; commit the drafted row's editor first.
+	if newRow := t.NewRowIndex(); newRow >= 0 {
+		if key := t.EditKey.Peek(); strings.HasPrefix(key, strconv.Itoa(newRow)+":") {
+			if cell := t.Cells[key]; cell != nil {
+				CommitTableCell(a, t, cell)
+			}
+		}
+	}
 	br := t.Browse.Peek()
 	changes := t.PendingChanges()
+	newRow := t.NewRowIndex()
+	insertValues := map[string]any{}
+	for _, ch := range changes {
+		if newRow >= 0 && ch.Row == newRow {
+			insertValues[ch.Column] = ch.Value
+		}
+	}
+	insert := newRow >= 0 && len(insertValues) > 0
 	if br == nil || (len(changes) == 0 && len(t.Deleted) == 0) {
 		return
 	}
@@ -662,6 +681,9 @@ func SaveTableChanges(a *core.App, t *wtab.TableState) {
 	}
 	byRow := map[int]*rowUpdate{}
 	for _, ch := range changes {
+		if newRow >= 0 && ch.Row == newRow {
+			continue
+		}
 		u, ok := byRow[ch.Row]
 		if !ok {
 			u = &rowUpdate{row: ch.Row, pk: pkOf(ch.Row), values: map[string]any{}}
@@ -681,6 +703,10 @@ func SaveTableChanges(a *core.App, t *wtab.TableState) {
 	}
 	sort.Ints(deletes)
 
+	if !insert && len(updates) == 0 && len(deletes) == 0 {
+		return
+	}
+
 	t.Applying.Set(true)
 	connID, db, schema, tableName := t.ConnID, t.Db, t.Schema, t.Table
 	edit := a.Deps.Edit
@@ -688,6 +714,7 @@ func SaveTableChanges(a *core.App, t *wtab.TableState) {
 		saved := 0
 		lastSQL := ""
 		var firstErr error
+		inserted := false
 		for _, u := range updates {
 			res, err := edit.ApplyChange(context.Background(), connID, services.RowChange{
 				Op: "update", DB: db, Schema: schema, Table: tableName,
@@ -714,15 +741,43 @@ func SaveTableChanges(a *core.App, t *wtab.TableState) {
 				lastSQL = res.SQL
 			}
 		}
+		if firstErr == nil && insert {
+			res, err := edit.ApplyChange(context.Background(), connID, services.RowChange{
+				Op: "insert", DB: db, Schema: schema, Table: tableName, Values: insertValues,
+			})
+			if err != nil {
+				firstErr = err
+			} else {
+				inserted = true
+				saved++
+				lastSQL = res.SQL
+			}
+		}
+		insertOnly := insert && len(updates) == 0 && len(deletes) == 0
 		core.Post(a, func() {
 			t.Applying.Set(false)
 			if firstErr != nil {
+				if insertOnly {
+					// Nothing reached the database, so keep the drafted row
+					// for the user to correct instead of reloading it away.
+					core.ToastError(a, locales.TableInsertFailed(firstErr.Error()))
+					return
+				}
 				core.ToastError(a, locales.CommonSaveFailed(firstErr.Error()))
 				LoadTableData(a, t)
 				return
 			}
 			t.Dml.Set(lastSQL)
-			core.Toast(a, locales.TableSavedChanges(strconv.Itoa(saved)))
+			// The row is written: drop it before reloading so a failed reload
+			// cannot leave it looking unsaved and send a second INSERT.
+			if t.NewRow.Peek() {
+				t.DropNewRow()
+			}
+			if insertOnly && inserted {
+				core.Toast(a, locales.TableRowInserted())
+			} else {
+				core.Toast(a, locales.TableSavedChanges(strconv.Itoa(saved)))
+			}
 			t.Total.Set(-1)
 			loadTable(a, t, func(err error) {
 				if err == nil {
@@ -816,7 +871,9 @@ func BeginCellEdit(a *core.App, t *wtab.TableState, cell *wtab.TableCell) {
 	if t == nil || cell == nil || !cell.Editable {
 		return
 	}
-	if br := t.Browse.Peek(); br != nil && cell.Col > 0 && cell.Col-1 < len(br.Columns) {
+	// A new row's fields are all typed inline, as the old insert form did;
+	// only loaded values open the multi-line editor.
+	if br := t.Browse.Peek(); !t.IsNewRow(cell.Row) && br != nil && cell.Col > 0 && cell.Col-1 < len(br.Columns) {
 		if NeedsValueEditor(wtab.CellValueOf(cell, cell.Orig), br.Columns[cell.Col-1]) {
 			core.OpenCellEdit(a, t, cell)
 			return
@@ -1151,58 +1208,54 @@ func SetCellEmptyString(a *core.App, t *wtab.TableState, cell *wtab.TableCell) {
 	}
 }
 
-// BeginAddRow opens the insert dialog for a table.
+// BeginAddRow appends an empty row below the loaded rows and starts editing
+// its first visible field, so a new row is entered inline instead of in a
+// dialog.
 func BeginAddRow(a *core.App, tab *wtab.WorkspaceTab) {
 	if tab == nil || tab.Table == nil || a.Deps.Edit == nil {
 		return
 	}
-	br := tab.Table.Browse.Peek()
-	if br == nil || !br.HasUniqueKey || len(br.PrimaryKey) == 0 || tab.Table.PendingCount() > 0 {
-		return
-	}
-	a.AddRow.Set(tab)
-}
-
-// InsertTableRow sends the dialog's non-empty fields as one INSERT.
-func InsertTableRow(a *core.App, tab *wtab.WorkspaceTab, drafts []*ui.Signal[string]) {
-	if tab == nil || tab.Table == nil || a.Deps.Edit == nil || tab.Table.Inserting.Peek() {
-		return
-	}
 	t := tab.Table
 	br := t.Browse.Peek()
-	if br == nil || len(drafts) != len(br.Columns) {
+	if br == nil || !br.HasUniqueKey || len(br.PrimaryKey) == 0 ||
+		t.PendingCount() > 0 || t.NewRow.Peek() || t.Applying.Peek() {
 		return
 	}
-	values := map[string]any{}
-	for i, c := range br.Columns {
-		if raw := drafts[i].Peek(); raw != "" {
-			values[c.Name] = wtab.CoerceEditValue(raw, c)
-		}
+	t.NewRow.Set(true)
+	t.Picked.Clear()
+	t.Block.Set(ui.ColumnRange{})
+	t.ColPick.Set("")
+	row := len(br.Rows)
+	if t.TableEl != nil {
+		t.TableEl.Rows.ScrollTo(row, s.End)
 	}
-	t.Inserting.Set(true)
-	connID, db, schema, tableName := t.ConnID, t.Db, t.Schema, t.Table
-	edit := a.Deps.Edit
-	go func() {
-		res, err := edit.ApplyChange(context.Background(), connID, services.RowChange{
-			Op: "insert", DB: db, Schema: schema, Table: tableName, Values: values,
-		})
-		core.Post(a, func() {
-			t.Inserting.Set(false)
-			if err != nil {
-				core.ToastError(a, locales.TableInsertFailed(err.Error()))
-				return
-			}
-			a.AddRow.Set(nil)
-			core.Toast(a, locales.TableRowInserted())
-			t.Total.Set(-1)
-			t.Dml.Set(res.SQL)
-			loadTable(a, t, func(err error) {
-				if err == nil {
-					scrollTableTop(t)
-				}
-			}, false)
-		})
-	}()
+	cols, _ := t.VisibleColumns()
+	for _, di := range cols {
+		if di < 0 || di >= len(br.Columns) {
+			continue
+		}
+		cell := t.CellFor(row, di+1, nil, br.Columns[di])
+		if !cell.Editable {
+			continue
+		}
+		t.Selected.Set(row)
+		t.Picked.Add(row)
+		id := "c" + strconv.Itoa(di)
+		t.Block.Set(ui.ColumnRange{Cursor: id, Anchor: id})
+		BeginCellEdit(a, t, cell)
+		return
+	}
+}
+
+// CancelNewRow drops the inline insert row and its typed fields.
+func CancelNewRow(a *core.App, t *wtab.TableState) {
+	if t == nil {
+		return
+	}
+	t.DropNewRow()
+	t.Picked.Clear()
+	t.Block.Set(ui.ColumnRange{})
+	t.Selected.Set(-1)
 }
 
 // TableDeleteSelectedRow marks every chosen row for deletion, or undoes them
@@ -1215,6 +1268,13 @@ func TableDeleteSelectedRow(a *core.App, t *wtab.TableState) {
 	if len(rows) == 0 {
 		toggleTableRowDelete(a, t, t.Selected.Peek())
 		return
+	}
+	if newRow := t.NewRowIndex(); newRow >= 0 && slices.Contains(rows, newRow) {
+		CancelNewRow(a, t)
+		rows = slices.DeleteFunc(rows, func(row int) bool { return row == newRow })
+		if len(rows) == 0 {
+			return
+		}
 	}
 	allDeleted := true
 	for _, row := range rows {
@@ -1263,6 +1323,10 @@ func CopyTableRows(a *core.App, t *wtab.TableState, row int, withHeader bool) {
 // toggleTableRowDelete marks a row for deletion, or undoes the mark.
 func toggleTableRowDelete(a *core.App, t *wtab.TableState, row int) {
 	if t == nil || t.Applying.Peek() || row < 0 {
+		return
+	}
+	if t.IsNewRow(row) {
+		CancelNewRow(a, t)
 		return
 	}
 	if t.Deleted[row] {
@@ -1633,8 +1697,12 @@ func MoveTableCell(a *core.App, t *wtab.TableState, cell *wtab.TableCell, back b
 	if br == nil || pos < 0 || len(cols) == 0 {
 		return
 	}
+	rows := len(br.Rows)
+	if t.NewRowIndex() >= 0 {
+		rows++
+	}
 	row, col := cell.Row, pos
-	for steps := 0; steps < len(cols)*len(br.Rows); steps++ {
+	for steps := 0; steps < len(cols)*rows; steps++ {
 		if back {
 			col--
 			if col < 0 {
@@ -1648,17 +1716,24 @@ func MoveTableCell(a *core.App, t *wtab.TableState, cell *wtab.TableCell, back b
 				row++
 			}
 		}
-		if row < 0 || row >= len(br.Rows) {
+		if row < 0 || row >= rows {
 			return
 		}
-		if t.Deleted[row] {
+		if row < len(br.Rows) && t.Deleted[row] {
 			continue
 		}
 		di := cols[col]
-		if di < 0 || di >= len(br.Columns) || di >= len(br.Rows[row]) {
+		if di < 0 || di >= len(br.Columns) {
 			continue
 		}
-		next := t.CellFor(row, di+1, br.Rows[row][di], br.Columns[di])
+		var v any
+		if row < len(br.Rows) {
+			if di >= len(br.Rows[row]) {
+				continue
+			}
+			v = br.Rows[row][di]
+		}
+		next := t.CellFor(row, di+1, v, br.Columns[di])
 		if !next.Editable {
 			continue
 		}
