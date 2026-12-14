@@ -729,7 +729,7 @@ func (ed *ConnectionEditor) driverRail(bar ui.Reader[ui.TitleBar]) {
 					s.When(func() bool { return !chosen() }, s.Hover(s.Background(widgets.ColorHoverFill))),
 					s.When(func() bool { return locked }, s.Opacity(0.35)),
 				).Focusable().Role(ui.RoleRadio).Label(name).Children(func() {
-					ui.Icon(widgets.Icons.Database).Style(s.Width(14), s.Height(14), s.TextColor(func() s.Color {
+					ui.Icon(widgets.DriverIcon(d.Name)).Style(s.Width(14), s.Height(14), s.TextColor(func() s.Color {
 						if chosen() {
 							return widgets.ColorAccent
 						}

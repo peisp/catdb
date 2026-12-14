@@ -34,6 +34,10 @@ var Icons = struct {
 	Moon          *ui.SVG
 	Monitor       *ui.SVG
 	Database      *ui.SVG
+	MySQL         *ui.SVG
+	MariaDB       *ui.SVG
+	Postgres      *ui.SVG
+	SQLite        *ui.SVG
 	Close         *ui.SVG
 	ChevronDown   *ui.SVG
 	Refresh       *ui.SVG
@@ -63,6 +67,10 @@ var Icons = struct {
 	Moon:          mustIcon("moon"),
 	Monitor:       mustIcon("monitor"),
 	Database:      mustIcon("database"),
+	MySQL:         mustIcon("mysql"),
+	MariaDB:       mustIcon("mariadb"),
+	Postgres:      mustIcon("postgresql"),
+	SQLite:        mustIcon("sqlite"),
 	Close:         mustIcon("x"),
 	ChevronDown:   mustIcon("chevron-down"),
 	Refresh:       mustIcon("rotate-ccw"),
@@ -78,4 +86,20 @@ var Icons = struct {
 	Eye:           mustIcon("eye"),
 	EyeOff:        mustIcon("eye-off"),
 	Alert:         mustIcon("triangle-alert"),
+}
+
+// DriverIcon is the brand logo of a database driver. Drivers without a
+// logo of their own fall back to the generic database-zap icon.
+func DriverIcon(driver string) *ui.SVG {
+	switch driver {
+	case "mysql":
+		return Icons.MySQL
+	case "mariadb":
+		return Icons.MariaDB
+	case "postgres":
+		return Icons.Postgres
+	case "sqlite":
+		return Icons.SQLite
+	}
+	return Icons.DataSync
 }

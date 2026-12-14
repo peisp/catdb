@@ -413,6 +413,12 @@ func (w *AgentPanel) header() {
 		ui.Column().Style(widgets.Gap(1), s.MinWidth(0), s.MaxWidth(150)).Children(func() {
 			ui.Text(locales.AgentTitle()).Style(widgets.Fs(14), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true))
 			ui.Row().Style(widgets.Gap(4), s.Align(s.Center)).Children(func() {
+				driver := ""
+				if conn, ok := w.App.M.Lookup(w.connID); ok {
+					driver = conn.Driver
+				}
+				ui.Icon(widgets.DriverIcon(driver)).Style(s.Width(12), s.Height(12),
+					s.TextColor(widgets.ColorTextSecondary))
 				ui.Text(w.connName).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
 				ui.Text(func() string { return core.EnvLabel(w.connEnv()) }).Style(widgets.Fs(10),
 					s.TextColor(func() s.Color {
