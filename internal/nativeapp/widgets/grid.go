@@ -40,6 +40,32 @@ func GridColumnFor(c dbdriver.ColumnMeta, id string, aligns map[string]s.Alignme
 	}, Meta: c}
 }
 
+// gridHeaderMinWidth is the narrowest a column shows its header whole in: its
+// name, the native type under it, and when the grid sorts, the arrows at its
+// end, with the header's padding and its line. The user's resize stops there.
+func gridHeaderMinWidth(c dbdriver.ColumnMeta, sort bool) float32 {
+	// The width is taken once, as the grid is made: it follows the theme of
+	// the window the grid is made in, not later changes.
+	return ui.Untrack(func() float32 {
+		ctx := ui.Current()
+		theme := ctx.Theme()
+		name := ctx.ShapeText(c.Name, s.Of(s.FontSize(theme.Rem(12.0/13.0)), s.FontWeight(s.Semibold)), 0).Width
+		widest := name
+		if detail := gridColumnDetail(c); detail != "" {
+			if dw := ctx.ShapeText(detail, s.Of(s.FontSize(theme.Rem(10.0/13.0))), 0).Width; dw > widest {
+				widest = dw
+			}
+		}
+		// The header's 10 padding on each side and the line at its end.
+		total := widest + 21
+		if sort {
+			// The gap before the arrows and the arrows themselves.
+			total += 4 + 24
+		}
+		return total
+	})
+}
+
 var (
 	gridHeaderName = s.Of(Fs(12), s.FontWeight(s.Semibold), s.TextColor(ColorTextSecondary), s.NoWrap(true))
 	gridHeaderType = s.Of(Fs(10), s.TextColor(ColorTextTertiary), s.NoWrap(true))
@@ -420,7 +446,11 @@ func GridView[T any, K comparable, V ui.ListValue[T]](rows V, spec GridSpec[T, K
 	cols := make([]ui.TableColumn, 0, len(spec.Columns)+1)
 	cols = append(cols, GridRowHeader())
 	for _, c := range spec.Columns {
-		cols = append(cols, c.Table)
+		col := c.Table
+		if min := gridHeaderMinWidth(c.Meta, spec.Sort != nil); min > col.MinWidth {
+			col.MinWidth = min
+		}
+		cols = append(cols, col)
 	}
 	table := ui.Table(rows, spec.Key, cols, func(row T, col int) {
 		align := s.End
