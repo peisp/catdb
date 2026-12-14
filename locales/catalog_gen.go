@@ -7558,18 +7558,6 @@ func (msgs Messages) TableReadOnlyBanner() string {
 	return Catalog.Format(msgs.locale, "table_readOnlyBanner", nil)
 }
 
-// TableRemoveSort says "Remove {column} from the sort"
-// in the language the app shows.
-func TableRemoveSort(column string) string {
-	return i18n.Say(func(l string) string { return In(l).TableRemoveSort(column) })
-}
-
-// TableRemoveSort says "Remove {column} from the sort"
-// in the language of msgs.
-func (msgs Messages) TableRemoveSort(column string) string {
-	return Catalog.Format(msgs.locale, "table_removeSort", map[string]any{"column": column})
-}
-
 // TableRename says "Rename"
 // in the language the app shows.
 func TableRename() string {
@@ -7774,18 +7762,6 @@ func (msgs Messages) TableSortAscBy(column string) string {
 	return Catalog.Format(msgs.locale, "table_sortAscBy", map[string]any{"column": column})
 }
 
-// TableSortBy says "Sort:"
-// in the language the app shows.
-func TableSortBy() string {
-	return i18n.Say(func(l string) string { return In(l).TableSortBy() })
-}
-
-// TableSortBy says "Sort:"
-// in the language of msgs.
-func (msgs Messages) TableSortBy() string {
-	return Catalog.Format(msgs.locale, "table_sortBy", nil)
-}
-
 // TableSortDesc says "Sort Descending"
 // in the language the app shows.
 func TableSortDesc() string {
@@ -7832,18 +7808,6 @@ func TableSortPending() string {
 // in the language of msgs.
 func (msgs Messages) TableSortPending() string {
 	return Catalog.Format(msgs.locale, "table_sortPending", nil)
-}
-
-// TableSortToggle says "Sort by {column} the other way"
-// in the language the app shows.
-func TableSortToggle(column string) string {
-	return i18n.Say(func(l string) string { return In(l).TableSortToggle(column) })
-}
-
-// TableSortToggle says "Sort by {column} the other way"
-// in the language of msgs.
-func (msgs Messages) TableSortToggle(column string) string {
-	return Catalog.Format(msgs.locale, "table_sortToggle", map[string]any{"column": column})
 }
 
 // TableStructure says "Structure"

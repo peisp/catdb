@@ -1171,28 +1171,6 @@ func tableSetAndLoad(a *core.App, t *wtab.TableState, prev, next []ui.SortOrder)
 	loadTable(a, t, nil)
 }
 
-// ToggleTableSortDirection flips the direction of one chip of the sort.
-func ToggleTableSortDirection(a *core.App, t *wtab.TableState, id string) {
-	sorts := t.Sort.Peek()
-	i := slices.IndexFunc(sorts, func(so ui.SortOrder) bool { return so.Column == id })
-	if i < 0 {
-		return
-	}
-	next := slices.Clone(sorts)
-	next[i].Descending = !next[i].Descending
-	tableSetAndLoad(a, t, sorts, next)
-}
-
-// RemoveTableSort drops one chip of the sort.
-func RemoveTableSort(a *core.App, t *wtab.TableState, id string) {
-	sorts := t.Sort.Peek()
-	i := slices.IndexFunc(sorts, func(so ui.SortOrder) bool { return so.Column == id })
-	if i < 0 {
-		return
-	}
-	tableSetAndLoad(a, t, sorts, slices.Delete(slices.Clone(sorts), i, i+1))
-}
-
 // ClearTableSort drops the whole sort.
 func ClearTableSort(a *core.App, t *wtab.TableState) {
 	tableSetAndLoad(a, t, t.Sort.Peek(), nil)

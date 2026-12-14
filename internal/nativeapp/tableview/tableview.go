@@ -37,10 +37,7 @@ var (
 	filterErrorBar = s.Of(widgets.Pad(4, 8), widgets.Gap(6), s.NoShrink(true), s.Align(s.Center),
 		s.Background(widgets.ColorDanger.Alpha(0.10)))
 	filterErrorText = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorDanger))
-	sortBar         = s.Of(s.Height(28), s.NoShrink(true), widgets.Pad(0, 8), widgets.Gap(6), s.Align(s.Center),
-		s.Background(widgets.ColorContent), s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
-	filterChip  = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true))
-	readOnlyBar = s.Of(s.Height(28), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center),
+	readOnlyBar     = s.Of(s.Height(28), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center),
 		s.Background(widgets.ColorAccentSoft))
 	readOnlyText = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true))
 	sectionBox   = s.Of(widgets.Pad(10), s.Radius(6), s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator), s.Background(widgets.ColorChrome))
@@ -289,7 +286,6 @@ func tableDataPane(a *core.App, t *wtab.TableState) {
 				})
 			})
 		})
-		ui.Show(func() bool { return len(t.Sort.Get()) > 0 }, func() { tableSortBar(a, t) })
 		ui.Show(func() bool {
 			br := t.Browse.Get()
 			return br != nil && (!br.HasUniqueKey || len(br.PrimaryKey) == 0) && !t.Loading.Get()
@@ -352,63 +348,6 @@ func tableHistoryButton(a *core.App, t *wtab.TableState) {
 			}
 		}).Children(func() {
 		ui.Icon(widgets.Icons.History).Style(s.Width(13), s.Height(13), s.TextColor(widgets.ColorTextSecondary))
-	})
-}
-
-// tableSortBar shows the headers' sort, each column a chip that flips its
-// direction or goes.
-func tableSortBar(a *core.App, t *wtab.TableState) {
-	ui.Row().Style(sortBar).Children(func() {
-		ui.Text(locales.TableSortBy()).Style(FilterLabel)
-		ui.For(t.Sort, func(so ui.SortOrder) string { return so.Column }, func(so ui.SortOrder) {
-			tableSortChip(a, t, so.Column)
-		})
-		ui.Box().Style(widgets.IconButton, s.Width(18), s.Height(18), s.Radius(4)).
-			Role(ui.RoleButton).Focusable().
-			Label(locales.TableClearSort()).Tooltip(locales.TableClearSort()).
-			OnClick(func() { tbl.ClearTableSort(a, t) }).Children(func() {
-			ui.Icon(widgets.Icons.Close).Style(s.Width(9), s.Height(9), s.TextColor(widgets.ColorTextTertiary))
-		})
-		ui.Box().Style(s.Grow(1))
-		ui.Text(locales.TableSortExtendHint()).Style(FilterLabel)
-	})
-}
-
-// tableSortChip shows one column of the sort: its name and direction, a
-// click flipping the direction, and the cross beside it dropping it.
-func tableSortChip(a *core.App, t *wtab.TableState, id string) {
-	name := t.TableColumnName(id)
-	descending := func() bool {
-		for _, so := range t.Sort.Get() {
-			if so.Column == id {
-				return so.Descending
-			}
-		}
-		return false
-	}
-	label := locales.TableSortToggle(name)
-	ui.Row().Style(s.Height(20), s.Radius(4), s.Background(widgets.ColorSelectionRow),
-		s.NoShrink(true), s.Align(s.Center), s.Overflow(s.Clip)).Children(func() {
-		ui.Row().Style(s.Height(s.Fill), widgets.Pad(0, 6), widgets.Gap(4), s.Align(s.Center),
-			s.Cursor(s.CursorPointer), s.Hover(s.Background(widgets.ColorSelectionSoft))).
-			Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).
-			OnClick(func() { tbl.ToggleTableSortDirection(a, t, id) }).Children(func() {
-			ui.Text(name).Style(filterChip)
-			ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(9), s.Height(9), s.TextColor(widgets.ColorTextSecondary),
-				s.Rotate(func() float32 {
-					if descending() {
-						return 0
-					}
-					return 180
-				}))
-		})
-		remove := locales.TableRemoveSort(name)
-		ui.Box().Style(s.Width(16), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center),
-			s.Cursor(s.CursorPointer), s.Hover(s.Background(widgets.ColorSelectionSoft))).
-			Role(ui.RoleButton).Focusable().Label(remove).Tooltip(remove).
-			OnClick(func() { tbl.RemoveTableSort(a, t, id) }).Children(func() {
-			ui.Icon(widgets.Icons.Close).Style(s.Width(8), s.Height(8), s.TextColor(widgets.ColorTextTertiary))
-		})
 	})
 }
 

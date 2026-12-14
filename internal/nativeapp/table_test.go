@@ -697,8 +697,8 @@ func TestTableHeaderShowsTypesAndSortsWithArrows(t *testing.T) {
 		t.Fatalf("sort signal = %+v", sorts)
 	}
 
-	// The arrow of the order chosen again clears it, and the rows load
-	// unordered again.
+	// The active arrow again clears the order, and the rows load unordered
+	// again; the arrows are the only sort controls.
 	if err := tt.Click(locales.TableClearSort()); err != nil {
 		t.Fatal(err)
 	}
@@ -1076,6 +1076,10 @@ func TestTableSortAddsColumnsWithShift(t *testing.T) {
 	tt := tester(a)
 	tab := tbl.NewTableTab(a, "1", "db", "", "t", false)
 	waitTable(t, tt, tab.Table)
+	header, ok := tt.Find("name")
+	if !ok {
+		t.Fatalf("no header: %q", tt.Texts())
+	}
 
 	if err := tt.Click(locales.TableSortAscBy("name")); err != nil {
 		t.Fatal(err)
@@ -1094,32 +1098,15 @@ func TestTableSortAddsColumnsWithShift(t *testing.T) {
 	if sorts := tab.Table.Sort.Peek(); len(sorts) != 2 || sorts[1].Column != "c0" {
 		t.Fatalf("sort state = %+v", sorts)
 	}
-	if !tt.HasText(locales.TableSortBy()) {
-		t.Fatalf("no sort chips: %q", tt.Texts())
+	// Sorting shows in the headers' arrows alone: nothing is added above
+	// them, so the rows stay where they are.
+	tt.Frame()
+	after, ok := tt.Find("name")
+	if !ok {
+		t.Fatalf("the header went away: %q", tt.Texts())
 	}
-
-	// A chip flips its column's direction, and its cross drops the column.
-	if err := tt.Click(locales.TableSortToggle("name")); err != nil {
-		t.Fatal(err)
-	}
-	if !waitSorts(t, tt, meta, []services.BrowseSort{{Column: "name", Desc: true}, {Column: "id"}}) {
-		t.Fatalf("flipped sort = %#v", meta.sortsSeen)
-	}
-	if err := tt.Click(locales.TableRemoveSort("id")); err != nil {
-		t.Fatal(err)
-	}
-	if !waitSorts(t, tt, meta, []services.BrowseSort{{Column: "name", Desc: true}}) {
-		t.Fatalf("removed sort = %#v", meta.sortsSeen)
-	}
-
-	if err := tt.Click(locales.TableClearSort()); err != nil {
-		t.Fatal(err)
-	}
-	if !waitSorts(t, tt, meta, nil) {
-		t.Fatalf("cleared sort = %#v", meta.sortsSeen)
-	}
-	if tt.HasText(locales.TableSortBy()) {
-		t.Fatalf("the chips stayed: %q", tt.Texts())
+	if after.Y != header.Y {
+		t.Fatalf("a sort bar pushed the headers down: y %v -> %v", header.Y, after.Y)
 	}
 }
 
