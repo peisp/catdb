@@ -659,6 +659,9 @@ type TableState struct {
 	SizeName *ui.Signal[string]
 	Where    *ui.Signal[string]
 	OrderBy  *ui.Signal[string]
+	// FilterSplit is the WHERE area's share of the filter bar, from 0 to
+	// 100; the divider between it and ORDER BY drags it left and right.
+	FilterSplit *ui.Signal[float32]
 	// filterErr is what the last filter apply failed on, shown under the
 	// filter bar while the rows stay; history keeps the table's recent
 	// WHERE / ORDER BY pairs, newest first.

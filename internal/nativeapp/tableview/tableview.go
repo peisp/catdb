@@ -31,20 +31,31 @@ var (
 	drawerFooter = s.Of(s.Height(28), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center),
 		s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator))
 	FilterLabel = s.Of(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
-	// The WHERE / ORDER BY inputs are SQL, in the monospace the filter bar
+	// The WHERE / ORDER BY fields are SQL, in the monospace the filter bar
 	// used before the native UI, as the cells they filter.
-	filterInput    = s.Of(s.Grow(1), s.Height(24), widgets.Fs(12), s.Font("monospace"))
-	filterErrorBar = s.Of(widgets.Pad(4, 8), widgets.Gap(6), s.NoShrink(true), s.Align(s.Center),
+	filterInput = s.Of(s.Grow(1), s.Height(24), s.MinWidth(0), widgets.Fs(12), s.Font("monospace"))
+	// The two clauses live in the split's panes; their rows take its size,
+	// with a little room on either side of the divider between them.
+	filterRegion      = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), widgets.Gap(6), s.Align(s.Center))
+	filterRegionLeft  = s.Of(filterRegion, s.PaddingRight(widgets.Space(6)))
+	filterRegionRight = s.Of(filterRegion, s.PaddingLeft(widgets.Space(6)))
+	filterErrorBar    = s.Of(widgets.Pad(4, 8), widgets.Gap(6), s.NoShrink(true), s.Align(s.Center),
 		s.Background(widgets.ColorDanger.Alpha(0.10)))
 	filterErrorText = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorDanger))
 	// The SQL keywords naming the WHERE and ORDER BY inputs: uppercase,
 	// heavier and in the accent, as the syntax they introduce.
-	filterKeyword = s.Of(FilterLabel, s.FontWeight(s.Semibold), s.TextColor(widgets.ColorAccent))
+	filterKeyword = s.Of(FilterLabel, s.NoShrink(true), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorAccent))
+	// A rule between the filter's regions: each clause and the actions that
+	// run them read as their own group.
+	filterDivider = s.Of(s.Width(1), s.Height(18), s.Background(widgets.ColorSeparator), s.NoShrink(true))
 	readOnlyBar   = s.Of(s.Height(28), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center),
 		s.Background(widgets.ColorAccentSoft))
 	readOnlyText = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true))
 	sectionBox   = s.Of(widgets.Pad(10), s.Radius(6), s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator), s.Background(widgets.ColorChrome))
 )
+
+// filterMinWidth is the narrowest either clause's area may be dragged to.
+const filterMinWidth = 120
 
 // TablePane is one table tab: its view bar, then the data or structure pane.
 func TablePane(a *core.App, tab *wtab.WorkspaceTab) {
@@ -226,36 +237,35 @@ func createTableBar(a *core.App, t *wtab.TableState) {
 func tableDataPane(a *core.App, t *wtab.TableState) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(FilterBar).Children(func() {
-			ui.Text(strings.ToUpper(locales.TableFilterWhereLabel())).Style(filterKeyword)
-			query.SQLFragmentInput(a, t, t.Where, false, t.WhereSuggest).
-				Placeholder(locales.TableFilterWhereHint()).
-				OnSubmit(func() { tbl.TableApplyFilter(a, t) }).
-				Label(locales.TableFilterWhere()).
-				Style(filterInput)
-			ui.Box().Style(widgets.IconButton, s.Width(18), s.Height(18), s.Radius(3)).Role(ui.RoleButton).Focusable().
-				Label(locales.TableClearWhere()).Tooltip(locales.TableClearWhere()).
-				Disabled(func() bool { return t.Where.Get() == "" || t.PendingCount() > 0 || t.Loading.Get() }).
-				OnClick(func() {
-					t.Where.Set("")
-					tbl.TableApplyFilter(a, t)
-				}).Children(func() {
-				ui.Icon(widgets.Icons.Close).Style(s.Width(9), s.Height(9))
-			})
-			ui.Text(strings.ToUpper(locales.TableFilterOrderLabel())).Style(filterKeyword)
-			query.SQLFragmentInput(a, t, t.OrderBy, true, t.OrderSuggest).
-				Placeholder(locales.TableFilterOrderHint()).
-				OnSubmit(func() { tbl.TableApplyFilter(a, t) }).
-				Label(locales.TableFilterOrder()).
-				Style(filterInput)
-			ui.Box().Style(widgets.IconButton, s.Width(18), s.Height(18), s.Radius(3)).Role(ui.RoleButton).Focusable().
-				Label(locales.TableClearOrder()).Tooltip(locales.TableClearOrder()).
-				Disabled(func() bool { return t.OrderBy.Get() == "" || t.PendingCount() > 0 || t.Loading.Get() }).
-				OnClick(func() {
-					t.OrderBy.Set("")
-					tbl.TableApplyFilter(a, t)
-				}).Children(func() {
-				ui.Icon(widgets.Icons.Close).Style(s.Width(9), s.Height(9))
-			})
+			ui.SplitPercent(t.FilterSplit,
+				func() {
+					ui.Row().Style(filterRegionLeft).Children(func() {
+						ui.Text(strings.ToUpper(locales.TableFilterWhereLabel())).Style(filterKeyword)
+						query.SQLFragmentInput(a, t, t.Where, false, t.WhereSuggest,
+							func() { tbl.TableApplyFilter(a, t) },
+							func() {
+								t.Where.Set("")
+								tbl.TableApplyFilter(a, t)
+							},
+						).Style(filterInput)
+					})
+				},
+				func() {
+					ui.Row().Style(filterRegionRight).Children(func() {
+						ui.Text(strings.ToUpper(locales.TableFilterOrderLabel())).Style(filterKeyword)
+						query.SQLFragmentInput(a, t, t.OrderBy, true, t.OrderSuggest,
+							func() { tbl.TableApplyFilter(a, t) },
+							func() {
+								t.OrderBy.Set("")
+								tbl.TableApplyFilter(a, t)
+							},
+						).Style(filterInput)
+					})
+				},
+			).Reset(50).
+				Limits(ui.SplitLimits{FirstMin: filterMinWidth, SecondMin: filterMinWidth}).
+				Style(s.Grow(1), s.Height(24), s.MinWidth(0))
+			ui.Box().Style(filterDivider)
 			tableHistoryButton(a, t)
 			ui.Box().Style(widgets.ButtonStyle).Disabled(func() bool {
 				return t.PendingCount() > 0 || t.Loading.Get()

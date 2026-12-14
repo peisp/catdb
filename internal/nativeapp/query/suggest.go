@@ -45,11 +45,52 @@ func NewSQLSuggestState() *wtab.SQLSuggestState {
 	}
 }
 
-// SQLFragmentInput returns the input of a WHERE / ORDER BY snippet, which
-// suggests the table's columns and the clause's keywords below it: Up and
-// Down move among them, Enter or Tab takes one, Escape closes them.
-func SQLFragmentInput(a *core.App, t *wtab.TableState, value *ui.Signal[string], order bool, state *wtab.SQLSuggestState) *ui.TextInputElement {
-	input := ui.TextInput(value)
+// sqlFieldBox is the look of a SQL filter field: a surface with a hairline
+// and the clear button inside its end.
+var sqlFieldBox = s.Of(s.Height(24), s.Padding(0, 6, 0, 8), widgets.Gap(4), s.Align(s.Center),
+	s.MinWidth(0), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(6))
+
+// sqlFieldInput is the input inside the field: a box of its own no longer,
+// it fills the room the clear button leaves and clips its text there.
+var sqlFieldInput = s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill),
+	s.Padding(0), s.BorderWidth(0), s.Radius(0), s.Background(s.Transparent))
+
+// SQLFragmentInput returns the field of a WHERE / ORDER BY snippet: the
+// input with its clear button at the end and the suggestions of the table's
+// columns and the clause's keywords below it: Up and Down move among them,
+// Enter or Tab takes one, Escape closes them. apply runs the filter on
+// Enter; clear wipes the snippet and runs it again. The clear button shows
+// only while the input holds a value and stays out of reach while the table
+// is busy with a filter or a pending edit.
+func SQLFragmentInput(a *core.App, t *wtab.TableState, value *ui.Signal[string], order bool, state *wtab.SQLSuggestState, apply, clear func()) ui.Element {
+	label, hint, clearLabel := locales.TableFilterWhere(), locales.TableFilterWhereHint(), locales.TableClearWhere()
+	if order {
+		label, hint, clearLabel = locales.TableFilterOrder(), locales.TableFilterOrderHint(), locales.TableClearOrder()
+	}
+	field := ui.Row().Style(sqlFieldBox)
+	field.Style(s.BorderColor(func() s.Color {
+		if field.FocusWithin() {
+			return s.Palette.Accent
+		}
+		return s.Palette.Border
+	}))
+	var input *ui.TextInputElement
+	field.Children(func() {
+		input = ui.TextInput(value)
+		input.Placeholder(hint)
+		input.Label(label)
+		input.OnSubmit(apply)
+		input.Style(sqlFieldInput)
+		ui.Show(func() bool { return value.Get() != "" }, func() {
+			busy := func() bool { return t.PendingCount() > 0 || t.Loading.Get() }
+			widgets.ClearButton(clearLabel, busy, func() {
+				input.Focus()
+				if clear != nil {
+					clear()
+				}
+			})
+		})
+	})
 	// Leaving the data pane closes the suggestions it was showing.
 	ui.OnCleanup(func() { state.Open.Set(false) })
 	ui.Popover(input.Element, state.Open, func(panel ui.Element) {
@@ -122,7 +163,7 @@ func SQLFragmentInput(a *core.App, t *wtab.TableState, value *ui.Signal[string],
 		}
 		return false
 	})
-	return input
+	return field
 }
 
 // refreshSQLSuggestions shows the words of the token before the caret.

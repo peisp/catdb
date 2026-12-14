@@ -36,6 +36,7 @@ func NewTableState(connID, db, schema, table string, isView bool) *wtab.TableSta
 		SizeName:      ui.NewSignal("200"),
 		Where:         ui.NewSignal(""),
 		OrderBy:       ui.NewSignal(""),
+		FilterSplit:   ui.NewSignal[float32](50),
 		FilterErr:     ui.NewSignal(""),
 		History:       ui.NewSignalFunc[[]wtab.TableFilterEntry](nil, equalFilterHistory),
 		WhereSuggest:  query.NewSQLSuggestState(),
