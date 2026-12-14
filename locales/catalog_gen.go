@@ -9238,6 +9238,18 @@ func (msgs Messages) WorkspacePlaceholderHint() string {
 	return Catalog.Format(msgs.locale, "workspace_placeholderHint", nil)
 }
 
+// WorkspaceQueryFailed says "Query failed"
+// in the language the app shows.
+func WorkspaceQueryFailed() string {
+	return i18n.Say(func(l string) string { return In(l).WorkspaceQueryFailed() })
+}
+
+// WorkspaceQueryFailed says "Query failed"
+// in the language of msgs.
+func (msgs Messages) WorkspaceQueryFailed() string {
+	return Catalog.Format(msgs.locale, "workspace_queryFailed", nil)
+}
+
 // WorkspaceQueryN says "Query {n}"
 // in the language the app shows.
 func WorkspaceQueryN(n string) string {

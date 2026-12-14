@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -421,6 +422,31 @@ func fetchMore(a *core.App, t *wtab.WorkspaceTab) {
 			}
 		})
 	}()
+}
+
+var (
+	// MySQL's go-sql-driver reports "Error 1046 (3D000): No database
+	// selected"; pgx reports "ERROR: … (SQLSTATE 42P01)".
+	mysqlErrorPattern = regexp.MustCompile(`(?s)^Error (\d+) \(([0-9A-Z]{5})\): (.*)$`)
+	pgErrorPattern    = regexp.MustCompile(`(?s)^(?:ERROR|FATAL|PANIC): (.*) \(SQLSTATE ([0-9A-Z]{5})\)$`)
+)
+
+// queryErrorParts splits a driver error into the message the result pane
+// shows and the driver's code shown beside its title. An error in another
+// format stays whole and has no code.
+func queryErrorParts(msg string) (text, code string) {
+	if m := mysqlErrorPattern.FindStringSubmatch(msg); m != nil {
+		return m[3], m[1] + " · " + m[2]
+	}
+	if m := pgErrorPattern.FindStringSubmatch(msg); m != nil {
+		return m[1], m[2]
+	}
+	return msg, ""
+}
+
+func queryErrorCode(msg string) string {
+	_, code := queryErrorParts(msg)
+	return code
 }
 
 // queryErrorText translates the service's canceled/timeout prefixes into

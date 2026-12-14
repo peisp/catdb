@@ -766,6 +766,7 @@
   "workspace_noRows": "没有行",
   "workspace_placeholder": "查询工作区是下一步迁移内容",
   "workspace_placeholderHint": "SQL 编辑器、对象树和结果网格将在后续步骤接入。",
+  "workspace_queryFailed": "查询失败",
   "workspace_queryN": "查询 {n}",
   "workspace_rollback": "回滚",
   "workspace_rolledBack": "已回滚",

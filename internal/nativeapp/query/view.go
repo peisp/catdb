@@ -104,6 +104,35 @@ func queryToolbar(a *core.App, t *wtab.WorkspaceTab) {
 	})
 }
 
+// queryErrorCard draws a failed run's driver message: the driver's code
+// beside the title and the message itself below, both selectable, with a
+// button that copies the raw error.
+func queryErrorCard(a *core.App, t *wtab.WorkspaceTab) {
+	ui.Column().Style(widgets.ErrorCard).Children(func() {
+		ui.Row().Style(s.Align(s.Center), widgets.Gap(8)).Children(func() {
+			ui.Icon(widgets.Icons.Alert).Style(s.Width(14), s.Height(14), s.TextColor(widgets.ColorDanger))
+			ui.Text(locales.WorkspaceQueryFailed()).Style(widgets.ErrorCardTitle)
+			ui.Box().Style(s.Grow(1))
+			ui.Show(func() bool { return queryErrorCode(t.Message.Get()) != "" }, func() {
+				ui.Text(func() string { return queryErrorCode(t.Message.Get()) }).
+					Style(widgets.ErrorCardCode).Selectable()
+			}, func() {})
+			ui.Box().Style(widgets.IconButton, s.Width(20), s.Height(20), s.Radius(4)).
+				Role(ui.RoleButton).Focusable().Label(locales.CommonCopy()).
+				Tooltip(locales.CommonCopy()).OnClick(func() {
+				ui.Current().Clipboard().SetText(t.Message.Get())
+				core.Toast(a, locales.CommonCopied())
+			}).Children(func() {
+				ui.Icon(widgets.Icons.Copy).Style(s.Width(12), s.Height(12), s.TextColor(widgets.ColorTextSecondary))
+			})
+		})
+		ui.Text(func() string {
+			text, _ := queryErrorParts(t.Message.Get())
+			return text
+		}).Style(widgets.ErrorCardText).Selectable()
+	})
+}
+
 func QueryStatusText(t *wtab.WorkspaceTab) string {
 	if t == nil {
 		return ""
@@ -114,7 +143,10 @@ func QueryStatusText(t *wtab.WorkspaceTab) string {
 	case queryCanceled:
 		return locales.WorkspaceCanceled()
 	case queryError:
-		return t.Message.Get()
+		// The result pane shows the code and the full message; the status
+		// line keeps the message without the driver's prefix.
+		text, _ := queryErrorParts(t.Message.Get())
+		return text
 	case QueryDone:
 		if !t.IsResult.Get() {
 			return locales.WorkspaceAffectedCount(fmt.Sprint(t.Affected.Get())) +
@@ -146,7 +178,9 @@ func resultPane(a *core.App, t *wtab.WorkspaceTab) {
 			}, func() {})
 			ui.Show(func() bool { return status() == queryError }, func() {
 				ui.ScrollView().Style(s.Grow(1)).Children(func() {
-					ui.Text(func() string { return t.Message.Get() }).Style(widgets.ResultError).Selectable()
+					ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), widgets.Pad(24)).Children(func() {
+						queryErrorCard(a, t)
+					})
 				})
 			}, func() {})
 			ui.Show(func() bool { return status() == queryCanceled }, func() {

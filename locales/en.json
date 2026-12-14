@@ -766,6 +766,7 @@
   "workspace_noRows": "No rows",
   "workspace_placeholder": "Query workspace is the next migration step",
   "workspace_placeholderHint": "The SQL editor, object tree and result grid arrive in the following steps.",
+  "workspace_queryFailed": "Query failed",
   "workspace_queryN": "Query {n}",
   "workspace_rollback": "Rollback",
   "workspace_rolledBack": "Rolled back",

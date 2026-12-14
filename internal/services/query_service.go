@@ -113,16 +113,21 @@ type openTxn struct {
 
 // QueryOptions tweaks one call's behaviour. All fields optional.
 type QueryOptions struct {
-	BatchSize     int    `json:"batchSize,omitempty"`     // first-batch size (default 500)
-	TimeoutMs     int    `json:"timeoutMs,omitempty"`     // per-call ctx timeout (default 60s)
-	MaxRows       int    `json:"maxRows,omitempty"`       // hard cap for the open handle (0 = unlimited)
-	DefaultSchema string `json:"defaultSchema,omitempty"` // when non-empty, the SQL is run with this database
-	// "selected" (e.g. MySQL `USE db`) so unqualified tables resolve to it.
-	// DefaultDatabase routes the SQL to this database's session on drivers
-	// whose databases are isolation boundaries (Postgres). Empty = the
-	// connection's default database.
+	BatchSize int `json:"batchSize,omitempty"` // first-batch size (default 500)
+	TimeoutMs int `json:"timeoutMs,omitempty"` // per-call ctx timeout (default 60s)
+	MaxRows   int `json:"maxRows,omitempty"`   // hard cap for the open handle (0 = unlimited)
+	// DefaultDatabase addresses the call at this database: it routes the
+	// session on drivers whose databases are isolation boundaries
+	// (Postgres), and becomes the session's default namespace on drivers
+	// without a schema level (MySQL `USE db`, DM `SET SCHEMA`), so
+	// unqualified tables resolve to it. Empty = the connection's default
+	// database.
 	DefaultDatabase string `json:"defaultDatabase,omitempty"`
-	TxnID           string `json:"txnId,omitempty"` // when non-empty, the query runs inside the referenced transaction
+	// DefaultSchema makes schema the session's default namespace
+	// (Postgres `SET search_path`) so unqualified tables resolve to it.
+	// Drivers without a schema level ignore it.
+	DefaultSchema string `json:"defaultSchema,omitempty"`
+	TxnID         string `json:"txnId,omitempty"` // when non-empty, the query runs inside the referenced transaction
 }
 
 // QueryRunResult is what RunQuery / Explain return to the UI.
@@ -748,6 +753,20 @@ func (s *QueryService) acquireQuerier(
 	conn dbdriver.Connection,
 	connID, db, schema, txnID string,
 ) (dbdriver.Querier, dbdriver.Tx, error) {
+	// Resolve the session-default statement for the chosen namespace. The
+	// schema is the namespace on schema-exposing drivers; on MySQL — which
+	// has no schema level — the chosen database is, so a query tab that
+	// picked a database runs its unqualified SQL against it instead of
+	// failing with "No database selected".
+	var stmt string
+	if db != "" || schema != "" {
+		d, err := s.driverFor(ctx, connID)
+		if err != nil {
+			return nil, nil, err
+		}
+		stmt = namespaceStatement(d, db, schema)
+	}
+
 	// If a transaction is specified, use its Querier directly (no tx to release).
 	if txnID != "" {
 		s.txnMu.Lock()
@@ -756,36 +775,16 @@ func (s *QueryService) acquireQuerier(
 		if !ok {
 			return nil, nil, fmt.Errorf("QueryService: unknown transaction %s", txnID)
 		}
-		// Set the default schema on the transaction's connection when needed.
-		if schema != "" {
-			d, err := s.driverFor(ctx, connID)
-			if err != nil {
+		// Set the default namespace on the transaction's connection when needed.
+		if stmt != "" {
+			if _, err := t.tx.Exec(ctx, stmt); err != nil {
 				return nil, nil, err
-			}
-			if stmt := d.Dialect().DefaultNamespaceSQL(schema); stmt != "" {
-				if _, err := t.tx.Exec(ctx, stmt); err != nil {
-					return nil, nil, err
-				}
 			}
 		}
 		return t.tx, nil, nil
 	}
 
-	if schema == "" {
-		q, err := dbdriver.RouteQuerier(ctx, conn, db)
-		if err != nil {
-			return nil, nil, err
-		}
-		return q, nil, nil
-	}
-
-	d, err := s.driverFor(ctx, connID)
-	if err != nil {
-		return nil, nil, err
-	}
-	stmt := d.Dialect().DefaultNamespaceSQL(schema)
 	if stmt == "" {
-		// The database has no session-default statement; callers must qualify.
 		q, err := dbdriver.RouteQuerier(ctx, conn, db)
 		if err != nil {
 			return nil, nil, err
@@ -795,13 +794,24 @@ func (s *QueryService) acquireQuerier(
 
 	tx, err := dbdriver.RouteBegin(beginCtx, conn, db, nil)
 	if err != nil {
-		return nil, nil, fmt.Errorf("QueryService: begin tx for default schema: %w", err)
+		return nil, nil, fmt.Errorf("QueryService: begin tx for default namespace: %w", err)
 	}
 	if _, err := tx.Exec(ctx, stmt); err != nil {
 		_ = tx.Rollback()
 		return nil, nil, err
 	}
 	return tx, tx, nil
+}
+
+// namespaceStatement returns the statement that makes (db, schema) the
+// session's default namespace, or "" when the driver has none to apply.
+// dbdriver.NamespaceName picks which of the two matters for the driver.
+func namespaceStatement(d dbdriver.Driver, db, schema string) string {
+	name := dbdriver.NamespaceName(d.Capabilities(), db, schema)
+	if name == "" {
+		return ""
+	}
+	return d.Dialect().DefaultNamespaceSQL(name)
 }
 
 // scriptRulesFor resolves the lexical script-splitting rules for connID's

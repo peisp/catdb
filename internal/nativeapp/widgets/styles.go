@@ -32,6 +32,17 @@ var ResultHint = s.Of(Fs(12), s.TextColor(ColorTextSecondary), s.LineHeight(1.45
 
 var ResultError = s.Of(ResultHint, s.TextColor(ColorDanger))
 
+// ErrorCard is a pane's failure state: a quiet danger-tinted callout, wide
+// enough for a driver message to read, with the code beside its title.
+var ErrorCard = s.Of(s.Width(s.Fill), s.MaxWidth(560), s.MinWidth(0), Gap(8), Pad(14, 16), s.Radius(10),
+	s.Background(ColorDanger.Alpha(0.06)), s.BorderWidth(1), s.BorderColor(ColorDanger.Alpha(0.18)))
+
+var ErrorCardTitle = s.Of(Fs(12), s.FontWeight(s.Semibold), s.TextColor(ColorTextPrimary), s.NoWrap(true))
+
+var ErrorCardCode = s.Of(Fs(10.5), s.Font("monospace"), s.TextColor(ColorDanger), s.Opacity(0.85), s.NoWrap(true))
+
+var ErrorCardText = s.Of(Fs(12), s.TextColor(ColorTextPrimary), s.LineHeight(1.55))
+
 var // NULLs are italic and faded rather than a color of their own, so a
 // chosen cell shows them in its text color too.
 GridNull = s.Of(GridCell, s.Italic(true), s.Opacity(0.6))

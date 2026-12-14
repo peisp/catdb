@@ -48,6 +48,7 @@ var Icons = struct {
 	Copy          *ui.SVG
 	Eye           *ui.SVG
 	EyeOff        *ui.SVG
+	Alert         *ui.SVG
 }{
 	Sidebar:       mustIcon("sidebar.left"),
 	Plus:          mustIcon("plus"),
@@ -76,4 +77,5 @@ var Icons = struct {
 	Copy:          mustIcon("copy"),
 	Eye:           mustIcon("eye"),
 	EyeOff:        mustIcon("eye-off"),
+	Alert:         mustIcon("triangle-alert"),
 }
