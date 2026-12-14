@@ -160,6 +160,14 @@ func gridCellFrame(align s.Alignment) s.Attr {
 		s.Align(s.Center), s.Justify(align))
 }
 
+// gridCellClip holds a cell's content and clips it at the frame's content
+// box: text too wide for its column stops at the same 10 padding the left
+// side starts from, instead of running into the line before the next column.
+func gridCellClip(align s.Alignment) s.Attr {
+	return s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.Overflow(s.Clip),
+		s.Align(s.Center), s.Justify(align))
+}
+
 // gridSortControl is the pair of arrows at the end of a column's header: the
 // upper sorts ascending, the lower descending, and the one of the order the
 // rows have clears it. Each takes half the header's height, for a wide
@@ -420,7 +428,9 @@ func GridView[T any, K comparable, V ui.ListValue[T]](rows V, spec GridSpec[T, K
 			align = spec.Columns[col-1].Table.Align
 		}
 		frame := ui.Row().Style(gridCellFrame(align))
-		frame.Children(func() { spec.Cell(row, col, frame) })
+		frame.Children(func() {
+			ui.Row().Style(gridCellClip(align)).Children(func() { spec.Cell(row, col, frame) })
+		})
 	}).RowHeight(gridRowHeight).
 		CellsStyle(gridCellsStyle).
 		SelectMany(spec.Picked).
