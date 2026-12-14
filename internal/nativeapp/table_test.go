@@ -420,10 +420,10 @@ func TestOpenTableTabDeduplicates(t *testing.T) {
 	node := &core.TreeNode{Kind: core.TreeTable, Db: "db", Table: "t", Label: "t"}
 	tbl.OpenTableTab(a, node)
 	tbl.OpenTableTab(a, node)
-	if n := len(a.Tabs.Peek()); n != 1 {
+	if n := len(a.Tabs.Peek()); n != 2 {
 		t.Fatalf("tabs = %d after opening the same table twice", n)
 	}
-	tab := a.Tabs.Peek()[0]
+	tab := a.Tabs.Peek()[1]
 	if tab.Kind != wtab.TabTable || tab.Title.Peek() != "db.t" {
 		t.Fatalf("tab = %+v title=%q", tab, tab.Title.Peek())
 	}

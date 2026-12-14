@@ -24,15 +24,20 @@ func TestHandleLaunchSelectsAndOpensConsole(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if a.M.Sel.Peek() == "2" && len(a.Tabs.Peek()) == 1 {
+		if a.M.Sel.Peek() == "2" && len(queryTabsOf(a, "2")) == 1 {
 			break
 		}
 	}
 	if got := a.M.Sel.Peek(); got != "2" {
 		t.Fatalf("selected = %q", got)
 	}
-	tabs := a.Tabs.Peek()
-	if len(tabs) != 1 || tabs[0].ConnID != "2" || tabs[0].Kind != wtab.TabQuery {
+	var tabs []*wtab.WorkspaceTab
+	for _, tab := range a.Tabs.Peek() {
+		if tab.ConnID == "2" {
+			tabs = append(tabs, tab)
+		}
+	}
+	if len(tabs) != 2 || !tabs[0].Pinned || tabs[1].Kind != wtab.TabQuery {
 		t.Fatalf("tabs = %+v", tabs)
 	}
 	if a.PendingLaunch != nil {

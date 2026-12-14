@@ -73,7 +73,7 @@ func TestCreateTablePreviewAndApply(t *testing.T) {
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(query.ranSQL) > 0 && len(a.Tabs.Peek()) == 1 && a.Tabs.Peek()[0].Title.Peek() == "db.new_t" {
+		if len(query.ranSQL) > 0 && len(a.Tabs.Peek()) == 2 && a.Tabs.Peek()[1].Title.Peek() == "db.new_t" {
 			break
 		}
 	}
@@ -81,10 +81,10 @@ func TestCreateTablePreviewAndApply(t *testing.T) {
 		t.Fatalf("ran = %+v", query.ranSQL)
 	}
 	tabs := a.Tabs.Peek()
-	if len(tabs) != 1 || tabs[0].Kind != wtab.TabTable || tabs[0].Table.Creating {
+	if len(tabs) != 2 || !tabs[0].Pinned || tabs[1].Kind != wtab.TabTable || tabs[1].Table.Creating {
 		t.Fatalf("tabs = %+v", tabs)
 	}
-	if tabs[0].Title.Peek() != "db.new_t" {
-		t.Fatalf("title = %q", tabs[0].Title.Peek())
+	if tabs[1].Title.Peek() != "db.new_t" {
+		t.Fatalf("title = %q", tabs[1].Title.Peek())
 	}
 }

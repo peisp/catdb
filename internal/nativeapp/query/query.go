@@ -544,7 +544,7 @@ func closeTabsMatching(a *core.App, which func(*wtab.WorkspaceTab) bool) {
 	var victims []*wtab.WorkspaceTab
 	dirty := 0
 	for _, tab := range VisibleTabs(a) {
-		if which(tab) {
+		if !tab.Pinned && which(tab) {
 			victims = append(victims, tab)
 			if tab.Dirty() {
 				dirty++
@@ -570,6 +570,9 @@ func ConfirmBulkClose(a *core.App, r *core.BulkCloseRequest) {
 	}
 	a.BulkClose.Set(nil)
 	for _, tab := range r.Tabs {
+		if tab.Pinned {
+			continue
+		}
 		CloseTabNow(a, tab)
 	}
 }
@@ -580,7 +583,7 @@ func CloseAllTabs(a *core.App) {
 }
 
 func RequestCloseTab(a *core.App, t *wtab.WorkspaceTab) {
-	if t == nil {
+	if t == nil || t.Pinned {
 		return
 	}
 	if t.Dirty() {
@@ -591,6 +594,9 @@ func RequestCloseTab(a *core.App, t *wtab.WorkspaceTab) {
 }
 
 func CloseTabNow(a *core.App, t *wtab.WorkspaceTab) {
+	if t == nil || t.Pinned {
+		return
+	}
 	if a.SaveThenClose == t {
 		a.SaveThenClose = nil
 	}
@@ -1128,7 +1134,13 @@ func NewQueryTab(a *core.App, connID, sql, title, db, schema, savedID, savedName
 		},
 	}
 	if title == "" {
-		title = locales.WorkspaceQueryN(strconv.Itoa(len(core.TabsForConn(a, connID)) + 1))
+		n := 0
+		for _, t := range core.TabsForConn(a, connID) {
+			if t.Kind == wtab.TabQuery {
+				n++
+			}
+		}
+		title = locales.WorkspaceQueryN(strconv.Itoa(n + 1))
 	}
 	tab := &wtab.WorkspaceTab{
 		Kind:           wtab.TabQuery,

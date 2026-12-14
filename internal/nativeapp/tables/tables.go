@@ -19,7 +19,52 @@ import (
 )
 
 func NewTablesTab(a *core.App, connID, db, schema string) *wtab.WorkspaceTab {
+	return OpenTablesAt(a, connID, db, schema)
+}
+
+// EnsureOverviewTab returns the connection's pinned table overview, creating
+// it first in that connection's tabs when it is absent. It leaves the active
+// tab alone unless the connection has none.
+func EnsureOverviewTab(a *core.App, connID string) *wtab.WorkspaceTab {
+	if a == nil || connID == "" {
+		return nil
+	}
+	for _, tab := range core.TabsForConn(a, connID) {
+		if tab.Kind == wtab.TabTables && tab.Tables != nil && tab.Pinned {
+			return tab
+		}
+	}
 	a.TabSeq++
+	ts := newTablesState(connID, "", "")
+	tab := &wtab.WorkspaceTab{
+		Kind:   wtab.TabTables,
+		Id:     "tab-" + strconv.Itoa(a.TabSeq),
+		ConnID: connID,
+		Pinned: true,
+		Title:  ui.NewSignal(tablesTabTitle("", "")),
+		Tables: ts,
+	}
+	tabs := a.Tabs.Peek()
+	at := len(tabs)
+	for i, t := range tabs {
+		if t.ConnID == connID {
+			at = i
+			break
+		}
+	}
+	out := make([]*wtab.WorkspaceTab, 0, len(tabs)+1)
+	out = append(out, tabs[:at]...)
+	out = append(out, tab)
+	out = append(out, tabs[at:]...)
+	a.Tabs.Set(out)
+	if active := core.TabByID(a, a.ActiveTabID.Peek()); active == nil || active.ConnID != connID {
+		a.ActiveTabID.Set(tab.Id)
+		a.LastTab[connID] = tab.Id
+	}
+	return tab
+}
+
+func newTablesState(connID, db, schema string) *wtab.TablesState {
 	ts := &wtab.TablesState{
 		ConnID: connID,
 		Db:     db,
@@ -39,6 +84,10 @@ func NewTablesTab(a *core.App, connID, db, schema string) *wtab.WorkspaceTab {
 		DDLLoading: ui.NewSignal(false),
 		DDLErr:     ui.NewSignal(""),
 	}
+	return ts
+}
+
+func tablesTabTitle(db, schema string) string {
 	name := db
 	if name == "" {
 		name = schema
@@ -46,21 +95,24 @@ func NewTablesTab(a *core.App, connID, db, schema string) *wtab.WorkspaceTab {
 	if name == "" {
 		name = locales.TablesTitle()
 	}
-	tab := &wtab.WorkspaceTab{
-		Kind:   wtab.TabTables,
-		Id:     "tab-" + strconv.Itoa(a.TabSeq),
-		ConnID: connID,
-		Title:  ui.NewSignal(name),
-		Tables: ts,
-	}
-	a.Tabs.Set(append(append([]*wtab.WorkspaceTab(nil), a.Tabs.Peek()...), tab))
-	core.ActivateTab(a, tab.Id)
-	loadTables(a, ts)
-	return tab
+	return name
 }
 
 func loadTables(a *core.App, t *wtab.TablesState) {
-	if t == nil || a.Deps.Metadata == nil || t.Loading.Peek() {
+	loadTablesScope(a, t, false)
+}
+
+func loadTablesScope(a *core.App, t *wtab.TablesState, force bool) {
+	if t == nil || a.Deps.Metadata == nil || (!force && t.Loading.Peek()) {
+		return
+	}
+	t.LoadSeq++
+	seq := t.LoadSeq
+	if t.Db == "" && t.Schema == "" {
+		t.Loading.Set(false)
+		t.Err.Set("")
+		t.Rows.Set(nil)
+		t.ClearHiddenChoice()
 		return
 	}
 	t.Loading.Set(true)
@@ -70,6 +122,9 @@ func loadTables(a *core.App, t *wtab.TablesState) {
 	go func() {
 		rows, err := meta.ListTables(context.Background(), connID, db, schema)
 		core.Post(a, func() {
+			if t.LoadSeq != seq {
+				return
+			}
 			t.Loading.Set(false)
 			if err != nil {
 				t.Err.Set(err.Error())
@@ -79,6 +134,30 @@ func loadTables(a *core.App, t *wtab.TablesState) {
 			t.ClearHiddenChoice()
 		})
 	}()
+}
+
+// OpenTablesAt opens or focuses the connection's pinned overview on one
+// database / schema, loading that scope when it changed.
+func OpenTablesAt(a *core.App, connID, db, schema string) *wtab.WorkspaceTab {
+	tab := EnsureOverviewTab(a, connID)
+	if tab == nil {
+		return nil
+	}
+	ts := tab.Tables
+	if ts.Db != db || ts.Schema != schema {
+		ts.Db, ts.Schema = db, schema
+		tab.Title.Set(tablesTabTitle(db, schema))
+		ts.Rows.Set(nil)
+		ts.Chosen.Set("")
+		ts.Picked.Clear()
+		ts.Cells.Set(ui.ColumnRange{})
+		ts.DDLOpen.Set(false)
+		ts.Ddl.Set("")
+		ts.DDLErr.Set("")
+		loadTablesScope(a, ts, true)
+	}
+	core.ActivateTab(a, tab.Id)
+	return tab
 }
 
 // ReloadTableTabs refreshes every open overview of the same namespace, so a
@@ -96,17 +175,7 @@ func OpenTablesTab(a *core.App, n *core.TreeNode) *wtab.WorkspaceTab {
 	if n == nil || a.Tree == nil {
 		return nil
 	}
-	connID := a.Tree.ConnID
-	for _, tab := range core.TabsForConn(a, connID) {
-		if tab.Kind != wtab.TabTables || tab.Tables == nil {
-			continue
-		}
-		if tab.Tables.Db == n.Db && tab.Tables.Schema == n.Schema {
-			core.ActivateTab(a, tab.Id)
-			return tab
-		}
-	}
-	return NewTablesTab(a, connID, n.Db, n.Schema)
+	return OpenTablesAt(a, a.Tree.ConnID, n.Db, n.Schema)
 }
 
 func TablesPane(a *core.App, tab *wtab.WorkspaceTab) {
@@ -137,7 +206,9 @@ func TablesPane(a *core.App, tab *wtab.WorkspaceTab) {
 	})
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(widgets.QueryBar).Children(func() {
-			widgets.Button(locales.TablesNewTable(), func() {
+			widgets.ButtonWhen(locales.TablesNewTable(), func() bool {
+				return t.Db == "" && t.Schema == ""
+			}, func() {
 				tbl.NewCreateTableTab(a, t.ConnID, t.Db, t.Schema)
 			})
 			ui.Show(func() bool { return t.Chosen.Get() != "" }, func() {

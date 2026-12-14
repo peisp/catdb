@@ -123,7 +123,7 @@ func TestSelectConnectionShowsWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, want := range []string{"Run a query to see its results.", "New Query", "Connected", "8.0.36"} {
+	for _, want := range []string{locales.TablesTitle(), locales.TablesNewTable(), locales.TablesEmpty(), "New Query", "Connected", "8.0.36"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q after selecting: %q", want, tt.Texts())
 		}

@@ -33,6 +33,9 @@ type WorkspaceTab struct {
 	Kind   tabKind
 	Id     string
 	ConnID string
+	// Pinned marks the connection's table overview: it stays the first tab of
+	// the workspace and is never closed or moved.
+	Pinned bool
 	Title  *ui.Signal[string]
 	Db     string
 	Schema string
@@ -1134,9 +1137,12 @@ type GridLayout struct {
 
 // TablesState is a database's table overview tab.
 type TablesState struct {
-	ConnID  string
-	Db      string
-	Schema  string
+	ConnID string
+	Db     string
+	Schema string
+	// LoadSeq counts the overview's loads, so a reply for a scope the tab has
+	// left is dropped.
+	LoadSeq int
 	Rows    *ui.Signal[[]dbdriver.TableInfo]
 	Loading *ui.Signal[bool]
 	Err     *ui.Signal[string]

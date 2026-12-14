@@ -107,8 +107,9 @@ func tabItem(a *core.App, t *wtab.WorkspaceTab) {
 	active := func() bool { return a.ActiveTabID.Get() == t.Id }
 	row := ui.Row().Style(tabBase, s.When(active, tabActive)).
 		Role(ui.RoleTab).Focusable().Label(func() string { return t.Title.Get() }).
-		Tooltip(func() string { return tabTooltip(a, t) }).
-		ContextMenu(func(m *ui.Menu) {
+		Tooltip(func() string { return tabTooltip(a, t) })
+	if !t.Pinned {
+		row = row.ContextMenu(func(m *ui.Menu) {
 			m.Item(locales.TabClose()).OnClick(func() { query.RequestCloseTab(a, t) })
 			m.Separator()
 			m.Item(locales.TabMoveLeft()).Disabled(!CanMoveTab(a, t, -1)).
@@ -120,13 +121,14 @@ func tabItem(a *core.App, t *wtab.WorkspaceTab) {
 			m.Item(locales.TabCloseLeft()).OnClick(func() { query.CloseTabsLeft(a, t) })
 			m.Item(locales.TabCloseRight()).OnClick(func() { query.CloseTabsRight(a, t) })
 			m.Item(locales.TabCloseAll()).OnClick(func() { query.CloseAllTabs(a) })
-		}).
-		OnPointer(func(e ui.PointerEvent) {
-			// Middle-click closes, as a browser's tabs do.
-			if e.Kind == ui.PointerPress && e.Button == 1 {
-				query.RequestCloseTab(a, t)
-			}
-		}).
+		})
+	}
+	row = row.OnPointer(func(e ui.PointerEvent) {
+		// Middle-click closes, as a browser's tabs do.
+		if !t.Pinned && e.Kind == ui.PointerPress && e.Button == 1 {
+			query.RequestCloseTab(a, t)
+		}
+	}).
 		OnClick(func() { core.ActivateTab(a, t.Id) })
 	row.Children(func() {
 		icon := widgets.Icons.NewQuery
@@ -152,14 +154,16 @@ func tabItem(a *core.App, t *wtab.WorkspaceTab) {
 			ui.Text(func() string { return t.Title.Get() }).Style(tabText, s.When(active,
 				s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary)))
 		}
-		ui.Show(func() bool { return t.Dirty() }, func() {
-			ui.Box().Style(dirtyDot)
-		}, func() {})
-		ui.Box().Style(tabClose).Role(ui.RoleButton).Focusable().
-			Label(locales.CommonClose()).Tooltip(locales.CommonClose()).
-			OnClick(func() { query.RequestCloseTab(a, t) }).Children(func() {
-			ui.Icon(widgets.Icons.Close).Style(s.Width(11), s.Height(11))
-		})
+		if !t.Pinned {
+			ui.Show(func() bool { return t.Dirty() }, func() {
+				ui.Box().Style(dirtyDot)
+			}, func() {})
+			ui.Box().Style(tabClose).Role(ui.RoleButton).Focusable().
+				Label(locales.CommonClose()).Tooltip(locales.CommonClose()).
+				OnClick(func() { query.RequestCloseTab(a, t) }).Children(func() {
+				ui.Icon(widgets.Icons.Close).Style(s.Width(11), s.Height(11))
+			})
+		}
 	})
 	// A tab that becomes active scrolls into view: a new tab opens at the
 	// end of the strip, which may show only the tabs before it.
@@ -174,6 +178,7 @@ func tabItem(a *core.App, t *wtab.WorkspaceTab) {
 // table tab names the database (or schema) and connection above the table;
 // a database tab names the connection above the database.
 func tabLines(a *core.App, t *wtab.WorkspaceTab) (scope, name string) {
+	title := t.Title.Get()
 	switch {
 	case t.Kind == wtab.TabTable && t.Table != nil:
 		ts := t.Table
@@ -194,7 +199,7 @@ func tabLines(a *core.App, t *wtab.WorkspaceTab) (scope, name string) {
 		case ts.Table != "":
 			name = ts.Table
 		default:
-			name = t.Title.Get()
+			name = title
 		}
 	case t.Kind == wtab.TabTables && t.Tables != nil:
 		ts := t.Tables
@@ -203,14 +208,14 @@ func tabLines(a *core.App, t *wtab.WorkspaceTab) (scope, name string) {
 			name = ts.Schema
 		}
 		if name == "" {
-			name = t.Title.Get()
+			name = title
 		}
 		if c, ok := a.M.Lookup(t.ConnID); ok {
 			scope = c.Name
 		}
 	}
 	if name == "" {
-		name = t.Title.Get()
+		name = title
 	}
 	return scope, name
 }
@@ -339,7 +344,7 @@ func CopyGridSelection(a *core.App) {
 // tabNeighbor returns the index of the same connection's tab delta places
 // away from t, or -1.
 func tabNeighbor(a *core.App, t *wtab.WorkspaceTab, delta int) (int, int) {
-	if t == nil || delta == 0 {
+	if t == nil || t.Pinned || delta == 0 {
 		return -1, -1
 	}
 	tabs := a.Tabs.Peek()
@@ -354,7 +359,7 @@ func tabNeighbor(a *core.App, t *wtab.WorkspaceTab, delta int) (int, int) {
 		return -1, -1
 	}
 	for j := idx + delta; j >= 0 && j < len(tabs); j += delta {
-		if tabs[j].ConnID == t.ConnID {
+		if tabs[j].ConnID == t.ConnID && !tabs[j].Pinned {
 			return idx, j
 		}
 	}
@@ -370,6 +375,9 @@ func CanMoveTab(a *core.App, t *wtab.WorkspaceTab, delta int) bool {
 // MoveTab swaps a tab with the next tab of its connection, so the tab strip
 // order follows.
 func MoveTab(a *core.App, t *wtab.WorkspaceTab, delta int) {
+	if t == nil || t.Pinned {
+		return
+	}
 	idx, j := tabNeighbor(a, t, delta)
 	if idx < 0 {
 		return

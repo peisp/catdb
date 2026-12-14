@@ -19,6 +19,7 @@ import (
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/query"
 	wtab "catdb/internal/nativeapp/tab"
+	dbtables "catdb/internal/nativeapp/tables"
 	objtree "catdb/internal/nativeapp/tree"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/services"
@@ -170,6 +171,7 @@ func selectConn(a *core.App, id string) {
 		objtree.ClearTree(a)
 	}
 	query.RestoreActiveTab(a, id)
+	dbtables.EnsureOverviewTab(a, id)
 }
 
 // connectSelected opens the selected connection.

@@ -272,6 +272,7 @@ func TestTreeDatabaseFilterDialogApplyLabel(t *testing.T) {
 
 func TestClickingDatabaseOpensTablesOverview(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{conns: []storage.ConnectionProfile{testConn("1", "Local", "")}, live: []string{"1"}})
+	a.Deps.Metadata.(*fakeMetadata).dbs = []string{"app", "zoo"}
 	selectConn(a, "1")
 	a.Tree.Reset("1", "mysql")
 	a.Tree.Roots.Set(objtree.BuildRoots(a, []string{"app", "zoo"}))

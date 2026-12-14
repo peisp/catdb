@@ -54,7 +54,7 @@ func TestRenameTableDialogAndApply(t *testing.T) {
 	tbl.RenameTable(a, req)
 	waitManage(t, tt, func() bool {
 		tabs := a.Tabs.Peek()
-		return meta.renamedTo == "t2" && len(tabs) == 1 && tabs[0].Table.Table == "t2"
+		return meta.renamedTo == "t2" && len(tabs) == 2 && tabs[1].Table.Table == "t2"
 	})
 	if meta.renamedTable != "t" {
 		t.Fatalf("renamed table = %q", meta.renamedTable)
@@ -62,7 +62,7 @@ func TestRenameTableDialogAndApply(t *testing.T) {
 	if a.TableRename.Peek() != nil {
 		t.Fatal("rename dialog stayed open")
 	}
-	if len(a.Tabs.Peek()) != 1 || a.Tabs.Peek()[0].Table.Table != "t2" {
+	if len(a.Tabs.Peek()) != 2 || a.Tabs.Peek()[1].Table.Table != "t2" {
 		t.Fatalf("tabs after rename = %+v", a.Tabs.Peek())
 	}
 }
@@ -101,12 +101,13 @@ func TestDropTableDialogAndApply(t *testing.T) {
 	}
 	tbl.DropTable(a, req)
 	waitManage(t, tt, func() bool {
-		return meta.droppedTable == "t" && len(a.Tabs.Peek()) == 0
+		tabs := a.Tabs.Peek()
+		return meta.droppedTable == "t" && len(tabs) == 1 && tabs[0].Pinned
 	})
 	if a.TableDrop.Peek() != nil {
 		t.Fatal("drop dialog stayed open")
 	}
-	if len(a.Tabs.Peek()) != 0 {
+	if tabs := a.Tabs.Peek(); len(tabs) != 1 || !tabs[0].Pinned {
 		t.Fatalf("tab stayed open after drop: %+v", a.Tabs.Peek())
 	}
 }

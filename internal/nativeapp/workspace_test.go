@@ -34,14 +34,18 @@ func liveApp(t *testing.T) *core.App {
 
 func TestQueryTabLifecycle(t *testing.T) {
 	a := liveApp(t)
-	if core.ActiveTab(a) != nil {
-		t.Fatal("no tab should be active yet")
+	overview := pinnedOverview(a, "1")
+	if overview == nil {
+		t.Fatal("the connection should have its pinned overview")
+	}
+	if core.ActiveTab(a) != overview {
+		t.Fatal("the overview should be the default tab")
 	}
 	tab := query.NewQueryTab(a, "1", "", "", "", "", "", "")
 	if core.ActiveTab(a) != tab {
 		t.Fatal("a new tab should become active")
 	}
-	if got := query.VisibleTabs(a); len(got) != 1 || got[0] != tab {
+	if got := query.VisibleTabs(a); len(got) != 2 || got[0] != overview || got[1] != tab {
 		t.Fatalf("visible tabs = %v", got)
 	}
 
@@ -49,7 +53,7 @@ func TestQueryTabLifecycle(t *testing.T) {
 	if a.CloseTab.Peek() != nil {
 		t.Fatal("a clean tab closes without asking")
 	}
-	if len(a.Tabs.Peek()) != 0 {
+	if got := query.VisibleTabs(a); len(got) != 1 || got[0] != overview {
 		t.Fatalf("tabs = %v after close", a.Tabs.Peek())
 	}
 
@@ -63,7 +67,7 @@ func TestQueryTabLifecycle(t *testing.T) {
 		t.Fatal("a dirty tab should ask before closing")
 	}
 	query.CloseTabNow(a, tab)
-	if len(a.Tabs.Peek()) != 0 {
+	if got := query.VisibleTabs(a); len(got) != 1 || got[0] != overview {
 		t.Fatalf("tabs = %v after discarding", a.Tabs.Peek())
 	}
 }
@@ -120,23 +124,25 @@ func TestQueryTabDirtyDotAndDialog(t *testing.T) {
 	if err := tt.Click(locales.WorkspaceDiscard()); err != nil {
 		t.Fatal(err)
 	}
-	if len(a.Tabs.Peek()) != 0 {
+	if got := query.VisibleTabs(a); len(got) != 1 || !got[0].Pinned {
 		t.Fatalf("tabs = %v after discard", a.Tabs.Peek())
 	}
 }
 
-func TestEmptyWorkspaceOpensQuery(t *testing.T) {
+func TestNewQueryAppendsAfterThePinnedOverview(t *testing.T) {
 	a := liveApp(t)
+	overview := pinnedOverview(a, "1")
 	tt := tester(a)
-	if !tt.HasText("Run a query to see its results.") {
-		t.Fatalf("missing empty state: %q", tt.Texts())
+	if !tt.HasText(locales.TablesTitle()) {
+		t.Fatalf("missing overview tab: %q", tt.Texts())
 	}
 	if err := tt.Click("New Query"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if len(a.Tabs.Peek()) != 1 {
-		t.Fatalf("tabs = %v", a.Tabs.Peek())
+	tabs := query.VisibleTabs(a)
+	if len(tabs) != 2 || tabs[0] != overview || tabs[1].Kind != wtab.TabQuery {
+		t.Fatalf("tabs = %v", tabs)
 	}
 	if !tt.HasText("Query 1") {
 		t.Fatalf("missing tab title: %q", tt.Texts())
@@ -201,7 +207,7 @@ func TestSaveBeforeCloseClosesTab(t *testing.T) {
 	if !query.SaveQueryAs(a, tab, "Closing Query") {
 		t.Fatal("save failed")
 	}
-	if len(a.Tabs.Peek()) != 0 {
+	if got := query.VisibleTabs(a); len(got) != 1 || !got[0].Pinned {
 		t.Fatalf("tab not closed after saving: %d tabs", len(a.Tabs.Peek()))
 	}
 	if len(saved.saved) != 1 || saved.saved[0].Name != "Closing Query" {
@@ -309,13 +315,14 @@ func TestCmdEnterRunsQuery(t *testing.T) {
 
 func TestCloseOtherTabs(t *testing.T) {
 	a := liveApp(t)
+	overview := pinnedOverview(a, "1")
 	query.NewQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
 	mid := query.NewQueryTab(a, "1", "SELECT 2", "", "", "", "", "")
 	query.NewQueryTab(a, "1", "SELECT 3", "", "", "", "", "")
 
 	query.CloseOtherTabs(a, mid)
-	tabs := a.Tabs.Peek()
-	if len(tabs) != 1 || tabs[0] != mid {
+	tabs := query.VisibleTabs(a)
+	if len(tabs) != 2 || tabs[0] != overview || tabs[1] != mid {
 		t.Fatalf("tabs after close others = %+v", tabs)
 	}
 }
@@ -326,7 +333,7 @@ func TestCloseTabsRefusesWhenAnotherIsDirty(t *testing.T) {
 	first.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "-- edited\n"})
 	last := query.NewQueryTab(a, "1", "SELECT 2", "", "", "", "", "")
 	query.CloseTabsLeft(a, last)
-	if got := len(a.Tabs.Peek()); got != 2 {
+	if got := len(a.Tabs.Peek()); got != 3 {
 		t.Fatalf("tabs = %d, a dirty neighbour must block closing", got)
 	}
 }
@@ -508,14 +515,23 @@ func TestWorkspaceSaveAndRestore(t *testing.T) {
 	restoreWorkspaceOnce(b)
 	tt.Frame()
 	tabs := b.Tabs.Peek()
-	if len(tabs) != 2 {
+	if len(tabs) != 4 {
 		t.Fatalf("restored tabs = %d", len(tabs))
 	}
-	if tabs[0].Buffer.String() != "SELECT 1" || tabs[0].Title.Peek() != "One" ||
-		tabs[1].Buffer.String() != "SELECT 2" || tabs[1].SavedID != "saved-1" {
-		t.Fatalf("restored = %+v %+v", tabs[0], tabs[1])
+	var queries []*wtab.WorkspaceTab
+	for _, tab := range tabs {
+		if tab.Kind == wtab.TabQuery {
+			queries = append(queries, tab)
+		}
 	}
-	if core.ActiveTab(b) != tabs[0] {
+	if len(queries) != 2 || queries[0].Buffer.String() != "SELECT 1" || queries[0].Title.Peek() != "One" ||
+		queries[1].Buffer.String() != "SELECT 2" || queries[1].SavedID != "saved-1" {
+		t.Fatalf("restored = %+v", queries)
+	}
+	if pinnedOverview(b, "1") == nil || pinnedOverview(b, "2") == nil {
+		t.Fatalf("restored connections lack their pinned overviews: %+v", tabs)
+	}
+	if core.ActiveTab(b) != queries[0] {
 		t.Fatal("active tab was not restored")
 	}
 	if b.M.Sel.Peek() != "1" {
@@ -867,6 +883,7 @@ func TestResultPageFetchesMissingRows(t *testing.T) {
 
 func TestMoveTabs(t *testing.T) {
 	a := liveApp(t)
+	overview := pinnedOverview(a, "1")
 	first := query.NewQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
 	second := query.NewQueryTab(a, "1", "SELECT 2", "", "", "", "", "")
 	third := query.NewQueryTab(a, "1", "SELECT 3", "", "", "", "", "")
@@ -875,8 +892,8 @@ func TestMoveTabs(t *testing.T) {
 	}
 	wspace.MoveTab(a, third, -1)
 	tabs := query.VisibleTabs(a)
-	if len(tabs) != 3 || tabs[0] != first || tabs[1] != third || tabs[2] != second {
-		t.Fatalf("order = %v %v %v", tabs[0].Id, tabs[1].Id, tabs[2].Id)
+	if len(tabs) != 4 || tabs[0] != overview || tabs[1] != first || tabs[2] != third || tabs[3] != second {
+		t.Fatalf("order = %v %v %v %v", tabs[0].Id, tabs[1].Id, tabs[2].Id, tabs[3].Id)
 	}
 	if !wspace.CanMoveTab(a, third, -1) || wspace.CanMoveTab(a, third, 1) == false {
 		t.Fatal("neighbour checks are off")
@@ -984,6 +1001,7 @@ func TestResultCopyAsSQL(t *testing.T) {
 
 func TestBulkCloseAsksOnceForDirtyTabs(t *testing.T) {
 	a := liveApp(t)
+	overview := pinnedOverview(a, "1")
 	first := query.NewQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
 	second := query.NewQueryTab(a, "1", "SELECT 2", "", "", "", "", "")
 	query.NewQueryTab(a, "1", "SELECT 3", "", "", "", "", "")
@@ -992,12 +1010,12 @@ func TestBulkCloseAsksOnceForDirtyTabs(t *testing.T) {
 	if a.BulkClose.Peek() == nil {
 		t.Fatal("dirty tabs closed without asking")
 	}
-	if len(a.Tabs.Peek()) != 3 {
+	if len(a.Tabs.Peek()) != 4 {
 		t.Fatalf("tabs closed before the answer: %d", len(a.Tabs.Peek()))
 	}
 	query.ConfirmBulkClose(a, a.BulkClose.Peek())
-	if len(a.Tabs.Peek()) != 1 || a.Tabs.Peek()[0] != first {
-		t.Fatalf("tabs after close = %+v", a.Tabs.Peek())
+	if tabs := query.VisibleTabs(a); len(tabs) != 2 || tabs[0] != overview || tabs[1] != first {
+		t.Fatalf("tabs after close = %+v", tabs)
 	}
 }
 
@@ -1006,7 +1024,7 @@ func TestBulkCloseCleanTabsImmediately(t *testing.T) {
 	query.NewQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
 	query.NewQueryTab(a, "1", "SELECT 2", "", "", "", "", "")
 	query.CloseAllTabs(a)
-	if len(a.Tabs.Peek()) != 0 {
+	if got := len(a.Tabs.Peek()); got != 1 || !a.Tabs.Peek()[0].Pinned {
 		t.Fatalf("tabs = %d", len(a.Tabs.Peek()))
 	}
 }
