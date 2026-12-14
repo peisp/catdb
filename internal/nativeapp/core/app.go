@@ -156,10 +156,10 @@ const (
 
 	ToolbarHeight  = 55
 	TabStripHeight = 36
-	// WorkspaceTabHeight is taller than the connection editor's tabs, so
-	// that the strip's scroll bar, along its bottom edge, clears the tabs'
-	// two lines of text.
-	WorkspaceTabHeight = 42
+	// WorkspaceTabHeight matches the connection editor's tabs; the strip's
+	// scroll bar along its bottom edge stays clear of the tabs' two lines of
+	// text.
+	WorkspaceTabHeight = 36
 	StatusHeight       = 24
 	DefaultSidebar     = 210
 	SidebarMin         = 180

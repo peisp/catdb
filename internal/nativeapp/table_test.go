@@ -1969,6 +1969,19 @@ func TestTableColumnsDrawerRenders(t *testing.T) {
 	if tt.HasText(locales.TableNoColumnsMatch()) {
 		t.Fatal("the empty state showed while columns match")
 	}
+	// The drawer's title bar is as high as the grid's header, so its list
+	// starts on the same line as the grid's first row.
+	gridRow, ok := tt.AccessByRole(ui.RoleRow, "1 1 Ada x")
+	if !ok {
+		t.Fatalf("no grid row in %+v", tt.AccessAll())
+	}
+	drawerRow, ok := tt.AccessByRole(ui.RoleListItem, "id")
+	if !ok {
+		t.Fatalf("no drawer row in %+v", tt.AccessAll())
+	}
+	if gridRow.Bounds.Y != drawerRow.Bounds.Y {
+		t.Fatalf("drawer rows start at %.1f, grid rows at %.1f", drawerRow.Bounds.Y, gridRow.Bounds.Y)
+	}
 	table.ColSearch.Set("note")
 	if got := table.FilteredColumnOrder(); len(got) != 1 || got[0] != 2 {
 		t.Fatalf("filtered columns = %+v", got)

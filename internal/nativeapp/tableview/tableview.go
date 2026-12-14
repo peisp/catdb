@@ -24,9 +24,9 @@ var (
 	// The WHERE / ORDER BY region lives in the view bar, between the row
 	// actions and the panel buttons, as the legacy table view had it.
 	FilterBar = s.Of(s.Grow(1), s.MinWidth(280), widgets.Gap(6), s.Align(s.Center))
-	// The side panels' title bar matches the grid's header, so their borders
-	// line up.
-	drawerHeader = s.Of(s.Height(32), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center),
+	// The side panels' title bar matches the grid's 32px header and the line
+	// under it, so their borders line up.
+	drawerHeader = s.Of(s.Height(33), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
 	// Its footer matches the data grid's footer.
 	drawerFooter = s.Of(s.Height(26), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center),
