@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -709,6 +710,96 @@ func TestTableHeaderShowsTypesAndSortsWithArrows(t *testing.T) {
 		}
 	}
 	t.Fatalf("the sort did not clear: sort=%+v meta=%q", tab.Table.Sort.Peek(), meta.sortSeen)
+}
+
+// A table with many columns scrolls sideways; sorting a column far right
+// must reorder the rows under the view, not jump back to the first column.
+func TestTableSortKeepsHorizontalScroll(t *testing.T) {
+	cols := make([]dbdriver.ColumnMeta, 12)
+	rows := make([][]any, 30)
+	for i := range cols {
+		cols[i] = dbdriver.ColumnMeta{Name: "c" + strconv.Itoa(i), NativeType: "VARCHAR", LogicalType: dbdriver.TypeString}
+	}
+	for r := range rows {
+		cells := make([]any, len(cols))
+		for i := range cells {
+			cells[i] = "value-" + strconv.Itoa(r) + "-" + strconv.Itoa(i)
+		}
+		rows[r] = cells
+	}
+	browse := services.BrowseResult{Columns: cols, Rows: rows, HasUniqueKey: true}
+	a, meta, _ := tableApp(t, browse)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := tbl.NewTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
+
+	// Scroll right, so a column in the middle is where the view starts.
+	tt.Scroll(ui.Point{X: 700, Y: 250}, 600, 0)
+	before, ok := tt.Find("value-0-4")
+	if !ok {
+		t.Fatalf("no cell in view after scrolling: %q", tt.Texts())
+	}
+
+	tbl.TableChooseSort(a, tab.Table, "c10", false, false)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if !tab.Table.Loading.Peek() {
+			break
+		}
+	}
+	tt.Frame()
+	if meta.sortSeen != "c10" {
+		t.Fatalf("sort = %q, want c10", meta.sortSeen)
+	}
+	after, ok := tt.Find("value-0-4")
+	if !ok {
+		t.Fatalf("the cell left the view after sorting: %q", tt.Texts())
+	}
+	if after.X != before.X {
+		t.Fatalf("sorting moved the grid sideways: x %v -> %v", before.X, after.X)
+	}
+}
+
+// A reload that brings new columns (a structure edit) must make the grid
+// again, rather than keep showing the old columns.
+func TestTableReloadShowsNewColumns(t *testing.T) {
+	browse := services.BrowseResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", NativeType: "INT", LogicalType: dbdriver.TypeInt},
+			{Name: "name", NativeType: "VARCHAR", LogicalType: dbdriver.TypeString},
+		},
+		Rows:         [][]any{{int64(1), "Ada"}},
+		HasUniqueKey: true,
+	}
+	a, meta, _ := tableApp(t, browse)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := tbl.NewTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
+
+	meta.browse = services.BrowseResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", NativeType: "INT", LogicalType: dbdriver.TypeInt},
+			{Name: "name", NativeType: "VARCHAR", LogicalType: dbdriver.TypeString},
+			{Name: "note", NativeType: "TEXT", LogicalType: dbdriver.TypeText},
+		},
+		Rows:         [][]any{{int64(1), "Ada", "added"}},
+		HasUniqueKey: true,
+	}
+	tbl.LoadTableData(a, tab.Table)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if !tab.Table.Loading.Peek() {
+			break
+		}
+	}
+	tt.Frame()
+	if !tt.HasText("note") || !tt.HasText("added") {
+		t.Fatalf("the reloaded columns are missing: %q", tt.Texts())
+	}
 }
 
 func TestTableSortWaitsForPendingChanges(t *testing.T) {

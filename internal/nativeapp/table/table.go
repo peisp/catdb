@@ -357,7 +357,30 @@ func reloadTableScope(a *core.App, db, schema string) {
 // --- data browsing -----------------------------------------------------------
 
 func LoadTableData(a *core.App, t *wtab.TableState) {
-	loadTable(a, t, nil)
+	loadTable(a, t, func(err error) {
+		if err == nil {
+			scrollTableTop(t)
+		}
+	})
+}
+
+// scrollTableTop puts the rows back at the first row after a load that shows
+// a new page or a new filter. A sort keeps the place: the rows reorder under
+// the view the user is in.
+func scrollTableTop(t *wtab.TableState) {
+	if t != nil && t.TableEl != nil {
+		t.TableEl.ScrollTo(0, 0)
+	}
+}
+
+// sameBrowseColumns reports whether two loads show the same columns: only a
+// change of them (a structure edit) must make the grid again, since the grid
+// holds the columns it was built with.
+func sameBrowseColumns(a, b *services.BrowseResult) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return reflect.DeepEqual(a.Columns, b.Columns)
 }
 
 // loadTable reads a page. When onDone is set, the rows shown stay on failure
@@ -398,6 +421,7 @@ func loadTable(a *core.App, t *wtab.TableState, onDone func(error)) {
 			}
 			t.FilterErr.Set("")
 			t.AppliedWhere = where
+			prev := t.Browse.Peek()
 			t.Browse.Set(&res)
 			if len(res.PrimaryKey) == 0 && !t.RowKeysAsked {
 				t.RowKeysAsked = true
@@ -409,7 +433,11 @@ func loadTable(a *core.App, t *wtab.TableState, onDone func(error)) {
 			t.ColPick.Set("")
 			t.CellsRev.Update(func(v int) int { return v + 1 })
 			t.PendingRev.Update(func(v int) int { return v + 1 })
-			t.GridRev.Update(func(v int) int { return v + 1 })
+			if !sameBrowseColumns(prev, &res) {
+				// The columns themselves changed (a structure edit): the grid
+				// was made for the old ones, so it is made again.
+				t.GridRev.Update(func(v int) int { return v + 1 })
+			}
 			t.EditKey.Set("")
 			t.Dml.Set("")
 			t.Deleted = map[int]bool{}
@@ -468,6 +496,7 @@ func TableApplyFilter(a *core.App, t *wtab.TableState) {
 			return
 		}
 		t.Total.Set(-1)
+		scrollTableTop(t)
 		rememberTableFilter(a, t, where, order)
 	})
 }
@@ -1130,8 +1159,16 @@ func tableSetAndLoad(a *core.App, t *wtab.TableState, prev, next []ui.SortOrder)
 	}
 	t.SetTableSorts(next)
 	t.OrderBy.Set("")
+	page := t.Page.Peek()
 	t.Page.Set(1)
-	LoadTableData(a, t)
+	if page != 1 {
+		// Sorting starts again at the first page, so the view starts there too.
+		LoadTableData(a, t)
+		return
+	}
+	// On the first page a sort keeps the view where it is: the rows reorder
+	// under it instead of the grid starting again at its first column.
+	loadTable(a, t, nil)
 }
 
 // ToggleTableSortDirection flips the direction of one chip of the sort.

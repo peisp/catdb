@@ -300,7 +300,7 @@ func tableDataPane(a *core.App, t *wtab.TableState) {
 			})
 		}, func() {})
 		ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-			ui.Show(func() bool { return t.Loading.Get() }, func() {
+			ui.Show(func() bool { return t.Loading.Get() && t.Browse.Get() == nil }, func() {
 				ui.Column().Style(widgets.ResultHintBox).Children(func() {
 					ui.Spinner().Style(s.Width(16), s.Height(16))
 					ui.Text(locales.ObjectTreeLoading()).Style(widgets.ResultHint)
@@ -312,8 +312,11 @@ func tableDataPane(a *core.App, t *wtab.TableState) {
 					ui.Button(locales.SidebarRetry()).OnClick(func() { tbl.LoadTableData(a, t) })
 				})
 			}, func() {})
+			// The grid stays while a reload runs, so a sort keeps its place
+			// instead of starting again from the first column; a load with no
+			// rows yet shows the spinner instead.
 			ui.Show(func() bool {
-				return !t.Loading.Get() && t.Err.Get() == "" && t.Browse.Get() != nil
+				return t.Err.Get() == "" && t.Browse.Get() != nil
 			}, func() {
 				ui.DynamicOn(func() int { return t.GridRev.Get() }, func(int) { tableGrid(a, t) })
 			}, func() {})
@@ -414,10 +417,17 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 	if br == nil {
 		return
 	}
-	rows := make([]wtab.BrowseRow, len(br.Rows))
-	for i, cells := range br.Rows {
-		rows[i] = wtab.BrowseRow{Index: i, Cells: cells}
-	}
+	rows := ui.NewMemoFunc(func() []wtab.BrowseRow {
+		br := t.Browse.Get()
+		if br == nil {
+			return nil
+		}
+		out := make([]wtab.BrowseRow, len(br.Rows))
+		for i, cells := range br.Rows {
+			out[i] = wtab.BrowseRow{Index: i, Cells: cells}
+		}
+		return out
+	}, nil)
 	// The columns the user hid are left out; dataOf maps a column of the
 	// table to its column of the result, the row numbers to -1.
 	hidden := t.Hidden.Peek()
@@ -792,6 +802,9 @@ func tableFooter(a *core.App, t *wtab.TableState) {
 			}
 			return ""
 		}).Style(widgets.ViewStatus)
+		ui.Show(func() bool { return t.Loading.Get() && t.Browse.Get() != nil }, func() {
+			ui.Spinner().Style(s.Width(12), s.Height(12))
+		}, func() {})
 		ui.Show(func() bool { return t.Total.Get() < 0 }, func() {
 			widgets.Button(locales.ResultFooterLoadTotal(), func() { tbl.CountTableRows(a, t) })
 		}, func() {})
