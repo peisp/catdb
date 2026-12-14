@@ -25,9 +25,15 @@ func cellViewDialogs(a *core.App) {
 					ui.Text(locales.WorkspaceCellRow(strconv.Itoa(req.Row))).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary))
 				}
 			})
-			ui.ScrollView().Style(s.MaxHeight(320), s.MinHeight(48), s.Width(s.Fill)).Children(func() {
-				ui.Text(req.Value).Style(widgets.Fs(12), s.Font("monospace"), s.LineHeight(1.5)).Selectable()
-			})
+			if req.Null {
+				ui.Row().Style(s.Align(s.Center)).Children(func() {
+					ui.Text("NULL").Style(widgets.GridNullBadge, widgets.Fs(12), widgets.Pad(2, 8))
+				})
+			} else {
+				ui.ScrollView().Style(s.MaxHeight(320), s.MinHeight(48), s.Width(s.Fill)).Children(func() {
+					ui.Text(req.Value).Style(widgets.Fs(12), s.Font("monospace"), s.LineHeight(1.5)).Selectable()
+				})
+			}
 			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonCopy()).OnClick(func() {
 					ui.Current().Clipboard().SetText(req.Value)
@@ -66,7 +72,7 @@ func cellEditDialogs(a *core.App) {
 			switch {
 			case raw == "" && req.Cell.Orig == nil:
 				req.Cell.Null.Set(false)
-				req.Cell.Text.Set("NULL")
+				req.Cell.Text.Set(req.Cell.OrigText)
 			default:
 				req.Cell.Null.Set(false)
 				req.Cell.Text.Set(raw)

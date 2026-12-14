@@ -260,7 +260,7 @@ func TestTableCopyReadsPendingAndShownColumns(t *testing.T) {
 	}
 }
 
-func TestTableCopyButtonNamesTheSelection(t *testing.T) {
+func TestTableCopyButtonTakesOnlyBlocks(t *testing.T) {
 	_, tt, table := tableCopyApp(t)
 	rect, ok := tt.Find("Ada")
 	if !ok {
@@ -272,10 +272,12 @@ func TestTableCopyButtonNamesTheSelection(t *testing.T) {
 		t.Fatalf("no selection copy button: %q", tt.Texts())
 	}
 
+	// Whole rows are copied from their own menu; choosing them does not put a
+	// copy button in the view bar.
 	tt.ClickAt(ui.Point{X: 240, Y: rect.Y + rect.H/2})
 	tt.Frame()
-	if !tt.HasText(locales.TableCopyRowsN("1")) {
-		t.Fatalf("no rows copy button: %q", tt.Texts())
+	if tt.HasText(locales.TableCopyRowsN("1")) {
+		t.Fatalf("choosing a row offered a copy button: %q", tt.Texts())
 	}
 
 	if err := tt.Click("name"); err != nil {
@@ -285,8 +287,8 @@ func TestTableCopyButtonNamesTheSelection(t *testing.T) {
 	if got := table.ColPick.Peek(); got != "c1" {
 		t.Fatalf("the header picked %q, want c1", got)
 	}
-	if !tt.HasText(locales.TableCopyColumn()) {
-		t.Fatalf("no column copy button: %q", tt.Texts())
+	if tt.HasText(locales.TableCopyColumn()) {
+		t.Fatalf("picking a column offered a copy button: %q", tt.Texts())
 	}
 }
 

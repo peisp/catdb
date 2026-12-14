@@ -117,6 +117,183 @@ func TestTableBrowseAndSaveEdits(t *testing.T) {
 	}
 }
 
+// editCell stages the text raw over the cell at row/col of the loaded table.
+func editCell(t *testing.T, a *core.App, tst *wtab.TableState, row, col int, raw string) *wtab.TableCell {
+	t.Helper()
+	br := tst.Browse.Peek()
+	cell := tst.CellFor(row, col, br.Rows[row][col-1], br.Columns[col-1])
+	tbl.BeginCellEdit(a, tst, cell)
+	tst.EditDraft.Set(raw)
+	tbl.CommitTableCell(a, tst, cell)
+	return cell
+}
+
+func TestTableDiscardRestoresTheRows(t *testing.T) {
+	a, _, tt, tab := loadTableFor(t, editableBrowse())
+	tst := tab.Table
+	editCell(t, a, tst, 0, 2, "Ada Lovelace")
+	tt.Frame()
+	if tst.PendingCount() != 1 {
+		t.Fatalf("pending = %d", tst.PendingCount())
+	}
+
+	tbl.ReloadTableData(a, tst)
+	waitTable(t, tt, tst)
+	tt.Frame()
+	if tst.PendingCount() != 0 {
+		t.Fatalf("discard left %d pending", tst.PendingCount())
+	}
+	if tt.HasText("Ada Lovelace") || !tt.HasText("Ada") {
+		t.Fatalf("the grid did not go back to the loaded rows: %q", tt.Texts())
+	}
+	if cell := tst.CellFor(0, 2, "Ada", editableBrowse().Columns[1]); cell.Dirty() || cell.Text.Peek() != "Ada" {
+		t.Fatalf("cell text = %q dirty=%v", cell.Text.Peek(), cell.Dirty())
+	}
+}
+
+func TestTableReloadShowsTheNewRows(t *testing.T) {
+	a, _, tt, tab := loadTableFor(t, editableBrowse())
+	changed := editableBrowse()
+	changed.Rows = [][]any{{int64(1), "Grace"}, {int64(2), "Bob"}}
+	a.Deps.Metadata.(*fakeMetadata).browse = changed
+
+	tbl.ReloadTableData(a, tab.Table)
+	waitTable(t, tt, tab.Table)
+	tt.Frame()
+	if !tt.HasText("Grace") || tt.HasText("Ada") {
+		t.Fatalf("the grid kept the old rows: %q", tt.Texts())
+	}
+}
+
+func TestTableRefreshDropsPendingEdits(t *testing.T) {
+	a, _, tt, tab := loadTableFor(t, editableBrowse())
+	tst := tab.Table
+	editCell(t, a, tst, 0, 2, "Ada Lovelace")
+	tt.Frame()
+
+	// The view bar's refresh is the rightmost control of that name: the
+	// sidebar keeps its own.
+	var refresh ui.AccessInfo
+	found := false
+	for _, info := range tt.AccessAll() {
+		if info.Name != locales.ObjectTreeRefreshTree() {
+			continue
+		}
+		if !found || info.Bounds.X > refresh.Bounds.X {
+			refresh, found = info, true
+		}
+	}
+	if !found {
+		t.Fatalf("no refresh button: %q", tt.Texts())
+	}
+	if refresh.Disabled {
+		t.Fatal("refresh is disabled while an edit is pending")
+	}
+	tt.ClickAt(refresh.Bounds.Center())
+	waitTable(t, tt, tst)
+	tt.Frame()
+	if tst.PendingCount() != 0 || tt.HasText("Ada Lovelace") || !tt.HasText("Ada") {
+		t.Fatalf("refresh left pending=%d texts=%q", tst.PendingCount(), tt.Texts())
+	}
+}
+
+func TestNullCellDiffersFromTheWord(t *testing.T) {
+	browse := services.BrowseResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", NativeType: "INT", LogicalType: dbdriver.TypeInt},
+			{Name: "note", NativeType: "VARCHAR", LogicalType: dbdriver.TypeString},
+		},
+		Rows:         [][]any{{int64(1), nil}, {int64(2), "NULL"}},
+		PrimaryKey:   []string{"id"},
+		HasUniqueKey: true,
+	}
+	a, _, tt, tab := loadTableFor(t, browse)
+	tst := tab.Table
+	nullCell := tst.CellFor(0, 2, nil, browse.Columns[1])
+	textCell := tst.CellFor(1, 2, "NULL", browse.Columns[1])
+
+	// A NULL starts empty in its editor; the word is the text it is.
+	tbl.BeginCellEdit(a, tst, nullCell)
+	if got := tst.EditDraft.Peek(); got != "" {
+		t.Fatalf("NULL editor seed = %q, want empty", got)
+	}
+	tbl.CancelTableCell(a, tst)
+	tbl.BeginCellEdit(a, tst, textCell)
+	if got := tst.EditDraft.Peek(); got != "NULL" {
+		t.Fatalf("text editor seed = %q, want NULL", got)
+	}
+	tbl.CancelTableCell(a, tst)
+
+	// The value dialog marks an actual NULL, and only an actual one.
+	core.OpenCellView(a, "note", 1, nil)
+	tt.Frame()
+	if req := a.CellView.Peek(); req == nil || !req.Null {
+		t.Fatalf("NULL view request = %+v", req)
+	}
+	a.CellView.Set(nil)
+	core.OpenCellView(a, "note", 2, "NULL")
+	tt.Frame()
+	if req := a.CellView.Peek(); req == nil || req.Null {
+		t.Fatalf("text view request = %+v", req)
+	}
+	a.CellView.Set(nil)
+
+	// Typing the word over a NULL stores the string, not the same NULL.
+	editCell(t, a, tst, 0, 2, "NULL")
+	changes := tst.PendingChanges()
+	if len(changes) != 1 || changes[0].Row != 0 || changes[0].Value != "NULL" {
+		t.Fatalf("changes = %+v, want the string NULL in row 0", changes)
+	}
+}
+
+func TestTableRowButtonsSitByThePageSize(t *testing.T) {
+	_, _, tt, tab := loadTableFor(t, editableBrowse())
+	tst := tab.Table
+	plus, ok := tt.Find("+")
+	if !ok {
+		t.Fatalf("no add row button: %q", tt.Texts())
+	}
+	minus, ok := tt.Find("-")
+	if !ok {
+		t.Fatalf("no delete row button: %q", tt.Texts())
+	}
+	size, ok := tt.Find("200")
+	if !ok {
+		t.Fatalf("no page size: %q", tt.Texts())
+	}
+	bob, ok := tt.Find("Bob")
+	if !ok {
+		t.Fatalf("no rows: %q", tt.Texts())
+	}
+	if plus.X >= size.X || minus.X >= size.X {
+		t.Fatalf("row buttons +%v -%v sit right of the page size %v", plus, minus, size)
+	}
+	if plus.Y <= bob.Y || minus.Y <= bob.Y {
+		t.Fatalf("row buttons +%v -%v are not below the grid", plus, minus)
+	}
+
+	if err := tt.Click("+"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText(locales.TableAddRowTitle()) {
+		t.Fatalf("+ did not open the insert dialog: %q", tt.Texts())
+	}
+	if err := tt.Click(locales.CommonCancel()); err != nil {
+		t.Fatal(err)
+	}
+
+	tst.Picked.Replace(0)
+	tt.Frame()
+	if err := tt.Click("-"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tst.PendingCount() != 1 {
+		t.Fatalf("pending = %d after -, want the row marked", tst.PendingCount())
+	}
+}
+
 func TestTableReadOnlyWithoutUniqueKey(t *testing.T) {
 	browse := services.BrowseResult{
 		Columns:      []dbdriver.ColumnMeta{{Name: "name", LogicalType: dbdriver.TypeString}},

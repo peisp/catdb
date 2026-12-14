@@ -17,6 +17,9 @@ type CellViewReq struct {
 	Column string
 	Row    int // 1-based, 0 for none
 	Value  string
+	// Null says the value is SQL NULL rather than the text "NULL", which the
+	// dialog marks so the two do not read the same.
+	Null bool
 }
 
 // CellEditRequest is one long value being edited in a sheet: the table cell

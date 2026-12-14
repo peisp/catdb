@@ -427,7 +427,9 @@ func loadTable(a *core.App, t *wtab.TableState, onDone func(error)) {
 				t.RowKeysAsked = true
 				loadTableRowKeys(a, t)
 			}
-			t.Cells = map[string]*wtab.TableCell{}
+			// The grid keeps the cells it built, so a reload resets them in
+			// place: dropping the map would leave the old text on screen.
+			t.ResetCells()
 			t.Picked.Clear()
 			t.Block.Set(ui.ColumnRange{})
 			t.ColPick.Set("")
@@ -790,7 +792,7 @@ func CommitTableCell(a *core.App, t *wtab.TableState, cell *wtab.TableCell) {
 		// An explicit NULL stays one.
 	case raw == "" && cell.Orig == nil:
 		cell.Null.Set(false)
-		cell.Text.Set(wtab.CopyCell(cell.Orig))
+		cell.Text.Set(cell.OrigText)
 	case raw == "" && !wtab.TextualType(meta.LogicalType):
 		cell.Null.Set(true)
 		cell.Text.Set("NULL")

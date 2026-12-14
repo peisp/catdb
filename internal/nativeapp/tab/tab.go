@@ -787,19 +787,54 @@ func (t *TableState) CellFor(row, col int, v any, meta dbdriver.ColumnMeta) *Tab
 		return c
 	}
 	br := t.Browse.Peek()
-	editable := br != nil && br.HasUniqueKey && len(br.PrimaryKey) > 0 && meta.LogicalType != dbdriver.TypeBytes
 	c := &TableCell{
 		Row: row, Col: col,
 		// The whole value, so a multi-line one keeps its text for the value
 		// dialog and for editing; the grid flattens it for its one line.
-		Text:     ui.NewSignal(CopyCell(v)),
+		Text:     ui.NewSignal(CellEditText(v)),
 		Orig:     v,
-		OrigText: CopyCell(v),
-		Editable: editable,
+		OrigText: CellEditText(v),
+		Editable: editableCell(br, meta),
 		Null:     ui.NewSignal(false),
 	}
 	t.Cells[key] = c
 	return c
+}
+
+// editableCell reports whether a table's cells of meta can be written: the
+// rows need a unique key to be located, and bytes are viewed, not typed.
+func editableCell(br *services.BrowseResult, meta dbdriver.ColumnMeta) bool {
+	return br != nil && br.HasUniqueKey && len(br.PrimaryKey) > 0 && meta.LogicalType != dbdriver.TypeBytes
+}
+
+// ResetCells puts the cells the grid holds back to the rows as loaded. A
+// reload replaces the rows under the grid's elements, and the elements keep
+// the cell they were built with, so the cells are reset in place rather than
+// dropped; cells of rows or columns that are gone are dropped.
+func (t *TableState) ResetCells() {
+	br := t.Browse.Peek()
+	if br == nil {
+		t.Cells = map[string]*TableCell{}
+		return
+	}
+	for key, c := range t.Cells {
+		di := c.Col - 1
+		if c.Row < 0 || c.Row >= len(br.Rows) || di < 0 || di >= len(br.Columns) {
+			delete(t.Cells, key)
+			continue
+		}
+		var v any
+		if di < len(br.Rows[c.Row]) {
+			v = br.Rows[c.Row][di]
+		}
+		c.Orig = v
+		c.OrigText = CellEditText(v)
+		c.Editable = editableCell(br, br.Columns[di])
+		c.Null.Set(false)
+		if c.Text.Peek() != c.OrigText {
+			c.Text.Set(c.OrigText)
+		}
+	}
 }
 
 // Dirty reads the cell's signal, so a binding showing it follows edits.
@@ -1210,6 +1245,13 @@ func (t *TableState) CopySelectionLabel() string {
 	return locales.TableCopySelection()
 }
 
+// CopySelectionIsBlock reports whether the cells chosen are a block, the only
+// selection the view bar's Copy button takes: a picked column or whole rows
+// copy from their own menus.
+func (t *TableState) CopySelectionIsBlock() bool {
+	return t.CopySelectionLabel() == locales.TableCopySelection()
+}
+
 // FilteredColumnOrder lists column data indexes in layout order, including
 // hidden ones, narrowed by the panel's filter: a column matches by its
 // name, its type or its comment.
@@ -1486,6 +1528,17 @@ func CopyCell(v any) string {
 	default:
 		return fmt.Sprint(x)
 	}
+}
+
+// CellEditText is the text a cell's editor starts from, and the text an
+// untouched cell compares equal to. It is empty for NULL: the word "NULL" is
+// what the grid shows for one, so typing it over a NULL must read as a new
+// string rather than the same value again.
+func CellEditText(v any) string {
+	if v == nil {
+		return ""
+	}
+	return CopyCell(v)
 }
 
 // sqlLiteralValue renders a Go value as a literal of dia.

@@ -593,6 +593,7 @@
   "table_deleteRow": "删除行",
   "table_deleteRowsN": "删除 {n} 行",
   "table_discard": "放弃修改",
+  "table_discardedChanges": "已放弃 {n} 项未保存的修改",
   "table_drop": "删除",
   "table_dropFailed": "删除失败：{error}",
   "table_dropMessage": "永久删除 {name}？此操作无法撤销。",

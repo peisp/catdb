@@ -7162,6 +7162,18 @@ func (msgs Messages) TableDiscard() string {
 	return Catalog.Format(msgs.locale, "table_discard", nil)
 }
 
+// TableDiscardedChanges says "Discarded {n} unsaved change(s)"
+// in the language the app shows.
+func TableDiscardedChanges(n string) string {
+	return i18n.Say(func(l string) string { return In(l).TableDiscardedChanges(n) })
+}
+
+// TableDiscardedChanges says "Discarded {n} unsaved change(s)"
+// in the language of msgs.
+func (msgs Messages) TableDiscardedChanges(n string) string {
+	return Catalog.Format(msgs.locale, "table_discardedChanges", map[string]any{"n": n})
+}
+
 // TableDrop says "Drop"
 // in the language the app shows.
 func TableDrop() string {

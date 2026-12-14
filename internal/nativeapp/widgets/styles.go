@@ -47,6 +47,12 @@ var // NULLs are italic and faded rather than a color of their own, so a
 // chosen cell shows them in its text color too.
 GridNull = s.Of(GridCell, s.Italic(true), s.Opacity(0.6))
 
+var // GridNullBadge sets an actual NULL apart from the string "NULL": a quiet
+// pill, so the word alone never reads as a value.
+GridNullBadge = s.Of(Fs(10), s.Font("monospace"), s.Italic(true),
+	s.TextColor(ColorTextTertiary), s.Background(ColorSeparator.Alpha(0.5)),
+	s.Padding(0, 4), s.Radius(3), s.NoWrap(true))
+
 var GridEditInput = s.Of(Fs(12), s.Font("monospace"), s.TextColor(ColorTextPrimary),
 	s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
 	s.Padding(0), s.Radius(0), s.BorderWidth(0), s.Background(s.Transparent))

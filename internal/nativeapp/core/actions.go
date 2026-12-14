@@ -130,7 +130,7 @@ func NodeScope(db, schema string) string {
 
 // OpenCellView shows value whole, named by its column and row.
 func OpenCellView(a *App, column string, row int, value any) {
-	a.CellView.Set(&CellViewReq{Column: column, Row: row, Value: wtab.CopyCell(value)})
+	a.CellView.Set(&CellViewReq{Column: column, Row: row, Value: wtab.CopyCell(value), Null: value == nil})
 }
 
 // CopyWithToast puts text on the clipboard and says it copied.

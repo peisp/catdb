@@ -92,21 +92,7 @@ func tableViewBar(a *core.App, t *wtab.TableState) {
 		})
 		ui.Box().Style(s.Grow(1))
 		ui.Show(func() bool { return t.Mode.Get() == 0 }, func() {
-			ui.Show(t.CanEdit, func() {
-				ui.Box().Style(widgets.ButtonStyle).Disabled(func() bool {
-					return t.PendingCount() > 0 || t.Applying.Get()
-				}).OnClick(func() { tbl.BeginAddRow(a, t.Tab) }).Children(func() {
-					ui.Text(locales.TableAddRow()).Style(s.NoWrap(true))
-				})
-			}, func() {})
-			ui.Show(t.CanEdit, func() {
-				ui.Box().Style(widgets.ButtonStyle).Disabled(func() bool {
-					return t.Picked.Len() == 0 || t.Applying.Get()
-				}).OnClick(func() { tbl.TableDeleteSelectedRow(a, t) }).Children(func() {
-					ui.Text(func() string { return tbl.DeleteRowsLabel(a, t) }).Style(s.NoWrap(true))
-				})
-			}, func() {})
-			ui.Show(func() bool { return t.CopySelectionLabel() != "" }, func() {
+			ui.Show(t.CopySelectionIsBlock, func() {
 				ui.Box().Style(widgets.ButtonStyle).Disabled(func() bool {
 					return t.Browse.Get() == nil || t.Applying.Get()
 				}).OnClick(func() { copyTableSelection(a, t) }).Children(func() {
@@ -174,8 +160,14 @@ func tableViewBar(a *core.App, t *wtab.TableState) {
 			})
 			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
 				Label(locales.ObjectTreeRefreshTree()).Tooltip(locales.ObjectTreeRefreshTree()).
-				Disabled(func() bool { return t.Loading.Get() || t.PendingCount() > 0 }).
-				OnClick(func() { tbl.ReloadTableData(a, t) }).Children(func() {
+				Disabled(func() bool { return t.Loading.Get() || t.Applying.Get() || t.Inserting.Get() }).
+				OnClick(func() {
+					// Reloading the rows also lets go of unsaved edits.
+					if n := t.PendingCount(); n > 0 {
+						core.Toast(a, locales.TableDiscardedChanges(strconv.Itoa(n)))
+					}
+					tbl.ReloadTableData(a, t)
+				}).Children(func() {
 				ui.Icon(widgets.Icons.Refresh).Style(s.Width(14), s.Height(14))
 			})
 		}, func() {
@@ -451,19 +443,45 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 				})
 				return
 			}
-			if di < 0 || di >= len(br.Columns) || di >= len(r.Cells) {
+			if di < 0 || di >= len(br.Columns) {
 				return
 			}
-			v := r.Cells[di]
+			var v any
+			if di < len(r.Cells) {
+				v = r.Cells[di]
+			}
 			cell := t.CellFor(r.Index, di+1, v, br.Columns[di])
+			// value reads the row as it is now: a reload replaces the rows
+			// under the elements the grid keeps, so a cell reads the data at
+			// paint time rather than the copy it was built with.
+			value := func() any {
+				cur := t.Browse.Get()
+				if cur == nil || r.Index < 0 || r.Index >= len(cur.Rows) {
+					return nil
+				}
+				cells := cur.Rows[r.Index]
+				if di < 0 || di >= len(cells) {
+					return nil
+				}
+				return cells[di]
+			}
 			ui.Show(func() bool { return t.IsDeleted(r.Index) }, func() {
-				ui.Text(wtab.GridText(v)).Style(widgets.GridCell, s.Opacity(0.5), s.Strikethrough(true))
+				ui.Text(func() string { return wtab.GridText(value()) }).
+					Style(widgets.GridCell, s.Opacity(0.5), s.Strikethrough(true))
 			}, func() {
 				if cell.Editable {
 					key := tbl.CellKey(r.Index, di+1)
 					ui.Show(func() bool { return t.EditKey.Get() == key }, func() {
 						input := ui.TextInput(t.EditDraft).
 							OnSubmit(func() { tbl.CommitTableCell(a, t, cell) })
+						// An empty field over a NULL says NULL itself, so the
+						// word does not look like a text value.
+						input.Placeholder(func() string {
+							if cellNull(cell) {
+								return "NULL"
+							}
+							return ""
+						})
 						input.OnKey(func(e ui.KeyEvent) bool {
 							switch e.Key {
 							case ui.KeyEscape:
@@ -489,25 +507,36 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 						input.Focus()
 						input.SetTextSelection(0, len([]rune(t.EditDraft.Peek())))
 					}, func() {
-						ui.Text(func() string { return wtab.GridText(wtab.CellValueOf(cell, v)) }).
-							Style(widgets.GridCell, s.Grow(1),
-								s.TextAlign(align),
+						ui.Show(func() bool { return cellNull(cell) }, func() {
+							ui.Row().Style(s.Grow(1), s.Justify(align),
 								s.Background(func() s.Color {
 									if cell.Dirty() {
 										return widgets.ColorAccentSoft
 									}
 									return s.Transparent
-								}),
-								s.Italic(func() bool { return cell.Null.Get() || cell.Orig == nil }),
-							)
+								})).Children(func() {
+								ui.Text("NULL").Style(widgets.GridNullBadge)
+							})
+						}, func() {
+							ui.Text(func() string { return wtab.GridText(wtab.CellValueOf(cell, value())) }).
+								Style(widgets.GridCell, s.Grow(1),
+									s.TextAlign(align),
+									s.Background(func() s.Color {
+										if cell.Dirty() {
+											return widgets.ColorAccentSoft
+										}
+										return s.Transparent
+									}),
+								)
+						})
 					})
 					return
 				}
-				if v == nil {
-					ui.Text("NULL").Style(widgets.GridNull)
-					return
-				}
-				ui.Text(wtab.GridText(v)).Style(widgets.GridCell)
+				ui.Show(func() bool { return value() == nil }, func() {
+					ui.Text("NULL").Style(widgets.GridNullBadge)
+				}, func() {
+					ui.Text(func() string { return wtab.GridText(value()) }).Style(widgets.GridCell)
+				})
 			})
 		},
 		Picked:       t.Picked,
@@ -527,10 +556,12 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 				tableRowMenu(a, t, m)
 				return
 			}
-			if di >= len(r.Cells) || di >= len(br.Columns) {
+			cur := t.Browse.Peek()
+			if cur == nil || r.Index < 0 || r.Index >= len(cur.Rows) ||
+				di >= len(cur.Rows[r.Index]) || di >= len(br.Columns) {
 				return
 			}
-			v := r.Cells[di]
+			v := cur.Rows[r.Index][di]
 			cell := t.CellFor(r.Index, di+1, v, br.Columns[di])
 			m.Item(locales.CommonCopy()).Shortcut(ui.Cmd, ui.KeyC).OnClick(func() {
 				if text := t.SelectionText(); text != "" {
@@ -673,6 +704,18 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 	})
 }
 
+// cellNull reports whether a cell shows an actual NULL: a pending NULL, or
+// the NULL it was loaded with and no text typed over it.
+func cellNull(cell *wtab.TableCell) bool {
+	if cell == nil {
+		return false
+	}
+	if cell.Null.Get() {
+		return true
+	}
+	return cell.Orig == nil && !cell.Dirty()
+}
+
 func tableFooter(a *core.App, t *wtab.TableState) {
 	sizes := []string{"200", "500", "1000", locales.ResultFooterAllRows()}
 	ui.Watch(t.Page.Get, func(v, _ int) { t.PageText.Set(strconv.Itoa(v)) })
@@ -701,6 +744,7 @@ func tableFooter(a *core.App, t *wtab.TableState) {
 		tbl.LoadTableData(a, t)
 	}
 	ui.Row().Style(widgets.ResultFooterStyle).Children(func() {
+		ui.Show(t.CanEdit, func() { tableRowButtons(a, t) }, func() {})
 		ui.Select(t.SizeName, sizes).Style(s.Width(84), s.Height(22), widgets.Fs(11)).
 			Disabled(func() bool { return t.PendingCount() > 0 }).
 			OnChange(func() { tbl.TableSizeChanged(a, t) })
@@ -754,6 +798,30 @@ func tableFooter(a *core.App, t *wtab.TableState) {
 			ui.Spinner().Style(s.Width(12), s.Height(12))
 		}, func() {})
 		ui.Box().Style(s.Grow(1))
+	})
+}
+
+// tableRowButtons are the grid's add and delete controls, beside the page
+// size: a row is data, so its buttons sit with the grid's footer rather than
+// the view bar's commands.
+func tableRowButtons(a *core.App, t *wtab.TableState) {
+	ui.Row().Style(widgets.Gap(2)).Children(func() {
+		ui.Box().Style(widgets.IconButton, s.Width(22), s.Height(22), s.Radius(4)).
+			Role(ui.RoleButton).Focusable().
+			Label(locales.TableAddRow()).Tooltip(locales.TableAddRow()).
+			Disabled(func() bool {
+				return t.PendingCount() > 0 || t.Applying.Get() || t.Inserting.Get()
+			}).OnClick(func() { tbl.BeginAddRow(a, t.Tab) }).Children(func() {
+			ui.Text("+").Style(widgets.Fs(15), s.Font("monospace"), s.TextColor(widgets.ColorTextSecondary))
+		})
+		ui.Box().Style(widgets.IconButton, s.Width(22), s.Height(22), s.Radius(4)).
+			Role(ui.RoleButton).Focusable().
+			Label(func() string { return tbl.DeleteRowsLabel(a, t) }).
+			Tooltip(func() string { return tbl.DeleteRowsLabel(a, t) }).
+			Disabled(func() bool { return t.Picked.Len() == 0 || t.Applying.Get() }).
+			OnClick(func() { tbl.TableDeleteSelectedRow(a, t) }).Children(func() {
+			ui.Text("-").Style(widgets.Fs(15), s.Font("monospace"), s.TextColor(widgets.ColorTextSecondary))
+		})
 	})
 }
 

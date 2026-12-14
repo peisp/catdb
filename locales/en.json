@@ -593,6 +593,7 @@
   "table_deleteRow": "Delete row",
   "table_deleteRowsN": "Delete {n} rows",
   "table_discard": "Discard",
+  "table_discardedChanges": "Discarded {n} unsaved change(s)",
   "table_drop": "Drop",
   "table_dropFailed": "Drop failed: {error}",
   "table_dropMessage": "Permanently drop {name}? This cannot be undone.",
