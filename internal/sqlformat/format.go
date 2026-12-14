@@ -8,6 +8,7 @@ package sqlformat
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 type kind uint8
@@ -65,9 +66,14 @@ var keywords = map[string]bool{
 	"TO": true, "ENGINE": true, "COMMENT": true,
 }
 
-// Format pretty-prints sql. The result always contains the same tokens as the
-// input; an empty or whitespace-only input returns "".
+// Format pretty-prints sql. Non-ASCII text stays whole and the result is valid
+// UTF-8, so the editor and clipboard can carry it; the result always contains
+// the same tokens as the input, and an empty or whitespace-only input returns
+// "".
 func Format(sql string) string {
+	// The result is stored in the editor and copied to the system clipboard,
+	// so it must be valid UTF-8 even if the input held invalid bytes.
+	sql = strings.ToValidUTF8(sql, "\uFFFD")
 	toks := lex(sql)
 	if len(toks) == 0 {
 		return ""
@@ -208,6 +214,8 @@ func lex(sql string) []token {
 	var out []token
 	i := 0
 	for i < len(sql) {
+		// Read whole runes below: taking a multi-byte character's bytes for
+		// characters would split and garble non-ASCII text.
 		c := sql[i]
 		switch {
 		case c == ' ' || c == '\t' || c == '\r' || c == '\n':
@@ -251,8 +259,12 @@ func lex(sql string) []token {
 		case c == '$':
 			// PostgreSQL dollar-quoted string: $tag$ … $tag$.
 			end := i + 1
-			for end < len(sql) && (sql[end] == '_' || unicode.IsLetter(rune(sql[end])) || unicode.IsDigit(rune(sql[end]))) {
-				end++
+			for end < len(sql) {
+				r, n := utf8.DecodeRuneInString(sql[end:])
+				if r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+					break
+				}
+				end += n
 			}
 			if end < len(sql) && sql[end] == '$' {
 				tag := sql[i : end+1]
@@ -266,16 +278,23 @@ func lex(sql string) []token {
 			}
 			out = append(out, token{tPunct, "$"})
 			i++
-		case isWordRune(rune(c)):
-			j := i + 1
-			for j < len(sql) && isWordRune(rune(sql[j])) {
-				j++
-			}
-			out = append(out, token{tWord, sql[i:j]})
-			i = j
 		default:
+			r, n := utf8.DecodeRuneInString(sql[i:])
+			if isWordRune(r) {
+				j := i + n
+				for j < len(sql) {
+					r2, n2 := utf8.DecodeRuneInString(sql[j:])
+					if !isWordRune(r2) {
+						break
+					}
+					j += n2
+				}
+				out = append(out, token{tWord, sql[i:j]})
+				i = j
+				continue
+			}
 			// Two-character operators stay one token.
-			if i+1 < len(sql) {
+			if c < utf8.RuneSelf && i+1 < len(sql) {
 				two := sql[i : i+2]
 				switch two {
 				case "<=", ">=", "<>", "!=", "||", "::":
@@ -284,8 +303,8 @@ func lex(sql string) []token {
 					continue
 				}
 			}
-			out = append(out, token{tPunct, string(c)})
-			i++
+			out = append(out, token{tPunct, string(r)})
+			i += n
 		}
 	}
 	return out
