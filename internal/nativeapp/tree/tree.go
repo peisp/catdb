@@ -162,6 +162,12 @@ func LoadNode(a *core.App, n *core.TreeNode) {
 	t := a.Tree
 	t.LoadingKeys[n.Key] = true
 	id, driver := t.ConnID, t.Driver
+	// Draw the branch's loading row before the read, which may be slow.
+	core.Post(a, func() {
+		if a.Tree == t && t.ConnID == id {
+			t.Version.Update(func(v int) int { return v + 1 })
+		}
+	})
 	db, schema := n.Db, n.Schema
 	kind := n.Kind
 	meta, saved := a.Deps.Metadata, a.Deps.SavedQueries
@@ -332,7 +338,7 @@ func treeMenu(a *core.App, n *core.TreeNode) func(*ui.Menu) {
 			m.Item(locales.CtxTreeCopyName()).OnClick(func() {
 				ui.Current().Clipboard().SetText(n.Label)
 			})
-		case core.TreeEmpty:
+		case core.TreeEmpty, core.TreeLoading:
 			return
 		default:
 			if n.Kind == core.TreeDatabase && a.Drivers[a.Tree.Driver].Capabilities.DatabaseEditor && a.Tree.ConnID != "" {
@@ -522,6 +528,13 @@ func ObjectTree(a *core.App) {
 
 func treeNodeRow(a *core.App, n *core.TreeNode) {
 	row := ui.Row().Style(treeRowStyle).ContextMenu(treeMenu(a, n))
+	if n.Kind == core.TreeLoading {
+		row.Children(func() {
+			ui.Spinner().Style(s.Width(12), s.Height(12))
+			ui.Text(locales.ObjectTreeLoading()).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
+		})
+		return
+	}
 	if n.Kind == core.TreeEmpty {
 		row.Children(func() {
 			ui.Text(n.Label).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))

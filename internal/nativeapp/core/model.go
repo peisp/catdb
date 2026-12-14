@@ -189,20 +189,24 @@ type Model struct {
 	// The selected connection's live state.
 	Server     *ui.Signal[*dbdriver.ServerInfo]
 	Connecting *ui.Signal[bool]
-	ConnErr    *ui.Signal[string]
+	// ConnectingID names the connection being opened or closed, while
+	// Connecting is true, so rows and panes can show it at work.
+	ConnectingID *ui.Signal[string]
+	ConnErr      *ui.Signal[string]
 }
 
 func NewModel() *Model {
 	return &Model{
-		Conns:      ui.NewSignalFunc[[]storage.ConnectionProfile](nil, EqualSlices[storage.ConnectionProfile]),
-		Groups:     ui.NewSignalFunc[[]storage.Group](nil, EqualSlices[storage.Group]),
-		Live:       ui.NewSet[string](),
-		Sel:        ui.NewSignal(""),
-		Loading:    ui.NewSignal(false),
-		LoadErr:    ui.NewSignal(""),
-		Server:     ui.NewSignal[*dbdriver.ServerInfo](nil),
-		Connecting: ui.NewSignal(false),
-		ConnErr:    ui.NewSignal(""),
+		Conns:        ui.NewSignalFunc[[]storage.ConnectionProfile](nil, EqualSlices[storage.ConnectionProfile]),
+		Groups:       ui.NewSignalFunc[[]storage.Group](nil, EqualSlices[storage.Group]),
+		Live:         ui.NewSet[string](),
+		Sel:          ui.NewSignal(""),
+		Loading:      ui.NewSignal(false),
+		LoadErr:      ui.NewSignal(""),
+		Server:       ui.NewSignal[*dbdriver.ServerInfo](nil),
+		Connecting:   ui.NewSignal(false),
+		ConnectingID: ui.NewSignal(""),
+		ConnErr:      ui.NewSignal(""),
 	}
 }
 

@@ -3646,6 +3646,18 @@ func (msgs Messages) DetailConnecting() string {
 	return Catalog.Format(msgs.locale, "detail_connecting", nil)
 }
 
+// DetailConnectingTo says "Connecting to {name}…"
+// in the language the app shows.
+func DetailConnectingTo(name string) string {
+	return i18n.Say(func(l string) string { return In(l).DetailConnectingTo(name) })
+}
+
+// DetailConnectingTo says "Connecting to {name}…"
+// in the language of msgs.
+func (msgs Messages) DetailConnectingTo(name string) string {
+	return Catalog.Format(msgs.locale, "detail_connectingTo", map[string]any{"name": name})
+}
+
 // DetailDisconnect says "Disconnect"
 // in the language the app shows.
 func DetailDisconnect() string {

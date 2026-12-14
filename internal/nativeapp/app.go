@@ -179,6 +179,7 @@ func connectSelected(a *core.App) {
 		return
 	}
 	a.M.Connecting.Set(true)
+	a.M.ConnectingID.Set(conn.ID)
 	a.M.ConnErr.Set("")
 	go func() {
 		err := a.Deps.Connections.Connect(context.Background(), conn.ID)
@@ -188,6 +189,7 @@ func connectSelected(a *core.App) {
 		}
 		core.Post(a, func() {
 			a.M.Connecting.Set(false)
+			a.M.ConnectingID.Set("")
 			if err != nil {
 				a.M.ConnErr.Set(err.Error())
 				core.ToastError(a, locales.DetailFailed(err.Error()))
@@ -210,11 +212,13 @@ func disconnectSelected(a *core.App) {
 		return
 	}
 	a.M.Connecting.Set(true)
+	a.M.ConnectingID.Set(conn.ID)
 	a.M.ConnErr.Set("")
 	go func() {
 		err := a.Deps.Connections.Disconnect(context.Background(), conn.ID)
 		core.Post(a, func() {
 			a.M.Connecting.Set(false)
+			a.M.ConnectingID.Set("")
 			if err != nil {
 				a.M.ConnErr.Set(err.Error())
 				core.ToastError(a, locales.DetailFailed(err.Error()))

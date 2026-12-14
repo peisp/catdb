@@ -91,6 +91,9 @@ func (t *TreeState) VisibleRoots() []*TreeNode {
 // empty non-nil slice so the row keeps its arrow and can trigger the load.
 func (t *TreeState) Children(n *TreeNode) []*TreeNode {
 	t.Version.Get()
+	if t.LoadingKeys[n.Key] {
+		return []*TreeNode{{Key: "loading:" + n.Key, Kind: TreeLoading}}
+	}
 	if !n.Loaded && n.Loadable() {
 		return emptyKids
 	}
@@ -142,6 +145,9 @@ const (
 	TreeQuery
 	TreeColumn
 	TreeEmpty
+	// TreeLoading is a branch's children being read: a spinner where they
+	// will show, so a slow server does not leave the tree looking stuck.
+	TreeLoading
 )
 
 // emptyKids is a non-nil empty slice: the tree shows a disclosure arrow for a

@@ -300,6 +300,7 @@
   "detail_connect": "Connect",
   "detail_connected": "Connected",
   "detail_connecting": "Connecting…",
+  "detail_connectingTo": "Connecting to {name}…",
   "detail_disconnect": "Disconnect",
   "detail_disconnected": "Not connected",
   "detail_driver": "Driver",

@@ -51,23 +51,48 @@ func Workspace(a *core.App) {
 				ui.Icon(widgets.Icons.Plus).Style(s.Width(14), s.Height(14))
 			})
 		})
-		ui.Show(func() bool { return core.ActiveTab(a) != nil }, func() {
-			ui.DynamicOn(func() string { return a.ActiveTabID.Get() }, func(id string) {
-				tab := core.TabByID(a, id)
-				switch {
-				case tab == nil:
-					return
-				case tab.Kind == wtab.TabTable:
-					tableview.TablePane(a, tab)
-				case tab.Kind == wtab.TabTables:
-					dbtables.TablesPane(a, tab)
-				default:
-					query.QueryPane(a, tab)
-				}
-			})
+		// While a connection opens, the page says so in the open: a slow
+		// server otherwise leaves it looking as if nothing happened.
+		ui.Show(func() bool {
+			// Opening, not closing: a live connection being closed keeps
+			// its Connected status.
+			return a.M.Connecting.Get() && !a.M.Live.Has(a.M.Sel.Get()) &&
+				a.M.ConnectingID.Get() == a.M.Sel.Get()
 		}, func() {
-			emptyWorkspace(a)
+			connectingWorkspace(a)
+		}, func() {
+			ui.Show(func() bool { return core.ActiveTab(a) != nil }, func() {
+				ui.DynamicOn(func() string { return a.ActiveTabID.Get() }, func(id string) {
+					tab := core.TabByID(a, id)
+					switch {
+					case tab == nil:
+						return
+					case tab.Kind == wtab.TabTable:
+						tableview.TablePane(a, tab)
+					case tab.Kind == wtab.TabTables:
+						dbtables.TablesPane(a, tab)
+					default:
+						query.QueryPane(a, tab)
+					}
+				})
+			}, func() {
+				emptyWorkspace(a)
+			})
 		})
+	})
+}
+
+// connectingWorkspace shows the connection being opened, in the room the
+// tabs use, so a slow server does not leave the page blank.
+func connectingWorkspace(a *core.App) {
+	ui.Column().Style(emptyWork).Children(func() {
+		ui.Spinner().Style(s.Width(16), s.Height(16))
+		ui.Text(func() string {
+			if conn, ok := a.M.Selected(); ok {
+				return locales.DetailConnectingTo(conn.Name)
+			}
+			return locales.DetailConnecting()
+		}).Style(widgets.ResultHint)
 	})
 }
 

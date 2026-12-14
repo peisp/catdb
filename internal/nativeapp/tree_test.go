@@ -77,6 +77,57 @@ func TestTreeRendersExpandedDatabases(t *testing.T) {
 	}
 }
 
+// A slow branch shows a loading row while its children are read, rather
+// than opening onto nothing.
+func TestTreeShowsLoadingWhileChildrenLoad(t *testing.T) {
+	release := make(chan struct{})
+	a := newTestApp(t, &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")},
+		live:  []string{"1"},
+	})
+	meta := a.Deps.Metadata.(*fakeMetadata)
+	meta.tables = map[string][]dbdriver.TableInfo{
+		scopeKey("app", ""): {{Name: "users"}},
+	}
+	meta.tablesWait = release
+	a.M.Sel.Set("1")
+	a.Tree.Reset("1", "mysql")
+	a.Tree.Roots.Set(objtree.BuildRoots(a, []string{"app"}))
+	a.Tree.LoadedRoots.Set(true)
+	a.Tree.Open.Add("db:app")
+	a.Tree.Open.Add("grp:tb:app")
+
+	tt := tester(a)
+	tt.Advance(10 * time.Millisecond)
+	tt.Frame()
+	if !tt.HasText(locales.ObjectTreeLoading()) {
+		t.Fatalf("no loading row: %q", tt.Texts())
+	}
+	// The row itself carries the loading text; its spinner paints beside it
+	// without an accessible node of its own.
+	busy := false
+	for _, n := range tt.AccessAll() {
+		if n.Name == locales.ObjectTreeLoading() {
+			busy = true
+		}
+	}
+	if !busy {
+		t.Fatal("the loading row is not reachable")
+	}
+
+	close(release)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if tt.HasText("users") {
+			break
+		}
+	}
+	if !tt.HasText("users") {
+		t.Fatalf("the branch did not load: %q", tt.Texts())
+	}
+}
+
 func TestTreeFilterKeepsAncestors(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{})
 	a.Tree.Reset("1", "mysql")

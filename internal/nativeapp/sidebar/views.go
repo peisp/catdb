@@ -349,6 +349,10 @@ func connRow(a *core.App, r core.SidebarRow, active ui.Reader[bool]) {
 		ui.Icon(widgets.Icons.Database).Style(s.Width(14), s.Height(14), s.TextColor(label(widgets.ColorTextSecondary, widgets.ColorTextOnAccentMuted)))
 		ui.Text(r.Conn.Name).Style(connName, s.TextColor(label(widgets.ColorTextPrimary, widgets.ColorTextOnAccent)))
 		ui.Text(r.Conn.Driver).Style(connDriver, s.TextColor(label(widgets.ColorTextTertiary, widgets.ColorTextOnAccentMuted)))
+		ui.Show(func() bool { return a.M.ConnectingID.Get() == id }, func() {
+			ui.Spinner().Style(s.Width(13), s.Height(13),
+				s.TextColor(label(widgets.ColorTextSecondary, widgets.ColorTextOnAccent)))
+		}, func() {})
 	})
 }
 

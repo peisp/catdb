@@ -300,6 +300,7 @@
   "detail_connect": "连接",
   "detail_connected": "已连接",
   "detail_connecting": "正在连接…",
+  "detail_connectingTo": "正在连接 {name}…",
   "detail_disconnect": "断开",
   "detail_disconnected": "未连接",
   "detail_driver": "驱动",

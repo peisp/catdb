@@ -17,6 +17,54 @@ func tester(a *core.App) *ui.Tester {
 	return ui.NewTester(func() { view(a) }, 1200, 760)
 }
 
+// A connection that takes a while to open says so on the page: the
+// workspace shows what it is waiting for, and the row shows a spinner.
+func TestConnectingShowsThePageLoading(t *testing.T) {
+	release := make(chan struct{})
+	conns := &fakeConnections{
+		conns:   []storage.ConnectionProfile{testConn("1", "Slow Server", "")},
+		connect: func(string) error { <-release; return nil },
+	}
+	a := newTestApp(t, conns)
+	selectConn(a, "1")
+	tt := tester(a)
+	tt.Frame()
+
+	a.Actions.ConnectSelected()
+	tt.Frame()
+	if !tt.HasText(locales.DetailConnectingTo("Slow Server")) {
+		t.Fatalf("no page loading state: %q", tt.Texts())
+	}
+	spinners := 0
+	for _, n := range tt.AccessAll() {
+		if n.Role == ui.RoleProgress {
+			spinners++
+		}
+	}
+	if spinners == 0 {
+		t.Fatal("no spinner while connecting")
+	}
+	if a.M.ConnectingID.Peek() != "1" {
+		t.Fatalf("connecting id = %q", a.M.ConnectingID.Peek())
+	}
+
+	close(release)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if !a.M.Connecting.Peek() {
+			break
+		}
+	}
+	tt.Frame()
+	if tt.HasText(locales.DetailConnectingTo("Slow Server")) {
+		t.Fatalf("the loading state stayed: %q", tt.Texts())
+	}
+	if !a.M.Live.PeekHas("1") {
+		t.Fatal("the connection did not become live")
+	}
+}
+
 func TestMainWindowRendersConnections(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{
 		conns: []storage.ConnectionProfile{

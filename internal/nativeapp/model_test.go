@@ -223,6 +223,7 @@ type fakeMetadata struct {
 	dirSeen     string
 	orderSeen   string
 	columns     func(string) []dbdriver.ColumnMeta
+	tablesWait  chan struct{} // when set, ListTables waits for it
 	limitSeen   int
 	offsetSeen  int
 	rowKeys     []string
@@ -667,6 +668,9 @@ func (f *fakeMetadata) ListColumns(_ context.Context, _, _, _, table string) ([]
 }
 
 func (f *fakeMetadata) ListTables(_ context.Context, _, db, schema string) ([]dbdriver.TableInfo, error) {
+	if f.tablesWait != nil {
+		<-f.tablesWait
+	}
 	return f.tables[scopeKey(db, schema)], f.err
 }
 

@@ -194,6 +194,9 @@ func statusBar(a *core.App) {
 				return locales.StatusConnected()
 			}
 			if _, ok := a.M.Selected(); ok {
+				if a.M.Connecting.Get() {
+					return locales.DetailConnecting()
+				}
 				return locales.StatusDisconnected()
 			}
 			return "—"
