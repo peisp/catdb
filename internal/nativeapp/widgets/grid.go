@@ -33,10 +33,9 @@ type GridColumn struct {
 // type beside its name and its sort controls at the end.
 func GridColumnFor(c dbdriver.ColumnMeta, id string, aligns map[string]s.Alignment) GridColumn {
 	return GridColumn{Table: ui.TableColumn{
-		ID:       id,
-		Width:    GridColumnWidth(c),
-		MinWidth: 60,
-		Align:    GridAlign(aligns, id, c),
+		ID:    id,
+		Width: GridColumnWidth(c),
+		Align: GridAlign(aligns, id, c),
 	}, Meta: c}
 }
 
