@@ -164,6 +164,7 @@ func tabItem(a *core.App, t *wtab.WorkspaceTab) {
 				ui.Icon(widgets.Icons.Close).Style(s.Width(11), s.Height(11))
 			})
 		}
+		ui.Box().Style(tabDivider).PassThrough(true)
 	})
 	// A tab that becomes active scrolls into view: a new tab opens at the
 	// end of the strip, which may show only the tabs before it.

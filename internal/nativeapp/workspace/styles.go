@@ -18,3 +18,8 @@ var // Only what the chosen tab adds to tabBase: s.When takes constants alone.
 tabActive = s.Of(s.Background(widgets.ColorContent), s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorContent))
 
 var tabIcon = s.Of(s.Width(13), s.Height(13), s.TextColor(widgets.ColorTextSecondary))
+
+// tabDivider is the hairline between neighbouring tabs, drawn at each tab's
+// right edge so it scrolls and moves with the tab.
+var tabDivider = s.Of(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Right(0), s.Width(1),
+	s.Background(widgets.ColorSeparator))
