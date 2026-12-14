@@ -208,6 +208,26 @@ func TestDisplayCell(t *testing.T) {
 	}
 }
 
+func TestGridText(t *testing.T) {
+	cases := []struct {
+		v    any
+		want string
+	}{
+		{nil, "NULL"},
+		{"plain", "plain"},
+		{"two\nlines", "two↵lines"},
+		{"\r\nlead", "↵lead"},
+		{"a\tb", "a b"},
+		{"a\n", "a↵"},
+		{strings.Repeat("x", wtab.GridPreviewMax+10), strings.Repeat("x", wtab.GridPreviewMax) + "…"},
+	}
+	for _, c := range cases {
+		if got := wtab.GridText(c.v); got != c.want {
+			t.Errorf("gridText(%v) = %q, want %q", c.v, got, c.want)
+		}
+	}
+}
+
 func TestApplyExecResult(t *testing.T) {
 	a := liveApp(t)
 	tab := query.NewQueryTab(a, "1", "UPDATE t SET x = 1", "Query 1", "", "", "", "")
@@ -641,9 +661,9 @@ func TestResultGridOpensTheFullValue(t *testing.T) {
 	tt := tester(a)
 	tt.Frame()
 
-	rect, ok := tt.Find("first line…")
+	rect, ok := tt.Find(wtab.GridText(long))
 	if !ok {
-		t.Fatalf("no clipped cell text: %q", tt.Texts())
+		t.Fatalf("no one-line cell preview: %q", tt.Texts())
 	}
 	// A real double click: a click chooses the cell, the second one opens it.
 	tt.ClickCount(rect.Center(), 1)

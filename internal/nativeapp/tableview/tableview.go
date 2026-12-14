@@ -505,7 +505,7 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 			v := r.Cells[di]
 			cell := t.CellFor(r.Index, di+1, v, br.Columns[di])
 			ui.Show(func() bool { return t.IsDeleted(r.Index) }, func() {
-				ui.Text(wtab.DisplayCell(v)).Style(widgets.GridCell, s.Opacity(0.5), s.Strikethrough(true))
+				ui.Text(wtab.GridText(v)).Style(widgets.GridCell, s.Opacity(0.5), s.Strikethrough(true))
 			}, func() {
 				if cell.Editable {
 					key := tbl.CellKey(r.Index, di+1)
@@ -537,16 +537,17 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 						input.Focus()
 						input.SetTextSelection(0, len([]rune(t.EditDraft.Peek())))
 					}, func() {
-						ui.Text(func() string { return cell.Text.Get() }).Style(widgets.GridCell, s.Grow(1),
-							s.TextAlign(align),
-							s.Background(func() s.Color {
-								if cell.Dirty() {
-									return widgets.ColorAccentSoft
-								}
-								return s.Transparent
-							}),
-							s.Italic(func() bool { return cell.Null.Get() || cell.Orig == nil }),
-						)
+						ui.Text(func() string { return wtab.GridText(wtab.CellValueOf(cell, v)) }).
+							Style(widgets.GridCell, s.Grow(1),
+								s.TextAlign(align),
+								s.Background(func() s.Color {
+									if cell.Dirty() {
+										return widgets.ColorAccentSoft
+									}
+									return s.Transparent
+								}),
+								s.Italic(func() bool { return cell.Null.Get() || cell.Orig == nil }),
+							)
 					})
 					return
 				}
@@ -554,7 +555,7 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 					ui.Text("NULL").Style(widgets.GridNull)
 					return
 				}
-				ui.Text(wtab.DisplayCell(v)).Style(widgets.GridCell)
+				ui.Text(wtab.GridText(v)).Style(widgets.GridCell)
 			})
 		},
 		Picked:       t.Picked,
@@ -604,7 +605,7 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 			m.Item(locales.TableViewValue()).OnClick(func() {
 				core.OpenCellView(a, br.Columns[di].Name, r.Index+1, wtab.CellValueOf(cell, v))
 			})
-			if cell.Editable && tbl.LongTextType(br.Columns[di].LogicalType) {
+			if cell.Editable && tbl.NeedsValueEditor(wtab.CellValueOf(cell, v), br.Columns[di]) {
 				m.Item(locales.TableEditValue()).OnClick(func() { core.OpenCellEdit(a, t, cell) })
 			}
 			if t.Deleted[r.Index] || !cell.Editable {
@@ -654,10 +655,6 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 		t.Selected.Set(r.Index)
 		cell := t.CellFor(r.Index, ci+1, r.Cells[ci], br.Columns[ci])
 		if cell.Editable {
-			if tbl.LongTextType(br.Columns[ci].LogicalType) {
-				core.OpenCellEdit(a, t, cell)
-				return
-			}
 			tbl.BeginCellEdit(a, t, cell)
 			return
 		}

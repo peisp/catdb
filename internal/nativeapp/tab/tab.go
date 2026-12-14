@@ -790,9 +790,11 @@ func (t *TableState) CellFor(row, col int, v any, meta dbdriver.ColumnMeta) *Tab
 	editable := br != nil && br.HasUniqueKey && len(br.PrimaryKey) > 0 && meta.LogicalType != dbdriver.TypeBytes
 	c := &TableCell{
 		Row: row, Col: col,
-		Text:     ui.NewSignal(DisplayCell(v)),
+		// The whole value, so a multi-line one keeps its text for the value
+		// dialog and for editing; the grid flattens it for its one line.
+		Text:     ui.NewSignal(CopyCell(v)),
 		Orig:     v,
-		OrigText: DisplayCell(v),
+		OrigText: CopyCell(v),
 		Editable: editable,
 		Null:     ui.NewSignal(false),
 	}
@@ -1556,7 +1558,9 @@ func columnIndexByName(cols []dbdriver.ColumnMeta, name string) int {
 	return -1
 }
 
-// DisplayCell formats one value for the grid and the clipboard.
+// DisplayCell formats one value for a query result cell: its first line, as
+// the one-line result editor holds it. Grids show GridText, and copying uses
+// CopyCell.
 func DisplayCell(v any) string {
 	switch x := v.(type) {
 	case nil:
@@ -1582,6 +1586,46 @@ func FirstLine(sv string) string {
 		return sv[:i] + "…"
 	}
 	return sv
+}
+
+// GridPreviewMax bounds how much of a value a grid cell's preview carries.
+// It is far more than a column shows, so the cap only bounds the work a huge
+// value costs; the cut ends in "…".
+const GridPreviewMax = 500
+
+// GridText renders v for a grid's single line: line breaks become "↵" so the
+// value reads on past its first line, and tabs become spaces. Grids show
+// this; copying and editing keep the whole value.
+func GridText(v any) string {
+	return GridPreview(CopyCell(v))
+}
+
+// GridPreview is GridText for a value already rendered as text.
+func GridPreview(sv string) string {
+	if len(sv) <= GridPreviewMax && !strings.ContainsAny(sv, "\r\n\t") {
+		return sv
+	}
+	var b strings.Builder
+	b.Grow(min(len(sv), GridPreviewMax))
+	n := 0
+	for _, r := range sv {
+		if n >= GridPreviewMax {
+			b.WriteString("…")
+			break
+		}
+		switch r {
+		case '\r':
+			continue
+		case '\n':
+			b.WriteString("↵")
+		case '\t':
+			b.WriteByte(' ')
+		default:
+			b.WriteRune(r)
+		}
+		n++
+	}
+	return b.String()
 }
 
 // TextualType reports whether an empty string is a real value of the type,

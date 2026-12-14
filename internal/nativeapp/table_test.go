@@ -1496,6 +1496,49 @@ func TestLongTextUsesEditorDialog(t *testing.T) {
 	}
 }
 
+func TestMultilineValuePreviewsAndEditDialog(t *testing.T) {
+	browse := services.BrowseResult{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", NativeType: "INT", LogicalType: dbdriver.TypeInt},
+			{Name: "note", NativeType: "VARCHAR", LogicalType: dbdriver.TypeString},
+		},
+		Rows:         [][]any{{int64(1), "hello\nworld"}},
+		PrimaryKey:   []string{"id"},
+		HasUniqueKey: true,
+	}
+	a, _, _ := tableApp(t, browse)
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := tbl.NewTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, tab.Table)
+
+	if !tt.HasText("hello↵world") {
+		t.Fatalf("the grid shows %q, want the one-line preview", tt.Texts())
+	}
+	tst := tab.Table
+	cell := tst.CellFor(0, 2, "hello\nworld", browse.Columns[1])
+	tbl.BeginCellEdit(a, tst, cell)
+	if tst.EditKey.Peek() != "" {
+		t.Fatal("a multi-line value must not open the one-line editor")
+	}
+	if a.CellEdit.Peek() == nil {
+		t.Fatal("a multi-line value should open the value dialog")
+	}
+	tt.Frame()
+	found := false
+	for _, n := range tt.AccessAll() {
+		if n.Multiline && n.Value == "hello\nworld" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("the dialog does not show the whole value: %+v", tt.AccessAll())
+	}
+	if cell.Dirty() {
+		t.Fatal("the whole value seeded as the cell's text must not read as an edit")
+	}
+}
+
 func TestTableDDLPanel(t *testing.T) {
 	browse := services.BrowseResult{
 		Columns:      []dbdriver.ColumnMeta{{Name: "id", NativeType: "INT", LogicalType: dbdriver.TypeInt}},

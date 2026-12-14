@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"catdb/internal/nativeapp/core"
+	wtab "catdb/internal/nativeapp/tab"
 	tbl "catdb/internal/nativeapp/table"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/locales"
@@ -47,8 +48,15 @@ func cellEditDialogs(a *core.App) {
 			return
 		}
 		panel.Style(s.Width(560))
-		initial := req.Cell.Text.Peek()
-		if req.Cell.Orig == nil && !req.Cell.Null.Peek() {
+		// Seed from the whole value, not the grid's one-line preview: the
+		// dialog exists for the text a cell cannot show.
+		initial := wtab.CopyCell(req.Cell.Orig)
+		switch {
+		case req.Cell.Null.Peek():
+			initial = ""
+		case req.Cell.Dirty():
+			initial = req.Cell.Text.Peek()
+		case req.Cell.Orig == nil:
 			initial = ""
 		}
 		draft := ui.NewSignal(initial)

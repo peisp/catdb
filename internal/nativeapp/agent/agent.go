@@ -2150,7 +2150,7 @@ func (w *AgentPanel) resultTable(r AgentResult) {
 			if idx >= len(x.Cells) {
 				return
 			}
-			ui.Text(wtab.DisplayCell(x.Cells[idx])).Style(widgets.GridCell)
+			ui.Text(wtab.GridText(x.Cells[idx])).Style(widgets.GridCell)
 		}).Sort(order).RowHeight(22).Style(s.Width(s.Fill), s.MaxHeight(260))
 	})
 }

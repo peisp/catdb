@@ -301,7 +301,12 @@ func resultGrid(a *core.App, t *wtab.WorkspaceTab) {
 					input.Focus()
 					input.SetTextSelection(0, len([]rune(t.EditDraft.Peek())))
 				}, func() {
-					ui.Text(func() string { return cell.Text.Get() }).Style(widgets.GridCell, s.Grow(1), s.TextAlign(align),
+					ui.Text(func() string {
+						if cell.Dirty() {
+							return wtab.GridPreview(cell.Text.Get())
+						}
+						return wtab.GridText(v)
+					}).Style(widgets.GridCell, s.Grow(1), s.TextAlign(align),
 						s.Background(func() s.Color {
 							if cell.Dirty() {
 								return widgets.ColorAccentSoft
@@ -317,7 +322,7 @@ func resultGrid(a *core.App, t *wtab.WorkspaceTab) {
 				ui.Text("NULL").Style(widgets.GridNull)
 				return
 			}
-			ui.Text(wtab.DisplayCell(v)).Style(widgets.GridCell)
+			ui.Text(wtab.GridText(v)).Style(widgets.GridCell)
 		},
 		Picked:       t.Picked,
 		Cells:        t.Cells,

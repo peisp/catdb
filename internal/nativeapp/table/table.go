@@ -724,10 +724,17 @@ func CellKey(row, col int) string {
 
 // BeginCellEdit puts an input over the cell, seeded with what it shows. A
 // NULL cell starts empty, so typing replaces it instead of editing the word
-// "NULL".
+// "NULL"; a long or multi-line value opens the value dialog instead, which
+// can show its text whole.
 func BeginCellEdit(a *core.App, t *wtab.TableState, cell *wtab.TableCell) {
 	if t == nil || cell == nil || !cell.Editable {
 		return
+	}
+	if br := t.Browse.Peek(); br != nil && cell.Col > 0 && cell.Col-1 < len(br.Columns) {
+		if NeedsValueEditor(wtab.CellValueOf(cell, cell.Orig), br.Columns[cell.Col-1]) {
+			core.OpenCellEdit(a, t, cell)
+			return
+		}
 	}
 	text := cell.Text.Peek()
 	if cell.Orig == nil || cell.Null.Peek() {
@@ -754,7 +761,7 @@ func CommitTableCell(a *core.App, t *wtab.TableState, cell *wtab.TableCell) {
 		// An explicit NULL stays one.
 	case raw == "" && cell.Orig == nil:
 		cell.Null.Set(false)
-		cell.Text.Set(wtab.DisplayCell(cell.Orig))
+		cell.Text.Set(wtab.CopyCell(cell.Orig))
 	case raw == "" && !wtab.TextualType(meta.LogicalType):
 		cell.Null.Set(true)
 		cell.Text.Set("NULL")
@@ -789,6 +796,17 @@ func RevertTableCell(a *core.App, t *wtab.TableState, cell *wtab.TableCell) {
 // hold newlines the grid's one-line editor cannot type.
 func LongTextType(t dbdriver.LogicalType) bool {
 	return t == dbdriver.TypeText || t == dbdriver.TypeJSON
+}
+
+// NeedsValueEditor reports whether v must be edited in the value dialog
+// rather than in the one-line cell editor: a long text type, or any value
+// already holding a line break, which a one-line field cannot show.
+func NeedsValueEditor(v any, meta dbdriver.ColumnMeta) bool {
+	if LongTextType(meta.LogicalType) {
+		return true
+	}
+	text, ok := v.(string)
+	return ok && strings.ContainsAny(text, "\r\n")
 }
 
 // PasteTableCells fills the grid from tab-separated clipboard text, starting
