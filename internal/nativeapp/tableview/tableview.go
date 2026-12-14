@@ -37,7 +37,10 @@ var (
 	filterErrorBar = s.Of(widgets.Pad(4, 8), widgets.Gap(6), s.NoShrink(true), s.Align(s.Center),
 		s.Background(widgets.ColorDanger.Alpha(0.10)))
 	filterErrorText = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorDanger))
-	readOnlyBar     = s.Of(s.Height(28), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center),
+	// The SQL keywords naming the WHERE and ORDER BY inputs: uppercase,
+	// heavier and in the accent, as the syntax they introduce.
+	filterKeyword = s.Of(FilterLabel, s.FontWeight(s.Semibold), s.TextColor(widgets.ColorAccent))
+	readOnlyBar   = s.Of(s.Height(28), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center),
 		s.Background(widgets.ColorAccentSoft))
 	readOnlyText = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true))
 	sectionBox   = s.Of(widgets.Pad(10), s.Radius(6), s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator), s.Background(widgets.ColorChrome))
@@ -231,7 +234,7 @@ func createTableBar(a *core.App, t *wtab.TableState) {
 func tableDataPane(a *core.App, t *wtab.TableState) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(FilterBar).Children(func() {
-			ui.Text(locales.TableFilterWhereLabel()).Style(FilterLabel)
+			ui.Text(strings.ToUpper(locales.TableFilterWhereLabel())).Style(filterKeyword)
 			query.SQLFragmentInput(a, t, t.Where, false, t.WhereSuggest).
 				Placeholder(locales.TableFilterWhereHint()).
 				OnSubmit(func() { tbl.TableApplyFilter(a, t) }).
@@ -246,7 +249,7 @@ func tableDataPane(a *core.App, t *wtab.TableState) {
 				}).Children(func() {
 				ui.Icon(widgets.Icons.Close).Style(s.Width(9), s.Height(9))
 			})
-			ui.Text(locales.TableFilterOrderLabel()).Style(FilterLabel)
+			ui.Text(strings.ToUpper(locales.TableFilterOrderLabel())).Style(filterKeyword)
 			query.SQLFragmentInput(a, t, t.OrderBy, true, t.OrderSuggest).
 				Placeholder(locales.TableFilterOrderHint()).
 				OnSubmit(func() { tbl.TableApplyFilter(a, t) }).
