@@ -17,6 +17,27 @@ func tester(a *core.App) *ui.Tester {
 	return ui.NewTester(func() { view(a) }, 1200, 760)
 }
 
+// An error toast offers Copy: the whole message goes to the clipboard and a
+// confirmation says so.
+func TestErrorToastCopiesItsMessage(t *testing.T) {
+	a := liveApp(t)
+	tt := tester(a)
+	tt.Frame()
+	const msg = "permission denied for table users"
+	core.ToastError(a, msg)
+	tt.Frame()
+	if err := tt.Click(locales.CommonCopy()); err != nil {
+		t.Fatalf("no Copy action on the error toast: %v (%q)", err, tt.Texts())
+	}
+	tt.Frame()
+	if got := tt.Clipboard(); got != msg {
+		t.Fatalf("clipboard = %q, want the message", got)
+	}
+	if !tt.HasText(locales.CommonCopied()) {
+		t.Fatalf("no copied confirmation: %q", tt.Texts())
+	}
+}
+
 // A connection that takes a while to open says so on the page: the
 // workspace shows what it is waiting for, and the row shows a spinner.
 func TestConnectingShowsThePageLoading(t *testing.T) {

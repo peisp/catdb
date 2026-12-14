@@ -93,10 +93,20 @@ func TabByID(a *App, id string) *wtab.WorkspaceTab {
 }
 
 // ToastError shows a failure long enough to read, in the theme's danger
-// color.
+// color, with Copy for the whole message: a driver's error can be longer
+// than what the screen shows, and the report is what a user needs.
 func ToastError(a *App, message string) {
 	if c := a.Ctx; c != nil {
-		c.AddToast(ui.Toast{Title: message, Type: "error", Timeout: 6 * time.Second})
+		c.AddToast(ui.Toast{
+			Title:    message,
+			Type:     "error",
+			Timeout:  6 * time.Second,
+			Action:   locales.CommonCopy(),
+			OnAction: func() {
+				ui.Current().Clipboard().SetText(message)
+				Toast(a, locales.CommonCopied())
+			},
+		})
 	}
 }
 
