@@ -320,8 +320,9 @@ func (st *DataToolState) view(panel ui.Element) {
 							}
 						}).RowHeight(22)
 					ui.Text(locales.ToolsSqlPreview()).Style(settings.SettingsTitle)
-					ui.TextArea(st.Preview).Lines(4, 12).ReadOnly(true).
-						Style(widgets.DDLText, s.Width(s.Fill), s.MinHeight(100), s.MaxHeight(200))
+					widgets.DDLCode(st.Preview, locales.ToolsSqlPreview()).
+						Style(s.Width(s.Fill), s.Height(140), s.Radius(6), s.BorderWidth(1),
+							s.BorderColor(widgets.ColorSeparator), s.Overflow(s.Clip))
 				}, func() {})
 				ui.Show(func() bool {
 					return mode.Get() == ToolDataSync && len(st.Diffs.Get()) > 0

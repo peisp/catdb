@@ -224,8 +224,9 @@ func DBDialogs(a *core.App) {
 			}
 
 			ui.Text(locales.DatabasePreview()).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary))
-			ui.TextArea(req.Ddl).Lines(6, 12).ReadOnly(true).
-				Style(widgets.DDLText, s.Width(s.Fill), s.MinHeight(120), s.MaxHeight(260))
+			widgets.DDLCode(req.Ddl, locales.DatabasePreview()).
+				Style(s.Width(s.Fill), s.Height(150), s.Radius(6), s.BorderWidth(1),
+					s.BorderColor(widgets.ColorSeparator), s.Overflow(s.Clip))
 
 			ui.Show(func() bool { return req.Err.Get() != "" }, func() {
 				ui.Text(func() string { return req.Err.Get() }).Style(widgets.Fs(11),

@@ -48,6 +48,17 @@ func waitTable(t *testing.T, tt *ui.Tester, tst *wtab.TableState) {
 	t.Fatal("table did not load")
 }
 
+// hasReadOnlyText reports whether the window shows a read-only code view,
+// such as a DDL preview, whose text contains want.
+func hasReadOnlyText(tt *ui.Tester, want string) bool {
+	for _, a := range tt.AccessAll() {
+		if a.ReadOnly && a.Multiline && strings.Contains(a.Value, want) {
+			return true
+		}
+	}
+	return false
+}
+
 func TestTableBrowseAndSaveEdits(t *testing.T) {
 	browse := services.BrowseResult{
 		Columns: []dbdriver.ColumnMeta{
@@ -1509,7 +1520,7 @@ func TestTableDDLPanel(t *testing.T) {
 	}
 	tab.Table.DDLOpen.Set(true)
 	tt.Frame()
-	if !tt.HasText("CREATE TABLE `t` (`id` int NOT NULL)") {
+	if !hasReadOnlyText(tt, "CREATE TABLE `t` (`id` int NOT NULL)") {
 		t.Fatalf("DDL panel missing: %q", tt.Texts())
 	}
 }
@@ -1727,8 +1738,15 @@ func TestTablesOverviewDDLPanel(t *testing.T) {
 		}
 	}
 	tt.Frame()
-	if !tt.HasText(locales.TablesFilterLabel()) {
-		t.Fatalf("filter bar missing: %q", tt.Texts())
+	filterShown := false
+	for _, a := range tt.AccessAll() {
+		if a.Placeholder == locales.TablesFilter() {
+			filterShown = true
+			break
+		}
+	}
+	if !filterShown {
+		t.Fatalf("table filter missing: %q", tt.Texts())
 	}
 	tab.Tables.Chosen.Set("users")
 	tt.Frame()
@@ -1743,7 +1761,7 @@ func TestTablesOverviewDDLPanel(t *testing.T) {
 		}
 	}
 	tt.Frame()
-	if !tab.Tables.DDLOpen.Peek() || !tt.HasText("CREATE TABLE `users` (`id` int NOT NULL)") {
+	if !tab.Tables.DDLOpen.Peek() || !hasReadOnlyText(tt, "CREATE TABLE `users` (`id` int NOT NULL)") {
 		t.Fatalf("DDL panel missing: open=%v texts=%q", tab.Tables.DDLOpen.Peek(), tt.Texts())
 	}
 }

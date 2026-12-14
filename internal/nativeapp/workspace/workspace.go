@@ -112,7 +112,9 @@ func tabItem(a *core.App, t *wtab.WorkspaceTab) {
 			icon = widgets.Icons.Database
 		}
 		ui.Icon(icon).Style(tabIcon)
-		if t.Kind == wtab.TabTable && t.Table != nil {
+		twoLines := t.Kind == wtab.TabTable && t.Table != nil ||
+			t.Kind == wtab.TabTables && t.Tables != nil
+		if twoLines {
 			ui.Column().Style(tabTitles).Children(func() {
 				ui.Show(func() bool { scope, _ := tabLines(a, t); return scope != "" }, func() {
 					ui.Text(func() string { scope, _ := tabLines(a, t); return scope }).
@@ -143,32 +145,46 @@ func tabItem(a *core.App, t *wtab.WorkspaceTab) {
 	})
 }
 
-// tabLines is what a table tab shows: the database (or schema) the table
-// lives in and the connection it comes from, above the table's name. A new
-// table's draft names its scope in the first line and the draft in the
-// second.
+// tabLines is what a tab of two lines shows: the scope above the name. A
+// table tab names the database (or schema) and connection above the table;
+// a database tab names the connection above the database.
 func tabLines(a *core.App, t *wtab.WorkspaceTab) (scope, name string) {
-	ts := t.Table
-	if ts == nil {
-		return "", t.Title.Get()
-	}
-	scope = ts.Db
-	if scope == "" {
-		scope = ts.Schema
-	}
-	if c, ok := a.M.Lookup(t.ConnID); ok && c.Name != "" {
-		if scope != "" {
-			scope += " (" + c.Name + ")"
-		} else {
+	switch {
+	case t.Kind == wtab.TabTable && t.Table != nil:
+		ts := t.Table
+		scope = ts.Db
+		if scope == "" {
+			scope = ts.Schema
+		}
+		if c, ok := a.M.Lookup(t.ConnID); ok && c.Name != "" {
+			if scope != "" {
+				scope += " (" + c.Name + ")"
+			} else {
+				scope = c.Name
+			}
+		}
+		switch {
+		case ts.Creating:
+			name = locales.StructureNewTable()
+		case ts.Table != "":
+			name = ts.Table
+		default:
+			name = t.Title.Get()
+		}
+	case t.Kind == wtab.TabTables && t.Tables != nil:
+		ts := t.Tables
+		name = ts.Db
+		if name == "" {
+			name = ts.Schema
+		}
+		if name == "" {
+			name = t.Title.Get()
+		}
+		if c, ok := a.M.Lookup(t.ConnID); ok {
 			scope = c.Name
 		}
 	}
-	switch {
-	case ts.Creating:
-		name = locales.StructureNewTable()
-	case ts.Table != "":
-		name = ts.Table
-	default:
+	if name == "" {
 		name = t.Title.Get()
 	}
 	return scope, name

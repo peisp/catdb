@@ -27,6 +27,9 @@ var (
 	// their bottom borders line up.
 	drawerHeader = s.Of(s.Height(34), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
+	// Its footer is as high as the data grid's, so their top borders line up.
+	drawerFooter = s.Of(s.Height(28), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center),
+		s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator))
 	FilterLabel = s.Of(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
 	// The WHERE / ORDER BY inputs are SQL, in the monospace the filter bar
 	// used before the native UI, as the cells they filter.
@@ -854,8 +857,9 @@ func DDLSidePanel(a *core.App, ddl *ui.Signal[string], loading *ui.Signal[bool],
 		ui.Show(func() bool {
 			return !loading.Get() && errText.Get() == "" && ddl.Get() != ""
 		}, func() {
-			ui.ScrollView().Style(s.Grow(1)).Children(func() {
-				ui.Text(func() string { return ddl.Get() }).Style(widgets.DDLText, widgets.Pad(10, 12)).Selectable()
+			ui.Box().Style(s.Grow(1), s.MinHeight(0), widgets.Pad(10, 12)).Children(func() {
+				widgets.DDLCode(ddl, locales.StructureDdl()).
+					Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
 			})
 		}, func() {})
 	})
@@ -912,8 +916,9 @@ func ddlSection(a *core.App, t *wtab.TableState) {
 			ui.Text(func() string { return locales.StructureDdlFailed(errText) }).Style(widgets.ResultError).Selectable()
 			return
 		}
-		ui.TextArea(t.Ddl).Lines(4, 16).ReadOnly(true).
-			Style(widgets.DDLText, s.Width(s.Fill), s.MinHeight(120), s.MaxHeight(260))
+		widgets.DDLCode(t.Ddl, locales.StructureDdl()).
+			Style(s.Width(s.Fill), s.Height(160), s.Radius(6), s.BorderWidth(1),
+				s.BorderColor(widgets.ColorSeparator), s.Overflow(s.Clip))
 	})
 }
 
@@ -1240,8 +1245,7 @@ func tableColumnsHeader(a *core.App, t *wtab.TableState) {
 // tableColumnsFooter shows every hidden column again, or puts the columns
 // back as they started.
 func tableColumnsFooter(a *core.App, t *wtab.TableState) {
-	ui.Row().Style(widgets.Pad(6, 10), widgets.Gap(6), s.NoShrink(true), s.Align(s.Center),
-		s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator)).Children(func() {
+	ui.Row().Style(drawerFooter).Children(func() {
 		widgets.ButtonWhen(locales.TableShowAllColumns(), func() bool {
 			return len(t.Hidden.Get()) == 0
 		}, func() { tbl.ShowAllTableColumns(a, t) })

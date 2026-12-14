@@ -7990,18 +7990,6 @@ func (msgs Messages) TableViewValue() string {
 	return Catalog.Format(msgs.locale, "table_viewValue", nil)
 }
 
-// TablesClearFilter says "Clear filter"
-// in the language the app shows.
-func TablesClearFilter() string {
-	return i18n.Say(func(l string) string { return In(l).TablesClearFilter() })
-}
-
-// TablesClearFilter says "Clear filter"
-// in the language of msgs.
-func (msgs Messages) TablesClearFilter() string {
-	return Catalog.Format(msgs.locale, "tables_clearFilter", nil)
-}
-
 // TablesComment says "Comment"
 // in the language the app shows.
 func TablesComment() string {
@@ -8096,18 +8084,6 @@ func TablesFilter() string {
 // in the language of msgs.
 func (msgs Messages) TablesFilter() string {
 	return Catalog.Format(msgs.locale, "tables_filter", nil)
-}
-
-// TablesFilterLabel says "Filter"
-// in the language the app shows.
-func TablesFilterLabel() string {
-	return i18n.Say(func(l string) string { return In(l).TablesFilterLabel() })
-}
-
-// TablesFilterLabel says "Filter"
-// in the language of msgs.
-func (msgs Messages) TablesFilterLabel() string {
-	return Catalog.Format(msgs.locale, "tables_filterLabel", nil)
 }
 
 // TablesName says "Name"

@@ -183,18 +183,9 @@ func TablesPane(a *core.App, tab *wtab.WorkspaceTab) {
 				}
 				return locales.TablesCount(strconv.Itoa(n))
 			}).Style(widgets.ViewStatus)
-		})
-		ui.Row().Style(tableview.FilterBar).Children(func() {
-			ui.Text(locales.TablesFilterLabel()).Style(tableview.FilterLabel)
-			ui.TextInput(t.Filter).Placeholder(locales.TablesFilter()).
-				Label(locales.TablesFilter()).Style(s.Grow(1), s.Height(24), widgets.Fs(12))
-			ui.Box().Style(widgets.IconButton, s.Width(18), s.Height(18), s.Radius(3)).
-				Role(ui.RoleButton).Focusable().
-				Label(locales.TablesClearFilter()).Tooltip(locales.TablesClearFilter()).
-				Disabled(func() bool { return t.Filter.Get() == "" }).
-				OnClick(func() { t.Filter.Set("") }).Children(func() {
-				ui.Icon(widgets.Icons.Close).Style(s.Width(9), s.Height(9))
-			})
+			ui.Box().Style(s.Width(6))
+			ui.SearchField(t.Filter).Placeholder(locales.TablesFilter()).
+				Label(locales.TablesFilter()).Style(s.Width(180), s.Height(24), widgets.Fs(12))
 		})
 		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 			ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() {

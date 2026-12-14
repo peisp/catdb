@@ -500,8 +500,9 @@ func StructureDialogs(a *core.App) {
 				ui.Tabs(section, labels...).Style(widgets.TabRow).
 					OnChange(func() { sqlSig.Set(sqlText()) })
 			}
-			ui.TextArea(sqlSig).Lines(8, 20).ReadOnly(true).
-				Style(widgets.DDLText, s.Width(s.Fill), s.MinHeight(160), s.MaxHeight(340))
+			widgets.DDLCode(sqlSig, locales.StructurePlanTitle()).
+				Style(s.Width(s.Fill), s.Height(240), s.Radius(6), s.BorderWidth(1),
+					s.BorderColor(widgets.ColorSeparator), s.Overflow(s.Clip))
 			ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Show(func() bool { return t.Altering.Get() }, func() {
 					ui.Spinner().Style(s.Width(12), s.Height(12))

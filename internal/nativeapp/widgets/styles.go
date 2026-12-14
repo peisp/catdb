@@ -16,8 +16,6 @@ var GridRowNum = s.Of(Fs(11), s.Font("monospace"), s.TextColor(ColorTextTertiary
 
 var FieldTypeStyle = s.Of(Fs(10), s.TextColor(ColorTextTertiary), s.NoWrap(true), s.MaxLines(1))
 
-var DDLText = s.Of(Fs(12), s.Font("monospace"), s.TextColor(ColorTextPrimary))
-
 var StatusSep = s.Of(s.Width(1), s.Height(12), s.Background(ColorSeparator), s.NoShrink(true))
 
 var QueryBar = s.Of(s.Height(36), s.NoShrink(true), Pad(0, 8), Gap(2), s.Align(s.Center),
