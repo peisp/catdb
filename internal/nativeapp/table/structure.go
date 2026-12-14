@@ -385,7 +385,7 @@ func ApplyAlterPreview(a *core.App, st *core.AlterPreviewState, section string) 
 			core.Toast(a, locales.StructureApplied(strconv.Itoa(executed)))
 			t.EditingCols.Set(false)
 			ReloadStructure(a, t)
-			LoadTableData(a, t)
+			reloadOpenDataTabs(a, t.ConnID, t.Db, t.Schema, t.Table)
 		})
 	}()
 }

@@ -471,12 +471,7 @@ func formatBytes(n int64) string {
 	return fmt.Sprintf("%.0f %s", f, units[i])
 }
 
-// OpenTableStructure opens a table's tab in structure mode.
+// OpenTableStructure opens (or focuses) a table's structure tab.
 func OpenTableStructure(a *core.App, connID, db, schema, table string) {
-	t := tbl.TableTabState(a, connID, db, schema, table)
-	if t == nil {
-		return
-	}
-	t.Mode.Set(1)
-	tbl.EnsureStructure(a, t)
+	tbl.OpenStructureTabAt(a, connID, db, schema, table, false)
 }

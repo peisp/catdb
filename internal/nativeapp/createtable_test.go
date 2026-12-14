@@ -34,6 +34,9 @@ func TestCreateTableUI(t *testing.T) {
 	if tab.Title.Peek() != "db · New table" {
 		t.Fatalf("title = %q", tab.Title.Peek())
 	}
+	if tab.Kind != wtab.TabStructure {
+		t.Fatalf("new table kind = %v", tab.Kind)
+	}
 }
 
 func TestCreateTablePreviewAndApply(t *testing.T) {

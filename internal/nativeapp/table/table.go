@@ -118,6 +118,41 @@ func NewTableTab(a *core.App, connID, db, schema, table string, isView bool) *wt
 	return tab
 }
 
+// NewStructureTab opens a separate tab for a table's structure, leaving its
+// data preview tab alone.
+func NewStructureTab(a *core.App, connID, db, schema, table string, isView bool) *wtab.WorkspaceTab {
+	a.TabSeq++
+	ts := NewTableState(connID, db, schema, table, isView)
+	ts.Mode.Set(1)
+	tab := &wtab.WorkspaceTab{
+		Kind:   wtab.TabStructure,
+		Id:     "tab-" + strconv.Itoa(a.TabSeq),
+		ConnID: connID,
+		Title:  ui.NewSignal(core.TableTitle(db, schema, table)),
+		Table:  ts,
+	}
+	ts.Tab = tab
+	a.Tabs.Set(append(append([]*wtab.WorkspaceTab(nil), a.Tabs.Peek()...), tab))
+	core.ActivateTab(a, tab.Id)
+	EnsureStructure(a, ts)
+	return tab
+}
+
+// OpenStructureTabAt focuses (or opens) the structure tab of a table.
+func OpenStructureTabAt(a *core.App, connID, db, schema, table string, isView bool) *wtab.WorkspaceTab {
+	for _, tab := range core.TabsForConn(a, connID) {
+		if tab.Kind != wtab.TabStructure || tab.Table == nil || tab.Table.Creating {
+			continue
+		}
+		if tab.Table.Db == db && tab.Table.Schema == schema && tab.Table.Table == table {
+			core.ActivateTab(a, tab.Id)
+			EnsureStructure(a, tab.Table)
+			return tab
+		}
+	}
+	return NewStructureTab(a, connID, db, schema, table, isView)
+}
+
 // loadTableDialect reads the connection's dialect once, for the statements
 // the grid copies; until it arrives those menu items stay out of the menus.
 func loadTableDialect(a *core.App, t *wtab.TableState) {
@@ -170,7 +205,7 @@ func NewCreateTableTab(a *core.App, connID, db, schema string) *wtab.WorkspaceTa
 		title = scope + " · " + title
 	}
 	tab := &wtab.WorkspaceTab{
-		Kind:   wtab.TabTable,
+		Kind:   wtab.TabStructure,
 		Id:     "tab-" + strconv.Itoa(a.TabSeq),
 		ConnID: connID,
 		Title:  ui.NewSignal(title),
@@ -203,6 +238,19 @@ func TableTabState(a *core.App, connID, db, schema, table string) *wtab.TableSta
 		}
 	}
 	return nil
+}
+
+// reloadOpenDataTabs refreshes the data preview tabs of a table after its
+// structure changed, without opening one when none is shown.
+func reloadOpenDataTabs(a *core.App, connID, db, schema, table string) {
+	for _, tab := range core.TabsForConn(a, connID) {
+		if tab.Kind != wtab.TabTable || tab.Table == nil || tab.Table.Creating {
+			continue
+		}
+		if tab.Table.Db == db && tab.Table.Schema == schema && tab.Table.Table == table {
+			ReloadTableData(a, tab.Table)
+		}
+	}
 }
 
 // AskRenameTable opens the rename dialog seeded with the current name.

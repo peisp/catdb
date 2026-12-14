@@ -76,7 +76,7 @@ func TestTableBrowseAndSaveEdits(t *testing.T) {
 	tab := tbl.NewTableTab(a, "1", "db", "", "t", false)
 	waitTable(t, tt, tab.Table)
 
-	for _, want := range []string{"Data", "Structure", "id", "name", "Ada", "Bob", "Page"} {
+	for _, want := range []string{"id", "name", "Ada", "Bob", "Page"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in table tab: %q", want, tt.Texts())
 		}
@@ -335,11 +335,7 @@ func TestTableStructureRenders(t *testing.T) {
 	meta.ddl = "CREATE TABLE `t` (\n  `id` int NOT NULL\n)"
 	selectConn(a, "1")
 	tt := tester(a)
-	tab := tbl.NewTableTab(a, "1", "db", "", "t", false)
-	waitTable(t, tt, tab.Table)
-
-	tab.Table.Mode.Set(1)
-	tbl.EnsureStructure(a, tab.Table)
+	tab := tbl.NewStructureTab(a, "1", "db", "", "t", false)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)

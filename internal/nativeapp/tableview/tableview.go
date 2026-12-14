@@ -92,16 +92,6 @@ func tableViewBar(a *core.App, t *wtab.TableState) {
 		return
 	}
 	ui.Row().Style(widgets.QueryBar).Children(func() {
-		// The Data and Structure tabs look as the connection editor's do:
-		// muted labels, the chosen one underlined in the accent.
-		tabs := ui.Tabs(t.Mode, locales.TableData(), locales.TableStructure()).
-			Style(widgets.TabRow, s.Height(s.Fill))
-		tabs.OnChange(func() {
-			if t.Mode.Peek() == 1 {
-				tbl.EnsureStructure(a, t)
-			}
-		})
-		ui.Box().Style(s.Grow(1))
 		ui.Show(func() bool { return t.Mode.Get() == 0 }, func() {
 			ui.Show(t.CopySelectionIsBlock, func() {
 				ui.Box().Style(widgets.ButtonStyle).Disabled(func() bool {

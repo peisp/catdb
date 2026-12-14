@@ -11,6 +11,7 @@ import (
 	"catdb/internal/nativeapp/query"
 	wtab "catdb/internal/nativeapp/tab"
 	tbl "catdb/internal/nativeapp/table"
+	dbtables "catdb/internal/nativeapp/tables"
 	"catdb/internal/services"
 	"catdb/locales"
 )
@@ -20,8 +21,6 @@ func structureApp(t *testing.T) (*core.App, *fakeMetadata, *fakeQuery, *ui.Teste
 	a, meta, _ := tableApp(t, editableBrowse())
 	selectConn(a, "1")
 	tt := tester(a)
-	tab := tbl.NewTableTab(a, "1", "db", "", "t", false)
-	waitTable(t, tt, tab.Table)
 	meta.summary = services.TableSummary{
 		Columns: []dbdriver.ColumnMeta{
 			{Name: "id", NativeType: "int", LogicalType: dbdriver.TypeInt, IsPrimaryKey: true, IsAutoIncrement: true},
@@ -33,8 +32,7 @@ func structureApp(t *testing.T) (*core.App, *fakeMetadata, *fakeQuery, *ui.Teste
 		Options: map[string]string{"engine": "InnoDB", "charset": "utf8mb4", "collation": "utf8mb4_general_ci"},
 		Comment: "people",
 	}
-	tab.Table.Mode.Set(1)
-	tbl.EnsureStructure(a, tab.Table)
+	tab := tbl.NewStructureTab(a, "1", "db", "", "t", false)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -103,6 +101,46 @@ func TestStructureDraftEdit(t *testing.T) {
 	tbl.DeleteDraftFK(a, tst, tst.DraftFKs.Peek()[1].Id)
 	if got := len(tst.DraftFKs.Peek()); got != 1 {
 		t.Fatalf("fks = %d after delete", got)
+	}
+}
+
+func TestDataAndStructureUseSeparateTabs(t *testing.T) {
+	a, meta, _ := tableApp(t, editableBrowse())
+	selectConn(a, "1")
+	tt := tester(a)
+	data := tbl.NewTableTab(a, "1", "db", "", "t", false)
+	waitTable(t, tt, data.Table)
+	meta.summary = services.TableSummary{Columns: []dbdriver.ColumnMeta{{Name: "id"}}}
+
+	dbtables.OpenTableStructure(a, "1", "db", "", "t")
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		tabs := core.TabsForConn(a, "1")
+		if len(tabs) == 3 && tabs[2].Kind == wtab.TabStructure && tabs[2].Table.StructLoaded.Peek() {
+			break
+		}
+	}
+	tabs := core.TabsForConn(a, "1")
+	if len(tabs) != 3 || tabs[0].Kind != wtab.TabTables || tabs[1].Kind != wtab.TabTable ||
+		tabs[2].Kind != wtab.TabStructure || tabs[2].Table.Mode.Peek() != 1 {
+		t.Fatalf("tabs = %+v", tabs)
+	}
+	if tabs[1] != data || tabs[2] == data {
+		t.Fatalf("the structure reused the data tab: %+v", tabs)
+	}
+	if core.ActiveTab(a) != tabs[2] {
+		t.Fatal("the structure tab should be active")
+	}
+
+	dbtables.OpenTableStructure(a, "1", "db", "", "t")
+	if got := len(core.TabsForConn(a, "1")); got != 3 {
+		t.Fatalf("a second structure open added a tab: %d", got)
+	}
+	core.ActivateTab(a, data.Id)
+	tt.Frame()
+	if !tt.HasText("Bob") {
+		t.Fatalf("the data tab lost its preview: %q", tt.Texts())
 	}
 }
 

@@ -67,7 +67,7 @@ func Workspace(a *core.App) {
 					switch {
 					case tab == nil:
 						return
-					case tab.Kind == wtab.TabTable:
+					case tab.Kind == wtab.TabTable || tab.Kind == wtab.TabStructure:
 						tableview.TablePane(a, tab)
 					case tab.Kind == wtab.TabTables:
 						dbtables.TablesPane(a, tab)
@@ -135,11 +135,13 @@ func tabItem(a *core.App, t *wtab.WorkspaceTab) {
 		switch t.Kind {
 		case wtab.TabTable:
 			icon = widgets.Icons.StructureSync
+		case wtab.TabStructure:
+			icon = widgets.Icons.TableOfContents
 		case wtab.TabTables:
 			icon = widgets.Icons.Database
 		}
 		ui.Icon(icon).Style(tabIcon)
-		twoLines := t.Kind == wtab.TabTable && t.Table != nil ||
+		twoLines := (t.Kind == wtab.TabTable || t.Kind == wtab.TabStructure) && t.Table != nil ||
 			t.Kind == wtab.TabTables && t.Tables != nil
 		if twoLines {
 			ui.Column().Style(tabTitles).Children(func() {
@@ -181,7 +183,7 @@ func tabItem(a *core.App, t *wtab.WorkspaceTab) {
 func tabLines(a *core.App, t *wtab.WorkspaceTab) (scope, name string) {
 	title := t.Title.Get()
 	switch {
-	case t.Kind == wtab.TabTable && t.Table != nil:
+	case (t.Kind == wtab.TabTable || t.Kind == wtab.TabStructure) && t.Table != nil:
 		ts := t.Table
 		scope = ts.Db
 		if scope == "" {

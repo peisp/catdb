@@ -1424,6 +1424,7 @@ const (
 	TabQuery tabKind = iota
 	TabTable
 	TabTables
+	TabStructure
 )
 
 func ResultCellKey(row, col int) string {
