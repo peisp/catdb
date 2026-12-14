@@ -7726,6 +7726,18 @@ func (msgs Messages) TableSavedChanges(n string) string {
 	return Catalog.Format(msgs.locale, "table_savedChanges", map[string]any{"n": n})
 }
 
+// TableSetEmptyString says "Set empty string"
+// in the language the app shows.
+func TableSetEmptyString() string {
+	return i18n.Say(func(l string) string { return In(l).TableSetEmptyString() })
+}
+
+// TableSetEmptyString says "Set empty string"
+// in the language of msgs.
+func (msgs Messages) TableSetEmptyString() string {
+	return Catalog.Format(msgs.locale, "table_setEmptyString", nil)
+}
+
 // TableSetNull says "Set NULL"
 // in the language the app shows.
 func TableSetNull() string {

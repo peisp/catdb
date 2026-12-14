@@ -75,6 +75,7 @@ func cellEditDialogs(a *core.App) {
 				req.Cell.Text.Set(req.Cell.OrigText)
 			default:
 				req.Cell.Null.Set(false)
+				req.Cell.EmptyString.Set(false)
 				req.Cell.Text.Set(raw)
 			}
 			t.EditKey.Set("")

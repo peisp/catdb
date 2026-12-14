@@ -640,6 +640,7 @@
   "table_saveChanges": "Save changes",
   "table_saveChangesN": "Save {n} change(s)",
   "table_savedChanges": "Saved {n} change(s)",
+  "table_setEmptyString": "Set empty string",
   "table_setNull": "Set NULL",
   "table_showAllColumns": "Show All Columns",
   "table_showColumn": "Show Column",

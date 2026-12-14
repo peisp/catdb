@@ -617,6 +617,11 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 					tbl.SetCellNull(a, t, cell)
 				})
 			}
+			if wtab.TextualType(br.Columns[di].LogicalType) {
+				m.Item(locales.TableSetEmptyString()).OnClick(func() {
+					tbl.SetCellEmptyString(a, t, cell)
+				})
+			}
 			if cell.Dirty() {
 				m.Separator()
 				m.Item(locales.TableRevertCell()).OnClick(func() {

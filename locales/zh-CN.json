@@ -640,6 +640,7 @@
   "table_saveChanges": "保存修改",
   "table_saveChangesN": "保存 {n} 项修改",
   "table_savedChanges": "已保存 {n} 项修改",
+  "table_setEmptyString": "设为空字符串",
   "table_setNull": "设为 NULL",
   "table_showAllColumns": "显示所有列",
   "table_showColumn": "显示列",

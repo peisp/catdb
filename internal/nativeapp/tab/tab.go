@@ -762,6 +762,9 @@ type TableCell struct {
 	OrigText string
 	Editable bool
 	Null     *ui.Signal[bool]
+	// EmptyString marks an empty string set over a loaded NULL: the target
+	// text is "" either way, so the difference from NULL is kept here.
+	EmptyString *ui.Signal[bool]
 }
 
 // GridCellRef is a cell of the data grid a scrolling column can be shown
@@ -794,11 +797,12 @@ func (t *TableState) CellFor(row, col int, v any, meta dbdriver.ColumnMeta) *Tab
 		Row: row, Col: col,
 		// The whole value, so a multi-line one keeps its text for the value
 		// dialog and for editing; the grid flattens it for its one line.
-		Text:     ui.NewSignal(CellEditText(v)),
-		Orig:     v,
-		OrigText: CellEditText(v),
-		Editable: editableCell(br, meta),
-		Null:     ui.NewSignal(false),
+		Text:        ui.NewSignal(CellEditText(v)),
+		Orig:        v,
+		OrigText:    CellEditText(v),
+		Editable:    editableCell(br, meta),
+		Null:        ui.NewSignal(false),
+		EmptyString: ui.NewSignal(false),
 	}
 	t.Cells[key] = c
 	return c
@@ -834,6 +838,7 @@ func (t *TableState) ResetCells() {
 		c.OrigText = CellEditText(v)
 		c.Editable = editableCell(br, br.Columns[di])
 		c.Null.Set(false)
+		c.EmptyString.Set(false)
 		if c.Text.Peek() != c.OrigText {
 			c.Text.Set(c.OrigText)
 		}
@@ -842,7 +847,8 @@ func (t *TableState) ResetCells() {
 
 // Dirty reads the cell's signal, so a binding showing it follows edits.
 func (c *TableCell) Dirty() bool {
-	return c.Null.Get() && c.Orig != nil || !c.Null.Get() && c.Text.Get() != c.OrigText
+	return c.Null.Get() && c.Orig != nil ||
+		!c.Null.Get() && (c.Text.Get() != c.OrigText || c.EmptyString.Get())
 }
 
 // PendingChanges reads every editable cell and keeps those that differ from
@@ -866,7 +872,7 @@ func (t *TableState) PendingChanges() []CellChange {
 			continue
 		}
 		text := c.Text.Get()
-		if text == c.OrigText {
+		if text == c.OrigText && !c.EmptyString.Peek() {
 			continue
 		}
 		meta := br.Columns[c.Col-1]
@@ -1516,6 +1522,64 @@ func tsvCell(v any) string {
 	return s
 }
 
+// PasteCell is one field of clipboard text parsed by ParseTSV: Null is a
+// bare NULL, otherwise Text is the field, whether quoted or not.
+type PasteCell struct {
+	Text string
+	Null bool
+}
+
+// ParseTSV reads spreadsheet clipboard text. A quoted field keeps its tabs,
+// newlines and doubled quotes; a bare NULL is the NULL value, while a quoted
+// "NULL" or an empty field is text, so copied values come back as they were.
+func ParseTSV(text string) [][]PasteCell {
+	s := strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text)
+	var rows [][]PasteCell
+	var row []PasteCell
+	var field strings.Builder
+	quoted, inQuotes := false, false
+	endField := func() {
+		value := field.String()
+		if !quoted && value == "NULL" {
+			row = append(row, PasteCell{Null: true})
+		} else {
+			row = append(row, PasteCell{Text: value})
+		}
+		field.Reset()
+		quoted = false
+	}
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		switch {
+		case inQuotes && ch == '"':
+			if i+1 < len(s) && s[i+1] == '"' {
+				field.WriteByte('"')
+				i++
+			} else {
+				inQuotes = false
+			}
+		case inQuotes:
+			field.WriteByte(ch)
+		case ch == '"' && field.Len() == 0:
+			quoted, inQuotes = true, true
+		case ch == '\t':
+			endField()
+		case ch == '\n':
+			endField()
+			rows = append(rows, row)
+			row = nil
+		default:
+			field.WriteByte(ch)
+		}
+	}
+	endField()
+	rows = append(rows, row)
+	if len(rows) > 1 && len(rows[len(rows)-1]) == 1 && rows[len(rows)-1][0] == (PasteCell{}) {
+		rows = rows[:len(rows)-1]
+	}
+	return rows
+}
+
 // CopyCell renders a value for the clipboard without the grid's first-line
 // truncation, so multi-line strings stay whole.
 func CopyCell(v any) string {
@@ -1564,11 +1628,14 @@ func CellValueOf(cell *TableCell, v any) any {
 	if cell == nil {
 		return v
 	}
-	if cell.Null.Peek() {
+	if cell.Null.Get() {
 		return nil
 	}
-	if cell.Editable && cell.Text.Peek() != cell.OrigText {
-		return cell.Text.Peek()
+	if cell.EmptyString.Get() {
+		return ""
+	}
+	if cell.Editable && cell.Text.Get() != cell.OrigText {
+		return cell.Text.Get()
 	}
 	return v
 }

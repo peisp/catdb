@@ -791,14 +791,17 @@ func CommitTableCell(a *core.App, t *wtab.TableState, cell *wtab.TableCell) {
 	switch {
 	case cell.Null.Peek() && raw == "":
 		// An explicit NULL stays one.
+		cell.EmptyString.Set(false)
 	case raw == "" && cell.Orig == nil:
 		cell.Null.Set(false)
 		cell.Text.Set(cell.OrigText)
 	case raw == "" && !wtab.TextualType(meta.LogicalType):
 		cell.Null.Set(true)
+		cell.EmptyString.Set(false)
 		cell.Text.Set("NULL")
 	default:
 		cell.Null.Set(false)
+		cell.EmptyString.Set(false)
 		if raw != cell.Text.Peek() {
 			cell.Text.Set(raw)
 		}
@@ -820,6 +823,7 @@ func RevertTableCell(a *core.App, t *wtab.TableState, cell *wtab.TableCell) {
 		return
 	}
 	cell.Null.Set(false)
+	cell.EmptyString.Set(false)
 	cell.Text.Set(cell.OrigText)
 	t.PendingRev.Update(func(v int) int { return v + 1 })
 }
@@ -841,9 +845,9 @@ func NeedsValueEditor(v any, meta dbdriver.ColumnMeta) bool {
 	return ok && strings.ContainsAny(text, "\r\n")
 }
 
-// PasteTableCells fills the grid from tab-separated clipboard text, starting
-// at the chosen cell. Rows and columns stop at the loaded data and read-only
-// cells are left alone.
+// PasteTableCells fills the chosen cells from tab-separated clipboard text.
+// A single cell takes the clipboard block as a starting point; any larger
+// selection, including a whole row or column, repeats the block across it.
 func PasteTableCells(a *core.App, t *wtab.TableState) {
 	PasteTableText(a, t, ui.Current().Clipboard().Text())
 }
@@ -857,50 +861,71 @@ func PasteTableText(a *core.App, t *wtab.TableState, text string) {
 	if br == nil {
 		return
 	}
-	startRow, startCol := -1, -1
-	if rows := t.PickedRows(); len(rows) > 0 {
-		startRow = rows[0]
-	} else if t.Selected.Peek() >= 0 {
-		startRow = t.Selected.Peek()
+	rows := t.PickedRows()
+	if t.ColPick.Peek() != "" {
+		rows = make([]int, len(br.Rows))
+		for i := range rows {
+			rows[i] = i
+		}
+	} else if len(rows) == 0 && t.Selected.Peek() >= 0 && t.Selected.Peek() < len(br.Rows) {
+		rows = []int{t.Selected.Peek()}
 	}
-	startCol = wtab.GridColumnIndex(t.Block.Peek().Cursor)
-	if startCol < 0 {
-		startCol = wtab.GridColumnIndex(t.ColPick.Peek())
-	}
-	if startRow < 0 || startCol < 0 {
+	cols := t.SelectedColumns()
+	if len(rows) == 0 || len(cols) == 0 {
 		core.Toast(a, locales.TablePasteNoCell())
 		return
 	}
-	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-	for len(lines) > 0 && lines[len(lines)-1] == "" {
-		lines = lines[:len(lines)-1]
+	grid := wtab.ParseTSV(text)
+	width := 0
+	for _, line := range grid {
+		width = max(width, len(line))
+	}
+	if len(grid) == 0 || width == 0 {
+		return
 	}
 	pasted := 0
-	for i, line := range lines {
-		row := startRow + i
-		if row >= len(br.Rows) {
-			break
+	write := func(row, ci int, value wtab.PasteCell) {
+		if row < 0 || row >= len(br.Rows) || t.Deleted[row] || ci < 0 || ci >= len(br.Columns) {
+			return
 		}
-		if t.Deleted[row] {
-			continue
+		meta := br.Columns[ci]
+		var orig any
+		if ci < len(br.Rows[row]) {
+			orig = br.Rows[row][ci]
 		}
-		for j, value := range strings.Split(line, "\t") {
-			ci := startCol + j
-			if ci >= len(br.Columns) {
+		c := t.CellFor(row, ci+1, orig, meta)
+		if !c.Editable {
+			return
+		}
+		if setPastedCell(c, value, meta) {
+			pasted++
+		}
+	}
+	if len(rows) == 1 && len(cols) == 1 {
+		visible, _ := t.VisibleColumns()
+		targetCols := []int{cols[0]}
+		if start := slices.Index(visible, cols[0]); start >= 0 {
+			targetCols = visible[start:]
+		}
+		for i, line := range grid {
+			row := rows[0] + i
+			if row >= len(br.Rows) {
 				break
 			}
-			meta := br.Columns[ci]
-			var v any
-			if ci < len(br.Rows[row]) {
-				v = br.Rows[row][ci]
+			for j := 0; j < len(line) && j < len(targetCols); j++ {
+				write(row, targetCols[j], line[j])
 			}
-			c := t.CellFor(row, ci+1, v, meta)
-			if !c.Editable {
-				continue
+		}
+	} else {
+		for ri, row := range rows {
+			line := grid[ri%len(grid)]
+			for ci, col := range cols {
+				value := wtab.PasteCell{Text: ""}
+				if k := ci % width; k < len(line) {
+					value = line[k]
+				}
+				write(row, col, value)
 			}
-			c.Null.Set(false)
-			c.Text.Set(value)
-			pasted++
 		}
 	}
 	if pasted == 0 {
@@ -909,6 +934,58 @@ func PasteTableText(a *core.App, t *wtab.TableState, text string) {
 	t.EditKey.Set("")
 	t.PendingRev.Update(func(v int) int { return v + 1 })
 	core.Toast(a, locales.TablePasted(strconv.Itoa(pasted)))
+}
+
+// setPastedCell gives c a clipboard value and reports whether the cell
+// changed. A bare NULL pasted onto a loaded NULL drops any pending edit; an
+// empty field in a text column is an empty string, even over NULL; in any
+// other column an empty field means NULL.
+func setPastedCell(c *wtab.TableCell, value wtab.PasteCell, meta dbdriver.ColumnMeta) bool {
+	nullBefore, emptyBefore, textBefore := c.Null.Peek(), c.EmptyString.Peek(), c.Text.Peek()
+	switch {
+	case value.Null || value.Text == "" && !wtab.TextualType(meta.LogicalType):
+		if c.Orig == nil {
+			c.Null.Set(false)
+			c.EmptyString.Set(false)
+			if c.Text.Peek() != c.OrigText {
+				c.Text.Set(c.OrigText)
+			}
+		} else {
+			c.Null.Set(true)
+			c.EmptyString.Set(false)
+			if c.Text.Peek() != "NULL" {
+				c.Text.Set("NULL")
+			}
+		}
+	case c.Orig == nil && value.Text == "":
+		c.Null.Set(false)
+		c.EmptyString.Set(true)
+		if c.Text.Peek() != c.OrigText {
+			c.Text.Set(c.OrigText)
+		}
+	default:
+		c.Null.Set(false)
+		c.EmptyString.Set(false)
+		if c.Text.Peek() != value.Text {
+			c.Text.Set(value.Text)
+		}
+	}
+	return c.Null.Peek() != nullBefore || c.EmptyString.Peek() != emptyBefore || c.Text.Peek() != textBefore
+}
+
+// cellActionRange returns the rows and data columns a cell action covers:
+// the chosen block when the cell belongs to it, or the cell alone.
+func cellActionRange(t *wtab.TableState, cell *wtab.TableCell) (rows, cols []int) {
+	rows, cols = []int{cell.Row}, []int{cell.Col - 1}
+	if t.TableEl != nil && t.TableEl.CellSelected(cell.Row, cell.Col) {
+		if picked := t.PickedRows(); len(picked) > 0 {
+			rows = picked
+		}
+		if selected := t.SelectedColumns(); len(selected) > 0 {
+			cols = selected
+		}
+	}
+	return rows, cols
 }
 
 // SetCellNull queues an explicit NULL for the chosen cells: the cell the
@@ -922,15 +999,7 @@ func SetCellNull(a *core.App, t *wtab.TableState, cell *wtab.TableCell) {
 	if br == nil {
 		return
 	}
-	rows, cols := []int{cell.Row}, []int{cell.Col - 1}
-	if t.TableEl != nil && t.TableEl.CellSelected(cell.Row, cell.Col) {
-		if picked := t.PickedRows(); len(picked) > 0 {
-			rows = picked
-		}
-		if selected := t.SelectedColumns(); len(selected) > 0 {
-			cols = selected
-		}
-	}
+	rows, cols := cellActionRange(t, cell)
 	skipped := false
 	changed := false
 	for _, row := range rows {
@@ -947,7 +1016,23 @@ func SetCellNull(a *core.App, t *wtab.TableState, cell *wtab.TableCell) {
 				v = br.Rows[row][ci]
 			}
 			c := t.CellFor(row, ci+1, v, meta)
-			if !c.Editable || c.Orig == nil || c.Null.Peek() {
+			if !c.Editable {
+				continue
+			}
+			if c.Orig == nil {
+				// The loaded value is NULL already: setting NULL drops a
+				// pending edit and puts the cell back as it was.
+				if c.Null.Peek() || c.EmptyString.Peek() || c.Text.Peek() != c.OrigText {
+					c.Null.Set(false)
+					c.EmptyString.Set(false)
+					if c.Text.Peek() != c.OrigText {
+						c.Text.Set(c.OrigText)
+					}
+					changed = true
+				}
+				continue
+			}
+			if c.Null.Peek() {
 				continue
 			}
 			if slices.Contains(br.PrimaryKey, meta.Name) {
@@ -955,6 +1040,7 @@ func SetCellNull(a *core.App, t *wtab.TableState, cell *wtab.TableCell) {
 				continue
 			}
 			c.Null.Set(true)
+			c.EmptyString.Set(false)
 			c.Text.Set("NULL")
 			changed = true
 		}
@@ -965,6 +1051,49 @@ func SetCellNull(a *core.App, t *wtab.TableState, cell *wtab.TableCell) {
 	}
 	if skipped {
 		core.Toast(a, locales.TablePkCannotBeNull())
+	}
+}
+
+// SetCellEmptyString queues an empty string for the chosen textual cells,
+// even over a loaded NULL where the target text is also empty.
+func SetCellEmptyString(a *core.App, t *wtab.TableState, cell *wtab.TableCell) {
+	if t == nil || cell == nil {
+		return
+	}
+	br := t.Browse.Peek()
+	if br == nil {
+		return
+	}
+	rows, cols := cellActionRange(t, cell)
+	changed := false
+	for _, row := range rows {
+		if t.Deleted[row] || row < 0 || row >= len(br.Rows) {
+			continue
+		}
+		for _, ci := range cols {
+			if ci < 0 || ci >= len(br.Columns) {
+				continue
+			}
+			meta := br.Columns[ci]
+			if !wtab.TextualType(meta.LogicalType) {
+				continue
+			}
+			var v any
+			if ci < len(br.Rows[row]) {
+				v = br.Rows[row][ci]
+			}
+			c := t.CellFor(row, ci+1, v, meta)
+			if !c.Editable {
+				continue
+			}
+			if setPastedCell(c, wtab.PasteCell{Text: ""}, meta) {
+				changed = true
+			}
+		}
+	}
+	t.EditKey.Set("")
+	if changed {
+		t.PendingRev.Update(func(v int) int { return v + 1 })
 	}
 }
 
@@ -1049,6 +1178,7 @@ func TableDeleteSelectedRow(a *core.App, t *wtab.TableState) {
 				continue
 			}
 			c.Null.Set(false)
+			c.EmptyString.Set(false)
 			if c.Text.Peek() != c.OrigText {
 				c.Text.Set(c.OrigText)
 			}
@@ -1087,6 +1217,7 @@ func toggleTableRowDelete(a *core.App, t *wtab.TableState, row int) {
 			continue
 		}
 		c.Null.Set(false)
+		c.EmptyString.Set(false)
 		if c.Text.Peek() != c.OrigText {
 			c.Text.Set(c.OrigText)
 		}
