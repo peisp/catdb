@@ -1142,6 +1142,10 @@ func NewQueryTab(a *core.App, connID, sql, title, db, schema, savedID, savedName
 	st := &editor.State{
 		Buffer:      buf,
 		Placeholder: locales.WorkspaceSqlPlaceholder(),
+		// The SQL editor scrolls only when the statement is taller than the
+		// pane. MyGo otherwise scrolls past the last line, which puts a
+		// scrollbar on a three-line statement in a tall editor.
+		NoScrollPastEnd: true,
 		// The editor's defaults make Cmd+Enter a newline; yield both run
 		// shortcuts to the window.
 		Bindings: []editor.Binding{

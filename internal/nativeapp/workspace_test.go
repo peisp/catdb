@@ -72,6 +72,24 @@ func TestQueryTabLifecycle(t *testing.T) {
 	}
 }
 
+// A short SQL statement must not scroll (and so must not show a scrollbar):
+// the query editor only scrolls when its text is taller than the pane, not
+// past its last line.
+func TestShortSQLDoesNotScroll(t *testing.T) {
+	a := liveApp(t)
+	tab := query.NewQueryTab(a, "1", "SELECT id\nFROM t\nWHERE id = 1", "Query 1", "", "", "", "")
+	tt := tester(a)
+	tt.Frame()
+	tt.Frame()
+	if tab.State.ViewportHeight() <= 0 {
+		t.Fatal("query editor has no viewport")
+	}
+	tab.State.SetScrollY(1000)
+	if got := tab.State.ScrollY(); got != 0 {
+		t.Fatalf("three-line SQL scrolled to %v, so the editor shows a scrollbar", got)
+	}
+}
+
 func TestTabTooltipNamesTheUserAndHost(t *testing.T) {
 	a := liveApp(t)
 	tab := query.NewQueryTab(a, "1", "SELECT 1", "Query 1", "", "", "", "")
