@@ -75,7 +75,6 @@ func queryToolbar(a *core.App, t *wtab.WorkspaceTab) {
 			}
 			a.SaveSQL.Set(t)
 		})
-		widgets.ButtonWhen(locales.ExportButton(), running, func() { datatools.OpenQueryExport(a, t) })
 		if caps.Transactions {
 			ui.Show(func() bool { return t.TxOn.Get() }, func() {
 				ui.Text(locales.WorkspaceTxActive()).Style(widgets.ViewStatus)
@@ -155,10 +154,14 @@ func QueryStatusText(t *wtab.WorkspaceTab) string {
 		text := locales.WorkspaceRowsCount(fmt.Sprint(t.Total.Get()))
 		if t.Truncated.Get() {
 			text = locales.WorkspaceRowsLimited(fmt.Sprint(t.Total.Get()))
-		} else if exact := t.ExactTotal.Get(); exact >= 0 {
-			text = locales.WorkspaceRowsOf(fmt.Sprint(t.Total.Get()), fmt.Sprint(exact))
-		} else if t.More.Get() {
-			text = locales.WorkspaceRowsPartial(fmt.Sprint(t.Total.Get()))
+		} else if t.More.Get() || t.Fetching.Get() {
+			// While the rest of the result drains, show the exact total once
+			// the background count has it, like the legacy status bar did.
+			if exact := t.ExactTotal.Get(); exact > int64(t.Total.Get()) {
+				text = locales.WorkspaceRowsOf(fmt.Sprint(t.Total.Get()), fmt.Sprint(exact))
+			} else {
+				text = locales.WorkspaceRowsPartial(fmt.Sprint(t.Total.Get()))
+			}
 		}
 		return text + " · " + locales.WorkspaceElapsed(fmt.Sprint(t.Elapsed.Get()))
 	}
@@ -458,6 +461,10 @@ func alignResultColumn(t *wtab.WorkspaceTab, id, name string) {
 
 func resultFooter(a *core.App, t *wtab.WorkspaceTab) {
 	sizes := []string{"200", "500", "1000", locales.ResultFooterAllRows()}
+	paged := func() bool {
+		size := t.PageSize.Get()
+		return size != wtab.TableAllRows && size > 0
+	}
 	commitPage := func() {
 		n, err := strconv.Atoi(strings.TrimSpace(t.PageText.Peek()))
 		if err != nil || n < 1 {
@@ -466,53 +473,82 @@ func resultFooter(a *core.App, t *wtab.WorkspaceTab) {
 		}
 		GoResultPage(a, t, n)
 	}
-	ui.Row().Style(widgets.ResultFooterStyle).Children(func() {
-		ui.Select(t.SizeName, sizes).Style(s.Width(80), s.Height(22), widgets.Fs(11)).
-			OnChange(func() { resultSizeChanged(a, t) })
-		ui.Box().Style(widgets.IconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
+	ui.Row().Style(widgets.ResultFooterBar).Children(func() {
+		ui.Box().Style(widgets.ResultFooterPagerButton).Role(ui.RoleButton).Focusable().
 			Label(locales.ResultFooterPrevPage()).Tooltip(locales.ResultFooterPrevPage()).
-			Disabled(func() bool { return t.Page.Get() <= 1 || t.PageSize.Get() == wtab.TableAllRows }).
+			Disabled(func() bool { return t.Page.Get() <= 1 || !paged() }).
 			OnClick(func() { GoResultPage(a, t, t.Page.Peek()-1) }).Children(func() {
-			ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(12), s.Height(12), s.Rotate(90))
+			ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(10), s.Height(10), s.Rotate(90))
 		})
 		page := ui.TextInput(t.PageText)
 		page.OnSubmit(commitPage)
 		page.OnFocusLeave(commitPage)
 		page.Label(locales.TablePageLabel())
-		page.Style(s.Width(44), s.Height(22), widgets.Fs(11), s.TextAlign(s.Center))
-		page.Disabled(func() bool { return t.PageSize.Get() == wtab.TableAllRows })
-		ui.Show(func() bool {
-			return t.ExactTotal.Get() > 0 && t.PageSize.Get() != wtab.TableAllRows && t.PageSize.Get() > 0
-		}, func() {
+		page.Style(widgets.ResultFooterPageField)
+		page.Disabled(func() bool { return !paged() })
+		ui.Show(paged, func() {
 			ui.Text(func() string {
 				size := int64(t.PageSize.Get())
-				last := (t.ExactTotal.Get() + size - 1) / size
+				last := (int64(t.Total.Get()) + size - 1) / size
+				if last < 1 {
+					last = 1
+				}
 				return "/ " + strconv.FormatInt(last, 10)
-			}).Style(widgets.ViewStatus)
+			}).Style(widgets.ResultFooterTotalText)
 		}, func() {})
-		ui.Box().Style(widgets.IconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
+		ui.Box().Style(widgets.ResultFooterPagerButton).Role(ui.RoleButton).Focusable().
 			Label(locales.ResultFooterNextPage()).Tooltip(locales.ResultFooterNextPage()).
-			Disabled(func() bool { return t.PageSize.Get() == wtab.TableAllRows || !t.HasNextResultPage() }).
+			Disabled(func() bool { return !paged() || !t.HasNextResultPage() }).
 			OnClick(func() { GoResultPage(a, t, t.Page.Peek()+1) }).Children(func() {
-			ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(12), s.Height(12), s.Rotate(270))
+			ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(10), s.Height(10), s.Rotate(270))
 		})
-		ui.Box().Style(widgets.StatusSep)
-		ui.Text(func() string { return QueryStatusText(t) }).Style(widgets.ViewStatus)
+		ui.Text(func() string { return resultFooterRowsLabel(t) }).Style(widgets.ViewStatus)
 		ui.Show(func() bool { return t.Fetching.Get() }, func() {
-			ui.Spinner().Style(s.Width(12), s.Height(12))
+			ui.Spinner().Style(s.Width(10), s.Height(10))
 		}, func() {})
-		ui.Box().Style(s.Grow(1))
+		resultFooterSQL(a, t)
+		ui.Select(t.SizeName, sizes).Style(widgets.ResultFooterSizePick).
+			OnChange(func() { resultSizeChanged(a, t) })
+		ui.Box().Style(widgets.ResultFooterExport).Role(ui.RoleButton).Focusable().
+			Label(locales.ExportButton()).Tooltip(locales.ExportButton()).
+			Disabled(func() bool { return t.Fetching.Get() }).
+			Menu(datatools.ExportQueryMenu(a, t)).Children(func() {
+			ui.Text(locales.ExportButton()).Style(s.NoWrap(true))
+			ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(10), s.Height(10),
+				s.TextColor(widgets.ColorTextSecondary))
+		})
+	})
+}
+
+// resultFooterRowsLabel is the footer's row total: the loaded count with a
+// trailing "+" while the rest of the result drains, then the final count.
+func resultFooterRowsLabel(t *wtab.WorkspaceTab) string {
+	n := fmt.Sprint(t.Total.Get())
+	if t.More.Get() || t.Fetching.Get() {
+		return locales.ResultFooterTotalRowsPartial(n)
+	}
+	return locales.ResultFooterTotalRows(n)
+}
+
+// resultFooterSQL shows the statement that produced the result, clipped to
+// one line with the whole SQL on hover and a Copy action, as the legacy
+// result footer did.
+func resultFooterSQL(a *core.App, t *wtab.WorkspaceTab) {
+	ui.Row().Style(widgets.FooterSQLBox).Children(func() {
 		ui.Show(func() bool { return t.LastSQL.Get() != "" }, func() {
-			lastSQLButton(a, t)
-			ui.Box().Style(widgets.StatusSep)
+			ui.Column().Style(widgets.FooterSQLLines).Children(func() {
+				ui.Row().Style(widgets.FooterSQLLine).Children(func() {
+					ui.Text(func() string { return wtab.SQLPreview(t.LastSQL.Get()) }).Style(widgets.FooterSQLText).
+						Tooltip(func() string { return t.LastSQL.Get() }).Selectable()
+				})
+			})
 		}, func() {})
-		ui.Show(func() bool { return t.ExactTotal.Get() < 0 && t.LastSQL.Get() != "" }, func() {
-			widgets.Button(locales.WorkspaceCountRows(), func() { CountResultRows(a, t) })
-		}, func() {})
-		ui.Show(func() bool { return t.PageSize.Get() == wtab.TableAllRows && t.More.Get() }, func() {
-			ui.Button(locales.WorkspaceLoadMore()).Style(s.Height(22), widgets.Fs(11)).
-				Disabled(func() bool { return t.Fetching.Get() }).
-				OnClick(func() { fetchMore(a, t) })
+		ui.Show(func() bool { return t.LastSQL.Get() != "" }, func() {
+			ui.Box().Style(widgets.FooterSQLCopy).Role(ui.RoleButton).Focusable().
+				Label(locales.CommonCopySql()).Tooltip(locales.CommonCopySql()).
+				OnClick(func() { core.CopyWithToast(a, t.LastSQL.Peek()) }).Children(func() {
+				ui.Text(locales.CommonCopy()).Style(s.NoWrap(true))
+			})
 		}, func() {})
 	})
 }
@@ -576,15 +612,4 @@ func copyResultRows(a *core.App, t *wtab.WorkspaceTab, row int, header bool) {
 		return
 	}
 	core.CopyWithToast(a, t.ResultRowsText(row, header))
-}
-
-// lastSQLButton shows the statement behind the result, truncated; a click
-// opens it whole with a Copy button.
-func lastSQLButton(a *core.App, t *wtab.WorkspaceTab) {
-	ui.Box().Style(widgets.ButtonStyle, s.Height(22), s.MaxWidth(340)).Role(ui.RoleButton).Focusable().
-		Label(locales.WorkspaceViewSql()).Tooltip(func() string { return t.LastSQL.Get() }).
-		OnClick(func() { core.OpenCellView(a, locales.WorkspaceLastSql(), 0, t.LastSQL.Peek()) }).
-		Children(func() {
-			ui.Text(func() string { return wtab.FirstLine(t.LastSQL.Get()) }).Style(widgets.ViewStatus, s.MaxWidth(320))
-		})
 }

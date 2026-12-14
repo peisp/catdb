@@ -1955,6 +1955,24 @@ func TestTableFooterShowsTheSQLAndCopiesIt(t *testing.T) {
 	}
 }
 
+// A multi-line browse statement reads whole in the footer's one-line preview;
+// Copy keeps the statement as written.
+func TestTableFooterFoldsMultilineSQLPreview(t *testing.T) {
+	browse := editableBrowse()
+	browse.SQL = "SELECT id,\n  name\nFROM `db`.`t`"
+	_, _, tt, _ := loadTableFor(t, browse)
+	tt.Frame()
+	if !tt.HasText("SELECT id, name FROM `db`.`t`") {
+		t.Fatalf("the footer cut the multi-line SQL at its first line: %q", tt.Texts())
+	}
+	if err := tt.Click(locales.CommonCopy()); err != nil {
+		t.Fatal(err)
+	}
+	if got := tt.Clipboard(); got != browse.SQL {
+		t.Fatalf("clipboard = %q, want the statement as written", got)
+	}
+}
+
 func TestTableFooterShowsTheLastSavedDML(t *testing.T) {
 	a, edit, tt, tab := loadTableFor(t, editableBrowse())
 	tst := tab.Table

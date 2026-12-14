@@ -724,6 +724,8 @@ type fakeQuery struct {
 	countErr   error
 	runErr     error
 	batch      services.QueryBatchResult
+	batches    []services.QueryBatchResult
+	fetchCalls int
 	fetchErr   error
 	preview    string
 	closed     []string
@@ -781,6 +783,12 @@ func (f *fakeQuery) CountQuery(context.Context, string, string, services.QueryOp
 }
 
 func (f *fakeQuery) FetchMore(context.Context, string, int) (services.QueryBatchResult, error) {
+	f.fetchCalls++
+	if len(f.batches) > 0 {
+		b := f.batches[0]
+		f.batches = f.batches[1:]
+		return b, nil
+	}
 	return f.batch, f.fetchErr
 }
 

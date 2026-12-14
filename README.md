@@ -22,8 +22,9 @@
 - **Object tree**: lazy-loaded database → tables / views / queries, category counts, refresh,
   context menus, table overview tab.
 - **Query workspace**: per-connection tabs, native `ui/editor` SQL editor with syntax highlighting,
-  Run / Run Selection / Cancel, virtualized result grid with paging and “load more”, saved SQL,
-  copy cells, export to CSV / Excel / JSON / SQL.
+  Run / Run Selection / Cancel, a virtualized result grid that auto-loads the full result and pages
+  it (500 rows by default; 200 / 500 / 1000 / All), row count, executed SQL with copy, and
+  CSV / Excel / JSON / SQL export in the result footer; saved SQL and copy cells.
 - **Table browser**: paged data, WHERE / ORDER BY filters, on-demand row count, inline cell editing,
   set NULL, add / delete rows, batch save / discard, read-only tables without a unique key.
 - **Structure editor**: columns, indexes, foreign keys and table options (engine / charset /

@@ -3874,6 +3874,18 @@ func (msgs Messages) ExportIncludeHeader() string {
 	return Catalog.Format(msgs.locale, "export_includeHeader", nil)
 }
 
+// ExportNeedsSql says "Enter or run SQL before exporting."
+// in the language the app shows.
+func ExportNeedsSql() string {
+	return i18n.Say(func(l string) string { return In(l).ExportNeedsSql() })
+}
+
+// ExportNeedsSql says "Enter or run SQL before exporting."
+// in the language of msgs.
+func (msgs Messages) ExportNeedsSql() string {
+	return Catalog.Format(msgs.locale, "export_needsSql", nil)
+}
+
 // ExportQueryHint says "Export the result of this tab's SQL to a file."
 // in the language the app shows.
 func ExportQueryHint() string {
@@ -4856,6 +4868,30 @@ func ResultFooterPrevPage() string {
 // in the language of msgs.
 func (msgs Messages) ResultFooterPrevPage() string {
 	return Catalog.Format(msgs.locale, "resultFooter_prevPage", nil)
+}
+
+// ResultFooterTotalRows says "{n} rows"
+// in the language the app shows.
+func ResultFooterTotalRows(n string) string {
+	return i18n.Say(func(l string) string { return In(l).ResultFooterTotalRows(n) })
+}
+
+// ResultFooterTotalRows says "{n} rows"
+// in the language of msgs.
+func (msgs Messages) ResultFooterTotalRows(n string) string {
+	return Catalog.Format(msgs.locale, "resultFooter_totalRows", map[string]any{"n": n})
+}
+
+// ResultFooterTotalRowsPartial says "{n}+ rows"
+// in the language the app shows.
+func ResultFooterTotalRowsPartial(n string) string {
+	return i18n.Say(func(l string) string { return In(l).ResultFooterTotalRowsPartial(n) })
+}
+
+// ResultFooterTotalRowsPartial says "{n}+ rows"
+// in the language of msgs.
+func (msgs Messages) ResultFooterTotalRowsPartial(n string) string {
+	return Catalog.Format(msgs.locale, "resultFooter_totalRowsPartial", map[string]any{"n": n})
 }
 
 // SavedQueryDeleteConfirm says "Delete \"{name}\"? Open tabs keep their SQL but are no longer linked to it."
@@ -9346,13 +9382,13 @@ func (msgs Messages) WorkspaceRowsOf(n string, total string) string {
 	return Catalog.Format(msgs.locale, "workspace_rowsOf", map[string]any{"n": n, "total": total})
 }
 
-// WorkspaceRowsPartial says "{n}+ rows"
+// WorkspaceRowsPartial says "{n}+ rows (not fully loaded)"
 // in the language the app shows.
 func WorkspaceRowsPartial(n string) string {
 	return i18n.Say(func(l string) string { return In(l).WorkspaceRowsPartial(n) })
 }
 
-// WorkspaceRowsPartial says "{n}+ rows"
+// WorkspaceRowsPartial says "{n}+ rows (not fully loaded)"
 // in the language of msgs.
 func (msgs Messages) WorkspaceRowsPartial(n string) string {
 	return Catalog.Format(msgs.locale, "workspace_rowsPartial", map[string]any{"n": n})

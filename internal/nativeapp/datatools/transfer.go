@@ -92,6 +92,37 @@ func OpenQueryExport(a *core.App, tab *wtab.WorkspaceTab) {
 	a.ExportReq.Set(&core.ExportRequest{Tab: tab, Sql: sql})
 }
 
+// ExportQueryMenu fills the query result footer's Export menu: a format starts
+// the file export directly with the legacy defaults (header for CSV/Excel, DDL
+// for SQL). The statement is the editor's current SQL, as the legacy footer
+// exported it.
+func ExportQueryMenu(a *core.App, tab *wtab.WorkspaceTab) func(*ui.Menu) {
+	return func(m *ui.Menu) {
+		if tab == nil || tab.Kind != wtab.TabQuery || a.Deps.Transfer == nil {
+			return
+		}
+		for _, f := range exportFormats {
+			f := f
+			m.Item(f.label).OnClick(func() {
+				sql := tab.Buffer.String()
+				if strings.TrimSpace(sql) == "" {
+					core.Toast(a, locales.ExportNeedsSql())
+					return
+				}
+				path, err := bridge.SaveFileSimple(locales.ExportTitle(),
+					"query-"+tab.Id+"."+f.ext,
+					[]bridge.SimpleFilter{{DisplayName: f.label, Pattern: "*." + f.ext}})
+				if err != nil || path == "" {
+					return
+				}
+				RunExport(a, &core.ExportRequest{Tab: tab, Sql: sql}, f.format, f.ext, path,
+					f.format == services.FormatCSV || f.format == services.FormatXLSX,
+					f.format == services.FormatSQL)
+			})
+		}
+	}
+}
+
 // ExportDialogs are the table / query export and table import dialogs.
 func ExportDialogs(a *core.App) {
 	ui.DialogFor(a.ExportReq, func(req *core.ExportRequest, panel ui.Element) {

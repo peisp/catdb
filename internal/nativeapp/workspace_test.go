@@ -841,43 +841,51 @@ func TestResultCountRows(t *testing.T) {
 	}
 }
 
-func TestResultPageFetchesMissingRows(t *testing.T) {
+// The legacy query editor loaded the whole result up front and paged it in
+// the footer; the native editor drains the rest of the result in the
+// background and keeps the chosen page size between runs.
+func TestQueryLoadsTheWholeResult(t *testing.T) {
 	a := liveApp(t)
 	q := a.Deps.Query.(*fakeQuery)
-	rows := make([][]any, 500)
-	for i := range rows {
-		rows[i] = []any{int64(i)}
-	}
-	q.batch = services.QueryBatchResult{Rows: rows, RowsTotal: 1000, Done: true}
-	tab := query.NewQueryTab(a, "1", "SELECT n FROM t", "Query 1", "", "", "", "")
-	first := make([][]any, 500)
-	for i := range first {
-		first[i] = []any{int64(i)}
-	}
-	query.ApplyRunResult(a, tab, services.QueryRunResult{
+	q.result = services.QueryRunResult{
 		Columns:     []dbdriver.ColumnMeta{{Name: "n"}},
-		Rows:        first,
-		RowsTotal:   500,
+		Rows:        [][]any{{int64(1)}, {int64(2)}},
+		RowsTotal:   2,
 		Done:        false,
 		Handle:      "h",
 		IsResultSet: true,
-	})
-	tab.Status.Set(int(query.QueryDone))
-	tab.PageSize.Set(1000)
+	}
+	q.batches = []services.QueryBatchResult{
+		{Rows: [][]any{{int64(3)}, {int64(4)}}, RowsTotal: 4, Done: false},
+		{Rows: [][]any{{int64(5)}, {int64(6)}}, RowsTotal: 6, Done: true},
+	}
+	tab := query.NewQueryTab(a, "1", "SELECT n FROM t", "Query 1", "", "", "", "")
+	tab.PageSize.Set(2)
+	tab.SizeName.Set("2")
 	tt := tester(a)
-	query.GoResultPage(a, tab, 1)
+	query.RunQuery(a, tab, false)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(tab.Rows.Peek()) == 1000 {
+		if len(tab.Rows.Peek()) == 6 && !tab.Fetching.Peek() && tab.Handle == "" {
 			break
 		}
 	}
-	if got := len(tab.Rows.Peek()); got != 1000 {
+	if got := len(tab.Rows.Peek()); got != 6 {
 		t.Fatalf("rows = %d", got)
 	}
-	if tab.Handle != "" {
-		t.Fatal("finished cursor should close")
+	if tab.Total.Peek() != 6 || tab.More.Peek() || tab.Fetching.Peek() || tab.Handle != "" {
+		t.Fatalf("drained state: total=%d more=%v fetching=%v handle=%q",
+			tab.Total.Peek(), tab.More.Peek(), tab.Fetching.Peek(), tab.Handle)
+	}
+	if tab.PageSize.Peek() != 2 || tab.SizeName.Peek() != "2" {
+		t.Fatalf("page size = %d/%q, want the chosen 2", tab.PageSize.Peek(), tab.SizeName.Peek())
+	}
+	if tab.Page.Peek() != 1 {
+		t.Fatalf("page = %d, want 1 for a new result", tab.Page.Peek())
+	}
+	if got := query.QueryStatusText(tab); got != "6 rows · 0 ms" {
+		t.Fatalf("status = %q", got)
 	}
 }
 

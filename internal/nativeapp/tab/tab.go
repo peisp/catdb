@@ -101,7 +101,10 @@ type WorkspaceTab struct {
 	ResultApplying *ui.Signal[bool]
 	Handle         string
 	Cancel         context.CancelFunc
-	FetchCancel    context.CancelFunc
+	// RunSeq identifies the query run that owns the result. A fetch that
+	// finishes after another run starts (or the tab closes) must not touch
+	// the tab's newer state.
+	RunSeq int
 
 	CompletionTables  []string
 	CompletionCols    map[string][]string
@@ -151,20 +154,15 @@ func (t *WorkspaceTab) PageRows() []QueryRow {
 	return rows[start:end]
 }
 
-// HasNextResultPage reports whether another page may hold rows: from the
-// counted total when known, else from rows already loaded and the open cursor.
+// HasNextResultPage reports whether another page is already loaded. The
+// legacy result grid paged the rows it had, and the query drains the whole
+// result set right after the first batch, so the loaded rows decide.
 func (t *WorkspaceTab) HasNextResultPage() bool {
 	size := t.PageSize.Get()
 	if size <= 0 {
 		return false
 	}
-	if exact := t.ExactTotal.Get(); exact >= 0 {
-		return int64(t.Page.Get()*size) < exact
-	}
-	if len(t.Rows.Get()) > t.Page.Get()*size {
-		return true
-	}
-	return t.More.Get()
+	return t.Page.Get()*size < len(t.Rows.Get())
 }
 
 // ResultCell is one cell of the query result being edited: the text typed and
@@ -1770,6 +1768,14 @@ func FirstLine(sv string) string {
 		return sv[:i] + "…"
 	}
 	return sv
+}
+
+// SQLPreview folds a statement onto one line for the footers' clipped
+// preview: line breaks and runs of whitespace become single spaces, while
+// the tooltip and Copy keep the statement as written. The legacy footer's
+// CSS collapsed whitespace the same way.
+func SQLPreview(sv string) string {
+	return strings.Join(strings.Fields(sv), " ")
 }
 
 // GridPreviewMax bounds how much of a value a grid cell's preview carries.

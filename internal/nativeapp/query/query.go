@@ -34,7 +34,12 @@ const (
 	queryCanceled
 )
 
-const queryMaxRows = 50000
+const (
+	queryMaxRows = 50000
+	// queryDrainBatch is the legacy drain batch: the whole result set is read
+	// after the first batch so the footer can page it like the Wails app did.
+	queryDrainBatch = 2000
+)
 
 // VisibleTabs is the tab bar's list: the selected connection's tabs. It reads
 // signals, so a For over it follows changes.
@@ -110,11 +115,13 @@ func RunQuery(a *core.App, t *wtab.WorkspaceTab, selectionOnly bool) {
 		}
 	}
 	if strings.TrimSpace(sql) == "" {
+		stopQuery(a, t)
 		t.Status.Set(int(queryError))
 		t.Message.Set(locales.WorkspaceSqlEmpty())
 		return
 	}
 	stopQuery(a, t)
+	gen := t.RunSeq
 	t.LastSQL.Set(sql)
 
 	t.Status.Set(int(queryRunning))
@@ -133,8 +140,8 @@ func RunQuery(a *core.App, t *wtab.WorkspaceTab, selectionOnly bool) {
 	t.Total.Set(0)
 	t.Page.Set(1)
 	t.PageText.Set("1")
-	t.PageSize.Set(500)
-	t.SizeName.Set("500")
+	// Page size and its label persist across runs, as the legacy result grid
+	// kept the user's choice; a new tab is born at 500.
 	t.ExactTotal.Set(-1)
 	t.Counting.Set(false)
 	t.Truncated.Set(false)
@@ -161,19 +168,40 @@ func RunQuery(a *core.App, t *wtab.WorkspaceTab, selectionOnly bool) {
 		res, err := a.Deps.Query.RunQuery(ctx, connID, sql, opts)
 		canceled := ctx.Err() != nil
 		core.Post(a, func() {
-			t.Cancel = nil
+			if t.RunSeq != gen {
+				cancel()
+				return
+			}
 			if canceled {
+				t.Cancel = nil
 				t.Status.Set(int(queryCanceled))
 				t.Message.Set(locales.WorkspaceCanceled())
+				cancel()
 				return
 			}
 			if err != nil {
+				t.Cancel = nil
 				t.Status.Set(int(queryError))
 				t.Message.Set(queryErrorText(err.Error()))
+				cancel()
 				return
 			}
 			ApplyRunResult(a, t, res)
 			t.Status.Set(int(QueryDone))
+			if res.IsResultSet && res.Handle != "" && !res.Done && !res.Truncated {
+				// The first batch is on screen; load the rest of the result
+				// in the background like the legacy editor did. The user can
+				// still page through the rows already loaded.
+				t.Fetching.Set(true)
+				t.More.Set(true)
+				go drainResultRows(a, t, gen, ctx, cancel, res.Handle)
+				if t.TxnID == "" {
+					startResultCount(a, t, gen, ctx)
+				}
+				return
+			}
+			t.Cancel = nil
+			cancel()
 		})
 	}()
 }
@@ -189,11 +217,13 @@ func ExplainQuery(a *core.App, t *wtab.WorkspaceTab) {
 		sql = sel
 	}
 	if strings.TrimSpace(sql) == "" {
+		stopQuery(a, t)
 		t.Status.Set(int(queryError))
 		t.Message.Set(locales.WorkspaceSqlEmpty())
 		return
 	}
 	stopQuery(a, t)
+	gen := t.RunSeq
 	t.LastSQL.Set(sql)
 	t.Status.Set(int(queryRunning))
 	t.Message.Set(locales.WorkspaceExplaining())
@@ -211,8 +241,7 @@ func ExplainQuery(a *core.App, t *wtab.WorkspaceTab) {
 	t.Total.Set(0)
 	t.Page.Set(1)
 	t.PageText.Set("1")
-	t.PageSize.Set(500)
-	t.SizeName.Set("500")
+	// Page size persists across runs; only the page returns to the first.
 	t.ExactTotal.Set(-1)
 	t.Counting.Set(false)
 	t.Truncated.Set(false)
@@ -239,19 +268,26 @@ func ExplainQuery(a *core.App, t *wtab.WorkspaceTab) {
 		res, err := a.Deps.Query.Explain(ctx, connID, sql, opts)
 		canceled := ctx.Err() != nil
 		core.Post(a, func() {
+			if t.RunSeq != gen {
+				cancel()
+				return
+			}
 			t.Cancel = nil
 			if canceled {
 				t.Status.Set(int(queryCanceled))
 				t.Message.Set(locales.WorkspaceCanceled())
+				cancel()
 				return
 			}
 			if err != nil {
 				t.Status.Set(int(queryError))
 				t.Message.Set(queryErrorText(err.Error()))
+				cancel()
 				return
 			}
 			ApplyRunResult(a, t, res)
 			t.Status.Set(int(QueryDone))
+			cancel()
 		})
 	}()
 }
@@ -388,37 +424,98 @@ func ApplyRunResult(a *core.App, t *wtab.WorkspaceTab, res services.QueryRunResu
 	}
 }
 
-func fetchMore(a *core.App, t *wtab.WorkspaceTab) {
-	if t == nil || a.Deps.Query == nil || t.Handle == "" || t.Fetching.Peek() {
-		return
-	}
-	handle := t.Handle
-	ctx, cancel := context.WithCancel(context.Background())
-	t.FetchCancel = cancel
-	t.Fetching.Set(true)
-	go func() {
-		batch, err := a.Deps.Query.FetchMore(ctx, handle, 500)
-		canceled := ctx.Err() != nil
+// drainResultRows reads the rest of a result set in the background, showing
+// rows as they arrive. The legacy SQL editor loaded the whole result up front
+// and paged it in the footer; this is the same flow, one bounded batch at a
+// time. A user cancel turns the result into the canceled state, while a new
+// run or a closed tab invalidates the old drain through RunSeq.
+func drainResultRows(a *core.App, t *wtab.WorkspaceTab, gen int, ctx context.Context, cancel context.CancelFunc, handle string) {
+	stop := func(canceled bool, msg string) {
+		// The service closes the handle itself on a clean end; closing again
+		// is idempotent, and after a cancel it releases the server-side stream.
+		_ = a.Deps.Query.Close(context.Background(), handle)
+		cancel()
 		core.Post(a, func() {
-			t.FetchCancel = nil
+			if t.RunSeq != gen {
+				return
+			}
 			t.Fetching.Set(false)
+			t.More.Set(false)
+			t.Handle = ""
+			t.Cancel = nil
 			if canceled {
-				return
-			}
-			if err != nil {
+				t.Status.Set(int(queryCanceled))
+				t.Message.Set(locales.WorkspaceCanceled())
+			} else if msg != "" {
 				t.Status.Set(int(queryError))
-				t.Message.Set(queryErrorText(err.Error()))
+				t.Message.Set(queryErrorText(msg))
+			}
+		})
+	}
+	for {
+		if ctx.Err() != nil {
+			stop(true, "")
+			return
+		}
+		batch, err := a.Deps.Query.FetchMore(ctx, handle, queryDrainBatch)
+		if err != nil {
+			if ctx.Err() != nil {
+				stop(true, "")
+			} else {
+				stop(false, err.Error())
+			}
+			return
+		}
+		rows, total, truncated := batch.Rows, batch.RowsTotal, batch.Truncated
+		done := batch.Done || batch.Truncated
+		core.Post(a, func() {
+			if t.RunSeq != gen {
 				return
 			}
-			start := len(t.Rows.Peek())
-			t.Rows.Set(append(t.Rows.Peek(), rowsFrom(start, batch.Rows)...))
-			t.Total.Set(batch.RowsTotal)
-			t.Truncated.Set(batch.Truncated)
-			if batch.Done {
+			if len(rows) > 0 {
+				start := len(t.Rows.Peek())
+				t.Rows.Set(append(t.Rows.Peek(), rowsFrom(start, rows)...))
+			}
+			t.Total.Set(total)
+			t.Truncated.Set(truncated)
+			if done {
 				t.Handle = ""
 				t.More.Set(false)
-			} else {
-				t.More.Set(true)
+				t.Fetching.Set(false)
+				t.Cancel = nil
+			}
+		})
+		if done {
+			cancel()
+			return
+		}
+	}
+}
+
+// startResultCount asks the server for the exact size of the statement while
+// the rows drain, so the status can show "loaded / total" like the legacy
+// editor did. It never runs inside a manual transaction: the count uses a
+// pooled connection and would not see uncommitted rows.
+func startResultCount(a *core.App, t *wtab.WorkspaceTab, gen int, ctx context.Context) {
+	if t == nil || a.Deps.Query == nil || t.LastSQL.Peek() == "" || t.TxnID != "" {
+		return
+	}
+	sql := t.LastSQL.Peek()
+	connID, db, schema := t.ConnID, t.Db, t.Schema
+	query := a.Deps.Query
+	go func() {
+		n, err := query.CountQuery(ctx, connID, sql, services.QueryOptions{
+			DefaultDatabase: db, DefaultSchema: schema,
+		})
+		if err != nil {
+			return
+		}
+		core.Post(a, func() {
+			if t.RunSeq != gen {
+				return
+			}
+			if t.More.Peek() || t.Fetching.Peek() {
+				t.ExactTotal.Set(n)
 			}
 		})
 	}()
@@ -481,9 +578,6 @@ func cancelQueryWork(a *core.App, t *wtab.WorkspaceTab) {
 	if t.Cancel != nil {
 		t.Cancel()
 	}
-	if t.FetchCancel != nil {
-		t.FetchCancel()
-	}
 }
 
 // stopQuery cancels a running query and releases a streamed handle.
@@ -491,13 +585,11 @@ func stopQuery(a *core.App, t *wtab.WorkspaceTab) {
 	if t == nil {
 		return
 	}
+	// Invalidate any in-flight result fetch before the next run takes over.
+	t.RunSeq++
 	if t.Cancel != nil {
 		t.Cancel()
 		t.Cancel = nil
-	}
-	if t.FetchCancel != nil {
-		t.FetchCancel()
-		t.FetchCancel = nil
 	}
 	if t.Handle != "" && a.Deps.Query != nil {
 		handle := t.Handle
@@ -963,40 +1055,29 @@ func NewQueryAt(a *core.App, connID, db, schema string) {
 
 // --- result paging -----------------------------------------------------------
 
-// GoResultPage shows page n, fetching the rows it needs when the first batch
-// did not reach it.
+// GoResultPage shows page n, clamped to the pages the loaded rows fill. The
+// result set drains in the background, so paging itself never reads the
+// server.
 func GoResultPage(a *core.App, t *wtab.WorkspaceTab, n int) {
 	if t == nil || n < 1 || t.PageSize.Peek() == wtab.TableAllRows {
 		return
 	}
-	if exact := t.ExactTotal.Peek(); exact >= 0 && int64(t.PageSize.Peek()) > 0 {
-		last := int((exact + int64(t.PageSize.Peek()) - 1) / int64(t.PageSize.Peek()))
-		if last < 1 {
-			last = 1
-		}
-		if n > last {
-			n = last
-		}
+	size := t.PageSize.Peek()
+	if size <= 0 {
+		return
 	}
-	if t.Handle == "" {
-		last := (len(t.Rows.Peek()) + t.PageSize.Peek() - 1) / t.PageSize.Peek()
-		if last < 1 {
-			last = 1
-		}
-		if n > last {
-			n = last
-		}
+	last := (len(t.Rows.Peek()) + size - 1) / size
+	if last < 1 {
+		last = 1
+	}
+	if n > last {
+		n = last
 	}
 	t.Page.Set(n)
 	t.PageText.Set(strconv.Itoa(n))
 	t.Picked.Clear()
 	t.Cells.Set(ui.ColumnRange{})
 	t.ColPick.Set("")
-	need := n * t.PageSize.Peek()
-	if len(t.Rows.Peek()) >= need || t.Handle == "" {
-		return
-	}
-	ensureResultRows(a, t, need)
 }
 
 // resultSizeChanged applies the page-size choice and returns to page one.
@@ -1019,71 +1100,6 @@ func resultSizeChanged(a *core.App, t *wtab.WorkspaceTab) {
 	t.Picked.Clear()
 	t.Cells.Set(ui.ColumnRange{})
 	t.ColPick.Set("")
-	if size > 0 && len(t.Rows.Peek()) < size && t.Handle != "" {
-		ensureResultRows(a, t, size)
-	}
-}
-
-// ensureResultRows fetches batches until the loaded rows reach need, while
-// the cursor lasts. One request of the user's, one bounded fetch.
-func ensureResultRows(a *core.App, t *wtab.WorkspaceTab, need int) {
-	if t == nil || a.Deps.Query == nil || t.Handle == "" || t.Fetching.Peek() || len(t.Rows.Peek()) >= need {
-		return
-	}
-	handle := t.Handle
-	page, size := t.Page.Peek(), t.PageSize.Peek()
-	loaded := len(t.Rows.Peek())
-	total, truncated := t.Total.Peek(), t.Truncated.Peek()
-	ctx, cancel := context.WithCancel(context.Background())
-	t.FetchCancel = cancel
-	t.Fetching.Set(true)
-	query := a.Deps.Query
-	go func() {
-		var added [][]any
-		done := false
-		for loaded+len(added) < need {
-			batch, err := query.FetchMore(ctx, handle, 1000)
-			if err != nil {
-				break
-			}
-			added = append(added, batch.Rows...)
-			total, truncated = batch.RowsTotal, batch.Truncated
-			if batch.Done {
-				done = true
-				break
-			}
-		}
-		canceled := ctx.Err() != nil
-		core.Post(a, func() {
-			t.FetchCancel = nil
-			t.Fetching.Set(false)
-			if canceled {
-				return
-			}
-			if len(added) > 0 {
-				start := len(t.Rows.Peek())
-				t.Rows.Set(append(t.Rows.Peek(), rowsFrom(start, added)...))
-			}
-			t.Total.Set(total)
-			t.Truncated.Set(truncated)
-			if done {
-				t.Handle = ""
-				t.More.Set(false)
-			}
-			// A page past the last one (because the result ended sooner)
-			// falls back to the last page holding rows.
-			if size > 0 {
-				maxPage := (len(t.Rows.Peek()) + size - 1) / size
-				if maxPage < 1 {
-					maxPage = 1
-				}
-				if page > maxPage {
-					t.Page.Set(maxPage)
-					t.PageText.Set(strconv.Itoa(maxPage))
-				}
-			}
-		})
-	}()
 }
 
 // CountResultRows asks the server for the exact size of the last SELECT, so

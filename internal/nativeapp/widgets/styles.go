@@ -26,6 +26,28 @@ var ViewStatus = s.Of(Fs(11), s.TextColor(ColorTextSecondary), s.NoWrap(true))
 var ResultFooterStyle = s.Of(s.Height(28), s.NoShrink(true), Pad(0, 10), Gap(8), s.Align(s.Center),
 	s.Background(ColorChrome), s.BorderWidth(1, 0, 0, 0), s.BorderColor(ColorSeparator))
 
+// The data grids' footer strip: the compact pager and status at the start,
+// the page size (and the query footer's export) at its end.
+var (
+	ResultFooterBar         = s.Of(ResultFooterStyle, s.Height(26), Pad(0, 6), Gap(4))
+	ResultFooterPagerButton = s.Of(IconButton, s.Width(18), s.Height(18), s.Radius(4))
+	ResultFooterPageField   = s.Of(s.Width(30), s.MinWidth(0), s.Height(18), s.MinHeight(0),
+		Fs(10), s.Padding(0, 2), s.TextAlign(s.Center))
+	ResultFooterTotalText = s.Of(Fs(10), s.TextColor(ColorTextSecondary), s.NoWrap(true))
+	ResultFooterAction    = s.Of(ButtonStyle, s.Height(18), Pad(0, 4), s.NoShrink(true), Fs(10))
+	ResultFooterSizePick  = s.Of(s.Width(80), s.MinWidth(80), s.Height(20), Fs(10))
+	ResultFooterExport    = s.Of(DropdownStyle, s.Height(20), Pad(0, 4), Fs(10))
+	// The footer's SQL preview: one clipped line with the whole statement on
+	// hover and a Copy action, as the legacy result footer had.
+	FooterSQLBox   = s.Of(s.Grow(1), s.MinWidth(0), s.Align(s.Center), Gap(6))
+	FooterSQLLines = s.Of(s.Grow(1), s.MinWidth(0), s.Direction(s.Vertical), Gap(1))
+	FooterSQLLine  = s.Of(s.Align(s.Center), Gap(4), s.MinWidth(0))
+	FooterSQLTag   = s.Of(Fs(9), s.TextColor(ColorTextTertiary), s.NoWrap(true), s.NoShrink(true))
+	FooterSQLText  = s.Of(Fs(10.5), s.Font("monospace"), s.TextColor(ColorTextSecondary),
+		s.LineHeight(1.1), s.SingleLine(true), s.MinWidth(0))
+	FooterSQLCopy = s.Of(ButtonStyle, s.Height(18), Pad(0, 6), s.NoShrink(true), Fs(10))
+)
+
 var ResultHintBox = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), Gap(8), Pad(20))
 
 var ResultHint = s.Of(Fs(12), s.TextColor(ColorTextSecondary), s.LineHeight(1.45), s.MaxWidth(420), s.TextAlign(s.Center))

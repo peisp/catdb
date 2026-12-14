@@ -50,17 +50,7 @@ var (
 	readOnlyText = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true))
 	readOnlyTag  = s.Of(s.Height(20), s.NoShrink(true), widgets.Pad(0, 6), s.Radius(4), s.Align(s.Center),
 		s.Background(widgets.ColorAccentSoft), widgets.Fs(10), s.TextColor(widgets.ColorAccent), s.NoWrap(true))
-	// The footer shows the SQL the grid ran and the last DML saved, with the
-	// page size at its end as the legacy result footer did.
-	footerSQLBox   = s.Of(s.Grow(1), s.MinWidth(0), s.Align(s.Center), widgets.Gap(6))
-	footerSQLLines = s.Of(s.Grow(1), s.MinWidth(0), s.Direction(s.Vertical), widgets.Gap(1))
-	footerSQLLine  = s.Of(s.Align(s.Center), widgets.Gap(4), s.MinWidth(0))
-	footerSQLTag   = s.Of(widgets.Fs(9), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true), s.NoShrink(true))
-	footerSQLText  = s.Of(widgets.Fs(10.5), s.Font("monospace"), s.TextColor(widgets.ColorTextSecondary),
-		s.LineHeight(1.1), s.SingleLine(true), s.MinWidth(0))
-	footerSQLCopy  = s.Of(widgets.ButtonStyle, s.Height(18), widgets.Pad(0, 6), s.NoShrink(true), widgets.Fs(10))
-	tableFooterBar = s.Of(widgets.ResultFooterStyle, s.Height(26), widgets.Pad(0, 6), widgets.Gap(4))
-	sectionBox     = s.Of(widgets.Pad(10), s.Radius(6), s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator), s.Background(widgets.ColorChrome))
+	sectionBox = s.Of(widgets.Pad(10), s.Radius(6), s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator), s.Background(widgets.ColorChrome))
 )
 
 // filterMinWidth is the narrowest either clause's area may be dragged to.
@@ -826,8 +816,8 @@ func tableFooter(a *core.App, t *wtab.TableState) {
 		t.Page.Set(n)
 		tbl.LoadTableData(a, t)
 	}
-	ui.Row().Style(tableFooterBar).Children(func() {
-		ui.Box().Style(widgets.IconButton, s.Width(18), s.Height(18), s.Radius(4)).Role(ui.RoleButton).Focusable().
+	ui.Row().Style(widgets.ResultFooterBar).Children(func() {
+		ui.Box().Style(widgets.ResultFooterPagerButton).Role(ui.RoleButton).Focusable().
 			Label(locales.ResultFooterPrevPage()).Tooltip(locales.ResultFooterPrevPage()).
 			Disabled(func() bool { return t.Page.Get() <= 1 || t.PageSize.Get() == wtab.TableAllRows || t.PendingCount() > 0 }).
 			OnClick(func() { tbl.TablePrevPage(a, t) }).Children(func() {
@@ -837,8 +827,7 @@ func tableFooter(a *core.App, t *wtab.TableState) {
 		page.OnSubmit(commitPage)
 		page.OnFocusLeave(commitPage)
 		page.Label(locales.TablePageLabel())
-		page.Style(s.Width(30), s.MinWidth(0), s.Height(18), s.MinHeight(0),
-			widgets.Fs(10), s.Padding(0, 2), s.TextAlign(s.Center))
+		page.Style(widgets.ResultFooterPageField)
 		page.Disabled(func() bool { return t.PageSize.Get() == wtab.TableAllRows })
 		ui.Show(func() bool {
 			return t.Total.Get() >= 0 && t.PageSize.Get() != wtab.TableAllRows && t.PageSize.Get() > 0
@@ -850,9 +839,9 @@ func tableFooter(a *core.App, t *wtab.TableState) {
 					last = 1
 				}
 				return "/ " + strconv.FormatInt(last, 10)
-			}).Style(widgets.Fs(10), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
+			}).Style(widgets.ResultFooterTotalText)
 		}, func() {})
-		ui.Box().Style(widgets.IconButton, s.Width(18), s.Height(18), s.Radius(4)).Role(ui.RoleButton).Focusable().
+		ui.Box().Style(widgets.ResultFooterPagerButton).Role(ui.RoleButton).Focusable().
 			Label(locales.ResultFooterNextPage()).Tooltip(locales.ResultFooterNextPage()).
 			Disabled(func() bool { return t.PendingCount() > 0 || !t.HasNextPage() }).
 			OnClick(func() { tbl.TableNextPage(a, t) }).Children(func() {
@@ -864,11 +853,11 @@ func tableFooter(a *core.App, t *wtab.TableState) {
 		}, func() {
 			ui.Text(func() string {
 				total, _ := tableFooterTotal(t)
-				return locales.WorkspaceRowsCount(strconv.FormatInt(total, 10))
+				return locales.ResultFooterTotalRows(strconv.FormatInt(total, 10))
 			}).Style(widgets.ViewStatus)
 		}, func() {
 			ui.Show(func() bool { return t.PageSize.Get() != wtab.TableAllRows }, func() {
-				ui.Box().Style(widgets.ButtonStyle, s.Height(18), widgets.Pad(0, 4), s.NoShrink(true), widgets.Fs(10)).
+				ui.Box().Style(widgets.ResultFooterAction).
 					Role(ui.RoleButton).Focusable().
 					Label(func() string {
 						if t.Counting.Get() {
@@ -891,7 +880,7 @@ func tableFooter(a *core.App, t *wtab.TableState) {
 			ui.Spinner().Style(s.Width(10), s.Height(10))
 		}, func() {})
 		tableFooterSQL(a, t)
-		ui.Select(t.SizeName, sizes).Style(s.Width(80), s.MinWidth(80), s.Height(20), widgets.Fs(10)).
+		ui.Select(t.SizeName, sizes).Style(widgets.ResultFooterSizePick).
 			Disabled(func() bool { return t.PendingCount() > 0 }).
 			OnChange(func() { tbl.TableSizeChanged(a, t) })
 	})
@@ -915,26 +904,26 @@ func tableFooterTotal(t *wtab.TableState) (int64, bool) {
 // tableFooterSQL shows the SQL the grid ran and the last DML saved, with a
 // Copy action, as the legacy result footer did.
 func tableFooterSQL(a *core.App, t *wtab.TableState) {
-	ui.Row().Style(footerSQLBox).Children(func() {
+	ui.Row().Style(widgets.FooterSQLBox).Children(func() {
 		ui.Show(func() bool { return footerSQLValue(t) != "" }, func() {
-			ui.Column().Style(footerSQLLines).Children(func() {
+			ui.Column().Style(widgets.FooterSQLLines).Children(func() {
 				ui.Show(func() bool { return t.Dml.Get() != "" }, func() {
-					ui.Row().Style(footerSQLLine).Children(func() {
-						ui.Text(func() string { return sqlStatementTag(t.Dml.Get()) }).Style(footerSQLTag)
-						ui.Text(func() string { return t.Dml.Get() }).Style(footerSQLText).
+					ui.Row().Style(widgets.FooterSQLLine).Children(func() {
+						ui.Text(func() string { return sqlStatementTag(t.Dml.Get()) }).Style(widgets.FooterSQLTag)
+						ui.Text(func() string { return wtab.SQLPreview(t.Dml.Get()) }).Style(widgets.FooterSQLText).
 							Tooltip(func() string { return t.Dml.Get() }).Selectable()
 					})
 				}, func() {})
 				ui.Show(func() bool { return tableQuerySQL(t) != "" }, func() {
-					ui.Row().Style(footerSQLLine).Children(func() {
-						ui.Text(func() string { return tableQuerySQL(t) }).Style(footerSQLText).
+					ui.Row().Style(widgets.FooterSQLLine).Children(func() {
+						ui.Text(func() string { return wtab.SQLPreview(tableQuerySQL(t)) }).Style(widgets.FooterSQLText).
 							Tooltip(func() string { return tableQuerySQL(t) }).Selectable()
 					})
 				}, func() {})
 			})
 		}, func() {})
 		ui.Show(func() bool { return footerSQLValue(t) != "" }, func() {
-			ui.Box().Style(footerSQLCopy).Role(ui.RoleButton).Focusable().
+			ui.Box().Style(widgets.FooterSQLCopy).Role(ui.RoleButton).Focusable().
 				Label(locales.CommonCopySql()).Tooltip(locales.CommonCopySql()).
 				OnClick(func() { core.CopyWithToast(a, footerSQLValue(t)) }).Children(func() {
 				ui.Text(locales.CommonCopy()).Style(s.NoWrap(true))
