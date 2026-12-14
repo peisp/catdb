@@ -175,6 +175,12 @@ func TestTableCellRightClickChoosesItsCell(t *testing.T) {
 	if !slices.Contains(tt.Menu(), locales.CommonCopy()) {
 		t.Fatalf("cell menu %q lacks Copy", tt.Menu())
 	}
+	if err := tt.ChooseMenuItem(locales.CommonCopy()); err != nil {
+		t.Fatal(err)
+	}
+	if got := tt.Clipboard(); got != "Ada" {
+		t.Fatalf("cell menu clipboard = %q, want Ada", got)
+	}
 }
 
 func TestTableHeaderRightClickPicksColumn(t *testing.T) {
@@ -195,8 +201,8 @@ func TestTableHeaderRightClickPicksColumn(t *testing.T) {
 	if err := tt.ChooseMenuItem(locales.TableCopyColumnValues()); err != nil {
 		t.Fatal(err)
 	}
-	if got := table.CopySelectionLabel(); got != locales.TableCopyColumn() {
-		t.Fatalf("copy button = %q, want the column", got)
+	if got := tt.Clipboard(); got != "Ada\nBob" {
+		t.Fatalf("column copy clipboard = %q, want Ada\\nBob", got)
 	}
 
 	// Hiding the column picked drops the pick with it.
@@ -236,9 +242,6 @@ func TestTableCopyReadsPendingAndShownColumns(t *testing.T) {
 	if got, want := table.SelectionText(), "1\tAda Lovelace\n2\tBob"; got != want {
 		t.Fatalf("block copy = %q, want %q", got, want)
 	}
-	if got := table.CopySelectionLabel(); got != locales.TableCopySelection() {
-		t.Fatalf("copy button = %q, want the selection", got)
-	}
 
 	// Every row chosen by the row numbers copies whole rows, names first or
 	// not.
@@ -247,9 +250,6 @@ func TestTableCopyReadsPendingAndShownColumns(t *testing.T) {
 	tt.Frame()
 	if got, want := table.SelectionTextWithHeader(true), "id\tname\n1\tAda Lovelace\n2\tBob"; got != want {
 		t.Fatalf("rows copy with names = %q, want %q", got, want)
-	}
-	if got := table.CopySelectionLabel(); got != locales.TableCopyRowsN("2") {
-		t.Fatalf("copy button = %q, want the rows", got)
 	}
 
 	// A row copied follows the order the columns are shown in.
@@ -260,7 +260,9 @@ func TestTableCopyReadsPendingAndShownColumns(t *testing.T) {
 	}
 }
 
-func TestTableCopyButtonTakesOnlyBlocks(t *testing.T) {
+// The grid copies through Cmd+C and its context menus; its view bar has no
+// Copy button, whichever selection it shows.
+func TestTableCopyHasNoToolbarButton(t *testing.T) {
 	_, tt, table := tableCopyApp(t)
 	rect, ok := tt.Find("Ada")
 	if !ok {
@@ -268,8 +270,8 @@ func TestTableCopyButtonTakesOnlyBlocks(t *testing.T) {
 	}
 	tt.ClickAt(rect.Center())
 	tt.Frame()
-	if !tt.HasText(locales.TableCopySelection()) {
-		t.Fatalf("no selection copy button: %q", tt.Texts())
+	if tt.HasText(locales.TableCopySelection()) {
+		t.Fatalf("a selection copy button appeared: %q", tt.Texts())
 	}
 
 	// Whole rows are copied from their own menu; choosing them does not put a
@@ -289,6 +291,23 @@ func TestTableCopyButtonTakesOnlyBlocks(t *testing.T) {
 	}
 	if tt.HasText(locales.TableCopyColumn()) {
 		t.Fatalf("picking a column offered a copy button: %q", tt.Texts())
+	}
+}
+
+func TestTableCopyShortcutCopiesSelection(t *testing.T) {
+	_, tt, table := tableCopyApp(t)
+	rect, ok := tt.Find("Ada")
+	if !ok {
+		t.Fatal("no Ada cell")
+	}
+	tt.ClickAt(rect.Center())
+	tt.Frame()
+	if got := table.SelectionText(); got != "Ada" {
+		t.Fatalf("selection = %q, want Ada", got)
+	}
+	tt.Key(ui.Cmd, ui.KeyC)
+	if got := tt.Clipboard(); got != "Ada" {
+		t.Fatalf("clipboard = %q, want Ada", got)
 	}
 }
 

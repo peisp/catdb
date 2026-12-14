@@ -24,12 +24,12 @@ var (
 	// The WHERE / ORDER BY region lives in the view bar, between the row
 	// actions and the panel buttons, as the legacy table view had it.
 	FilterBar = s.Of(s.Grow(1), s.MinWidth(280), widgets.Gap(6), s.Align(s.Center))
-	// The side panels' title bar is as high as the filter bar beside it, so
-	// their bottom borders line up.
-	drawerHeader = s.Of(s.Height(34), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center),
+	// The side panels' title bar matches the grid's header, so their borders
+	// line up.
+	drawerHeader = s.Of(s.Height(32), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
-	// Its footer is as high as the data grid's, so their top borders line up.
-	drawerFooter = s.Of(s.Height(28), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center),
+	// Its footer matches the data grid's footer.
+	drawerFooter = s.Of(s.Height(26), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center),
 		s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator))
 	// The WHERE / ORDER BY fields are SQL, in the monospace the filter bar
 	// used before the native UI, as the cells they filter.
@@ -140,21 +140,13 @@ func tableViewBar(a *core.App, t *wtab.TableState) {
 			}, func() {})
 			tableColumnsButton(a, t)
 			tableDDLButton(a, t)
-			ui.Show(t.CopySelectionIsBlock, func() {
-				ui.Box().Style(widgets.ButtonStyle).Disabled(func() bool {
-					return t.Browse.Get() == nil || t.Applying.Get()
-				}).OnClick(func() { copyTableSelection(a, t) }).Children(func() {
-					ui.Text(func() string { return t.CopySelectionLabel() }).Style(s.NoWrap(true))
-				})
-			}, func() {})
-			ui.Box().Style(widgets.ButtonStyle, s.Width(88), widgets.Pad(0, 4), s.Radius(4),
-				s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator)).
+			ui.Box().Style(widgets.DropdownStyle, widgets.Pad(0, 4)).
 				Role(ui.RoleButton).Focusable().Label(locales.ExportButton()).
 				Tooltip(locales.ExportButton()).
 				Disabled(func() bool {
 					return t.Applying.Get() || t.Browse.Get() == nil
 				}).Menu(datatools.ExportTableMenu(a, t.Tab)).Children(func() {
-				ui.Text(locales.ExportButton()).Style(s.NoWrap(true), s.Grow(1))
+				ui.Text(locales.ExportButton()).Style(s.NoWrap(true))
 				ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(11), s.Height(11),
 					s.TextColor(widgets.ColorTextSecondary))
 			})
@@ -803,17 +795,18 @@ func tableFooter(a *core.App, t *wtab.TableState) {
 		tbl.LoadTableData(a, t)
 	}
 	ui.Row().Style(tableFooterBar).Children(func() {
-		ui.Box().Style(widgets.IconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
+		ui.Box().Style(widgets.IconButton, s.Width(18), s.Height(18), s.Radius(4)).Role(ui.RoleButton).Focusable().
 			Label(locales.ResultFooterPrevPage()).Tooltip(locales.ResultFooterPrevPage()).
 			Disabled(func() bool { return t.Page.Get() <= 1 || t.PageSize.Get() == wtab.TableAllRows || t.PendingCount() > 0 }).
 			OnClick(func() { tbl.TablePrevPage(a, t) }).Children(func() {
-			ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(12), s.Height(12), s.Rotate(90))
+			ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(10), s.Height(10), s.Rotate(90))
 		})
 		page := ui.TextInput(t.PageText)
 		page.OnSubmit(commitPage)
 		page.OnFocusLeave(commitPage)
 		page.Label(locales.TablePageLabel())
-		page.Style(s.Width(48), s.Height(22), widgets.Fs(11), s.TextAlign(s.Center))
+		page.Style(s.Width(30), s.MinWidth(0), s.Height(18), s.MinHeight(0),
+			widgets.Fs(10), s.Padding(0, 2), s.TextAlign(s.Center))
 		page.Disabled(func() bool { return t.PageSize.Get() == wtab.TableAllRows })
 		ui.Show(func() bool {
 			return t.Total.Get() >= 0 && t.PageSize.Get() != wtab.TableAllRows && t.PageSize.Get() > 0
@@ -825,13 +818,13 @@ func tableFooter(a *core.App, t *wtab.TableState) {
 					last = 1
 				}
 				return "/ " + strconv.FormatInt(last, 10)
-			}).Style(widgets.ViewStatus)
+			}).Style(widgets.Fs(10), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
 		}, func() {})
-		ui.Box().Style(widgets.IconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
+		ui.Box().Style(widgets.IconButton, s.Width(18), s.Height(18), s.Radius(4)).Role(ui.RoleButton).Focusable().
 			Label(locales.ResultFooterNextPage()).Tooltip(locales.ResultFooterNextPage()).
 			Disabled(func() bool { return t.PendingCount() > 0 || !t.HasNextPage() }).
 			OnClick(func() { tbl.TableNextPage(a, t) }).Children(func() {
-			ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(12), s.Height(12), s.Rotate(270))
+			ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(10), s.Height(10), s.Rotate(270))
 		})
 		ui.Show(func() bool {
 			_, known := tableFooterTotal(t)
@@ -866,7 +859,7 @@ func tableFooter(a *core.App, t *wtab.TableState) {
 			ui.Spinner().Style(s.Width(10), s.Height(10))
 		}, func() {})
 		tableFooterSQL(a, t)
-		ui.Select(t.SizeName, sizes).Style(s.Width(84), s.Height(22), widgets.Fs(11)).
+		ui.Select(t.SizeName, sizes).Style(s.Width(80), s.MinWidth(80), s.Height(20), widgets.Fs(10)).
 			Disabled(func() bool { return t.PendingCount() > 0 }).
 			OnChange(func() { tbl.TableSizeChanged(a, t) })
 	})

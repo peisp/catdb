@@ -17,7 +17,6 @@ import (
 	"catdb/internal/core/schemadiff"
 	"catdb/internal/dbdriver"
 	"catdb/internal/services"
-	"catdb/locales"
 )
 
 // The query workspace: one editor, one result set and one service handle per
@@ -1238,33 +1237,6 @@ func (t *TablesState) ClearHiddenChoice() {
 type BrowseRow struct {
 	Index int
 	Cells []any
-}
-
-// CopySelectionLabel names what the Data grid's Copy button takes, empty
-// when nothing is chosen: the picked column, the rows chosen, or the block
-// of cells.
-func (t *TableState) CopySelectionLabel() string {
-	if t == nil {
-		return ""
-	}
-	if t.ColPick.Get() != "" {
-		return locales.TableCopyColumn()
-	}
-	n := t.Picked.Len()
-	if n == 0 {
-		return ""
-	}
-	if t.Block.Get().All {
-		return locales.TableCopyRowsN(strconv.Itoa(n))
-	}
-	return locales.TableCopySelection()
-}
-
-// CopySelectionIsBlock reports whether the cells chosen are a block, the only
-// selection the view bar's Copy button takes: a picked column or whole rows
-// copy from their own menus.
-func (t *TableState) CopySelectionIsBlock() bool {
-	return t.CopySelectionLabel() == locales.TableCopySelection()
 }
 
 // FilteredColumnOrder lists column data indexes in layout order, including

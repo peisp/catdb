@@ -12,6 +12,11 @@ var ButtonStyle = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(24
 	s.Background(s.Transparent), s.Hover(s.Background(ColorHoverFill)), s.Pressed(s.Background(ColorPressedFill)),
 	s.Disabled(s.Opacity(0.4)), Fs(12), s.TextColor(ColorTextPrimary))
 
+// DropdownStyle is the look of a bordered button that opens a menu, as the
+// table's Export does. Its corners are MyGo's own for a select (the theme's
+// radius), so every dropdown in the app rounds alike.
+var DropdownStyle = s.Of(ButtonStyle, s.Radius(6), s.BorderWidth(1), s.BorderColor(ColorSeparator))
+
 func Button(label string, onClick func()) {
 	ui.Box().Style(ButtonStyle).Role(ui.RoleButton).Focusable().Label(label).OnClick(onClick).Children(func() {
 		ui.Text(label).Style(s.NoWrap(true))

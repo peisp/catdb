@@ -1738,6 +1738,34 @@ func TestTablePageJump(t *testing.T) {
 	t.Fatalf("page=%d offset=%d", table.Page.Peek(), meta.offsetSeen)
 }
 
+// The page field keeps the pager's compact size instead of the input's default
+// minimums, which made it stick out of the footer bar.
+func TestTableFooterPagerFitsTheBar(t *testing.T) {
+	_, _, tt, _ := loadTableFor(t, editableBrowse())
+	tt.Frame()
+	prev, ok := tt.AccessByRole(ui.RoleButton, locales.ResultFooterPrevPage())
+	if !ok {
+		t.Fatal("no previous page button")
+	}
+	page, ok := tt.AccessByRole(ui.RoleTextField, locales.TablePageLabel())
+	if !ok {
+		t.Fatal("no page field")
+	}
+	if page.Bounds.W > 34 || page.Bounds.H > prev.Bounds.H {
+		t.Fatalf("page field %v is larger than the 18px pager buttons", page.Bounds)
+	}
+	if page.Bounds.Y < prev.Bounds.Y || page.Bounds.Y+page.Bounds.H > prev.Bounds.Y+prev.Bounds.H {
+		t.Fatalf("page field %v sticks out of the pager row %v", page.Bounds, prev.Bounds)
+	}
+	size, ok := tt.AccessByRole(ui.RolePopUpButton, "200")
+	if !ok {
+		t.Fatal("no page-size select")
+	}
+	if size.Bounds.W < 80 {
+		t.Fatalf("page-size select is %v wide, want at least 80", size.Bounds)
+	}
+}
+
 func TestTableFooterShowsTheSQLAndCopiesIt(t *testing.T) {
 	browse := editableBrowse()
 	browse.SQL = "SELECT id, name FROM `db`.`t` LIMIT 200 OFFSET 0"
