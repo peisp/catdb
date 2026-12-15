@@ -557,6 +557,45 @@ func TestWorkspaceSaveAndRestore(t *testing.T) {
 	}
 }
 
+// A restored query tab can run against a connection the sidebar did not
+// open itself: when the session manager opens it lazily, the sidebar and
+// tree follow the real live state, and close again with it.
+func TestLazyConnectionSyncsSidebarAndTree(t *testing.T) {
+	settings := &fakeSettings{workspace: `{"conn":"1","tabs":[{"connId":"1","sql":"SELECT 1"}],"active":0}`}
+	conns := &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", "One", "")},
+	}
+	a := newTestApp(t, conns)
+	a.Deps.Settings = settings
+	tt := tester(a)
+	restoreWorkspaceOnce(a)
+	tt.Frame()
+	if a.M.Sel.Peek() != "1" {
+		t.Fatalf("selected = %q", a.M.Sel.Peek())
+	}
+	if a.M.Live.PeekHas("1") || a.Tree.ConnID != "" {
+		t.Fatal("a restored tab should not connect its connection by itself")
+	}
+
+	// The query service opens the connection lazily.
+	conns.live = []string{"1"}
+	syncLiveConnections(a)
+	tt.Frame()
+	if !a.M.Live.PeekHas("1") {
+		t.Fatal("lazy open did not make the connection live in the sidebar")
+	}
+	if a.Tree.ConnID != "1" {
+		t.Fatalf("tree connection = %q, want the lazily opened one", a.Tree.ConnID)
+	}
+
+	conns.live = nil
+	syncLiveConnections(a)
+	tt.Frame()
+	if a.M.Live.PeekHas("1") || a.Tree.ConnID != "" {
+		t.Fatalf("close left live=%v tree=%q", a.M.Live.PeekHas("1"), a.Tree.ConnID)
+	}
+}
+
 func TestWorkspaceRestoreSkipsMissingConnection(t *testing.T) {
 	settings := &fakeSettings{workspace: `{"tabs":[{"connId":"gone","sql":"SELECT 1"}],"active":0}`}
 	a := newTestApp(t, &fakeConnections{

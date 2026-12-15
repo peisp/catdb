@@ -62,6 +62,9 @@ func main() {
 	// keeping dev keyring entries separate from a production install.
 	secrets := storage.NewSecrets("")
 	mgr := session.NewManager(store, secrets)
+	// Queries, metadata and tools open connections lazily. Tell the shell
+	// whenever the live set changes so the sidebar and tree follow it.
+	mgr.SetOnChange(func() { bridge.Emit("connection:live-changed", nil) })
 	defer mgr.CloseAll()
 
 	settings := services.NewSettingsService(store)

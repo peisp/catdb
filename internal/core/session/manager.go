@@ -30,6 +30,9 @@ type Manager struct {
 
 	mu     sync.Mutex
 	active map[string]dbdriver.Connection
+	// onChange runs after the set of live connections changes, outside the
+	// lock, so listeners can read OpenIDs without deadlocking.
+	onChange func()
 }
 
 // NewManager wires up the dependencies. store + secrets are required —
@@ -39,6 +42,24 @@ func NewManager(store *storage.Store, secrets *storage.Secrets) *Manager {
 		store:   store,
 		secrets: secrets,
 		active:  make(map[string]dbdriver.Connection),
+	}
+}
+
+// SetOnChange registers a callback run after a connection opens or closes.
+// It may be called from any goroutine, so listeners marshal UI work to the
+// main thread themselves.
+func (m *Manager) SetOnChange(fn func()) {
+	m.mu.Lock()
+	m.onChange = fn
+	m.mu.Unlock()
+}
+
+func (m *Manager) changed() {
+	m.mu.Lock()
+	fn := m.onChange
+	m.mu.Unlock()
+	if fn != nil {
+		fn()
 	}
 }
 
@@ -85,13 +106,15 @@ func (m *Manager) Open(ctx context.Context, connID string) (dbdriver.Connection,
 	}
 
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	// Race: another caller may have opened concurrently. Close ours and reuse.
 	if existing, ok := m.active[connID]; ok {
+		m.mu.Unlock()
 		_ = conn.Close()
 		return existing, nil
 	}
 	m.active[connID] = conn
+	m.mu.Unlock()
+	m.changed()
 	return conn, nil
 }
 
@@ -155,6 +178,7 @@ func (m *Manager) Close(connID string) error {
 	if !ok {
 		return nil
 	}
+	m.changed()
 	if err := c.Close(); err != nil {
 		return fmt.Errorf("session: close %s: %w", connID, err)
 	}
@@ -168,6 +192,9 @@ func (m *Manager) CloseAll() error {
 	conns := m.active
 	m.active = make(map[string]dbdriver.Connection)
 	m.mu.Unlock()
+	if len(conns) > 0 {
+		m.changed()
+	}
 
 	var firstErr error
 	for id, c := range conns {

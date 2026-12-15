@@ -34,6 +34,7 @@ func Start(a *core.App) {
 	// window after follows it.
 	widgets.ApplyTheme(a, string(mygo.Theme.Source()))
 	loadDrivers(a)
+	subscribeConnectionEvents(a)
 	a.UpdatesReady = true
 	watchUpdates(a)
 
@@ -172,6 +173,40 @@ func selectConn(a *core.App, id string) {
 	}
 	query.RestoreActiveTab(a, id)
 	dbtables.EnsureOverviewTab(a, id)
+}
+
+// subscribeConnectionEvents keeps the sidebar's live markers and the object
+// tree in step with the session manager. Query tabs, metadata, the agent and
+// the data tools open connections lazily, so the sidebar's own Connect action
+// is not the only way a connection becomes live.
+func subscribeConnectionEvents(a *core.App) {
+	if a.Deps.Connections == nil {
+		return
+	}
+	bridge.Subscribe("connection:live-changed", func(any) { syncLiveConnections(a) })
+}
+
+// syncLiveConnections reconciles the sidebar with the manager's live set and
+// brings the selected connection's server info and tree up to date.
+func syncLiveConnections(a *core.App) {
+	if a.Deps.Connections == nil {
+		return
+	}
+	a.M.Live.Replace(a.Deps.Connections.ConnectedIDs(context.Background())...)
+	conn, ok := a.M.Selected()
+	if !ok {
+		return
+	}
+	if a.M.Live.PeekHas(conn.ID) {
+		a.M.ConnErr.Set("")
+		objtree.EnsureTree(a, conn.ID)
+		if a.M.Server.Peek() == nil && !(a.M.Connecting.Peek() && a.M.ConnectingID.Peek() == conn.ID) {
+			loadServerInfo(a, conn.ID)
+		}
+		return
+	}
+	a.M.Server.Set(nil)
+	objtree.ClearTree(a)
 }
 
 // connectSelected opens the selected connection.
