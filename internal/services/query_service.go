@@ -22,8 +22,13 @@ import (
 // inline editing on query results. nil means the query is too complex for
 // safe inline editing (multi-table, aggregate, etc.).
 type TableRef struct {
-	DB    string `json:"db"`
-	Table string `json:"table"`
+	DB     string `json:"db"`
+	Schema string `json:"schema,omitempty"`
+	Table  string `json:"table"`
+	// SchemaLevel says the driver addresses tables as schema.table while DB
+	// still selects the database the session runs in (Postgres). Schema-less
+	// drivers (MySQL, SQLite, DM) qualify with DB instead.
+	SchemaLevel bool `json:"schemaLevel,omitempty"`
 }
 
 // DefaultQueryTimeout caps any single RunQuery / Exec call. Streaming a
@@ -307,7 +312,11 @@ func (s *QueryService) RunQuery(ctx context.Context, connID, sqlText string, opt
 		IsResultSet:    true,
 		StatementCount: len(stmts),
 	}
-	out.EditTable = extractTableRef(final, opts.DefaultSchema)
+	schemas := false
+	if d, derr := s.driverFor(runCtx, connID); derr == nil {
+		schemas = d.Capabilities().Schemas
+	}
+	out.EditTable = extractTableRef(final, opts.DefaultDatabase, opts.DefaultSchema, schemas)
 
 	if maxRows > 0 && !done && len(rows) >= maxRows {
 		out.Truncated = true
@@ -898,18 +907,16 @@ func looksLikeRowsQuery(s string) bool {
 //
 // ponytail: keyword scanner — false negatives just mean "no edit toolbar",
 // which is safe. False positives are blocked by the conservative reject list.
-func extractTableRef(sql, defaultSchema string) *TableRef {
+func extractTableRef(sql, defaultDatabase, defaultSchema string, schemaLevel bool) *TableRef {
 	s := strings.TrimSpace(sql)
 	if s == "" {
 		return nil
 	}
 	upper := strings.ToUpper(s)
 
-	// Reject multi-table / aggregate patterns.
-	for _, kw := range []string{" JOIN ", " GROUP BY ", " HAVING ", " UNION ", " INTERSECT ", " EXCEPT ", " WITH "} {
-		if strings.Contains(upper, kw) {
-			return nil
-		}
+	// Reject multi-table / aggregate patterns, whatever their spacing.
+	if regexp.MustCompile(`(?i)\b(?:join|group\s+by|having|union|intersect|except|with)\b`).MatchString(s) {
+		return nil
 	}
 
 	// Must start with SELECT (possibly parenthesized).
@@ -962,14 +969,33 @@ func extractTableRef(sql, defaultSchema string) *TableRef {
 	}
 
 	table := parts[len(parts)-1]
-	db := defaultSchema
-	if len(parts) >= 2 {
-		db = parts[0]
+	db, schema := "", ""
+	if schemaLevel {
+		switch len(parts) {
+		case 1:
+			db, schema = defaultDatabase, defaultSchema
+		case 2:
+			db, schema = defaultDatabase, parts[0]
+		default:
+			db, schema = parts[len(parts)-3], parts[len(parts)-2]
+		}
+	} else {
+		switch len(parts) {
+		case 1:
+			db = defaultDatabase
+			if db == "" {
+				db = defaultSchema
+			}
+		case 2:
+			db = parts[0]
+		default:
+			return nil
+		}
 	}
-	if db == "" {
+	if db == "" && schema == "" {
 		return nil
 	}
-	return &TableRef{DB: db, Table: table}
+	return &TableRef{DB: db, Schema: schema, Table: table, SchemaLevel: schemaLevel}
 }
 
 func isIdentChar(b byte) bool {
@@ -984,25 +1010,43 @@ func skipWS(s string, i int) int {
 }
 
 // readQualIdent reads a qualified SQL identifier at position i in s, handling
-// backtick quoting and db.table dot notation. Returns up to 2 parts.
+// backtick, double-quote and bracket quoting and db.schema.table dot notation.
+// Returns up to 4 parts.
 func readQualIdent(s string, i int) []string {
 	var parts []string
-	for len(parts) < 2 && i < len(s) {
+	for len(parts) < 4 && i < len(s) {
 		i = skipWS(s, i)
 		if i >= len(s) {
 			break
 		}
 		var ident string
-		if s[i] == '`' {
+		switch s[i] {
+		case '`', '"':
+			quote := s[i]
 			i++
-			for i < len(s) && s[i] != '`' {
+			for i < len(s) {
+				if s[i] == quote {
+					if i+1 < len(s) && s[i+1] == quote {
+						ident += string(quote)
+						i += 2
+						continue
+					}
+					i++ // skip closing quote
+					break
+				}
+				ident += string(s[i])
+				i++
+			}
+		case '[':
+			i++
+			for i < len(s) && s[i] != ']' {
 				ident += string(s[i])
 				i++
 			}
 			if i < len(s) {
-				i++ // skip closing backtick
+				i++ // skip closing bracket
 			}
-		} else {
+		default:
 			start := i
 			for i < len(s) && isIdentChar(s[i]) {
 				i++

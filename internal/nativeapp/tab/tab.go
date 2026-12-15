@@ -174,11 +174,49 @@ type ResultCell struct {
 	Orig     any
 	OrigText string
 	Null     *ui.Signal[bool]
-	Meta     dbdriver.ColumnMeta
+	// EmptyString marks an empty string typed over a loaded NULL, which a
+	// result cell keeps apart from NULL as the table grid does.
+	EmptyString *ui.Signal[bool]
+	Meta        dbdriver.ColumnMeta
 }
 
 func (c *ResultCell) Dirty() bool {
-	return c.Null.Get() && c.Orig != nil || !c.Null.Get() && c.Text.Get() != c.OrigText
+	return c.Null.Get() && c.Orig != nil ||
+		!c.Null.Get() && (c.Text.Get() != c.OrigText || c.EmptyString.Get())
+}
+
+// IsNull reports whether the cell now stands for SQL NULL: a pending NULL,
+// or the NULL it was loaded with and no text typed over it.
+func (c *ResultCell) IsNull() bool {
+	if c.Null.Get() {
+		return true
+	}
+	return c.Orig == nil && !c.Dirty()
+}
+
+// Value is the cell's current value, including an unsaved edit.
+func (c *ResultCell) Value() any {
+	if c.Null.Get() {
+		return nil
+	}
+	if c.EmptyString.Get() {
+		return ""
+	}
+	if !c.Dirty() {
+		return c.Orig
+	}
+	return CoerceEditValue(c.Text.Get(), c.Meta)
+}
+
+// DisplayText is what the grid shows for the cell, including a pending edit.
+func (c *ResultCell) DisplayText() string {
+	if c.IsNull() {
+		return "NULL"
+	}
+	if c.Dirty() {
+		return GridPreview(c.Text.Get())
+	}
+	return GridText(c.Orig)
 }
 
 // CanEditResult reports whether the result can be edited in place: a single
@@ -204,6 +242,16 @@ func (t *WorkspaceTab) CanEditResult() bool {
 	return true
 }
 
+// resultTableName renders the table the result edits target, following the
+// driver's schema model: schema.table on Postgres, database.table elsewhere.
+func (t *WorkspaceTab) resultTableName(dia dbdriver.Dialect) string {
+	ref := t.EditTable
+	if ref.SchemaLevel || ref.Schema != "" {
+		return dbdriver.QualifyTable(dia, "", ref.Schema, ref.Table)
+	}
+	return dbdriver.QualifyTable(dia, ref.DB, "", ref.Table)
+}
+
 // ResultCellFor returns the cell state for row:col, creating it from v.
 func (t *WorkspaceTab) ResultCellFor(row, col int, v any, meta dbdriver.ColumnMeta) *ResultCell {
 	key := strconv.Itoa(row) + ":" + strconv.Itoa(col)
@@ -213,13 +261,15 @@ func (t *WorkspaceTab) ResultCellFor(row, col int, v any, meta dbdriver.ColumnMe
 	if t.EditCells == nil {
 		t.EditCells = map[string]*ResultCell{}
 	}
+	text := CellEditText(v)
 	c := &ResultCell{
 		Row: row, Col: col,
-		Text:     ui.NewSignal(DisplayCell(v)),
-		Orig:     v,
-		OrigText: DisplayCell(v),
-		Null:     ui.NewSignal(false),
-		Meta:     meta,
+		Text:        ui.NewSignal(text),
+		Orig:        v,
+		OrigText:    text,
+		Null:        ui.NewSignal(false),
+		EmptyString: ui.NewSignal(false),
+		Meta:        meta,
 	}
 	t.EditCells[key] = c
 	return c
@@ -234,11 +284,7 @@ func (t *WorkspaceTab) ResultChanges() []CellChange {
 		if c.Col < 0 || c.Col >= len(cols) || !c.Dirty() {
 			continue
 		}
-		value := any(nil)
-		if !c.Null.Peek() {
-			value = CoerceEditValue(c.Text.Peek(), c.Meta)
-		}
-		out = append(out, CellChange{Row: c.Row, col: c.Col, Column: cols[c.Col].Name, Value: value})
+		out = append(out, CellChange{Row: c.Row, col: c.Col, Column: cols[c.Col].Name, Value: c.Value()})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Row != out[j].Row {
@@ -269,12 +315,9 @@ func (t *WorkspaceTab) resultCopyRows(row int) []int {
 }
 
 // resultCopyValue reads a result cell for a statement, with an unsaved edit.
-func (t *WorkspaceTab) resultCopyValue(row, col int, meta dbdriver.ColumnMeta) any {
+func (t *WorkspaceTab) resultCopyValue(row, col int) any {
 	if c, ok := t.EditCells[ResultCellKey(row, col)]; ok {
-		if c.Null.Peek() {
-			return nil
-		}
-		return CoerceEditValue(c.Text.Peek(), meta)
+		return c.Value()
 	}
 	rows := t.Rows.Peek()
 	if row >= 0 && row < len(rows) && col >= 0 && col < len(rows[row].Cells) {
@@ -290,8 +333,8 @@ func (t *WorkspaceTab) resultSQLRowsData(row int) [][]any {
 	out := make([][]any, 0, len(rows))
 	for _, r := range rows {
 		vals := make([]any, len(cols))
-		for ci, c := range cols {
-			vals[ci] = t.resultCopyValue(r, ci, c)
+		for ci := range cols {
+			vals[ci] = t.resultCopyValue(r, ci)
 		}
 		out = append(out, vals)
 	}
@@ -314,7 +357,7 @@ func (t *WorkspaceTab) ResultInsertSQL(row int) string {
 	}
 	var b strings.Builder
 	b.WriteString("INSERT INTO ")
-	b.WriteString(dbdriver.QualifyTable(dia, t.EditTable.DB, t.Schema, t.EditTable.Table))
+	b.WriteString(t.resultTableName(dia))
 	b.WriteString(" (")
 	for i, c := range cols {
 		if i > 0 {
@@ -369,7 +412,7 @@ func (t *WorkspaceTab) ResultUpdateSQL(row int) string {
 		return ""
 	}
 	key := t.resultKeySet()
-	table := dbdriver.QualifyTable(dia, t.EditTable.DB, t.Schema, t.EditTable.Table)
+	table := t.resultTableName(dia)
 	var stmts []string
 	for _, r := range t.resultCopyRows(row) {
 		if !t.resultRowHasKey(r) {
@@ -377,7 +420,7 @@ func (t *WorkspaceTab) ResultUpdateSQL(row int) string {
 		}
 		var sets, wheres []string
 		for ci, c := range cols {
-			v := t.resultCopyValue(r, ci, c)
+			v := t.resultCopyValue(r, ci)
 			if key[strings.ToLower(c.Name)] {
 				wheres = append(wheres, dia.QuoteIdentifier(c.Name)+" = "+sqlLiteralValue(dia, v))
 				continue
@@ -401,7 +444,7 @@ func (t *WorkspaceTab) resultRowHasKey(row int) bool {
 		if ci < 0 {
 			return false
 		}
-		if t.resultCopyValue(row, ci, cols[ci]) == nil {
+		if t.resultCopyValue(row, ci) == nil {
 			return false
 		}
 	}

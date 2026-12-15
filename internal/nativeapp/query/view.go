@@ -309,20 +309,16 @@ func resultGrid(a *core.App, t *wtab.WorkspaceTab) {
 					input.Focus()
 					input.SetTextSelection(0, len([]rune(t.EditDraft.Peek())))
 				}, func() {
-					ui.Text(func() string {
-						if cell.Dirty() {
-							return wtab.GridPreview(cell.Text.Get())
-						}
-						return wtab.GridText(v)
-					}).Style(widgets.GridCell, s.Grow(1), s.TextAlign(align),
-						s.Background(func() s.Color {
-							if cell.Dirty() {
-								return widgets.ColorAccentSoft
-							}
-							return s.Transparent
-						}),
-						s.Italic(func() bool { return cell.Null.Get() || cell.Orig == nil }),
-					)
+					ui.Text(func() string { return cell.DisplayText() }).
+						Style(widgets.GridCell, s.Grow(1), s.TextAlign(align),
+							s.Background(func() s.Color {
+								if cell.Dirty() {
+									return widgets.ColorAccentSoft
+								}
+								return s.Transparent
+							}),
+							s.Italic(func() bool { return cell.IsNull() }),
+						)
 				})
 				return
 			}
@@ -370,6 +366,7 @@ func resultGrid(a *core.App, t *wtab.WorkspaceTab) {
 				if cell.Dirty() {
 					m.Item(locales.TableRevertCell()).OnClick(func() {
 						cell.Null.Set(false)
+						cell.EmptyString.Set(false)
 						cell.Text.Set(cell.OrigText)
 						t.PendingRev.Update(func(v int) int { return v + 1 })
 					})
@@ -400,6 +397,13 @@ func resultGrid(a *core.App, t *wtab.WorkspaceTab) {
 		core.OpenCellView(a, cols[ci].Name, r.Index+1, r.Cells[ci])
 	})
 	t.ResultTable = table
+	table.OnKey(func(e ui.KeyEvent) bool {
+		if e.Key == ui.KeyV && e.Mods&ui.Cmd != 0 && t.EditKey.Peek() == "" {
+			PasteResultCells(a, t)
+			return true
+		}
+		return false
+	})
 	// A chosen cell or row takes the highlight from a header's column.
 	ui.Watch(func() ui.ColumnRange { return t.Cells.Get() }, func(cr, _ ui.ColumnRange) {
 		if cr.All || t.Picked.Len() > 0 {

@@ -34,14 +34,17 @@ func CommitResultEdit(a *core.App, t *wtab.WorkspaceTab, cell *wtab.ResultCell) 
 	raw := t.EditDraft.Peek()
 	switch {
 	case cell.Null.Peek() && raw == "":
+		cell.EmptyString.Set(false)
 	case raw == "" && cell.Orig == nil:
 		cell.Null.Set(false)
-		cell.Text.Set(wtab.DisplayCell(cell.Orig))
+		cell.Text.Set(cell.OrigText)
 	case raw == "" && !wtab.TextualType(cell.Meta.LogicalType):
 		cell.Null.Set(true)
+		cell.EmptyString.Set(false)
 		cell.Text.Set("NULL")
 	default:
 		cell.Null.Set(false)
+		cell.EmptyString.Set(false)
 		if raw != cell.Text.Peek() {
 			cell.Text.Set(raw)
 		}
@@ -67,6 +70,7 @@ func setResultCellNull(a *core.App, t *wtab.WorkspaceTab, cell *wtab.ResultCell)
 		return
 	}
 	cell.Null.Set(true)
+	cell.EmptyString.Set(false)
 	cell.Text.Set("NULL")
 	t.EditKey.Set("")
 	t.PendingRev.Update(func(v int) int { return v + 1 })
@@ -85,10 +89,6 @@ func SaveResultChanges(a *core.App, t *wtab.WorkspaceTab) {
 	rows := t.Rows.Peek()
 	cols := t.Columns.Peek()
 	ref := *t.EditTable
-	schema := t.Schema
-	if schema == "" {
-		schema = ref.DB
-	}
 	pkOf := func(row int) map[string]any {
 		pk := map[string]any{}
 		if row < 0 || row >= len(rows) {
@@ -123,7 +123,7 @@ func SaveResultChanges(a *core.App, t *wtab.WorkspaceTab) {
 		var firstErr error
 		for _, row := range rowNums {
 			if _, err := edit.ApplyChange(context.Background(), connID, services.RowChange{
-				Op: "update", DB: ref.DB, Schema: schema, Table: ref.Table,
+				Op: "update", DB: ref.DB, Schema: ref.Schema, Table: ref.Table,
 				PK: pkOf(row), Values: values[row],
 			}); err != nil {
 				firstErr = err
@@ -163,13 +163,10 @@ func loadResultEditKey(a *core.App, t *wtab.WorkspaceTab) {
 	if t == nil || a.Deps.Metadata == nil || t.EditTable == nil {
 		return
 	}
-	connID, ref, schema := t.ConnID, *t.EditTable, t.Schema
-	if schema == "" {
-		schema = ref.DB
-	}
+	connID, ref := t.ConnID, *t.EditTable
 	meta := a.Deps.Metadata
 	go func() {
-		sum, err := meta.GetTableSummary(context.Background(), connID, ref.DB, schema, ref.Table)
+		sum, err := meta.GetTableSummary(context.Background(), connID, ref.DB, ref.Schema, ref.Table)
 		if err != nil {
 			return
 		}
