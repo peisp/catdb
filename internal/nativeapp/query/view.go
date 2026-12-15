@@ -34,6 +34,11 @@ func editorPane(a *core.App, t *wtab.WorkspaceTab) {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical)).Children(func() {
 		queryToolbar(a, t)
 		editor.View(t.State).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Focus()
+		ui.Effect(func() {
+			t.State.Version()
+			t.State.Cursor()
+			t.State.SetInlays(signatureInlays(a, t))
+		})
 	})
 }
 

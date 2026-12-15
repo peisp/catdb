@@ -10,6 +10,7 @@ func (Driver) UIDialect() dbdriver.UIDialect {
 		EditorDialect:          "mysql",
 		IdentQuote:             "`",
 		StringBackslashEscapes: true,
+		HashComments:           true,
 		SystemSchemas:          []string{"information_schema", "mysql", "performance_schema", "sys"},
 		NamespaceTerm:          "database",
 		Keywords: []string{

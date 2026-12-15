@@ -9010,6 +9010,18 @@ func (msgs Messages) WorkspaceAffectedCount(n string) string {
 	return Catalog.Format(msgs.locale, "workspace_affectedCount", map[string]any{"n": n})
 }
 
+// WorkspaceAliasFor says "alias for {table}"
+// in the language the app shows.
+func WorkspaceAliasFor(table string) string {
+	return i18n.Say(func(l string) string { return In(l).WorkspaceAliasFor(table) })
+}
+
+// WorkspaceAliasFor says "alias for {table}"
+// in the language of msgs.
+func (msgs Messages) WorkspaceAliasFor(table string) string {
+	return Catalog.Format(msgs.locale, "workspace_aliasFor", map[string]any{"table": table})
+}
+
 // WorkspaceCancel says "Cancel"
 // in the language the app shows.
 func WorkspaceCancel() string {
@@ -9092,6 +9104,30 @@ func WorkspaceCommitted() string {
 // in the language of msgs.
 func (msgs Messages) WorkspaceCommitted() string {
 	return Catalog.Format(msgs.locale, "workspace_committed", nil)
+}
+
+// WorkspaceCompletionColumns says "{n} columns"
+// in the language the app shows.
+func WorkspaceCompletionColumns(n string) string {
+	return i18n.Say(func(l string) string { return In(l).WorkspaceCompletionColumns(n) })
+}
+
+// WorkspaceCompletionColumns says "{n} columns"
+// in the language of msgs.
+func (msgs Messages) WorkspaceCompletionColumns(n string) string {
+	return Catalog.Format(msgs.locale, "workspace_completionColumns", map[string]any{"n": n})
+}
+
+// WorkspaceCompletionJoinCondition says "join condition"
+// in the language the app shows.
+func WorkspaceCompletionJoinCondition() string {
+	return i18n.Say(func(l string) string { return In(l).WorkspaceCompletionJoinCondition() })
+}
+
+// WorkspaceCompletionJoinCondition says "join condition"
+// in the language of msgs.
+func (msgs Messages) WorkspaceCompletionJoinCondition() string {
+	return Catalog.Format(msgs.locale, "workspace_completionJoinCondition", nil)
 }
 
 // WorkspaceCountFailed says "Could not count the rows: {error}"
@@ -9548,6 +9584,30 @@ func WorkspaceStatementCount(n string) string {
 // in the language of msgs.
 func (msgs Messages) WorkspaceStatementCount(n string) string {
 	return Catalog.Format(msgs.locale, "workspace_statementCount", map[string]any{"n": n})
+}
+
+// WorkspaceTableKindTable says "Table"
+// in the language the app shows.
+func WorkspaceTableKindTable() string {
+	return i18n.Say(func(l string) string { return In(l).WorkspaceTableKindTable() })
+}
+
+// WorkspaceTableKindTable says "Table"
+// in the language of msgs.
+func (msgs Messages) WorkspaceTableKindTable() string {
+	return Catalog.Format(msgs.locale, "workspace_tableKindTable", nil)
+}
+
+// WorkspaceTableKindView says "View"
+// in the language the app shows.
+func WorkspaceTableKindView() string {
+	return i18n.Say(func(l string) string { return In(l).WorkspaceTableKindView() })
+}
+
+// WorkspaceTableKindView says "View"
+// in the language of msgs.
+func (msgs Messages) WorkspaceTableKindView() string {
+	return Catalog.Format(msgs.locale, "workspace_tableKindView", nil)
 }
 
 // WorkspaceTimedOut says "Query timed out: {error}"

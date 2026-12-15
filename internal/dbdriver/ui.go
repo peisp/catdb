@@ -25,6 +25,10 @@ type UIDialect struct {
 	// (MySQL). Off for ANSI-conforming databases — a backslash is literal.
 	StringBackslashEscapes bool `json:"stringBackslashEscapes,omitempty"`
 
+	// HashComments: # starts a line comment outside strings and identifiers
+	// (MySQL/MariaDB). Off elsewhere, where # can be an operator.
+	HashComments bool `json:"hashComments,omitempty"`
+
 	// SystemSchemas are catalog/system namespaces hidden from casual
 	// completion until the user types a matching prefix.
 	SystemSchemas []string `json:"systemSchemas,omitempty"`

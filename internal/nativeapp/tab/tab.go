@@ -106,12 +106,10 @@ type WorkspaceTab struct {
 	// the tab's newer state.
 	RunSeq int
 
-	CompletionTables  []string
-	CompletionCols    map[string][]string
-	CompletionLoading map[string]bool
-	TxnID             string
-	TxOn              *ui.Signal[bool]
-	TxBusy            *ui.Signal[bool]
+	Completion *CompletionCatalog
+	TxnID      string
+	TxOn       *ui.Signal[bool]
+	TxBusy     *ui.Signal[bool]
 
 	// Table tabs keep their browsing and structure state here; a database's
 	// overview tab keeps its table list.
