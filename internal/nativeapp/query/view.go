@@ -292,6 +292,12 @@ func resultGrid(a *core.App, t *wtab.WorkspaceTab) {
 				key := wtab.ResultCellKey(r.Index, idx)
 				ui.Show(func() bool { return t.EditKey.Get() == key }, func() {
 					input := ui.TextInput(t.EditDraft)
+					input.Placeholder(func() string {
+						if cell.IsNull() {
+							return "NULL"
+						}
+						return ""
+					})
 					input.OnSubmit(func() { CommitResultEdit(a, t, cell) })
 					input.OnKey(func(e ui.KeyEvent) bool {
 						if e.Key == ui.KeyEscape {
@@ -309,24 +315,21 @@ func resultGrid(a *core.App, t *wtab.WorkspaceTab) {
 					input.Focus()
 					input.SetTextSelection(0, len([]rune(t.EditDraft.Peek())))
 				}, func() {
-					ui.Text(func() string { return cell.DisplayText() }).
-						Style(widgets.GridCell, s.Grow(1), s.TextAlign(align),
-							s.Background(func() s.Color {
-								if cell.Dirty() {
-									return widgets.ColorAccentSoft
-								}
-								return s.Transparent
-							}),
-							s.Italic(func() bool { return cell.IsNull() }),
-						)
+					widgets.GridCellDisplay(
+						func() bool { return cell.IsNull() },
+						cell.Dirty,
+						func() string { return cell.DisplayText() },
+						align,
+					)
 				})
 				return
 			}
-			if v == nil {
-				ui.Text("NULL").Style(widgets.GridNull)
-				return
-			}
-			ui.Text(wtab.GridText(v)).Style(widgets.GridCell)
+			widgets.GridCellDisplay(
+				func() bool { return v == nil },
+				func() bool { return false },
+				func() string { return wtab.GridText(v) },
+				align,
+			)
 		},
 		Picked:       t.Picked,
 		Cells:        t.Cells,

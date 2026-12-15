@@ -566,36 +566,21 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 								Style(widgets.GridCell, s.Grow(1), s.TextAlign(align))
 							return
 						}
-						ui.Show(func() bool { return cellNull(cell) }, func() {
-							ui.Row().Style(s.Grow(1), s.Justify(align),
-								s.Background(func() s.Color {
-									if cell.Dirty() {
-										return widgets.ColorAccentSoft
-									}
-									return s.Transparent
-								})).Children(func() {
-								ui.Text("NULL").Style(widgets.GridNullBadge)
-							})
-						}, func() {
-							ui.Text(func() string { return wtab.GridText(wtab.CellValueOf(cell, value())) }).
-								Style(widgets.GridCell, s.Grow(1),
-									s.TextAlign(align),
-									s.Background(func() s.Color {
-										if cell.Dirty() {
-											return widgets.ColorAccentSoft
-										}
-										return s.Transparent
-									}),
-								)
-						})
+						widgets.GridCellDisplay(
+							func() bool { return cellNull(cell) },
+							cell.Dirty,
+							func() string { return wtab.GridText(wtab.CellValueOf(cell, value())) },
+							align,
+						)
 					})
 					return
 				}
-				ui.Show(func() bool { return value() == nil }, func() {
-					ui.Text("NULL").Style(widgets.GridNullBadge)
-				}, func() {
-					ui.Text(func() string { return wtab.GridText(value()) }).Style(widgets.GridCell)
-				})
+				widgets.GridCellDisplay(
+					func() bool { return value() == nil },
+					func() bool { return false },
+					func() string { return wtab.GridText(value()) },
+					align,
+				)
 			})
 		},
 		Picked:       t.Picked,
