@@ -1990,25 +1990,25 @@ func (msgs Messages) AgentYou() string {
 	return Catalog.Format(msgs.locale, "agent_you", nil)
 }
 
-// AppShellCloseGuardMessage says "You have {n} unsaved tab(s). Closing will lose them."
+// AppShellCloseGuardMessage says "You have {n} tab(s) with unsaved changes. Closing will lose them."
 // in the language the app shows.
 func AppShellCloseGuardMessage(n string) string {
 	return i18n.Say(func(l string) string { return In(l).AppShellCloseGuardMessage(n) })
 }
 
-// AppShellCloseGuardMessage says "You have {n} unsaved tab(s). Closing will lose them."
+// AppShellCloseGuardMessage says "You have {n} tab(s) with unsaved changes. Closing will lose them."
 // in the language of msgs.
 func (msgs Messages) AppShellCloseGuardMessage(n string) string {
 	return Catalog.Format(msgs.locale, "appShell_closeGuard_message", map[string]any{"n": n})
 }
 
-// AppShellCloseGuardTitle says "Discard unsaved SQL?"
+// AppShellCloseGuardTitle says "Discard unsaved changes?"
 // in the language the app shows.
 func AppShellCloseGuardTitle() string {
 	return i18n.Say(func(l string) string { return In(l).AppShellCloseGuardTitle() })
 }
 
-// AppShellCloseGuardTitle says "Discard unsaved SQL?"
+// AppShellCloseGuardTitle says "Discard unsaved changes?"
 // in the language of msgs.
 func (msgs Messages) AppShellCloseGuardTitle() string {
 	return Catalog.Format(msgs.locale, "appShell_closeGuard_title", nil)
@@ -9128,6 +9128,42 @@ func WorkspaceCompletionJoinCondition() string {
 // in the language of msgs.
 func (msgs Messages) WorkspaceCompletionJoinCondition() string {
 	return Catalog.Format(msgs.locale, "workspace_completionJoinCondition", nil)
+}
+
+// WorkspaceConnectAndRun says "Connect & Run"
+// in the language the app shows.
+func WorkspaceConnectAndRun() string {
+	return i18n.Say(func(l string) string { return In(l).WorkspaceConnectAndRun() })
+}
+
+// WorkspaceConnectAndRun says "Connect & Run"
+// in the language of msgs.
+func (msgs Messages) WorkspaceConnectAndRun() string {
+	return Catalog.Format(msgs.locale, "workspace_connectAndRun", nil)
+}
+
+// WorkspaceConnectRunMessage says "“{name}” is not connected. Connect and run the SQL?"
+// in the language the app shows.
+func WorkspaceConnectRunMessage(name string) string {
+	return i18n.Say(func(l string) string { return In(l).WorkspaceConnectRunMessage(name) })
+}
+
+// WorkspaceConnectRunMessage says "“{name}” is not connected. Connect and run the SQL?"
+// in the language of msgs.
+func (msgs Messages) WorkspaceConnectRunMessage(name string) string {
+	return Catalog.Format(msgs.locale, "workspace_connectRunMessage", map[string]any{"name": name})
+}
+
+// WorkspaceConnectRunTitle says "Connection not established"
+// in the language the app shows.
+func WorkspaceConnectRunTitle() string {
+	return i18n.Say(func(l string) string { return In(l).WorkspaceConnectRunTitle() })
+}
+
+// WorkspaceConnectRunTitle says "Connection not established"
+// in the language of msgs.
+func (msgs Messages) WorkspaceConnectRunTitle() string {
+	return Catalog.Format(msgs.locale, "workspace_connectRunTitle", nil)
 }
 
 // WorkspaceCountFailed says "Could not count the rows: {error}"

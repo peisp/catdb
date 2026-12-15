@@ -93,25 +93,27 @@ type App struct {
 	// saveThenClose closes this tab once the save dialog stores it.
 	SaveThenClose *wtab.WorkspaceTab
 	BulkClose     *ui.Signal[*BulkCloseRequest]
-	SavedRename   *ui.Signal[*TreeNode]
-	SavedDelete   *ui.Signal[*TreeNode]
-	ExportReq     *ui.Signal[*ExportRequest]
-	ImportReq     *ui.Signal[*wtab.WorkspaceTab]
-	TableRename   *ui.Signal[*TableRenameRequest]
-	TableDrop     *ui.Signal[*TableDropRequest]
-	TableTrunc    *ui.Signal[*TableTruncateRequest]
-	DBEditor      *ui.Signal[*DBEditorRequest]
-	LaunchAuth    *ui.Signal[*LaunchAuthRequest]
-	LaunchAuthID  string
-	ColEdit       *ui.Signal[*ColumnEditRequest]
-	IndexEdit     *ui.Signal[*IndexEditRequest]
-	FKEdit        *ui.Signal[*FKEditRequest]
-	AlterPreview  *ui.Signal[*AlterPreviewState]
-	DataTool      *ui.Signal[*DataToolRequest]
-	CellView      *ui.Signal[*CellViewReq]
-	CellEdit      *ui.Signal[*CellEditRequest]
-	TabSeq        int
-	LastTab       map[string]string
+	// ConnectRun asks whether to open the tab's connection before running.
+	ConnectRun   *ui.Signal[*ConnectRunRequest]
+	SavedRename  *ui.Signal[*TreeNode]
+	SavedDelete  *ui.Signal[*TreeNode]
+	ExportReq    *ui.Signal[*ExportRequest]
+	ImportReq    *ui.Signal[*wtab.WorkspaceTab]
+	TableRename  *ui.Signal[*TableRenameRequest]
+	TableDrop    *ui.Signal[*TableDropRequest]
+	TableTrunc   *ui.Signal[*TableTruncateRequest]
+	DBEditor     *ui.Signal[*DBEditorRequest]
+	LaunchAuth   *ui.Signal[*LaunchAuthRequest]
+	LaunchAuthID string
+	ColEdit      *ui.Signal[*ColumnEditRequest]
+	IndexEdit    *ui.Signal[*IndexEditRequest]
+	FKEdit       *ui.Signal[*FKEditRequest]
+	AlterPreview *ui.Signal[*AlterPreviewState]
+	DataTool     *ui.Signal[*DataToolRequest]
+	CellView     *ui.Signal[*CellViewReq]
+	CellEdit     *ui.Signal[*CellEditRequest]
+	TabSeq       int
+	LastTab      map[string]string
 
 	PendingLaunch     *services.LaunchOutcome
 	WorkspaceRestored bool
@@ -119,6 +121,12 @@ type App struct {
 	// Actions lets a feature make the app do something that belongs to
 	// another feature; the nativeapp package installs it in New.
 	Actions Actions
+
+	// Connection operations: callbacks waiting for a connection to open, and
+	// connections queued behind the single in-flight connect. Main thread
+	// only.
+	ConnectWaiters map[string][]func(bool)
+	ConnectQueue   []string
 }
 
 // Actions are the cross-feature actions: opening a query tab, showing the
@@ -145,6 +153,10 @@ type Actions interface {
 	DisconnectSelected()
 	// Refresh reloads the connection list and the tree.
 	Refresh()
+	// ConnectThen opens connID and calls done with whether it opened, after
+	// updating the sidebar's live state. It is how a feature asks to connect
+	// before continuing, such as running a query.
+	ConnectThen(connID string, done func(ok bool))
 }
 
 const (

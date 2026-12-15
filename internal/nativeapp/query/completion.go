@@ -173,7 +173,7 @@ func loadCompletionTables(a *core.App, t *wtab.WorkspaceTab) {
 // loadCompletionScope reads a scope's tables and views once, then asks for
 // completion again when a request is still waiting for them.
 func loadCompletionScope(a *core.App, t *wtab.WorkspaceTab, db, schema string) {
-	if a.Deps.Metadata == nil || t == nil || t.ConnID == "" || a.Ctx == nil {
+	if a.Deps.Metadata == nil || t == nil || t.ConnID == "" || a.Ctx == nil || !a.M.Live.PeekHas(t.ConnID) {
 		return
 	}
 	if t.Completion == nil {
@@ -224,7 +224,7 @@ func loadCompletionScope(a *core.App, t *wtab.WorkspaceTab, db, schema string) {
 
 // loadCompletionColumns reads one table's columns once.
 func loadCompletionColumns(a *core.App, t *wtab.WorkspaceTab, db, schema, table string) {
-	if a.Deps.Metadata == nil || t == nil || t.ConnID == "" || a.Ctx == nil {
+	if a.Deps.Metadata == nil || t == nil || t.ConnID == "" || a.Ctx == nil || !a.M.Live.PeekHas(t.ConnID) {
 		return
 	}
 	if t.Completion == nil {

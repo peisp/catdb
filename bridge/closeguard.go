@@ -5,8 +5,9 @@ import (
 	"sync/atomic"
 )
 
-// dirtyTabs is the count of unsaved SQL tabs. The window's close handler reads
-// it to decide whether to ask before closing.
+// dirtyTabs is the count of unsaved tabs the workspace cannot restore (table
+// edits). The window's close handler reads it to decide whether to ask before
+// closing; unsaved query tabs come back from the workspace snapshot instead.
 var dirtyTabs atomic.Int32
 
 // SetDirtyTabs records the unsaved-tab count. Negative values clamp to zero.

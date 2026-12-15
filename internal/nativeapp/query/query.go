@@ -120,6 +120,10 @@ func RunQuery(a *core.App, t *wtab.WorkspaceTab, selectionOnly bool) {
 		t.Message.Set(locales.WorkspaceSqlEmpty())
 		return
 	}
+	if needsConnect(a, t.ConnID) {
+		promptConnectRun(a, t, false, selectionOnly)
+		return
+	}
 	stopQuery(a, t)
 	gen := t.RunSeq
 	t.LastSQL.Set(sql)
@@ -220,6 +224,10 @@ func ExplainQuery(a *core.App, t *wtab.WorkspaceTab) {
 		stopQuery(a, t)
 		t.Status.Set(int(queryError))
 		t.Message.Set(locales.WorkspaceSqlEmpty())
+		return
+	}
+	if needsConnect(a, t.ConnID) {
+		promptConnectRun(a, t, true, false)
 		return
 	}
 	stopQuery(a, t)
@@ -740,10 +748,16 @@ func CloseTabNow(a *core.App, t *wtab.WorkspaceTab) {
 	}
 }
 
-// DirtyTabCount is how many open tabs have unsaved SQL, for the close guard.
-func DirtyTabCount(a *core.App) int {
+// UnsavedTabCount is how many open tabs have edits the workspace snapshot
+// does not preserve, for the window close guard: table tabs' pending changes.
+// Query tabs are restored with their dirty state, so closing the window does
+// not lose them, and each tab's close still asks before discarding its SQL.
+func UnsavedTabCount(a *core.App) int {
 	n := 0
 	for _, t := range a.Tabs.Get() {
+		if t.Kind == wtab.TabQuery {
+			continue
+		}
 		if t.Dirty() {
 			n++
 		}
@@ -788,6 +802,7 @@ func SaveQueryAs(a *core.App, t *wtab.WorkspaceTab, name string) bool {
 	t.SavedName = saved.Name
 	t.Title.Set(saved.Name)
 	t.Buffer.MarkSaved()
+	t.SavedSQL = t.Buffer.String()
 	t.DirtyRev.Update(func(v int) int { return v + 1 })
 	a.Tabs.Set(append([]*wtab.WorkspaceTab(nil), a.Tabs.Peek()...))
 	a.SaveSQL.Set(nil)
@@ -940,7 +955,7 @@ func NamespaceOptions(a *core.App, t *wtab.WorkspaceTab) []string {
 // loadNamespaceOptions reads the connection's databases once, so the picker
 // does not depend on the object tree having loaded.
 func loadNamespaceOptions(a *core.App, t *wtab.WorkspaceTab) {
-	if a.Deps.Metadata == nil || t == nil || t.ConnID == "" {
+	if a.Deps.Metadata == nil || t == nil || t.ConnID == "" || !a.M.Live.PeekHas(t.ConnID) {
 		return
 	}
 	meta, connID := a.Deps.Metadata, t.ConnID
@@ -956,12 +971,12 @@ func loadNamespaceOptions(a *core.App, t *wtab.WorkspaceTab) {
 // loadNamespaceSchemas reads the schemas of the tab's database for drivers
 // with a schema level; other drivers leave the second picker hidden.
 func loadNamespaceSchemas(a *core.App, t *wtab.WorkspaceTab) {
-	if a.Deps.Metadata == nil || t == nil || t.Db == "" ||
-		!core.DriverCaps(a, t.ConnID).Schemas {
-		if t != nil {
-			t.NsSchemas.Set(nil)
-			t.NsSchemaPick.Set(locales.WorkspaceDefaultSchema())
-		}
+	if a.Deps.Metadata == nil || t == nil || t.ConnID == "" || !a.M.Live.PeekHas(t.ConnID) {
+		return
+	}
+	if t.Db == "" || !core.DriverCaps(a, t.ConnID).Schemas {
+		t.NsSchemas.Set(nil)
+		t.NsSchemaPick.Set(locales.WorkspaceDefaultSchema())
 		return
 	}
 	meta, connID, db := a.Deps.Metadata, t.ConnID, t.Db
@@ -972,6 +987,23 @@ func loadNamespaceSchemas(a *core.App, t *wtab.WorkspaceTab) {
 		}
 		core.Post(a, func() { t.NsSchemas.Set(schemas) })
 	}()
+}
+
+// LoadTabMetadata reads the namespace lists and completion tables for every
+// query tab of a connection that just became live. Restored tabs wait for
+// the connection instead of opening it in the background.
+func LoadTabMetadata(a *core.App, connID string) {
+	if a == nil || a.Deps.Metadata == nil {
+		return
+	}
+	for _, t := range core.TabsForConn(a, connID) {
+		if t.Kind != wtab.TabQuery {
+			continue
+		}
+		loadNamespaceOptions(a, t)
+		loadNamespaceSchemas(a, t)
+		loadCompletionTables(a, t)
+	}
 }
 
 // SchemaOptions is the schema picker's list, "default" first.
@@ -1135,10 +1167,27 @@ func CountResultRows(a *core.App, t *wtab.WorkspaceTab) {
 }
 
 func NewQueryTab(a *core.App, connID, sql, title, db, schema, savedID, savedName string) *wtab.WorkspaceTab {
+	return newQueryTab(a, connID, sql, sql, title, db, schema, savedID, savedName)
+}
+
+// RestoreQueryTab rebuilds a query tab from the workspace snapshot. savedSQL
+// is the text the tab was last saved with: when sql differs, the tab comes
+// back dirty and closing it still asks to save or discard.
+func RestoreQueryTab(a *core.App, connID, sql, savedSQL, title, db, schema, savedID, savedName string) *wtab.WorkspaceTab {
+	return newQueryTab(a, connID, sql, savedSQL, title, db, schema, savedID, savedName)
+}
+
+func newQueryTab(a *core.App, connID, sql, savedSQL, title, db, schema, savedID, savedName string) *wtab.WorkspaceTab {
 	a.TabSeq++
-	buf := editor.NewBuffer(sql)
+	buf := editor.NewBuffer(savedSQL)
 	buf.SetLanguage(editor.LanguageFor("query.sql"))
 	buf.MarkSaved()
+	if sql != savedSQL {
+		// Restore the draft text against the saved baseline, outside undo:
+		// the tab is dirty, but Undo must not walk back into a text the
+		// user never typed in this session.
+		buf.EditRemote(editor.Edit{Start: 0, End: len(savedSQL), Text: sql})
+	}
 	st := &editor.State{
 		Buffer:      buf,
 		Placeholder: locales.WorkspaceSqlPlaceholder(),
@@ -1174,6 +1223,7 @@ func NewQueryTab(a *core.App, connID, sql, title, db, schema, savedID, savedName
 		State:          st,
 		SavedID:        savedID,
 		SavedName:      savedName,
+		SavedSQL:       savedSQL,
 		Status:         ui.NewSignal(int(queryIdle)),
 		Message:        ui.NewSignal(""),
 		Elapsed:        ui.NewSignal(int64(0)),

@@ -192,7 +192,17 @@ func syncLiveConnections(a *core.App) {
 	if a.Deps.Connections == nil {
 		return
 	}
-	a.M.Live.Replace(a.Deps.Connections.ConnectedIDs(context.Background())...)
+	before := map[string]bool{}
+	for _, id := range a.M.Live.PeekKeys() {
+		before[id] = true
+	}
+	live := a.Deps.Connections.ConnectedIDs(context.Background())
+	a.M.Live.Replace(live...)
+	for _, id := range live {
+		if !before[id] {
+			query.LoadTabMetadata(a, id)
+		}
+	}
 	conn, ok := a.M.Selected()
 	if !ok {
 		return
@@ -212,34 +222,120 @@ func syncLiveConnections(a *core.App) {
 // connectSelected opens the selected connection.
 func connectSelected(a *core.App) {
 	conn, ok := a.M.Selected()
-	if !ok || a.M.Connecting.Peek() || a.M.Live.PeekHas(conn.ID) {
+	if !ok || a.M.Live.PeekHas(conn.ID) {
+		return
+	}
+	connectThen(a, conn.ID, nil)
+}
+
+// connectThen opens connID and calls done when the attempt finishes. A
+// request arriving while another connection is opening waits its turn, and
+// one for the connection already opening joins its waiters.
+func connectThen(a *core.App, connID string, done func(bool)) {
+	if a.M.Live.PeekHas(connID) {
+		if done != nil {
+			done(true)
+		}
+		return
+	}
+	if done != nil {
+		if a.ConnectWaiters == nil {
+			a.ConnectWaiters = map[string][]func(bool){}
+		}
+		a.ConnectWaiters[connID] = append(a.ConnectWaiters[connID], done)
+	}
+	if a.M.Connecting.Peek() {
+		if a.M.ConnectingID.Peek() != connID && !slices.Contains(a.ConnectQueue, connID) {
+			a.ConnectQueue = append(a.ConnectQueue, connID)
+		}
+		return
+	}
+	startConnect(a, connID)
+}
+
+func startConnect(a *core.App, connID string) {
+	if a.Deps.Connections == nil {
+		finishConnectWaiters(a, connID, false)
+		nextConnect(a)
+		return
+	}
+	if a.M.Live.PeekHas(connID) {
+		finishConnectWaiters(a, connID, true)
+		nextConnect(a)
+		return
+	}
+	if _, ok := a.M.Lookup(connID); !ok {
+		finishConnectWaiters(a, connID, false)
+		nextConnect(a)
 		return
 	}
 	a.M.Connecting.Set(true)
-	a.M.ConnectingID.Set(conn.ID)
+	a.M.ConnectingID.Set(connID)
 	a.M.ConnErr.Set("")
 	go func() {
-		err := a.Deps.Connections.Connect(context.Background(), conn.ID)
+		err := a.Deps.Connections.Connect(context.Background(), connID)
 		var info dbdriver.ServerInfo
 		if err == nil {
-			info, _ = a.Deps.Connections.GetServerInfo(context.Background(), conn.ID)
+			info, _ = a.Deps.Connections.GetServerInfo(context.Background(), connID)
 		}
 		core.Post(a, func() {
 			a.M.Connecting.Set(false)
 			a.M.ConnectingID.Set("")
 			if err != nil {
-				a.M.ConnErr.Set(err.Error())
+				if a.M.Sel.Peek() == connID {
+					a.M.ConnErr.Set(err.Error())
+				}
 				core.ToastError(a, locales.DetailFailed(err.Error()))
+				finishConnectWaiters(a, connID, false)
+				nextConnect(a)
 				return
 			}
-			a.M.Live.Add(conn.ID)
-			objtree.EnsureTree(a, conn.ID)
-			if info.Version != "" || info.User != "" {
-				a.M.Server.Set(&info)
+			wasLive := a.M.Live.PeekHas(connID)
+			a.M.Live.Add(connID)
+			if !wasLive {
+				query.LoadTabMetadata(a, connID)
+			}
+			if a.M.Sel.Peek() == connID {
+				objtree.EnsureTree(a, connID)
+				if info.Version != "" || info.User != "" {
+					a.M.Server.Set(&info)
+				}
 			}
 			toastSuccess(a, locales.DetailConnected())
+			finishConnectWaiters(a, connID, true)
+			nextConnect(a)
 		})
 	}()
+}
+
+func finishConnectWaiters(a *core.App, connID string, ok bool) {
+	waiters := a.ConnectWaiters[connID]
+	delete(a.ConnectWaiters, connID)
+	for _, fn := range waiters {
+		if fn != nil {
+			fn(ok)
+		}
+	}
+}
+
+func nextConnect(a *core.App) {
+	if a.M.Connecting.Peek() {
+		return
+	}
+	for len(a.ConnectQueue) > 0 {
+		id := a.ConnectQueue[0]
+		a.ConnectQueue = a.ConnectQueue[1:]
+		if a.M.Live.PeekHas(id) {
+			finishConnectWaiters(a, id, true)
+			continue
+		}
+		if _, ok := a.M.Lookup(id); !ok {
+			finishConnectWaiters(a, id, false)
+			continue
+		}
+		startConnect(a, id)
+		return
+	}
 }
 
 // disconnectSelected closes the selected connection's physical connection.
@@ -306,8 +402,9 @@ func toggleSidebar(a *core.App) {
 	a.Collapsed.Set(!a.Collapsed.Peek())
 }
 
-// onClose asks before discarding unsaved SQL tabs. The tab count is zero
-// until the query workspace lands, so this is a no-op today.
+// onClose snapshots open query tabs, including unsaved SQL and its dirty
+// state, so the next launch restores them; it asks before closing only when
+// edits the workspace does not keep (table tabs) would be lost.
 func onClose(a *core.App, e *mygo.CloseEvent) {
 	// Snapshot the open query tabs before the close guard so quitting loses
 	// nothing that was on screen.
@@ -419,42 +516,44 @@ type Deps = core.Deps
 // New makes the app state. Start is called once the framework is ready.
 func New(deps Deps) *core.App {
 	app := &core.App{
-		Deps:          deps,
-		M:             core.NewModel(),
-		Collapsed:     ui.NewSignal(false),
-		SidebarWidth:  ui.NewSignal[float32](core.DefaultSidebar),
-		ThemePref:     ui.NewSignal(string(mygo.Theme.Source())),
-		AgentOpen:     ui.NewSignal(false),
-		AgentWidth:    ui.NewSignal[float32](380),
-		BulkClose:     ui.NewSignal[*core.BulkCloseRequest](nil),
-		UpdateVersion: ui.NewSignal(""),
-		Tree:          objtree.NewTreeState(),
-		TreeSplit:     ui.NewSignal[float32](260),
-		GroupEdit:     ui.NewSignal[*core.GroupEdit](nil),
-		GroupDelete:   ui.NewSignal[*storage.Group](nil),
-		ConnDelete:    ui.NewSignal[*storage.ConnectionProfile](nil),
-		Tabs:          ui.NewSignalFunc[[]*wtab.WorkspaceTab](nil, func(a, b []*wtab.WorkspaceTab) bool { return slices.Equal(a, b) }),
-		ActiveTabID:   ui.NewSignal(""),
-		EditorSplit:   ui.NewSignal[float32](300),
-		CloseTab:      ui.NewSignal[*wtab.WorkspaceTab](nil),
-		SaveSQL:       ui.NewSignal[*wtab.WorkspaceTab](nil),
-		SavedRename:   ui.NewSignal[*core.TreeNode](nil),
-		SavedDelete:   ui.NewSignal[*core.TreeNode](nil),
-		ExportReq:     ui.NewSignal[*core.ExportRequest](nil),
-		ImportReq:     ui.NewSignal[*wtab.WorkspaceTab](nil),
-		TableRename:   ui.NewSignal[*core.TableRenameRequest](nil),
-		TableDrop:     ui.NewSignal[*core.TableDropRequest](nil),
-		TableTrunc:    ui.NewSignal[*core.TableTruncateRequest](nil),
-		DBEditor:      ui.NewSignal[*core.DBEditorRequest](nil),
-		LaunchAuth:    ui.NewSignal[*core.LaunchAuthRequest](nil),
-		ColEdit:       ui.NewSignal[*core.ColumnEditRequest](nil),
-		IndexEdit:     ui.NewSignal[*core.IndexEditRequest](nil),
-		FKEdit:        ui.NewSignal[*core.FKEditRequest](nil),
-		AlterPreview:  ui.NewSignal[*core.AlterPreviewState](nil),
-		DataTool:      ui.NewSignal[*core.DataToolRequest](nil),
-		CellView:      ui.NewSignal[*core.CellViewReq](nil),
-		CellEdit:      ui.NewSignal[*core.CellEditRequest](nil),
-		LastTab:       map[string]string{},
+		Deps:           deps,
+		M:              core.NewModel(),
+		Collapsed:      ui.NewSignal(false),
+		SidebarWidth:   ui.NewSignal[float32](core.DefaultSidebar),
+		ThemePref:      ui.NewSignal(string(mygo.Theme.Source())),
+		AgentOpen:      ui.NewSignal(false),
+		AgentWidth:     ui.NewSignal[float32](380),
+		BulkClose:      ui.NewSignal[*core.BulkCloseRequest](nil),
+		UpdateVersion:  ui.NewSignal(""),
+		Tree:           objtree.NewTreeState(),
+		TreeSplit:      ui.NewSignal[float32](260),
+		GroupEdit:      ui.NewSignal[*core.GroupEdit](nil),
+		GroupDelete:    ui.NewSignal[*storage.Group](nil),
+		ConnDelete:     ui.NewSignal[*storage.ConnectionProfile](nil),
+		Tabs:           ui.NewSignalFunc[[]*wtab.WorkspaceTab](nil, func(a, b []*wtab.WorkspaceTab) bool { return slices.Equal(a, b) }),
+		ActiveTabID:    ui.NewSignal(""),
+		EditorSplit:    ui.NewSignal[float32](300),
+		CloseTab:       ui.NewSignal[*wtab.WorkspaceTab](nil),
+		SaveSQL:        ui.NewSignal[*wtab.WorkspaceTab](nil),
+		ConnectRun:     ui.NewSignal[*core.ConnectRunRequest](nil),
+		SavedRename:    ui.NewSignal[*core.TreeNode](nil),
+		SavedDelete:    ui.NewSignal[*core.TreeNode](nil),
+		ExportReq:      ui.NewSignal[*core.ExportRequest](nil),
+		ImportReq:      ui.NewSignal[*wtab.WorkspaceTab](nil),
+		TableRename:    ui.NewSignal[*core.TableRenameRequest](nil),
+		TableDrop:      ui.NewSignal[*core.TableDropRequest](nil),
+		TableTrunc:     ui.NewSignal[*core.TableTruncateRequest](nil),
+		DBEditor:       ui.NewSignal[*core.DBEditorRequest](nil),
+		LaunchAuth:     ui.NewSignal[*core.LaunchAuthRequest](nil),
+		ColEdit:        ui.NewSignal[*core.ColumnEditRequest](nil),
+		IndexEdit:      ui.NewSignal[*core.IndexEditRequest](nil),
+		FKEdit:         ui.NewSignal[*core.FKEditRequest](nil),
+		AlterPreview:   ui.NewSignal[*core.AlterPreviewState](nil),
+		DataTool:       ui.NewSignal[*core.DataToolRequest](nil),
+		CellView:       ui.NewSignal[*core.CellViewReq](nil),
+		CellEdit:       ui.NewSignal[*core.CellEditRequest](nil),
+		LastTab:        map[string]string{},
+		ConnectWaiters: map[string][]func(bool){},
 	}
 	app.Actions = shellActions{a: app}
 	return app

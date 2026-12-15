@@ -81,8 +81,9 @@ func view(a *core.App) {
 	})
 	dialogs(a)
 
-	// Unsaved SQL feeds the window's close guard.
-	ui.Effect(func() { bridge.SetDirtyTabs(query.DirtyTabCount(a)) })
+	// Tabs the workspace does not preserve (table edits) feed the window's
+	// close guard; query tabs come back dirty from the workspace snapshot.
+	ui.Effect(func() { bridge.SetDirtyTabs(query.UnsavedTabCount(a)) })
 	ui.Shortcut(ui.Cmd, ui.KeyS, func() { query.SaveActiveQuery(a) })
 	ui.Shortcut(ui.Cmd, ui.KeyC, func() { wspace.CopyGridSelection(a) })
 	ui.Shortcut(ui.Cmd, ui.KeyEnter, func() { query.RunQuery(a, core.ActiveTab(a), true) })

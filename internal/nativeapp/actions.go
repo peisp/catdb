@@ -59,6 +59,10 @@ func (s shellActions) ConnectSelected() {
 	connectSelected(s.a)
 }
 
+func (s shellActions) ConnectThen(connID string, done func(bool)) {
+	connectThen(s.a, connID, done)
+}
+
 func (s shellActions) DisconnectSelected() {
 	disconnectSelected(s.a)
 }

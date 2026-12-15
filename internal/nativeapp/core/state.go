@@ -183,6 +183,15 @@ type BulkCloseRequest struct {
 	Dirty int
 }
 
+// ConnectRunRequest is a pending "connect and run" prompt for a query tab
+// whose connection is not open. Explain asks for the plan instead of rows.
+type ConnectRunRequest struct {
+	ConnID        string
+	Tab           *wtab.WorkspaceTab
+	SelectionOnly bool
+	Explain       bool
+}
+
 // ColumnEditRequest opens the column editor: id 0 adds a column.
 type ColumnEditRequest struct {
 	Tab *wtab.WorkspaceTab

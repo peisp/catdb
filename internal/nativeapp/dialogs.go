@@ -23,6 +23,7 @@ func dialogs(a *core.App) {
 	datatools.DataToolDialogs(a)
 	cellViewDialogs(a)
 	cellEditDialogs(a)
+	query.ConnectRunDialogs(a)
 	query.SavedQueryDialogs(a)
 	objtree.TreeDBFilterDialogs(a)
 	sidepane.Dialogs(a)

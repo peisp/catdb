@@ -25,6 +25,8 @@ type workspaceSnapshotTab struct {
 	Schema    string `json:"schema,omitempty"`
 	Title     string `json:"title,omitempty"`
 	SQL       string `json:"sql"`
+	SavedSQL  string `json:"savedSql,omitempty"`
+	Dirty     bool   `json:"dirty,omitempty"`
 	SavedID   string `json:"savedId,omitempty"`
 	SavedName string `json:"savedName,omitempty"`
 }
@@ -64,7 +66,11 @@ func restoreWorkspaceOnce(a *core.App) {
 		if _, ok := a.M.Lookup(st.ConnID); !ok {
 			continue
 		}
-		tab := query.NewQueryTab(a, st.ConnID, st.SQL, st.Title, st.DB, st.Schema, st.SavedID, st.SavedName)
+		savedSQL := st.SQL
+		if st.Dirty {
+			savedSQL = st.SavedSQL
+		}
+		tab := query.RestoreQueryTab(a, st.ConnID, st.SQL, savedSQL, st.Title, st.DB, st.Schema, st.SavedID, st.SavedName)
 		ids = append(ids, tab.Id)
 		if i == snap.Active {
 			activeID = tab.Id
@@ -94,7 +100,8 @@ func saveWorkspace(a *core.App) {
 		}
 		snap.Tabs = append(snap.Tabs, workspaceSnapshotTab{
 			ConnID: t.ConnID, DB: t.Db, Schema: t.Schema, Title: t.Title.Peek(),
-			SQL: t.Buffer.String(), SavedID: t.SavedID, SavedName: t.SavedName,
+			SQL: t.Buffer.String(), SavedSQL: t.SavedSQL, Dirty: t.Dirty(),
+			SavedID: t.SavedID, SavedName: t.SavedName,
 		})
 	}
 	raw, err := json.Marshal(snap)

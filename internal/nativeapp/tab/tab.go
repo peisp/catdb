@@ -51,6 +51,9 @@ type WorkspaceTab struct {
 
 	SavedID   string
 	SavedName string
+	// SavedSQL is the text the editor was last saved with. A restored tab
+	// whose buffer differs from it is dirty again, as it was before closing.
+	SavedSQL string
 
 	Status    *ui.Signal[int]
 	Message   *ui.Signal[string]

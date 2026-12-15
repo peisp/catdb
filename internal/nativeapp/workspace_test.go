@@ -561,20 +561,37 @@ func TestWorkspaceSaveAndRestore(t *testing.T) {
 // open itself: when the session manager opens it lazily, the sidebar and
 // tree follow the real live state, and close again with it.
 func TestLazyConnectionSyncsSidebarAndTree(t *testing.T) {
-	settings := &fakeSettings{workspace: `{"conn":"1","tabs":[{"connId":"1","sql":"SELECT 1"}],"active":0}`}
+	settings := &fakeSettings{workspace: `{"conn":"1","tabs":[{"connId":"1","db":"db","sql":"SELECT 1"}],"active":0}`}
 	conns := &fakeConnections{
 		conns: []storage.ConnectionProfile{testConn("1", "One", "")},
 	}
 	a := newTestApp(t, conns)
+	a.Deps.Metadata = &fakeMetadata{
+		dbs:    []string{"db"},
+		tables: map[string][]dbdriver.TableInfo{"db": {{Name: "users"}}},
+	}
 	a.Deps.Settings = settings
 	tt := tester(a)
 	restoreWorkspaceOnce(a)
+	tt.Frame()
 	tt.Frame()
 	if a.M.Sel.Peek() != "1" {
 		t.Fatalf("selected = %q", a.M.Sel.Peek())
 	}
 	if a.M.Live.PeekHas("1") || a.Tree.ConnID != "" {
 		t.Fatal("a restored tab should not connect its connection by itself")
+	}
+	var restored *wtab.WorkspaceTab
+	for _, tab := range a.Tabs.Peek() {
+		if tab.Kind == wtab.TabQuery {
+			restored = tab
+		}
+	}
+	if restored == nil {
+		t.Fatal("no restored query tab")
+	}
+	if restored.NsOptions.Peek() != nil || restored.Completion.LookupScope("db", "") != nil {
+		t.Fatal("a restored tab loaded metadata, which would open its connection")
 	}
 
 	// The query service opens the connection lazily.
@@ -587,12 +604,141 @@ func TestLazyConnectionSyncsSidebarAndTree(t *testing.T) {
 	if a.Tree.ConnID != "1" {
 		t.Fatalf("tree connection = %q, want the lazily opened one", a.Tree.ConnID)
 	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		scope := restored.Completion.LookupScope("db", "")
+		if restored.NsOptions.Peek() != nil && scope != nil && scope.TablesLoaded {
+			break
+		}
+	}
+	if restored.NsOptions.Peek() == nil || restored.Completion.LookupScope("db", "") == nil {
+		t.Fatal("metadata did not load after the connection became live")
+	}
 
 	conns.live = nil
 	syncLiveConnections(a)
 	tt.Frame()
 	if a.M.Live.PeekHas("1") || a.Tree.ConnID != "" {
 		t.Fatalf("close left live=%v tree=%q", a.M.Live.PeekHas("1"), a.Tree.ConnID)
+	}
+}
+
+// Unsaved SQL is kept in the workspace snapshot: a restored tab comes back
+// dirty, with its saved baseline, so closing it still asks and saving clears
+// the dirty mark. The window close guard no longer counts it, because the
+// workspace restores it.
+func TestWorkspaceRestoresDirtyQueryTab(t *testing.T) {
+	settings := &fakeSettings{}
+	a := newTestApp(t, &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", "One", "")},
+		live:  []string{"1"},
+	})
+	a.Deps.Settings = settings
+	a.WorkspaceRestored = true
+	selectConn(a, "1")
+	tab := query.NewQueryTab(a, "1", "SELECT 1", "Query 1", "db", "", "", "")
+	tab.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "-- draft\n"})
+	draft := query.NewQueryTab(a, "1", "", "New", "db", "", "", "")
+	draft.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "SELECT 2"})
+	saveWorkspace(a)
+
+	var snap workspaceSnapshot
+	if err := json.Unmarshal([]byte(settings.workspace), &snap); err != nil {
+		t.Fatalf("snapshot: %v %q", err, settings.workspace)
+	}
+	if len(snap.Tabs) != 2 || !snap.Tabs[0].Dirty || snap.Tabs[0].SavedSQL != "SELECT 1" ||
+		snap.Tabs[0].SQL != "-- draft\nSELECT 1" || !snap.Tabs[1].Dirty ||
+		snap.Tabs[1].SavedSQL != "" || snap.Tabs[1].SQL != "SELECT 2" {
+		t.Fatalf("snapshot tabs = %+v", snap.Tabs)
+	}
+
+	b := newTestApp(t, &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", "One", "")},
+		live:  []string{"1"},
+	})
+	b.Deps.Settings = settings
+	tt := ui.NewTester(func() { view(b) }, 1200, 760)
+	restoreWorkspaceOnce(b)
+	tt.Frame()
+	var restored, restoredDraft *wtab.WorkspaceTab
+	for _, tab := range b.Tabs.Peek() {
+		if tab.Kind != wtab.TabQuery {
+			continue
+		}
+		if tab.SavedSQL == "SELECT 1" {
+			restored = tab
+		} else {
+			restoredDraft = tab
+		}
+	}
+	if restored == nil || !restored.Dirty() {
+		t.Fatalf("restored tab = %+v", restored)
+	}
+	if restored.Buffer.String() != "-- draft\nSELECT 1" || restored.SavedSQL != "SELECT 1" {
+		t.Fatalf("restored text = %q saved = %q", restored.Buffer.String(), restored.SavedSQL)
+	}
+	if restoredDraft == nil || !restoredDraft.Dirty() || restoredDraft.SavedSQL != "" ||
+		restoredDraft.Buffer.String() != "SELECT 2" {
+		t.Fatalf("restored new draft = %+v", restoredDraft)
+	}
+	query.RequestCloseTab(b, restored)
+	if b.CloseTab.Peek() != restored {
+		t.Fatal("closing a restored dirty tab should ask")
+	}
+	if got := query.UnsavedTabCount(b); got != 0 {
+		t.Fatalf("query tabs in the close guard = %d, want 0", got)
+	}
+	b.CloseTab.Set(nil)
+	b.Deps.SavedQueries = &fakeSavedQueries{}
+	if !query.SaveQueryAs(b, restored, "Draft") {
+		t.Fatal("save failed")
+	}
+	if restored.Dirty() || restored.SavedSQL != restored.Buffer.String() {
+		t.Fatalf("after save dirty=%v saved=%q", restored.Dirty(), restored.SavedSQL)
+	}
+}
+
+func TestRunQueryAsksToConnectWhenDisconnected(t *testing.T) {
+	conns := &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", "One", "")},
+	}
+	a := newTestApp(t, conns)
+	a.Deps.Metadata = nil
+	selectConn(a, "1")
+	q := a.Deps.Query.(*fakeQuery)
+	tab := query.NewQueryTab(a, "1", "SELECT 1", "Query 1", "db", "", "", "")
+	tt := tester(a)
+	tt.Frame()
+	query.RunQuery(a, tab, false)
+	tt.Frame()
+	if a.ConnectRun.Peek() == nil {
+		t.Fatal("running on a disconnected connection should ask to connect")
+	}
+	if len(q.ranSQL) != 0 {
+		t.Fatalf("query ran before connecting: %+v", q.ranSQL)
+	}
+	if !tt.HasText(locales.WorkspaceConnectRunTitle()) {
+		t.Fatalf("no connect prompt: %q", tt.Texts())
+	}
+	if err := tt.Click(locales.WorkspaceConnectAndRun()); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(q.ranSQL) == 1 && tab.Status.Peek() == int(query.QueryDone) {
+			break
+		}
+	}
+	if len(q.ranSQL) != 1 || q.ranSQL[0] != "SELECT 1" {
+		t.Fatalf("ran after connect = %+v", q.ranSQL)
+	}
+	if !a.M.Live.PeekHas("1") {
+		t.Fatal("the connection is not live after Connect & Run")
+	}
+	if a.ConnectRun.Peek() != nil {
+		t.Fatal("the Connect & Run prompt did not close")
 	}
 }
 
