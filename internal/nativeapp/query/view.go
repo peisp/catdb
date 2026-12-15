@@ -93,18 +93,7 @@ func queryToolbar(a *core.App, t *wtab.WorkspaceTab) {
 		ui.Show(running, func() {
 			ui.Spinner().Style(s.Width(12), s.Height(12))
 		}, func() {})
-		ui.Text(func() string { return QueryStatusText(t) }).Style(widgets.ViewStatus, s.MaxWidth(420),
-			s.TextColor(func() s.Color {
-				if t.Status.Get() == int(queryError) {
-					return widgets.ColorDanger
-				}
-				return widgets.ColorTextSecondary
-			})).Tooltip(func() string {
-			if t.Status.Get() == int(queryError) {
-				return t.Message.Get()
-			}
-			return ""
-		})
+		ui.Text(func() string { return QueryStatusText(t) }).Style(widgets.ViewStatus, s.MaxWidth(420))
 	})
 }
 
@@ -147,10 +136,9 @@ func QueryStatusText(t *wtab.WorkspaceTab) string {
 	case queryCanceled:
 		return locales.WorkspaceCanceled()
 	case queryError:
-		// The result pane shows the code and the full message; the status
-		// line keeps the message without the driver's prefix.
-		text, _ := queryErrorParts(t.Message.Get())
-		return text
+		// The result pane owns the error card and its message; the toolbar
+		// stays quiet so the same error is not repeated there.
+		return ""
 	case QueryDone:
 		if !t.IsResult.Get() {
 			return locales.WorkspaceAffectedCount(fmt.Sprint(t.Affected.Get())) +
