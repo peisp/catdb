@@ -393,6 +393,27 @@ func MoveDraftIndexColumn(a *core.App, t *wtab.TableState, indexID, columnID, de
 	}
 }
 
+// ReorderDraftIndexColumns moves index columns to the place a drag dropped
+// them, keeping the order the index declares.
+func ReorderDraftIndexColumns(a *core.App, t *wtab.TableState, indexID int, rows []int, to int) {
+	if t == nil || len(rows) == 0 || !t.EditingCols.Peek() {
+		return
+	}
+	list := append([]wtab.DraftIndex(nil), t.DraftIdx.Peek()...)
+	for i := range list {
+		if list[i].Id != indexID || list[i].Edit == nil || list[i].Idx.Primary {
+			continue
+		}
+		cols := append([]wtab.IndexColumnDraft(nil), list[i].Edit.Cols.Peek()...)
+		cols = ui.MoveItems(cols, rows, to)
+		list[i].Edit.Cols.Set(cols)
+		t.DraftIdx.Set(list)
+		ApplyDraftIndexEdit(a, t, indexID)
+		t.DraftIdx.Notify()
+		return
+	}
+}
+
 // AddDraftFK appends an empty foreign key whose referenced schema starts at
 // this table's namespace, as the legacy editor did.
 func AddDraftFK(a *core.App, t *wtab.TableState) {

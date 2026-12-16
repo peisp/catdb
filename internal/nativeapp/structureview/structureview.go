@@ -1,6 +1,7 @@
 package structureview
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -192,8 +193,8 @@ func structureDdlTab(a *core.App, t *wtab.TableState) {
 func structureColumnsTab(a *core.App, t *wtab.TableState) {
 	dialect := core.UIDialect(a, t.ConnID)
 	cols := []ui.TableColumn{
-		{Title: "", ID: "drag", Width: 24},
-		{Title: "#", ID: "pos", Width: 26, RowHeader: true, Align: s.End},
+		{Title: "", ID: "drag", Width: 24, MinWidth: 24, Fixed: true},
+		{Title: "#", ID: "pos", Width: 26, RowHeader: true, Align: s.End, Fixed: true},
 		{Title: locales.StructureName(), ID: "name", Width: 148, MinWidth: 90},
 		{Title: locales.StructureType(), ID: "type", Width: 116, MinWidth: 90},
 		{Title: locales.StructureParamsShort(), ID: "params", Width: 124, MinWidth: 80},
@@ -230,7 +231,7 @@ func structureColumnsTab(a *core.App, t *wtab.TableState) {
 		helps = append(helps, "")
 		cells = append(cells, columnCommentCell(a, t))
 	}
-	cols = append(cols, ui.TableColumn{Title: "", ID: "actions", Width: 34})
+	cols = append(cols, ui.TableColumn{Title: "", ID: "actions", Width: 34, Fixed: true})
 	helps = append(helps, "")
 	cells = append(cells, columnDeleteCell(a, t))
 	gridCols := structureGridColumns(cols, helps)
@@ -281,8 +282,6 @@ var (
 		s.Background(s.Transparent), s.Padding(0))
 	draftCellSelect = s.Of(widgets.Fs(12), s.Width(s.Fill), s.Height(widgets.Space(24)),
 		s.MinWidth(0), s.MinHeight(0), widgets.Pad(0, 4))
-	draftDragStyle = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center),
-		s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
 	structureTypeTriggerStyle = s.Of(widgets.DropdownStyle, s.Justify(s.SpaceBetween),
 		s.Gap(4), s.MinWidth(0), draftCellSelect)
 	structureTypeMenuStyle = s.Of(s.Padding(4), s.MinWidth(180), s.Radius(8),
@@ -307,10 +306,11 @@ var (
 	indexFieldRowStyle = s.Of(s.Gap(8), s.Align(s.Center), s.MinHeight(24))
 	indexFieldLabel    = s.Of(s.Width(76), s.NoShrink(true), widgets.Fs(12),
 		s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
-	indexFormInput  = s.Of(s.Grow(1), s.MinWidth(0), s.Height(24), widgets.Fs(12))
-	indexColumnsBox = s.Of(s.Gap(4), widgets.Pad(6), s.BorderWidth(1),
-		s.BorderColor(widgets.ColorSeparator), s.Radius(6))
-	indexColumnRowStyle = s.Of(s.Gap(4), s.Align(s.Center), s.MinHeight(24))
+	indexFormInput      = s.Of(s.Grow(1), s.MinWidth(0), s.Height(24), widgets.Fs(12))
+	optionFieldRowStyle = s.Of(s.Gap(10), s.Align(s.Center), s.MinHeight(24))
+	optionFieldLabel    = s.Of(s.Width(118), s.NoShrink(true), widgets.Fs(12),
+		s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
+	optionFieldInput = s.Of(s.Grow(1), s.MinWidth(0), s.Height(24), widgets.Fs(12))
 )
 
 // watchColumnField writes a cell's signal back into the draft definition, so
@@ -351,9 +351,7 @@ func cellLabel(name *ui.Signal[string], field string) func() string {
 }
 
 func columnDragCell(wtab.DraftColumn) {
-	ui.Box().Style(draftDragStyle).Tooltip(locales.StructureReorderColumn()).Children(func() {
-		ui.Text("⋮⋮")
-	})
+	dragHandle()
 }
 
 // columnPositionCell numbers the rows as the list currently shows them.
@@ -724,7 +722,7 @@ func structureIndexList(a *core.App, t *wtab.TableState) {
 					tbl.DeleteDraftIndex(a, t, id)
 				}
 			}).Children(func() {
-				ui.Text("−").Style(widgets.Fs(14), s.TextColor(widgets.ColorTextSecondary))
+				ui.Icon(widgets.Icons.Trash).Style(s.Width(12), s.Height(12))
 			})
 		})
 		ui.Show(func() bool { return len(t.DraftIdx.Get()) == 0 }, func() {
@@ -851,29 +849,21 @@ func indexDetailForm(a *core.App, t *wtab.TableState, d wtab.DraftIndex) {
 						Style(indexFormInput)
 				})
 			}
-			ui.Row().Style(indexFieldRowStyle).Children(func() {
-				ui.Box().Style(s.Width(76))
-				ui.Checkbox(f.Unique, locales.StructureUnique()).
+			indexFieldRow(locales.StructureUnique(), func() {
+				ui.Checkbox(f.Unique, "").
 					Label(cellLabel(f.Name, locales.StructureUnique())).
 					Disabled(disabled)
 			})
 
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(locales.StructureColumnsHeader()).Style(widgets.SectionTitle, s.Grow(1))
-				ui.Box().Style(widgets.IconButton, s.Width(20), s.Height(20), s.Radius(4)).
-					Role(ui.RoleButton).Focusable().Label(locales.StructureIndexAddColumn()).
-					Tooltip(locales.StructureIndexAddColumn()).Disabled(disabled).
-					OnClick(func() { tbl.AddDraftIndexColumn(a, t, d.Id) }).Children(func() {
-					ui.Icon(widgets.Icons.Plus).Style(s.Width(11), s.Height(11))
-				})
+				widgets.ButtonWhen(locales.StructureIndexAddColumn(), disabled,
+					func() { tbl.AddDraftIndexColumn(a, t, d.Id) })
 			})
-			ui.Column().Style(indexColumnsBox).Children(func() {
-				ui.Show(func() bool { return len(f.Cols.Get()) == 0 }, func() {
-					ui.Text(locales.StructureIndexEmptyColumns()).Style(widgets.StructEmpty)
-				}, func() {
-					ui.For(f.Cols, func(c wtab.IndexColumnDraft) int { return c.Id },
-						func(c wtab.IndexColumnDraft) { indexColumnRow(a, t, d.Id, c, readonly) })
-				})
+			ui.Show(func() bool { return len(f.Cols.Get()) == 0 }, func() {
+				ui.Text(locales.StructureIndexEmptyColumns()).Style(widgets.StructEmpty)
+			}, func() {
+				indexColumnsGrid(a, t, d, readonly)
 			})
 		})
 	})
@@ -886,51 +876,122 @@ func indexFieldRow(label string, field func()) {
 	})
 }
 
-func indexColumnRow(a *core.App, t *wtab.TableState, indexID int, c wtab.IndexColumnDraft, readonly bool) {
-	watchIndexColumnRow(a, t, indexID, c)
+// indexColumnsGrid shows an index's key columns in the shared table style,
+// with each row selecting its local column and order. Rows move with the
+// table's own drag, which keeps the order of a composite key.
+func indexColumnsGrid(a *core.App, t *wtab.TableState, d wtab.DraftIndex, readonly bool) {
+	f := d.Edit
+	if f == nil {
+		return
+	}
 	disabled := func() bool { return readonly || t.Altering.Get() }
-	nameLabel := locales.StructureIndexColumnRow(strconv.Itoa(c.Id))
-	orderLabel := locales.StructureIndexColumnOrder(strconv.Itoa(c.Id))
-	ui.Row().Style(indexColumnRowStyle).Children(func() {
+	var cols []ui.TableColumn
+	var cells []func(wtab.IndexColumnDraft)
+	addCell := func(col ui.TableColumn, cell func(wtab.IndexColumnDraft)) {
+		cols = append(cols, col)
+		cells = append(cells, cell)
+	}
+	if !readonly {
+		addCell(ui.TableColumn{Title: "", ID: "drag", Width: 24, MinWidth: 24, Fixed: true}, indexColumnDragCell)
+	}
+	addCell(ui.TableColumn{Title: "#", ID: "pos", Width: 28, Align: s.End, Fixed: true}, indexColumnPositionCell(f))
+	addCell(ui.TableColumn{Title: locales.StructureColumns(), ID: "column", Width: 150, MinWidth: 90},
+		indexColumnNameCell(a, t, d, disabled))
+	addCell(ui.TableColumn{Title: locales.StructureIndexOrder(), ID: "order", Width: 88, MinWidth: 70},
+		indexColumnOrderCell(disabled))
+	if !readonly {
+		addCell(ui.TableColumn{Title: "", ID: "actions", Width: 34, Fixed: true}, indexColumnDeleteCell(a, t, d, disabled))
+	}
+	table := widgets.GridView(f.Cols, widgets.GridSpec[wtab.IndexColumnDraft, int]{
+		Key:         func(c wtab.IndexColumnDraft) int { return c.Id },
+		Columns:     structureGridColumns(cols, nil),
+		NoRowHeader: true,
+		RowHeight:   28,
+		LockHeaders: true,
+		Stripe: func(c wtab.IndexColumnDraft) bool {
+			for i, row := range f.Cols.Get() {
+				if row.Id == c.Id {
+					return i%2 == 1
+				}
+			}
+			return false
+		},
+		Cell: func(c wtab.IndexColumnDraft, col int, _ ui.Element) {
+			if col >= 0 && col < len(cells) {
+				cells[col](c)
+			}
+		},
+	})
+	if !readonly {
+		table.Reorder(func(rows []int, to int) {
+			tbl.ReorderDraftIndexColumns(a, t, d.Id, rows, to)
+		})
+	}
+	table.Label(locales.StructureColumnsHeader()).Style(s.Width(s.Fill))
+}
+
+func indexColumnDragCell(wtab.IndexColumnDraft) {
+	dragHandle()
+}
+
+// dragHandle is the grip that marks a row the user can drag to reorder.
+func dragHandle() {
+	ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center),
+		s.TextColor(widgets.ColorTextTertiary)).
+		Tooltip(locales.StructureReorderColumn()).Children(func() {
+		ui.Icon(widgets.Icons.Grip).Style(s.Width(9), s.Height(14))
+	})
+}
+
+func indexColumnPositionCell(f *wtab.IndexDraftFields) func(wtab.IndexColumnDraft) {
+	return func(c wtab.IndexColumnDraft) {
+		ui.Text(func() string {
+			for i, row := range f.Cols.Get() {
+				if row.Id == c.Id {
+					return strconv.Itoa(i + 1)
+				}
+			}
+			return ""
+		}).Style(widgets.GridRowNum, s.Width(s.Fill), s.TextAlign(s.End))
+	}
+}
+
+func indexColumnNameCell(a *core.App, t *wtab.TableState, d wtab.DraftIndex,
+	disabled func() bool) func(wtab.IndexColumnDraft) {
+	return func(c wtab.IndexColumnDraft) {
+		watchIndexColumnRow(a, t, d.Id, c)
 		ui.SelectNamed(c.Name, func() []string { return indexColumnOptions(t, c.Name.Get()) }, func(v string) string {
 			if v == "" {
 				return locales.StructureIndexSelectColumn()
 			}
 			return v
-		}).Label(nameLabel).Disabled(disabled).Style(s.Grow(1), s.MinWidth(0), s.Height(24), widgets.Fs(12))
+		}).Label(locales.StructureIndexColumnRow(strconv.Itoa(c.Id))).Disabled(disabled).
+			Style(draftCellSelect)
+	}
+}
+
+func indexColumnOrderCell(disabled func() bool) func(wtab.IndexColumnDraft) {
+	return func(c wtab.IndexColumnDraft) {
 		ui.SelectNamed(c.Order, func() []string { return typeOptions(indexOrderValues, c.Order.Get()) }, func(v string) string {
 			if v == "" {
 				return locales.StructureIndexOrderDefault()
 			}
 			return v
-		}).Label(orderLabel).Disabled(disabled).Style(s.Width(78), s.Height(24), widgets.Fs(12))
-		if readonly {
-			return
-		}
-		moveLabel := nameLabel + " · "
-		indexMiniButton("↑", moveLabel+locales.StructureIndexMoveUp(), locales.StructureIndexMoveUp(),
-			func() bool { return t.Altering.Get() }, func() {
-				tbl.MoveDraftIndexColumn(a, t, indexID, c.Id, -1)
-			})
-		indexMiniButton("↓", moveLabel+locales.StructureIndexMoveDown(), locales.StructureIndexMoveDown(),
-			func() bool { return t.Altering.Get() }, func() {
-				tbl.MoveDraftIndexColumn(a, t, indexID, c.Id, 1)
-			})
-		ui.Box().Style(widgets.IconButton, s.Width(20), s.Height(20), s.Radius(4)).
-			Role(ui.RoleButton).Focusable().Label(moveLabel + locales.StructureIndexRemoveColumn()).
-			Tooltip(locales.StructureIndexRemoveColumn()).Disabled(disabled).
-			OnClick(func() { tbl.DeleteDraftIndexColumn(a, t, indexID, c.Id) }).Children(func() {
-			ui.Icon(widgets.Icons.Close).Style(s.Width(9), s.Height(9))
-		})
-	})
+		}).Label(locales.StructureIndexColumnOrder(strconv.Itoa(c.Id))).Disabled(disabled).
+			Style(draftCellSelect)
+	}
 }
 
-func indexMiniButton(glyph, label, tooltip string, disabled func() bool, onClick func()) {
-	ui.Box().Style(widgets.IconButton, s.Width(20), s.Height(20), s.Radius(4)).
-		Role(ui.RoleButton).Focusable().Label(label).Tooltip(tooltip).Disabled(disabled).
-		OnClick(onClick).Children(func() {
-		ui.Text(glyph).Style(widgets.Fs(13), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
-	})
+func indexColumnDeleteCell(a *core.App, t *wtab.TableState, d wtab.DraftIndex,
+	disabled func() bool) func(wtab.IndexColumnDraft) {
+	return func(c wtab.IndexColumnDraft) {
+		ui.Box().Style(widgets.IconButton, s.Width(20), s.Height(20), s.Radius(4)).
+			Role(ui.RoleButton).Focusable().Label(cellLabel(c.Name, locales.StructureIndexRemoveColumn())).
+			Tooltip(locales.StructureIndexRemoveColumn()).Disabled(disabled).
+			OnClick(func() { tbl.DeleteDraftIndexColumn(a, t, d.Id, c.Id) }).Children(func() {
+			ui.Icon(widgets.Icons.Trash).Style(s.Width(12), s.Height(12))
+		})
+	}
 }
 
 // watchIndexColumnRow copies a column row's name and direction into the index
@@ -971,6 +1032,14 @@ func indexColumnOptions(t *wtab.TableState, current string) []string {
 
 func structureOptionsTab(a *core.App, t *wtab.TableState) {
 	dialect := core.UIDialect(a, t.ConnID)
+	has := func(key string) bool {
+		for _, option := range dialect.TableOptions {
+			if option == key {
+				return true
+			}
+		}
+		return false
+	}
 	hint := func() string {
 		switch {
 		case len(dialect.TableOptions) > 0:
@@ -983,16 +1052,50 @@ func structureOptionsTab(a *core.App, t *wtab.TableState) {
 	}
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), widgets.Pad(10, 12), widgets.Gap(8)).Children(func() {
 		ui.Text(hint).Style(widgets.WelcomeHint)
+		var serverFields *ui.Async[[]dbdriver.DatabaseOptionField]
+		if has("charset") || has("collation") {
+			serverFields = tableOptionFields(a, t)
+		}
+		fields := func() []dbdriver.DatabaseOptionField {
+			if serverFields == nil {
+				return nil
+			}
+			return serverFields.Peek()
+		}
+		if serverFields != nil && has("collation") {
+			ui.Watch(t.OptCharset.Get, func(_, _ string) {
+				field := tableOptionField(fields(), "collation")
+				if field == nil || field.DependsOn != "charset" {
+					return
+				}
+				charset := t.OptCharset.Peek()
+				options := field.OptionsBy[charset]
+				current := t.OptCollate.Peek()
+				if current == "" || slices.Contains(options, current) {
+					return
+				}
+				t.OptCollate.Set(field.DefaultBy[charset])
+			})
+		}
 		ui.Column().Style(widgets.Gap(8), s.MaxWidth(640)).Children(func() {
 			disabled := func() bool { return t.Altering.Get() }
 			for _, key := range dialect.TableOptions {
 				switch key {
 				case "engine":
-					columnText(locales.StructureEngine(), t.OptEngine, "InnoDB", disabled)
+					optionSelect(locales.StructureEngine(), t.OptEngine, func() []string {
+						return choiceList(tableOptionValues(dialect, fields(), "engine", ""),
+							t.OptEngine.Peek(), true)
+					}, disabled)
 				case "charset":
-					columnText(locales.StructureCharset(), t.OptCharset, "utf8mb4", disabled)
+					optionSelect(locales.StructureCharset(), t.OptCharset, func() []string {
+						return choiceList(tableOptionValues(dialect, fields(), "charset", ""),
+							t.OptCharset.Peek(), true)
+					}, disabled)
 				case "collation":
-					columnText(locales.StructureCollation(), t.OptCollate, "utf8mb4_0900_ai_ci", disabled)
+					optionSelect(locales.StructureCollation(), t.OptCollate, func() []string {
+						return choiceList(tableOptionValues(dialect, fields(), "collation", t.OptCharset.Peek()),
+							t.OptCollate.Peek(), true)
+					}, disabled)
 				}
 			}
 			if dialect.Comments {
@@ -1005,6 +1108,20 @@ func structureOptionsTab(a *core.App, t *wtab.TableState) {
 				})
 			}
 		})
+	})
+}
+
+// optionSelect is one table option's dropdown. Its empty choice lets the
+// server pick the default.
+func optionSelect(label string, value *ui.Signal[string], options func() []string, disabled func() bool) {
+	ui.Row().Style(optionFieldRowStyle).Children(func() {
+		ui.Text(label).Style(optionFieldLabel)
+		ui.SelectNamed(value, options, func(v string) string {
+			if v == "" {
+				return locales.StructureOptionDefault()
+			}
+			return v
+		}).Label(label).Disabled(disabled).Style(optionFieldInput)
 	})
 }
 
@@ -1024,15 +1141,14 @@ func structureFKsTab(a *core.App, t *wtab.TableState) {
 		"", "", locales.StructureFkColumnsHint(), locales.StructureReferencedSchema(),
 		locales.StructureReferencedTable(), locales.StructureReferencedColumns(), "", "", "",
 	}
+	schemas := fkSchemaChoices(a, t)
 	cells := []func(wtab.DraftFK){
 		fkPositionCell(t),
 		fkTextFieldCell(a, t, locales.StructureName(), func(f *wtab.FKDraftFields) *ui.Signal[string] { return f.Name }, ""),
-		fkTextFieldCell(a, t, locales.StructureFkColumnsShort(), func(f *wtab.FKDraftFields) *ui.Signal[string] { return f.Columns },
-			locales.StructureFkColumnsHint()),
-		fkTextFieldCell(a, t, locales.StructureReferencedSchema(), func(f *wtab.FKDraftFields) *ui.Signal[string] { return f.ReferencedSchema }, ""),
-		fkTextFieldCell(a, t, locales.StructureReferencedTable(), func(f *wtab.FKDraftFields) *ui.Signal[string] { return f.ReferencedTable }, ""),
-		fkTextFieldCell(a, t, locales.StructureReferencedColumns(), func(f *wtab.FKDraftFields) *ui.Signal[string] { return f.ReferencedColumns },
-			locales.StructureFkColumnsHint()),
+		fkLocalColumnsCell(a, t),
+		fkRefSchemaCell(a, t, schemas),
+		fkRefTableCell(a, t),
+		fkRefColumnsCell(a, t),
 		fkActionCell(a, t, locales.StructureOnUpdate(), func(f *wtab.FKDraftFields) *ui.Signal[string] { return f.OnUpdate }),
 		fkActionCell(a, t, locales.StructureOnDelete(), func(f *wtab.FKDraftFields) *ui.Signal[string] { return f.OnDelete }),
 		fkDeleteCell(a, t),
@@ -1208,13 +1324,6 @@ func statementsText(stmts []string) string {
 		return ""
 	}
 	return strings.Join(parts, ";\n\n") + ";"
-}
-
-func columnText(label string, value *ui.Signal[string], placeholder string, disabled func() bool) {
-	ui.Row().Style(widgets.Gap(10), s.Align(s.Center)).Children(func() {
-		ui.Text(label).Style(s.Width(118), widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
-		ui.TextInput(value).Placeholder(placeholder).Label(label).Disabled(disabled).Style(s.Grow(1))
-	})
 }
 
 // typeParamPlaceholder is the example the params field shows for a type.

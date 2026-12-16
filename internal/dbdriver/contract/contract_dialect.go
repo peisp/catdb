@@ -214,6 +214,21 @@ func TestUIDialect(t *testing.T, d dbdriver.Driver) {
 		}
 		tableOptions[opt] = true
 	}
+	for key, choices := range ui.TableOptionChoices {
+		if !tableOptions[key] {
+			t.Fatalf("TableOptionChoices names %q, which TableOptions does not offer", key)
+		}
+		seenChoice := map[string]bool{}
+		for _, choice := range choices {
+			if strings.TrimSpace(choice) == "" {
+				t.Fatalf("TableOptionChoices[%q] contains an empty choice", key)
+			}
+			if seenChoice[choice] {
+				t.Fatalf("TableOptionChoices[%q] contains %q more than once", key, choice)
+			}
+			seenChoice[choice] = true
+		}
+	}
 	seen := map[string]bool{}
 	for _, g := range ui.TypeGroups {
 		if g.Key == "" {

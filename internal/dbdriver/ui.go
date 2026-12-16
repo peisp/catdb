@@ -93,6 +93,11 @@ type UIDialect struct {
 	// its Options tab: "engine", "charset", "collation". Empty hides them,
 	// leaving only the comment when Comments is set.
 	TableOptions []string `json:"tableOptions,omitempty"`
+	// TableOptionChoices are the fallback choices for each table option,
+	// keyed by its tableOptions name. A driver whose server can report the
+	// choices may refine them at runtime; a choice the current table uses
+	// stays selectable even when it is absent from the list.
+	TableOptionChoices map[string][]string `json:"tableOptionChoices,omitempty"`
 
 	// Comments reports whether tables and columns have editable comments.
 	Comments bool `json:"comments,omitempty"`

@@ -69,6 +69,24 @@ func gridHeaderMinWidth(c dbdriver.ColumnMeta, sort bool) float32 {
 	})
 }
 
+// gridHeaderlessMinWidth is the least width of a column without a header
+// title. Such columns hold the grids' controls, so they keep enough room to
+// press them even when the column shares the room left. An explicit minimum
+// still wins, for a grid whose headerless column is a narrow handle.
+const gridHeaderlessMinWidth float32 = 70
+
+// gridColumnMinWidth is the least width a grid column may have: its header's
+// content, or 70 for a column without a header title.
+func gridColumnMinWidth(c GridColumn, sort bool) float32 {
+	if strings.TrimSpace(c.Meta.Name) == "" {
+		if c.Table.MinWidth > 0 {
+			return c.Table.MinWidth
+		}
+		return gridHeaderlessMinWidth
+	}
+	return max(c.Table.MinWidth, gridHeaderMinWidth(c.Meta, sort))
+}
+
 var (
 	gridHeaderName = s.Of(Fs(12), s.FontWeight(s.Semibold), s.TextColor(ColorTextSecondary), s.NoWrap(true))
 	gridHeaderType = s.Of(Fs(10), s.TextColor(ColorTextTertiary), s.NoWrap(true))
@@ -489,6 +507,32 @@ type GridSpec[T any, K comparable] struct {
 	ColumnPicked func(id string) bool
 }
 
+// gridLast is the key of a grid's last row, when it has one. It lets each
+// row's cells learn whether it is the last through one memo instead of
+// following the whole list separately.
+type gridLast[K comparable] struct {
+	Key K
+	OK  bool
+}
+
+// gridRows reads rows as the binding reading it asks: a function, signal,
+// memo or Async is followed, so the last row follows what the grid shows.
+func gridRows[T any, V ui.ListValue[T]](rows V) func() []T {
+	switch x := any(rows).(type) {
+	case []T:
+		return func() []T { return x }
+	case func() []T:
+		return x
+	case *ui.Signal[[]T]:
+		return x.Get
+	case *ui.Memo[[]T]:
+		return x.Get
+	case *ui.Async[[]T]:
+		return x.Get
+	}
+	return func() []T { return nil }
+}
+
 // GridView makes a data grid with the shared look: the row height, the
 // stripes and chosen rows when given, the lines between cells, the row
 // numbers unless NoRowHeader is set, and the headers. Callers add their
@@ -500,13 +544,19 @@ func GridView[T any, K comparable, V ui.ListValue[T]](rows V, spec GridSpec[T, K
 	}
 	for _, c := range spec.Columns {
 		col := c.Table
-		if strings.TrimSpace(c.Meta.Name) != "" {
-			if min := gridHeaderMinWidth(c.Meta, spec.Sort != nil); min > col.MinWidth {
-				col.MinWidth = min
-			}
+		if min := gridColumnMinWidth(c, spec.Sort != nil); min > col.MinWidth {
+			col.MinWidth = min
 		}
 		cols = append(cols, col)
 	}
+	readRows := gridRows[T](rows)
+	last := ui.NewMemo(func() gridLast[K] {
+		items := readRows()
+		if len(items) == 0 {
+			return gridLast[K]{}
+		}
+		return gridLast[K]{Key: spec.Key(items[len(items)-1]), OK: true}
+	})
 	rowHeight := spec.RowHeight
 	if rowHeight <= 0 {
 		rowHeight = gridRowHeight
@@ -521,6 +571,11 @@ func GridView[T any, K comparable, V ui.ListValue[T]](rows V, spec GridSpec[T, K
 			align = spec.Columns[dataCol].Table.Align
 		}
 		frame := ui.Row().Style(gridCellFrame(align))
+		key := spec.Key(row)
+		frame.Style(s.When(func() bool {
+			tail := last.Get()
+			return tail.OK && tail.Key == key
+		}, s.BorderWidth(0, 1, 1, 0)))
 		if spec.Stripe != nil {
 			frame.Style(s.Background(func() s.Color {
 				if spec.Stripe(row) {

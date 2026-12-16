@@ -6286,13 +6286,13 @@ func (msgs Messages) StructureFailed(error string) string {
 	return Catalog.Format(msgs.locale, "structure_failed", map[string]any{"error": error})
 }
 
-// StructureFkColumnsHint says "Separate multiple columns with commas."
+// StructureFkColumnsHint says "Columns pair by order: the first local column refers to the first referenced column."
 // in the language the app shows.
 func StructureFkColumnsHint() string {
 	return i18n.Say(func(l string) string { return In(l).StructureFkColumnsHint() })
 }
 
-// StructureFkColumnsHint says "Separate multiple columns with commas."
+// StructureFkColumnsHint says "Columns pair by order: the first local column refers to the first referenced column."
 // in the language of msgs.
 func (msgs Messages) StructureFkColumnsHint() string {
 	return Catalog.Format(msgs.locale, "structure_fkColumnsHint", nil)
@@ -6538,6 +6538,18 @@ func (msgs Messages) StructureIndexMoveUp() string {
 	return Catalog.Format(msgs.locale, "structure_indexMoveUp", nil)
 }
 
+// StructureIndexOrder says "Order"
+// in the language the app shows.
+func StructureIndexOrder() string {
+	return i18n.Say(func(l string) string { return In(l).StructureIndexOrder() })
+}
+
+// StructureIndexOrder says "Order"
+// in the language of msgs.
+func (msgs Messages) StructureIndexOrder() string {
+	return Catalog.Format(msgs.locale, "structure_indexOrder", nil)
+}
+
 // StructureIndexOrderDefault says "Default"
 // in the language the app shows.
 func StructureIndexOrderDefault() string {
@@ -6670,6 +6682,18 @@ func (msgs Messages) StructureNoChanges() string {
 	return Catalog.Format(msgs.locale, "structure_noChanges", nil)
 }
 
+// StructureNoSchema says "No schema"
+// in the language the app shows.
+func StructureNoSchema() string {
+	return i18n.Say(func(l string) string { return In(l).StructureNoSchema() })
+}
+
+// StructureNoSchema says "No schema"
+// in the language of msgs.
+func (msgs Messages) StructureNoSchema() string {
+	return Catalog.Format(msgs.locale, "structure_noSchema", nil)
+}
+
 // StructureNotNull says "Not null"
 // in the language the app shows.
 func StructureNotNull() string {
@@ -6740,6 +6764,18 @@ func StructureOnUpdate() string {
 // in the language of msgs.
 func (msgs Messages) StructureOnUpdate() string {
 	return Catalog.Format(msgs.locale, "structure_onUpdate", nil)
+}
+
+// StructureOptionDefault says "Default"
+// in the language the app shows.
+func StructureOptionDefault() string {
+	return i18n.Say(func(l string) string { return In(l).StructureOptionDefault() })
+}
+
+// StructureOptionDefault says "Default"
+// in the language of msgs.
+func (msgs Messages) StructureOptionDefault() string {
+	return Catalog.Format(msgs.locale, "structure_optionDefault", nil)
 }
 
 // StructureOptions says "Options"
@@ -6944,6 +6980,30 @@ func StructureReorderColumn() string {
 // in the language of msgs.
 func (msgs Messages) StructureReorderColumn() string {
 	return Catalog.Format(msgs.locale, "structure_reorderColumn", nil)
+}
+
+// StructureSelectColumns says "Select columns"
+// in the language the app shows.
+func StructureSelectColumns() string {
+	return i18n.Say(func(l string) string { return In(l).StructureSelectColumns() })
+}
+
+// StructureSelectColumns says "Select columns"
+// in the language of msgs.
+func (msgs Messages) StructureSelectColumns() string {
+	return Catalog.Format(msgs.locale, "structure_selectColumns", nil)
+}
+
+// StructureSelectTable says "Select table"
+// in the language the app shows.
+func StructureSelectTable() string {
+	return i18n.Say(func(l string) string { return In(l).StructureSelectTable() })
+}
+
+// StructureSelectTable says "Select table"
+// in the language of msgs.
+func (msgs Messages) StructureSelectTable() string {
+	return Catalog.Format(msgs.locale, "structure_selectTable", nil)
 }
 
 // StructureSqlEmpty says "Changes you make above appear here as ALTER TABLE SQL."

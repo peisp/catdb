@@ -61,6 +61,7 @@ var Icons = struct {
 	Eye             *ui.SVG
 	EyeOff          *ui.SVG
 	Alert           *ui.SVG
+	Grip            *ui.SVG
 }{
 	Sidebar:         mustIcon("sidebar.left"),
 	Plus:            mustIcon("plus"),
@@ -102,6 +103,7 @@ var Icons = struct {
 	Eye:             mustIcon("eye"),
 	EyeOff:          mustIcon("eye-off"),
 	Alert:           mustIcon("triangle-alert"),
+	Grip:            mustIcon("grip-vertical"),
 }
 
 // DriverIcon is the brand logo of a database driver. Drivers without a

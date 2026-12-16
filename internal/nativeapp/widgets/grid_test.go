@@ -33,6 +33,20 @@ func TestGridHeaderMinWidth(t *testing.T) {
 	}
 }
 
+// A column without a header title holds the grid's controls: it never gets
+// narrower than 70, and an explicit minimum still wins for a narrow handle.
+func TestGridHeaderlessColumnMinWidth(t *testing.T) {
+	if got := gridColumnMinWidth(GridColumn{}, false); got != 70 {
+		t.Fatalf("headerless min width = %v, want 70", got)
+	}
+	if got := gridColumnMinWidth(GridColumn{Table: ui.TableColumn{MinWidth: 24}}, false); got != 24 {
+		t.Fatalf("explicit headerless min width = %v, want 24", got)
+	}
+	if got := gridColumnMinWidth(GridColumn{Table: ui.TableColumn{MinWidth: 90}}, false); got != 90 {
+		t.Fatalf("wider explicit headerless min width = %v, want 90", got)
+	}
+}
+
 // The structure editor's grids use the shared grid without the row numbers
 // and with the same tooltip hints as their headers.
 func TestGridViewHeaderOptions(t *testing.T) {

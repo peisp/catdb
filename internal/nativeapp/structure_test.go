@@ -96,6 +96,46 @@ func awaitStructure(t *testing.T, tt *ui.Tester, what string, ok func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
+// pickOption chooses one option of a single-choice picker. The metadata a
+// picker offers may still be loading, so it opens the picker until the option
+// it wants is there.
+func pickOption(t *testing.T, tt *ui.Tester, trigger, option string) {
+	t.Helper()
+	pickOptionEvery(t, tt, trigger, option, false)
+}
+
+// toggleOption chooses one option of a multi-choice picker; its popup stays
+// open after the choice.
+func toggleOption(t *testing.T, tt *ui.Tester, trigger, option string) {
+	t.Helper()
+	pickOptionEvery(t, tt, trigger, option, true)
+}
+
+func pickOptionEvery(t *testing.T, tt *ui.Tester, trigger, option string, multi bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := tt.Click(trigger); err == nil {
+			tt.Frame()
+			if tt.HasText(option) {
+				if err := tt.Click(option); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				if multi {
+					tt.Key(0, ui.KeyEscape)
+					tt.Frame()
+				}
+				return
+			}
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
+		}
+		tt.Advance(5 * time.Millisecond)
+	}
+	t.Fatalf("timed out choosing %q from %q", option, trigger)
+}
+
 // hasDescription reports whether some element carries want as its tooltip.
 func hasDescription(tt *ui.Tester, want string) bool {
 	for _, info := range tt.AccessAll() {
@@ -648,6 +688,43 @@ func TestStructureTableHeadersStayPutAndResize(t *testing.T) {
 	if delta := reopened.W - resized.W; delta > 0.01 || delta < -0.01 {
 		t.Fatalf("the resized width did not survive a section switch: %v → %v", resized.W, reopened.W)
 	}
+	// The drag handle, row number and actions keep their widths: dragging
+	// their edges must not resize them.
+	allHeaders := func() []ui.Rect {
+		var out []ui.Rect
+		for _, info := range tt.AccessAll() {
+			if info.Role == ui.RoleColumnHeader {
+				out = append(out, info.Bounds)
+			}
+		}
+		slices.SortFunc(out, func(a, b ui.Rect) int {
+			switch {
+			case a.X < b.X:
+				return -1
+			case a.X > b.X:
+				return 1
+			}
+			return 0
+		})
+		return out
+	}
+	fixed := allHeaders()
+	if len(fixed) < 3 {
+		t.Fatalf("structure table headers are missing their fixed columns: %+v", fixed)
+	}
+	for _, at := range []int{0, 1, len(fixed) - 1} {
+		rect := fixed[at]
+		tt.Drag(ui.Point{X: rect.X + rect.W - 2, Y: rect.Y + rect.H/2},
+			ui.Point{X: rect.X + rect.W - 60, Y: rect.Y + rect.H/2})
+		tt.Frame()
+		after := allHeaders()
+		if len(after) != len(fixed) {
+			t.Fatalf("resizing header %d changed the columns: %+v → %+v", at, fixed, after)
+		}
+		if after[at] != rect {
+			t.Fatalf("fixed header %d resized: %+v → %+v", at, rect, after[at])
+		}
+	}
 }
 
 func TestColumnTypeParts(t *testing.T) {
@@ -809,7 +886,19 @@ func TestStructureDefaultFieldInfersDefault(t *testing.T) {
 }
 
 func TestStructureInlineIndexAndFKEditing(t *testing.T) {
-	a, _, _, tt, tab := structureApp(t)
+	a, meta, _, tt, tab := structureApp(t)
+	meta.dbs = []string{"db", "archive"}
+	meta.tables = map[string][]dbdriver.TableInfo{
+		"db": {{Name: "other"}, {Name: "users"}},
+	}
+	meta.columns = func(table string) []dbdriver.ColumnMeta {
+		switch table {
+		case "users":
+			return []dbdriver.ColumnMeta{{Name: "id"}, {Name: "full_name"}}
+		default:
+			return []dbdriver.ColumnMeta{{Name: "id"}}
+		}
+	}
 	tst := tab.Table
 	tbl.StartStructureEdit(a, tst)
 	tt.Frame()
@@ -817,6 +906,11 @@ func TestStructureInlineIndexAndFKEditing(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	for _, header := range []string{locales.StructureColumns(), locales.StructureIndexOrder()} {
+		if !hasColumnHeader(tt, header) {
+			t.Fatalf("index columns grid has no %q header", header)
+		}
+	}
 	if err := tt.Click(locales.StructureAddIndex()); err != nil {
 		t.Fatal(err)
 	}
@@ -879,14 +973,22 @@ func TestStructureInlineIndexAndFKEditing(t *testing.T) {
 	if len(fks) != 2 || fks[1].Fk.ReferencedSchema != "db" {
 		t.Fatalf("new foreign key = %+v", fks)
 	}
-	if err := tt.Focus("fk_other · Referenced table"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Key(ui.Cmd, ui.KeyA)
-	tt.Type("users")
-	tt.Frame()
+	pickOption(t, tt, "fk_other · Referenced table", "users")
 	if got := tst.DraftFKs.Peek()[0].Fk.ReferencedTable; got != "users" {
 		t.Fatalf("inline FK referenced table = %q, want users", got)
+	}
+	toggleOption(t, tt, "fk_other · Local columns", "name")
+	if got := tst.DraftFKs.Peek()[0].Fk.Columns; len(got) != 2 || got[0] != "id" || got[1] != "name" {
+		t.Fatalf("inline FK local columns = %q", got)
+	}
+	toggleOption(t, tt, "fk_other · Referenced columns", "full_name")
+	if got := tst.DraftFKs.Peek()[0].Fk.ReferencedColumns; len(got) != 2 ||
+		got[0] != "id" || got[1] != "full_name" {
+		t.Fatalf("inline FK referenced columns = %q", got)
+	}
+	pickOption(t, tt, "fk_other · Referenced schema", "archive")
+	if got := tst.DraftFKs.Peek()[0].Fk.ReferencedSchema; got != "archive" {
+		t.Fatalf("inline FK referenced schema = %q, want archive", got)
 	}
 	if err := tt.Click("fk_other · On delete"); err != nil {
 		t.Fatal(err)
@@ -928,6 +1030,11 @@ func TestStructureIndexColumnRows(t *testing.T) {
 	cols = tst.DraftIdx.Peek()[0].Idx.Columns
 	if cols[0].Name != "id" || cols[0].Order != "DESC" || cols[1].Name != "name" {
 		t.Fatalf("moved index columns = %+v", cols)
+	}
+	tbl.ReorderDraftIndexColumns(a, tst, idx.Id, []int{0}, 2)
+	cols = tst.DraftIdx.Peek()[0].Idx.Columns
+	if cols[0].Name != "name" || cols[1].Name != "id" || cols[1].Order != "DESC" {
+		t.Fatalf("reordered index columns = %+v", cols)
 	}
 	tbl.DeleteDraftIndexColumn(a, tst, idx.Id, added.Id)
 	cols = tst.DraftIdx.Peek()[0].Idx.Columns
@@ -1334,6 +1441,51 @@ func TestStructureEditorUsesDriverCapabilities(t *testing.T) {
 				t.Fatalf("index type field = %v, want %v", got, tc.wantIndexType)
 			}
 		})
+	}
+}
+
+// The table options are dropdowns. Charset and collation use the server's
+// lists when it reports them, and a charset change moves an incompatible
+// collation to that charset's default.
+func TestStructureTableOptionDropdowns(t *testing.T) {
+	_, meta, tt, tab := structureAppForDriver(t, "mysql", services.TableSummary{
+		Columns: []dbdriver.ColumnMeta{
+			{Name: "id", NativeType: "int", LogicalType: dbdriver.TypeInt, IsPrimaryKey: true},
+			{Name: "name", NativeType: "varchar(64)", LogicalType: dbdriver.TypeString},
+		},
+		Options: map[string]string{
+			"engine": "InnoDB", "charset": "utf8mb4", "collation": "utf8mb4_general_ci",
+		},
+	})
+	meta.dbFields = []dbdriver.DatabaseOptionField{
+		{Key: "charset", Options: []string{"utf8mb4", "server_only"}},
+		{Key: "collation", DependsOn: "charset", OptionsBy: map[string][]string{
+			"utf8mb4":     {"utf8mb4_general_ci", "utf8mb4_bin"},
+			"server_only": {"server_only_ci", "server_only_bin"},
+		}, DefaultBy: map[string]string{
+			"utf8mb4":     "utf8mb4_general_ci",
+			"server_only": "server_only_ci",
+		}},
+	}
+	tst := tab.Table
+	if err := tt.Click(locales.StructureOptions()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	pickOption(t, tt, locales.StructureEngine(), "MyISAM")
+	if got := tst.OptEngine.Peek(); got != "MyISAM" {
+		t.Fatalf("engine picker = %q, want MyISAM", got)
+	}
+	pickOption(t, tt, locales.StructureCharset(), "server_only")
+	if got := tst.OptCharset.Peek(); got != "server_only" {
+		t.Fatalf("charset picker = %q, want server_only", got)
+	}
+	awaitStructure(t, tt, "collation following the charset", func() bool {
+		return tst.OptCollate.Peek() == "server_only_ci"
+	})
+	pickOption(t, tt, locales.StructureCollation(), "server_only_bin")
+	if got := tst.OptCollate.Peek(); got != "server_only_bin" {
+		t.Fatalf("collation picker = %q, want server_only_bin", got)
 	}
 }
 
