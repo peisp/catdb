@@ -778,8 +778,8 @@ type TableState struct {
 	StructErr     *ui.Signal[string]
 	StructLoaded  *ui.Signal[bool]
 
-	// Structure editing: the column draft, its dialog, the generated ALTER
-	// statements and the applying state.
+	// Structure editing: the direct-edit draft, its live SQL plan and the
+	// applying state.
 	EditingCols *ui.Signal[bool]
 	// resumeDraft holds the other sections' drafts while a section is
 	// applied and the structure reloads.
@@ -788,15 +788,35 @@ type TableState struct {
 	DraftCols   *ui.Signal[[]DraftColumn]
 	DraftIdx    *ui.Signal[[]DraftIndex]
 	DraftFKs    *ui.Signal[[]DraftFK]
-	OptEngine   *ui.Signal[string]
-	OptCharset  *ui.Signal[string]
-	OptCollate  *ui.Signal[string]
-	OptComment  *ui.Signal[string]
-	ColSeq      int
-	IdxSeq      int
-	FKSeq       int
-	Planning    *ui.Signal[bool]
-	Altering    *ui.Signal[bool]
+	// ColsLayout and FKsLayout keep the user's column widths while the
+	// structure editor's sections are switched.
+	ColsLayout *ui.Signal[ui.TableLayout]
+	FKsLayout  *ui.Signal[ui.TableLayout]
+	OptEngine  *ui.Signal[string]
+	OptCharset *ui.Signal[string]
+	OptCollate *ui.Signal[string]
+	OptComment *ui.Signal[string]
+	ColSeq     int
+	IdxSeq     int
+	FKSeq      int
+	Planning   *ui.Signal[bool]
+	Altering   *ui.Signal[bool]
+	// StructurePlan is the live diff of the edit table; CreateSQL holds the
+	// CREATE TABLE shown while a new table is being drafted.
+	StructurePlan *ui.Signal[*services.AlterPlanResult]
+	CreateSQL     *ui.Signal[string]
+	PlanErr       *ui.Signal[string]
+	// StructureSQLSplit is the editor's share of the structure page above the
+	// live SQL panel.
+	StructureSQLSplit *ui.Signal[float32]
+	// IndexSel is the index row the master-detail editor shows; IndexSplit
+	// is the list's share of the editor.
+	IndexSel   *ui.Signal[int]
+	IndexSplit *ui.Signal[float32]
+	// PlanGen invalidates results of superseded preview builds; PlanCancel
+	// stops the debounce timer when the editor unmounts.
+	PlanGen    int
+	PlanCancel func()
 }
 
 // TableCell is the EditableText state of one data cell. The original value is
@@ -1873,21 +1893,119 @@ func TextualType(t dbdriver.LogicalType) bool {
 	return false
 }
 
+// ColumnDraftFields holds the signals the structure editor's inline cells bind
+// to. The draft keeps the typed definition in Col; these fields are its
+// editable view, so a keystroke does not replace the table's rows.
+type ColumnDraftFields struct {
+	Name          *ui.Signal[string]
+	Base          *ui.Signal[string]
+	Params        *ui.Signal[string]
+	Default       *ui.Signal[string]
+	Comment       *ui.Signal[string]
+	Unsigned      *ui.Signal[bool]
+	NotNull       *ui.Signal[bool]
+	PrimaryKey    *ui.Signal[bool]
+	AutoIncrement *ui.Signal[bool]
+}
+
+// NewColumnDraftFields makes the editable fields of a column row.
+func NewColumnDraftFields() *ColumnDraftFields {
+	return &ColumnDraftFields{
+		Name:          ui.NewSignal(""),
+		Base:          ui.NewSignal(""),
+		Params:        ui.NewSignal(""),
+		Default:       ui.NewSignal(""),
+		Comment:       ui.NewSignal(""),
+		Unsigned:      ui.NewSignal(false),
+		NotNull:       ui.NewSignal(false),
+		PrimaryKey:    ui.NewSignal(false),
+		AutoIncrement: ui.NewSignal(false),
+	}
+}
+
+// IndexColumnDraft is one column of an index, with the direction it is
+// stored in. The signals let the master-detail editor update a row without
+// rebuilding the whole index list.
+type IndexColumnDraft struct {
+	Id    int
+	Name  *ui.Signal[string]
+	Order *ui.Signal[string]
+}
+
+func equalIndexColumnDrafts(a, b []IndexColumnDraft) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Id != b[i].Id || a[i].Name != b[i].Name || a[i].Order != b[i].Order {
+			return false
+		}
+	}
+	return true
+}
+
+// IndexDraftFields holds the signals of one inline index row.
+type IndexDraftFields struct {
+	Name    *ui.Signal[string]
+	Type    *ui.Signal[string]
+	Cols    *ui.Signal[[]IndexColumnDraft]
+	Comment *ui.Signal[string]
+	Unique  *ui.Signal[bool]
+}
+
+// NewIndexDraftFields makes the editable fields of an index row.
+func NewIndexDraftFields() *IndexDraftFields {
+	return &IndexDraftFields{
+		Name:    ui.NewSignal(""),
+		Type:    ui.NewSignal(""),
+		Cols:    ui.NewSignalFunc[[]IndexColumnDraft](nil, equalIndexColumnDrafts),
+		Comment: ui.NewSignal(""),
+		Unique:  ui.NewSignal(false),
+	}
+}
+
+// FKDraftFields holds the signals of one inline foreign-key row.
+type FKDraftFields struct {
+	Name              *ui.Signal[string]
+	Columns           *ui.Signal[string]
+	ReferencedSchema  *ui.Signal[string]
+	ReferencedTable   *ui.Signal[string]
+	ReferencedColumns *ui.Signal[string]
+	OnUpdate          *ui.Signal[string]
+	OnDelete          *ui.Signal[string]
+}
+
+// NewFKDraftFields makes the editable fields of a foreign-key row.
+func NewFKDraftFields() *FKDraftFields {
+	return &FKDraftFields{
+		Name:              ui.NewSignal(""),
+		Columns:           ui.NewSignal(""),
+		ReferencedSchema:  ui.NewSignal(""),
+		ReferencedTable:   ui.NewSignal(""),
+		ReferencedColumns: ui.NewSignal(""),
+		OnUpdate:          ui.NewSignal(""),
+		OnDelete:          ui.NewSignal(""),
+	}
+}
+
 // DraftColumn is one editable column of the structure draft; id keeps its
-// identity while the user renames it.
+// identity while the user renames it. Edit carries the inline cells' signals.
 type DraftColumn struct {
-	Id  int
-	Col schemadiff.Column
+	Id   int
+	Col  schemadiff.Column
+	Edit *ColumnDraftFields
 }
 
 type DraftIndex struct {
-	Id  int
-	Idx schemadiff.Index
+	Id   int
+	Idx  schemadiff.Index
+	Edit *IndexDraftFields
 }
 
 type DraftFK struct {
-	Id int
-	Fk schemadiff.ForeignKey
+	Id   int
+	Fk   schemadiff.ForeignKey
+	Edit *FKDraftFields
 }
 
 // StructureResume keeps the drafts a per-section ALTER must not lose when

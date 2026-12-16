@@ -27,6 +27,7 @@ func (driver) UIDialect() dbdriver.UIDialect {
 		Snippets:    pgSnippets,
 		TypeGroups:  pgTypeGroups,
 		TypeFormats: pgTypeFormats,
+		TypeAliases: pgTypeAliases,
 
 		DefaultColumnType:   "VARCHAR",
 		DefaultColumnParams: "255",
@@ -39,10 +40,38 @@ func (driver) UIDialect() dbdriver.UIDialect {
 		},
 		PrimaryKeyForcesNotNull: true,
 		IndexTypes:              []string{"BTREE", "HASH", "GIN", "GIST", "BRIN", "SPGIST"},
+		Comments:                true,
+		IndexComments:           true,
 		// No charset picker — Postgres encodings are per-database at creation
 		// time, not a table-level knob.
 		DefaultCharset: "",
 	}
+}
+
+// pgTypeAliases folds PostgreSQL's SQL-standard type names onto the
+// abbreviations in the type catalog, so the structure editor groups and edits
+// an introspected column by its catalog type.
+var pgTypeAliases = map[string]string{
+	"CHARACTER VARYING":           "VARCHAR",
+	"CHARACTER":                   "CHAR",
+	"BPCHAR":                      "CHAR",
+	"INT4":                        "INTEGER",
+	"INT8":                        "BIGINT",
+	"INT2":                        "SMALLINT",
+	"SERIAL":                      "INTEGER",
+	"SERIAL4":                     "INTEGER",
+	"BIGSERIAL":                   "BIGINT",
+	"SERIAL8":                     "BIGINT",
+	"SMALLSERIAL":                 "SMALLINT",
+	"SERIAL2":                     "SMALLINT",
+	"BOOL":                        "BOOLEAN",
+	"FLOAT4":                      "REAL",
+	"FLOAT8":                      "DOUBLE PRECISION",
+	"DECIMAL":                     "NUMERIC",
+	"TIMESTAMP WITH TIME ZONE":    "TIMESTAMPTZ",
+	"TIMESTAMP WITHOUT TIME ZONE": "TIMESTAMP",
+	"TIME WITH TIME ZONE":         "TIMETZ",
+	"TIME WITHOUT TIME ZONE":      "TIME",
 }
 
 var pgTypeGroups = []dbdriver.UITypeGroup{
@@ -64,6 +93,7 @@ var pgTypeFormats = map[string]dbdriver.UITypeFormat{
 	"TIMESTAMPTZ": {Kind: "fractionalSeconds"},
 	"TIME":        {Kind: "fractionalSeconds"},
 	"TIMETZ":      {Kind: "fractionalSeconds"},
+	"INTERVAL":    {Kind: "fractionalSeconds"},
 }
 
 var pgSnippets = []dbdriver.UISnippet{

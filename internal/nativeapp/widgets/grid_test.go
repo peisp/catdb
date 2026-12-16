@@ -2,6 +2,7 @@ package widgets
 
 import (
 	"testing"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -29,6 +30,54 @@ func TestGridHeaderMinWidth(t *testing.T) {
 	}
 	if got := withArrows - withoutArrows; got <= 0 {
 		t.Fatalf("the sort arrows take no room: %v vs %v", withArrows, withoutArrows)
+	}
+}
+
+// The structure editor's grids use the shared grid without the row numbers
+// and with the same tooltip hints as their headers.
+func TestGridViewHeaderOptions(t *testing.T) {
+	col := -1
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			GridView([]gridResizeRow{{key: 1, name: "Ada"}}, GridSpec[gridResizeRow, int]{
+				Key: func(r gridResizeRow) int { return r.key },
+				Columns: []GridColumn{{
+					Table: ui.TableColumn{ID: "name", Width: 180},
+					Meta:  dbdriver.ColumnMeta{Name: "Name"},
+					Hint:  "Column help",
+				}},
+				NoRowHeader: true,
+				LockHeaders: true,
+				Cell: func(_ gridResizeRow, c int, _ ui.Element) {
+					col = c
+					ui.Text("Ada")
+				},
+			}).Style(s.Grow(1), s.Width(s.Fill))
+		})
+	}, 400, 160)
+	tt.Frame()
+	if col != 0 {
+		t.Fatalf("first column index = %d, want 0 without the row header", col)
+	}
+	headers := 0
+	for _, info := range tt.AccessAll() {
+		if info.Role != ui.RoleColumnHeader {
+			continue
+		}
+		headers++
+		if info.Name != "Name" || info.Description != "Column help" {
+			t.Fatalf("header = %+v, want its title and hint", info)
+		}
+	}
+	if headers != 1 {
+		t.Fatalf("headers = %d, want only the data column", headers)
+	}
+	if err := tt.Hover("Name"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(700 * time.Millisecond)
+	if !tt.HasText("Column help") {
+		t.Fatalf("hovering the header did not show its hint: %q", tt.Texts())
 	}
 }
 

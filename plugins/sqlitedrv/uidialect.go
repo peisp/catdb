@@ -28,6 +28,7 @@ func (driver) UIDialect() dbdriver.UIDialect {
 			MaxPerTable: 1,
 		},
 		PrimaryKeyForcesNotNull: true,
+		// SQLite stores no table, column or index comments.
 		// SQLite has a single index access method — hide the selector.
 		IndexTypes: nil,
 	}

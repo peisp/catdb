@@ -66,7 +66,7 @@
 1. **接口不绑定 `database/sql` 类型。** 用自定义 `ResultSet`/`ColumnMeta`/`ExecResult`/`TxOptions`/`ErrTxDone`。这样 MySQL 插件内部可用 `*sql.DB`，PostgreSQL 插件内部用 pgx 原生 `*pgxpool.Pool`，对核心层完全透明。**抽象层定义"做什么"，插件自选"怎么做"。**
 2. **能力声明驱动 UI。** `Capabilities()` 让 UI 按库的能力显隐功能（如 ClickHouse 无事务则隐藏事务开关；`Schemas` 决定对象树是否插入 schema 层）。
 3. **连接参数自描述。** `ConnectionSchema()` 返回字段列表，UI 据此**动态渲染连接表单**，新增数据库无需改 UI 表单代码。
-4. **UI 方言自描述。** `UIDialect()` 是驱动的声明式 UI 契约：标识符引号、SQL 编辑器方言 id、结构编辑器类型目录与参数规则、自增约束、补全函数/关键字/片段、系统库清单、默认字符集等。UI 组件不写任何 per-database 知识，全部从描述符读取——**新增数据库无需改 UI 组件**。
+4. **UI 方言自描述。** `UIDialect()` 是驱动的声明式 UI 契约：标识符引号、SQL 编辑器方言 id、结构编辑器类型目录/参数规则/类型别名、表选项与注释能力、自增约束、补全函数/关键字/片段、系统库清单、默认字符集等。UI 组件不写任何 per-database 知识，全部从描述符读取——**新增数据库无需改 UI 组件**。
 5. **方言 SQL 只在插件里。** 通用层（core/services）禁止出现方言 SQL 字面量（information_schema、USE、反引号等）；`internal/services/leakguard_test.go` 用 AST 扫描强制这一点。默认库切换走 `Dialect.DefaultNamespaceSQL`，脚本分割规则走 `Dialect.ScriptRules`，类型归一化走 `Dialect.NormalizeType`，视图定义走 `Metadata.ListViewDefinitions`。
 
 ### 3.2 接口定义

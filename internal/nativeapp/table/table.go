@@ -24,74 +24,76 @@ import (
 
 func NewTableState(connID, db, schema, table string, isView bool) *wtab.TableState {
 	return &wtab.TableState{
-		ConnID:        connID,
-		Db:            db,
-		Schema:        schema,
-		Table:         table,
-		IsView:        isView,
-		Mode:          ui.NewSignal(0),
-		Page:          ui.NewSignal(1),
-		PageText:      ui.NewSignal("1"),
-		PageSize:      ui.NewSignal(200),
-		SizeName:      ui.NewSignal("200"),
-		Where:         ui.NewSignal(""),
-		OrderBy:       ui.NewSignal(""),
-		FilterSplit:   ui.NewSignal[float32](50),
-		FilterErr:     ui.NewSignal(""),
-		History:       ui.NewSignalFunc[[]wtab.TableFilterEntry](nil, equalFilterHistory),
-		WhereSuggest:  query.NewSQLSuggestState(),
-		OrderSuggest:  query.NewSQLSuggestState(),
-		Browse:        ui.NewSignal[*services.BrowseResult](nil),
-		Loading:       ui.NewSignal(false),
-		Err:           ui.NewSignal(""),
-		Total:         ui.NewSignal(int64(-1)),
-		Counting:      ui.NewSignal(false),
-		Selected:      ui.NewSignal(-1),
-		Picked:        ui.NewSet[int](),
-		Block:         ui.NewSignal(ui.ColumnRange{}),
-		ColumnCells:   map[int][]wtab.GridCellRef{},
-		Sort:          ui.NewSignalFunc[[]ui.SortOrder](nil, equalSortOrders),
-		Layout:        ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
-		Hidden:        ui.NewSignalFunc[[]string](nil, core.EqualSlices[string]),
-		Aligns:        ui.NewSignalFunc[map[string]s.Alignment](nil, widgets.EqualAligns),
-		ColPick:       ui.NewSignal(""),
-		ColumnsOpen:   ui.NewSignal(false),
-		ColSearch:     ui.NewSignal(""),
-		GridRev:       ui.NewSignal(0),
-		PendingRev:    ui.NewSignal(0),
-		EditKey:       ui.NewSignal(""),
-		EditDraft:     ui.NewSignal(""),
-		Cells:         map[string]*wtab.TableCell{},
-		CellsRev:      ui.NewSignal(0),
-		Applying:      ui.NewSignal(false),
-		NewRow:        ui.NewSignal(false),
-		Dml:           ui.NewSignal(""),
-		Deleted:       map[int]bool{},
-		Structure:     ui.NewSignal[*services.TableSummary](nil),
-		Ddl:           ui.NewSignal(""),
-		DDLOpen:       ui.NewSignal(false),
-		DDLErr:        ui.NewSignal(""),
-		StructLoading: ui.NewSignal(false),
-		StructErr:     ui.NewSignal(""),
-		StructLoaded:  ui.NewSignal(false),
-		EditingCols:   ui.NewSignal(false),
-		EditTab:       ui.NewSignal(0),
-		DraftCols: ui.NewSignalFunc[[]wtab.DraftColumn](nil, func(a, b []wtab.DraftColumn) bool {
-			return reflect.DeepEqual(a, b)
-		}),
-		DraftIdx: ui.NewSignalFunc[[]wtab.DraftIndex](nil, func(a, b []wtab.DraftIndex) bool {
-			return reflect.DeepEqual(a, b)
-		}),
-		DraftFKs: ui.NewSignalFunc[[]wtab.DraftFK](nil, func(a, b []wtab.DraftFK) bool {
-			return reflect.DeepEqual(a, b)
-		}),
-		OptEngine:  ui.NewSignal(""),
-		OptCharset: ui.NewSignal(""),
-		OptCollate: ui.NewSignal(""),
-		OptComment: ui.NewSignal(""),
-		Name:       ui.NewSignal(""),
-		Planning:   ui.NewSignal(false),
-		Altering:   ui.NewSignal(false),
+		ConnID:            connID,
+		Db:                db,
+		Schema:            schema,
+		Table:             table,
+		IsView:            isView,
+		Mode:              ui.NewSignal(0),
+		Page:              ui.NewSignal(1),
+		PageText:          ui.NewSignal("1"),
+		PageSize:          ui.NewSignal(200),
+		SizeName:          ui.NewSignal("200"),
+		Where:             ui.NewSignal(""),
+		OrderBy:           ui.NewSignal(""),
+		FilterSplit:       ui.NewSignal[float32](50),
+		FilterErr:         ui.NewSignal(""),
+		History:           ui.NewSignalFunc[[]wtab.TableFilterEntry](nil, equalFilterHistory),
+		WhereSuggest:      query.NewSQLSuggestState(),
+		OrderSuggest:      query.NewSQLSuggestState(),
+		Browse:            ui.NewSignal[*services.BrowseResult](nil),
+		Loading:           ui.NewSignal(false),
+		Err:               ui.NewSignal(""),
+		Total:             ui.NewSignal(int64(-1)),
+		Counting:          ui.NewSignal(false),
+		Selected:          ui.NewSignal(-1),
+		Picked:            ui.NewSet[int](),
+		Block:             ui.NewSignal(ui.ColumnRange{}),
+		ColumnCells:       map[int][]wtab.GridCellRef{},
+		Sort:              ui.NewSignalFunc[[]ui.SortOrder](nil, equalSortOrders),
+		Layout:            ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
+		Hidden:            ui.NewSignalFunc[[]string](nil, core.EqualSlices[string]),
+		Aligns:            ui.NewSignalFunc[map[string]s.Alignment](nil, widgets.EqualAligns),
+		ColPick:           ui.NewSignal(""),
+		ColumnsOpen:       ui.NewSignal(false),
+		ColSearch:         ui.NewSignal(""),
+		GridRev:           ui.NewSignal(0),
+		PendingRev:        ui.NewSignal(0),
+		EditKey:           ui.NewSignal(""),
+		EditDraft:         ui.NewSignal(""),
+		Cells:             map[string]*wtab.TableCell{},
+		CellsRev:          ui.NewSignal(0),
+		Applying:          ui.NewSignal(false),
+		NewRow:            ui.NewSignal(false),
+		Dml:               ui.NewSignal(""),
+		Deleted:           map[int]bool{},
+		Structure:         ui.NewSignal[*services.TableSummary](nil),
+		Ddl:               ui.NewSignal(""),
+		DDLOpen:           ui.NewSignal(false),
+		DDLErr:            ui.NewSignal(""),
+		StructLoading:     ui.NewSignal(false),
+		StructErr:         ui.NewSignal(""),
+		StructLoaded:      ui.NewSignal(false),
+		EditingCols:       ui.NewSignal(false),
+		EditTab:           ui.NewSignal(0),
+		DraftCols:         ui.NewSignalFunc[[]wtab.DraftColumn](nil, equalDraftColumns),
+		DraftIdx:          ui.NewSignalFunc[[]wtab.DraftIndex](nil, equalDraftIndexes),
+		DraftFKs:          ui.NewSignalFunc[[]wtab.DraftFK](nil, equalDraftFKs),
+		ColsLayout:        ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
+		FKsLayout:         ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
+		OptEngine:         ui.NewSignal(""),
+		OptCharset:        ui.NewSignal(""),
+		OptCollate:        ui.NewSignal(""),
+		OptComment:        ui.NewSignal(""),
+		Name:              ui.NewSignal(""),
+		Planning:          ui.NewSignal(false),
+		Altering:          ui.NewSignal(false),
+		StructurePlan:     ui.NewSignal[*services.AlterPlanResult](nil),
+		CreateSQL:         ui.NewSignal(""),
+		PlanErr:           ui.NewSignal(""),
+		StructureSQLSplit: ui.NewSignal[float32](76),
+		IndexSel:          ui.NewSignal(0),
+		IndexSplit:        ui.NewSignal[float32](26),
 	}
 }
 
@@ -196,6 +198,7 @@ func NewCreateTableTab(a *core.App, connID, db, schema string) *wtab.WorkspaceTa
 	ts.EditingCols.Set(true)
 	ts.StructLoaded.Set(true)
 	ts.Structure.Set(&services.TableSummary{})
+	AddDraftColumn(a, ts)
 	title := locales.StructureNewTable()
 	scope := db
 	if scope == "" {
@@ -819,10 +822,11 @@ func EnsureStructure(a *core.App, t *wtab.TableState) {
 				t.DDLErr.Set("")
 			}
 			t.StructLoaded.Set(true)
+			StopStructurePlan(t)
+			t.EditingCols.Set(false)
+			StartStructureEdit(a, t)
 			if resume := t.ResumeDraft; resume != nil {
 				t.ResumeDraft = nil
-				t.EditingCols.Set(false)
-				StartStructureEdit(a, t)
 				restoreStructureResume(a, t, resume)
 			}
 		})

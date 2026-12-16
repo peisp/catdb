@@ -192,29 +192,16 @@ type ConnectRunRequest struct {
 	Explain       bool
 }
 
-// ColumnEditRequest opens the column editor: id 0 adds a column.
-type ColumnEditRequest struct {
-	Tab *wtab.WorkspaceTab
-	Id  int
-}
-
-type IndexEditRequest struct {
-	Tab *wtab.WorkspaceTab
-	Id  int
-}
-
-type FKEditRequest struct {
-	Tab *wtab.WorkspaceTab
-	Id  int
-}
-
-// AlterPreviewState carries the generated ALTER statements to their dialog.
+// AlterPreviewState carries the generated statements to the confirm dialog
+// that applies them. Section names the part of the plan the user applied from;
+// it is "all" for a new table.
 type AlterPreviewState struct {
 	Tab        *wtab.WorkspaceTab
 	Statements []string
 	Plan       services.AlterPlanResult
 	Create     bool
 	Title      string
+	Section    string
 }
 
 // TableRenameRequest names the table being renamed and, when the dialog was

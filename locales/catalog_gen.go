@@ -5770,18 +5770,6 @@ func (msgs Messages) StructureAddColumn() string {
 	return Catalog.Format(msgs.locale, "structure_addColumn", nil)
 }
 
-// StructureAddColumnTitle says "Add column"
-// in the language the app shows.
-func StructureAddColumnTitle() string {
-	return i18n.Say(func(l string) string { return In(l).StructureAddColumnTitle() })
-}
-
-// StructureAddColumnTitle says "Add column"
-// in the language of msgs.
-func (msgs Messages) StructureAddColumnTitle() string {
-	return Catalog.Format(msgs.locale, "structure_addColumnTitle", nil)
-}
-
 // StructureAddFK says "Add foreign key"
 // in the language the app shows.
 func StructureAddFK() string {
@@ -5804,18 +5792,6 @@ func StructureAddIndex() string {
 // in the language of msgs.
 func (msgs Messages) StructureAddIndex() string {
 	return Catalog.Format(msgs.locale, "structure_addIndex", nil)
-}
-
-// StructureAll says "All"
-// in the language the app shows.
-func StructureAll() string {
-	return i18n.Say(func(l string) string { return In(l).StructureAll() })
-}
-
-// StructureAll says "All"
-// in the language of msgs.
-func (msgs Messages) StructureAll() string {
-	return Catalog.Format(msgs.locale, "structure_all", nil)
 }
 
 // StructureApplied says "Applied {n} statement(s)"
@@ -5842,6 +5818,30 @@ func (msgs Messages) StructureApply() string {
 	return Catalog.Format(msgs.locale, "structure_apply", nil)
 }
 
+// StructureApplyColumnChanges says "Apply column changes"
+// in the language the app shows.
+func StructureApplyColumnChanges() string {
+	return i18n.Say(func(l string) string { return In(l).StructureApplyColumnChanges() })
+}
+
+// StructureApplyColumnChanges says "Apply column changes"
+// in the language of msgs.
+func (msgs Messages) StructureApplyColumnChanges() string {
+	return Catalog.Format(msgs.locale, "structure_applyColumnChanges", nil)
+}
+
+// StructureApplyConfirm says "This will run {n} statement(s) and cannot be undone. Continue?"
+// in the language the app shows.
+func StructureApplyConfirm(n string) string {
+	return i18n.Say(func(l string) string { return In(l).StructureApplyConfirm(n) })
+}
+
+// StructureApplyConfirm says "This will run {n} statement(s) and cannot be undone. Continue?"
+// in the language of msgs.
+func (msgs Messages) StructureApplyConfirm(n string) string {
+	return Catalog.Format(msgs.locale, "structure_applyConfirm", map[string]any{"n": n})
+}
+
 // StructureApplyFailed says "Applied {n} of {total} statements: {error}"
 // in the language the app shows.
 func StructureApplyFailed(n string, total string, error string) string {
@@ -5854,28 +5854,40 @@ func (msgs Messages) StructureApplyFailed(n string, total string, error string) 
 	return Catalog.Format(msgs.locale, "structure_applyFailed", map[string]any{"n": n, "total": total, "error": error})
 }
 
-// StructureApplyPlan says "Preview & apply"
+// StructureApplyForeignKeyChanges says "Apply foreign key changes"
 // in the language the app shows.
-func StructureApplyPlan() string {
-	return i18n.Say(func(l string) string { return In(l).StructureApplyPlan() })
+func StructureApplyForeignKeyChanges() string {
+	return i18n.Say(func(l string) string { return In(l).StructureApplyForeignKeyChanges() })
 }
 
-// StructureApplyPlan says "Preview & apply"
+// StructureApplyForeignKeyChanges says "Apply foreign key changes"
 // in the language of msgs.
-func (msgs Messages) StructureApplyPlan() string {
-	return Catalog.Format(msgs.locale, "structure_applyPlan", nil)
+func (msgs Messages) StructureApplyForeignKeyChanges() string {
+	return Catalog.Format(msgs.locale, "structure_applyForeignKeyChanges", nil)
 }
 
-// StructureApplySection says "Apply {section}"
+// StructureApplyIndexChanges says "Apply index changes"
 // in the language the app shows.
-func StructureApplySection(section string) string {
-	return i18n.Say(func(l string) string { return In(l).StructureApplySection(section) })
+func StructureApplyIndexChanges() string {
+	return i18n.Say(func(l string) string { return In(l).StructureApplyIndexChanges() })
 }
 
-// StructureApplySection says "Apply {section}"
+// StructureApplyIndexChanges says "Apply index changes"
 // in the language of msgs.
-func (msgs Messages) StructureApplySection(section string) string {
-	return Catalog.Format(msgs.locale, "structure_applySection", map[string]any{"section": section})
+func (msgs Messages) StructureApplyIndexChanges() string {
+	return Catalog.Format(msgs.locale, "structure_applyIndexChanges", nil)
+}
+
+// StructureApplyTableOptions says "Apply table options"
+// in the language the app shows.
+func StructureApplyTableOptions() string {
+	return i18n.Say(func(l string) string { return In(l).StructureApplyTableOptions() })
+}
+
+// StructureApplyTableOptions says "Apply table options"
+// in the language of msgs.
+func (msgs Messages) StructureApplyTableOptions() string {
+	return Catalog.Format(msgs.locale, "structure_applyTableOptions", nil)
 }
 
 // StructureAuto says "Auto increment"
@@ -5890,6 +5902,42 @@ func (msgs Messages) StructureAuto() string {
 	return Catalog.Format(msgs.locale, "structure_auto", nil)
 }
 
+// StructureAutoHint says "Auto-increment — integer columns only, one per table"
+// in the language the app shows.
+func StructureAutoHint() string {
+	return i18n.Say(func(l string) string { return In(l).StructureAutoHint() })
+}
+
+// StructureAutoHint says "Auto-increment — integer columns only, one per table"
+// in the language of msgs.
+func (msgs Messages) StructureAutoHint() string {
+	return Catalog.Format(msgs.locale, "structure_autoHint", nil)
+}
+
+// StructureAutoIntOnly says "Only integer columns can be AUTO_INCREMENT."
+// in the language the app shows.
+func StructureAutoIntOnly() string {
+	return i18n.Say(func(l string) string { return In(l).StructureAutoIntOnly() })
+}
+
+// StructureAutoIntOnly says "Only integer columns can be AUTO_INCREMENT."
+// in the language of msgs.
+func (msgs Messages) StructureAutoIntOnly() string {
+	return Catalog.Format(msgs.locale, "structure_autoIntOnly", nil)
+}
+
+// StructureAutoShort says "Auto"
+// in the language the app shows.
+func StructureAutoShort() string {
+	return i18n.Say(func(l string) string { return In(l).StructureAutoShort() })
+}
+
+// StructureAutoShort says "Auto"
+// in the language of msgs.
+func (msgs Messages) StructureAutoShort() string {
+	return Catalog.Format(msgs.locale, "structure_autoShort", nil)
+}
+
 // StructureCharset says "Charset"
 // in the language the app shows.
 func StructureCharset() string {
@@ -5902,6 +5950,18 @@ func (msgs Messages) StructureCharset() string {
 	return Catalog.Format(msgs.locale, "structure_charset", nil)
 }
 
+// StructureChangeCount says "{n} change statement(s)"
+// in the language the app shows.
+func StructureChangeCount(n string) string {
+	return i18n.Say(func(l string) string { return In(l).StructureChangeCount(n) })
+}
+
+// StructureChangeCount says "{n} change statement(s)"
+// in the language of msgs.
+func (msgs Messages) StructureChangeCount(n string) string {
+	return Catalog.Format(msgs.locale, "structure_changeCount", map[string]any{"n": n})
+}
+
 // StructureCollation says "Collation"
 // in the language the app shows.
 func StructureCollation() string {
@@ -5912,6 +5972,54 @@ func StructureCollation() string {
 // in the language of msgs.
 func (msgs Messages) StructureCollation() string {
 	return Catalog.Format(msgs.locale, "structure_collation", nil)
+}
+
+// StructureColumnNamePlaceholder says "column_name"
+// in the language the app shows.
+func StructureColumnNamePlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).StructureColumnNamePlaceholder() })
+}
+
+// StructureColumnNamePlaceholder says "column_name"
+// in the language of msgs.
+func (msgs Messages) StructureColumnNamePlaceholder() string {
+	return Catalog.Format(msgs.locale, "structure_columnNamePlaceholder", nil)
+}
+
+// StructureColumnNameRequired says "Every column needs a name."
+// in the language the app shows.
+func StructureColumnNameRequired() string {
+	return i18n.Say(func(l string) string { return In(l).StructureColumnNameRequired() })
+}
+
+// StructureColumnNameRequired says "Every column needs a name."
+// in the language of msgs.
+func (msgs Messages) StructureColumnNameRequired() string {
+	return Catalog.Format(msgs.locale, "structure_columnNameRequired", nil)
+}
+
+// StructureColumnParamsRequired says "Column {name} needs type parameters."
+// in the language the app shows.
+func StructureColumnParamsRequired(name string) string {
+	return i18n.Say(func(l string) string { return In(l).StructureColumnParamsRequired(name) })
+}
+
+// StructureColumnParamsRequired says "Column {name} needs type parameters."
+// in the language of msgs.
+func (msgs Messages) StructureColumnParamsRequired(name string) string {
+	return Catalog.Format(msgs.locale, "structure_columnParamsRequired", map[string]any{"name": name})
+}
+
+// StructureColumnTypeRequired says "Column {name} needs a type."
+// in the language the app shows.
+func StructureColumnTypeRequired(name string) string {
+	return i18n.Say(func(l string) string { return In(l).StructureColumnTypeRequired(name) })
+}
+
+// StructureColumnTypeRequired says "Column {name} needs a type."
+// in the language of msgs.
+func (msgs Messages) StructureColumnTypeRequired(name string) string {
+	return Catalog.Format(msgs.locale, "structure_columnTypeRequired", map[string]any{"name": name})
 }
 
 // StructureColumns says "Columns"
@@ -5998,40 +6106,16 @@ func (msgs Messages) StructureCreateFailed(error string) string {
 	return Catalog.Format(msgs.locale, "structure_createFailed", map[string]any{"error": error})
 }
 
-// StructureCreateHint says "Add columns, indexes, foreign keys and options, then preview the CREATE TABLE before creating it."
-// in the language the app shows.
-func StructureCreateHint() string {
-	return i18n.Say(func(l string) string { return In(l).StructureCreateHint() })
-}
-
-// StructureCreateHint says "Add columns, indexes, foreign keys and options, then preview the CREATE TABLE before creating it."
-// in the language of msgs.
-func (msgs Messages) StructureCreateHint() string {
-	return Catalog.Format(msgs.locale, "structure_createHint", nil)
-}
-
-// StructureCreateTable says "Preview & create"
+// StructureCreateTable says "Create table"
 // in the language the app shows.
 func StructureCreateTable() string {
 	return i18n.Say(func(l string) string { return In(l).StructureCreateTable() })
 }
 
-// StructureCreateTable says "Preview & create"
+// StructureCreateTable says "Create table"
 // in the language of msgs.
 func (msgs Messages) StructureCreateTable() string {
 	return Catalog.Format(msgs.locale, "structure_createTable", nil)
-}
-
-// StructureCreateTitle says "CREATE TABLE preview"
-// in the language the app shows.
-func StructureCreateTitle() string {
-	return i18n.Say(func(l string) string { return In(l).StructureCreateTitle() })
-}
-
-// StructureCreateTitle says "CREATE TABLE preview"
-// in the language of msgs.
-func (msgs Messages) StructureCreateTitle() string {
-	return Catalog.Format(msgs.locale, "structure_createTitle", nil)
 }
 
 // StructureDdl says "DDL"
@@ -6070,28 +6154,28 @@ func (msgs Messages) StructureDefault() string {
 	return Catalog.Format(msgs.locale, "structure_default", nil)
 }
 
-// StructureDefaultNone says "empty = no default"
-// in the language the app shows.
-func StructureDefaultNone() string {
-	return i18n.Say(func(l string) string { return In(l).StructureDefaultNone() })
-}
-
-// StructureDefaultNone says "empty = no default"
-// in the language of msgs.
-func (msgs Messages) StructureDefaultNone() string {
-	return Catalog.Format(msgs.locale, "structure_defaultNone", nil)
-}
-
-// StructureDefaultValueHint says "empty = DEFAULT ””"
+// StructureDefaultValueHint says "Leave empty for no default. Enter a value or expression; ”” sets an empty string."
 // in the language the app shows.
 func StructureDefaultValueHint() string {
 	return i18n.Say(func(l string) string { return In(l).StructureDefaultValueHint() })
 }
 
-// StructureDefaultValueHint says "empty = DEFAULT ””"
+// StructureDefaultValueHint says "Leave empty for no default. Enter a value or expression; ”” sets an empty string."
 // in the language of msgs.
 func (msgs Messages) StructureDefaultValueHint() string {
 	return Catalog.Format(msgs.locale, "structure_defaultValueHint", nil)
+}
+
+// StructureDefaultValuePlaceholder says "No default"
+// in the language the app shows.
+func StructureDefaultValuePlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).StructureDefaultValuePlaceholder() })
+}
+
+// StructureDefaultValuePlaceholder says "No default"
+// in the language of msgs.
+func (msgs Messages) StructureDefaultValuePlaceholder() string {
+	return Catalog.Format(msgs.locale, "structure_defaultValuePlaceholder", nil)
 }
 
 // StructureDeleteColumn says "Delete column"
@@ -6106,6 +6190,42 @@ func (msgs Messages) StructureDeleteColumn() string {
 	return Catalog.Format(msgs.locale, "structure_deleteColumn", nil)
 }
 
+// StructureDeleteFK says "Delete foreign key"
+// in the language the app shows.
+func StructureDeleteFK() string {
+	return i18n.Say(func(l string) string { return In(l).StructureDeleteFK() })
+}
+
+// StructureDeleteFK says "Delete foreign key"
+// in the language of msgs.
+func (msgs Messages) StructureDeleteFK() string {
+	return Catalog.Format(msgs.locale, "structure_deleteFK", nil)
+}
+
+// StructureDeleteIndex says "Delete index"
+// in the language the app shows.
+func StructureDeleteIndex() string {
+	return i18n.Say(func(l string) string { return In(l).StructureDeleteIndex() })
+}
+
+// StructureDeleteIndex says "Delete index"
+// in the language of msgs.
+func (msgs Messages) StructureDeleteIndex() string {
+	return Catalog.Format(msgs.locale, "structure_deleteIndex", nil)
+}
+
+// StructureDiscardChanges says "Discard changes"
+// in the language the app shows.
+func StructureDiscardChanges() string {
+	return i18n.Say(func(l string) string { return In(l).StructureDiscardChanges() })
+}
+
+// StructureDiscardChanges says "Discard changes"
+// in the language of msgs.
+func (msgs Messages) StructureDiscardChanges() string {
+	return Catalog.Format(msgs.locale, "structure_discardChanges", nil)
+}
+
 // StructureEdit says "Edit Structure"
 // in the language the app shows.
 func StructureEdit() string {
@@ -6118,88 +6238,28 @@ func (msgs Messages) StructureEdit() string {
 	return Catalog.Format(msgs.locale, "structure_edit", nil)
 }
 
-// StructureEditColumn says "Edit column"
+// StructureEmptyColumns says "No fields yet — click “Add column” below."
 // in the language the app shows.
-func StructureEditColumn() string {
-	return i18n.Say(func(l string) string { return In(l).StructureEditColumn() })
+func StructureEmptyColumns() string {
+	return i18n.Say(func(l string) string { return In(l).StructureEmptyColumns() })
 }
 
-// StructureEditColumn says "Edit column"
+// StructureEmptyColumns says "No fields yet — click “Add column” below."
 // in the language of msgs.
-func (msgs Messages) StructureEditColumn() string {
-	return Catalog.Format(msgs.locale, "structure_editColumn", nil)
+func (msgs Messages) StructureEmptyColumns() string {
+	return Catalog.Format(msgs.locale, "structure_emptyColumns", nil)
 }
 
-// StructureEditColumnTitle says "Edit column"
+// StructureEmptyForeignKeys says "No foreign keys yet — click “Add foreign key” below."
 // in the language the app shows.
-func StructureEditColumnTitle() string {
-	return i18n.Say(func(l string) string { return In(l).StructureEditColumnTitle() })
+func StructureEmptyForeignKeys() string {
+	return i18n.Say(func(l string) string { return In(l).StructureEmptyForeignKeys() })
 }
 
-// StructureEditColumnTitle says "Edit column"
+// StructureEmptyForeignKeys says "No foreign keys yet — click “Add foreign key” below."
 // in the language of msgs.
-func (msgs Messages) StructureEditColumnTitle() string {
-	return Catalog.Format(msgs.locale, "structure_editColumnTitle", nil)
-}
-
-// StructureEditColumns says "Edit columns"
-// in the language the app shows.
-func StructureEditColumns() string {
-	return i18n.Say(func(l string) string { return In(l).StructureEditColumns() })
-}
-
-// StructureEditColumns says "Edit columns"
-// in the language of msgs.
-func (msgs Messages) StructureEditColumns() string {
-	return Catalog.Format(msgs.locale, "structure_editColumns", nil)
-}
-
-// StructureEditFK says "Edit foreign key"
-// in the language the app shows.
-func StructureEditFK() string {
-	return i18n.Say(func(l string) string { return In(l).StructureEditFK() })
-}
-
-// StructureEditFK says "Edit foreign key"
-// in the language of msgs.
-func (msgs Messages) StructureEditFK() string {
-	return Catalog.Format(msgs.locale, "structure_editFK", nil)
-}
-
-// StructureEditHint says "Edit columns, then preview the ALTER TABLE statements before applying. Indexes and foreign keys are kept."
-// in the language the app shows.
-func StructureEditHint() string {
-	return i18n.Say(func(l string) string { return In(l).StructureEditHint() })
-}
-
-// StructureEditHint says "Edit columns, then preview the ALTER TABLE statements before applying. Indexes and foreign keys are kept."
-// in the language of msgs.
-func (msgs Messages) StructureEditHint() string {
-	return Catalog.Format(msgs.locale, "structure_editHint", nil)
-}
-
-// StructureEditIndex says "Edit index"
-// in the language the app shows.
-func StructureEditIndex() string {
-	return i18n.Say(func(l string) string { return In(l).StructureEditIndex() })
-}
-
-// StructureEditIndex says "Edit index"
-// in the language of msgs.
-func (msgs Messages) StructureEditIndex() string {
-	return Catalog.Format(msgs.locale, "structure_editIndex", nil)
-}
-
-// StructureEmpty says "None"
-// in the language the app shows.
-func StructureEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).StructureEmpty() })
-}
-
-// StructureEmpty says "None"
-// in the language of msgs.
-func (msgs Messages) StructureEmpty() string {
-	return Catalog.Format(msgs.locale, "structure_empty", nil)
+func (msgs Messages) StructureEmptyForeignKeys() string {
+	return Catalog.Format(msgs.locale, "structure_emptyForeignKeys", nil)
 }
 
 // StructureEngine says "Engine"
@@ -6226,6 +6286,114 @@ func (msgs Messages) StructureFailed(error string) string {
 	return Catalog.Format(msgs.locale, "structure_failed", map[string]any{"error": error})
 }
 
+// StructureFkColumnsHint says "Separate multiple columns with commas."
+// in the language the app shows.
+func StructureFkColumnsHint() string {
+	return i18n.Say(func(l string) string { return In(l).StructureFkColumnsHint() })
+}
+
+// StructureFkColumnsHint says "Separate multiple columns with commas."
+// in the language of msgs.
+func (msgs Messages) StructureFkColumnsHint() string {
+	return Catalog.Format(msgs.locale, "structure_fkColumnsHint", nil)
+}
+
+// StructureFkColumnsRequired says "Foreign key {name} needs local columns."
+// in the language the app shows.
+func StructureFkColumnsRequired(name string) string {
+	return i18n.Say(func(l string) string { return In(l).StructureFkColumnsRequired(name) })
+}
+
+// StructureFkColumnsRequired says "Foreign key {name} needs local columns."
+// in the language of msgs.
+func (msgs Messages) StructureFkColumnsRequired(name string) string {
+	return Catalog.Format(msgs.locale, "structure_fkColumnsRequired", map[string]any{"name": name})
+}
+
+// StructureFkColumnsShort says "Local columns"
+// in the language the app shows.
+func StructureFkColumnsShort() string {
+	return i18n.Say(func(l string) string { return In(l).StructureFkColumnsShort() })
+}
+
+// StructureFkColumnsShort says "Local columns"
+// in the language of msgs.
+func (msgs Messages) StructureFkColumnsShort() string {
+	return Catalog.Format(msgs.locale, "structure_fkColumnsShort", nil)
+}
+
+// StructureFkNameRequired says "Every foreign key needs a name."
+// in the language the app shows.
+func StructureFkNameRequired() string {
+	return i18n.Say(func(l string) string { return In(l).StructureFkNameRequired() })
+}
+
+// StructureFkNameRequired says "Every foreign key needs a name."
+// in the language of msgs.
+func (msgs Messages) StructureFkNameRequired() string {
+	return Catalog.Format(msgs.locale, "structure_fkNameRequired", nil)
+}
+
+// StructureFkRefColumnsRequired says "Foreign key {name} needs referenced columns."
+// in the language the app shows.
+func StructureFkRefColumnsRequired(name string) string {
+	return i18n.Say(func(l string) string { return In(l).StructureFkRefColumnsRequired(name) })
+}
+
+// StructureFkRefColumnsRequired says "Foreign key {name} needs referenced columns."
+// in the language of msgs.
+func (msgs Messages) StructureFkRefColumnsRequired(name string) string {
+	return Catalog.Format(msgs.locale, "structure_fkRefColumnsRequired", map[string]any{"name": name})
+}
+
+// StructureFkRefColumnsShort says "Ref columns"
+// in the language the app shows.
+func StructureFkRefColumnsShort() string {
+	return i18n.Say(func(l string) string { return In(l).StructureFkRefColumnsShort() })
+}
+
+// StructureFkRefColumnsShort says "Ref columns"
+// in the language of msgs.
+func (msgs Messages) StructureFkRefColumnsShort() string {
+	return Catalog.Format(msgs.locale, "structure_fkRefColumnsShort", nil)
+}
+
+// StructureFkRefSchemaShort says "Ref schema"
+// in the language the app shows.
+func StructureFkRefSchemaShort() string {
+	return i18n.Say(func(l string) string { return In(l).StructureFkRefSchemaShort() })
+}
+
+// StructureFkRefSchemaShort says "Ref schema"
+// in the language of msgs.
+func (msgs Messages) StructureFkRefSchemaShort() string {
+	return Catalog.Format(msgs.locale, "structure_fkRefSchemaShort", nil)
+}
+
+// StructureFkRefTableRequired says "Foreign key {name} needs a referenced table."
+// in the language the app shows.
+func StructureFkRefTableRequired(name string) string {
+	return i18n.Say(func(l string) string { return In(l).StructureFkRefTableRequired(name) })
+}
+
+// StructureFkRefTableRequired says "Foreign key {name} needs a referenced table."
+// in the language of msgs.
+func (msgs Messages) StructureFkRefTableRequired(name string) string {
+	return Catalog.Format(msgs.locale, "structure_fkRefTableRequired", map[string]any{"name": name})
+}
+
+// StructureFkRefTableShort says "Ref table"
+// in the language the app shows.
+func StructureFkRefTableShort() string {
+	return i18n.Say(func(l string) string { return In(l).StructureFkRefTableShort() })
+}
+
+// StructureFkRefTableShort says "Ref table"
+// in the language of msgs.
+func (msgs Messages) StructureFkRefTableShort() string {
+	return Catalog.Format(msgs.locale, "structure_fkRefTableShort", nil)
+}
+
 // StructureForeignKeys says "Foreign keys"
 // in the language the app shows.
 func StructureForeignKeys() string {
@@ -6238,16 +6406,100 @@ func (msgs Messages) StructureForeignKeys() string {
 	return Catalog.Format(msgs.locale, "structure_foreignKeys", nil)
 }
 
-// StructureHasDefault says "Default value"
+// StructureIndexAddColumn says "Add index column"
 // in the language the app shows.
-func StructureHasDefault() string {
-	return i18n.Say(func(l string) string { return In(l).StructureHasDefault() })
+func StructureIndexAddColumn() string {
+	return i18n.Say(func(l string) string { return In(l).StructureIndexAddColumn() })
 }
 
-// StructureHasDefault says "Default value"
+// StructureIndexAddColumn says "Add index column"
 // in the language of msgs.
-func (msgs Messages) StructureHasDefault() string {
-	return Catalog.Format(msgs.locale, "structure_hasDefault", nil)
+func (msgs Messages) StructureIndexAddColumn() string {
+	return Catalog.Format(msgs.locale, "structure_indexAddColumn", nil)
+}
+
+// StructureIndexColumnOrder says "Index column {n} order"
+// in the language the app shows.
+func StructureIndexColumnOrder(n string) string {
+	return i18n.Say(func(l string) string { return In(l).StructureIndexColumnOrder(n) })
+}
+
+// StructureIndexColumnOrder says "Index column {n} order"
+// in the language of msgs.
+func (msgs Messages) StructureIndexColumnOrder(n string) string {
+	return Catalog.Format(msgs.locale, "structure_indexColumnOrder", map[string]any{"n": n})
+}
+
+// StructureIndexColumnRow says "Index column {n}"
+// in the language the app shows.
+func StructureIndexColumnRow(n string) string {
+	return i18n.Say(func(l string) string { return In(l).StructureIndexColumnRow(n) })
+}
+
+// StructureIndexColumnRow says "Index column {n}"
+// in the language of msgs.
+func (msgs Messages) StructureIndexColumnRow(n string) string {
+	return Catalog.Format(msgs.locale, "structure_indexColumnRow", map[string]any{"n": n})
+}
+
+// StructureIndexColumnsRequired says "Index {name} needs at least one column."
+// in the language the app shows.
+func StructureIndexColumnsRequired(name string) string {
+	return i18n.Say(func(l string) string { return In(l).StructureIndexColumnsRequired(name) })
+}
+
+// StructureIndexColumnsRequired says "Index {name} needs at least one column."
+// in the language of msgs.
+func (msgs Messages) StructureIndexColumnsRequired(name string) string {
+	return Catalog.Format(msgs.locale, "structure_indexColumnsRequired", map[string]any{"name": name})
+}
+
+// StructureIndexEmptyColumns says "Add a column to this index."
+// in the language the app shows.
+func StructureIndexEmptyColumns() string {
+	return i18n.Say(func(l string) string { return In(l).StructureIndexEmptyColumns() })
+}
+
+// StructureIndexEmptyColumns says "Add a column to this index."
+// in the language of msgs.
+func (msgs Messages) StructureIndexEmptyColumns() string {
+	return Catalog.Format(msgs.locale, "structure_indexEmptyColumns", nil)
+}
+
+// StructureIndexEmptyDetail says "Select or create an index on the left."
+// in the language the app shows.
+func StructureIndexEmptyDetail() string {
+	return i18n.Say(func(l string) string { return In(l).StructureIndexEmptyDetail() })
+}
+
+// StructureIndexEmptyDetail says "Select or create an index on the left."
+// in the language of msgs.
+func (msgs Messages) StructureIndexEmptyDetail() string {
+	return Catalog.Format(msgs.locale, "structure_indexEmptyDetail", nil)
+}
+
+// StructureIndexEmptyList says "No indexes"
+// in the language the app shows.
+func StructureIndexEmptyList() string {
+	return i18n.Say(func(l string) string { return In(l).StructureIndexEmptyList() })
+}
+
+// StructureIndexEmptyList says "No indexes"
+// in the language of msgs.
+func (msgs Messages) StructureIndexEmptyList() string {
+	return Catalog.Format(msgs.locale, "structure_indexEmptyList", nil)
+}
+
+// StructureIndexNameRequired says "Every index needs a name."
+// in the language the app shows.
+func StructureIndexNameRequired() string {
+	return i18n.Say(func(l string) string { return In(l).StructureIndexNameRequired() })
+}
+
+// StructureIndexNameRequired says "Every index needs a name."
+// in the language of msgs.
+func (msgs Messages) StructureIndexNameRequired() string {
+	return Catalog.Format(msgs.locale, "structure_indexNameRequired", nil)
 }
 
 // StructureIndexes says "Indexes"
@@ -6262,28 +6514,100 @@ func (msgs Messages) StructureIndexes() string {
 	return Catalog.Format(msgs.locale, "structure_indexes", nil)
 }
 
-// StructureMoveDown says "Move down"
+// StructureIndexMoveDown says "Move down"
 // in the language the app shows.
-func StructureMoveDown() string {
-	return i18n.Say(func(l string) string { return In(l).StructureMoveDown() })
+func StructureIndexMoveDown() string {
+	return i18n.Say(func(l string) string { return In(l).StructureIndexMoveDown() })
 }
 
-// StructureMoveDown says "Move down"
+// StructureIndexMoveDown says "Move down"
 // in the language of msgs.
-func (msgs Messages) StructureMoveDown() string {
-	return Catalog.Format(msgs.locale, "structure_moveDown", nil)
+func (msgs Messages) StructureIndexMoveDown() string {
+	return Catalog.Format(msgs.locale, "structure_indexMoveDown", nil)
 }
 
-// StructureMoveUp says "Move up"
+// StructureIndexMoveUp says "Move up"
 // in the language the app shows.
-func StructureMoveUp() string {
-	return i18n.Say(func(l string) string { return In(l).StructureMoveUp() })
+func StructureIndexMoveUp() string {
+	return i18n.Say(func(l string) string { return In(l).StructureIndexMoveUp() })
 }
 
-// StructureMoveUp says "Move up"
+// StructureIndexMoveUp says "Move up"
 // in the language of msgs.
-func (msgs Messages) StructureMoveUp() string {
-	return Catalog.Format(msgs.locale, "structure_moveUp", nil)
+func (msgs Messages) StructureIndexMoveUp() string {
+	return Catalog.Format(msgs.locale, "structure_indexMoveUp", nil)
+}
+
+// StructureIndexOrderDefault says "Default"
+// in the language the app shows.
+func StructureIndexOrderDefault() string {
+	return i18n.Say(func(l string) string { return In(l).StructureIndexOrderDefault() })
+}
+
+// StructureIndexOrderDefault says "Default"
+// in the language of msgs.
+func (msgs Messages) StructureIndexOrderDefault() string {
+	return Catalog.Format(msgs.locale, "structure_indexOrderDefault", nil)
+}
+
+// StructureIndexPrimaryReadonly says "PRIMARY is managed by the PK checkbox in the Columns tab and is read-only here."
+// in the language the app shows.
+func StructureIndexPrimaryReadonly() string {
+	return i18n.Say(func(l string) string { return In(l).StructureIndexPrimaryReadonly() })
+}
+
+// StructureIndexPrimaryReadonly says "PRIMARY is managed by the PK checkbox in the Columns tab and is read-only here."
+// in the language of msgs.
+func (msgs Messages) StructureIndexPrimaryReadonly() string {
+	return Catalog.Format(msgs.locale, "structure_indexPrimaryReadonly", nil)
+}
+
+// StructureIndexRemoveColumn says "Remove index column"
+// in the language the app shows.
+func StructureIndexRemoveColumn() string {
+	return i18n.Say(func(l string) string { return In(l).StructureIndexRemoveColumn() })
+}
+
+// StructureIndexRemoveColumn says "Remove index column"
+// in the language of msgs.
+func (msgs Messages) StructureIndexRemoveColumn() string {
+	return Catalog.Format(msgs.locale, "structure_indexRemoveColumn", nil)
+}
+
+// StructureIndexSelectColumn says "(select)"
+// in the language the app shows.
+func StructureIndexSelectColumn() string {
+	return i18n.Say(func(l string) string { return In(l).StructureIndexSelectColumn() })
+}
+
+// StructureIndexSelectColumn says "(select)"
+// in the language of msgs.
+func (msgs Messages) StructureIndexSelectColumn() string {
+	return Catalog.Format(msgs.locale, "structure_indexSelectColumn", nil)
+}
+
+// StructureIndexTypeDefault says "Default"
+// in the language the app shows.
+func StructureIndexTypeDefault() string {
+	return i18n.Say(func(l string) string { return In(l).StructureIndexTypeDefault() })
+}
+
+// StructureIndexTypeDefault says "Default"
+// in the language of msgs.
+func (msgs Messages) StructureIndexTypeDefault() string {
+	return Catalog.Format(msgs.locale, "structure_indexTypeDefault", nil)
+}
+
+// StructureIndexUnnamed says "(unnamed)"
+// in the language the app shows.
+func StructureIndexUnnamed() string {
+	return i18n.Say(func(l string) string { return In(l).StructureIndexUnnamed() })
+}
+
+// StructureIndexUnnamed says "(unnamed)"
+// in the language of msgs.
+func (msgs Messages) StructureIndexUnnamed() string {
+	return Catalog.Format(msgs.locale, "structure_indexUnnamed", nil)
 }
 
 // StructureName says "Name"
@@ -6334,16 +6658,52 @@ func (msgs Messages) StructureNewTable() string {
 	return Catalog.Format(msgs.locale, "structure_newTable", nil)
 }
 
-// StructureNullable says "Nullable"
+// StructureNoChanges says "No changes detected"
 // in the language the app shows.
-func StructureNullable() string {
-	return i18n.Say(func(l string) string { return In(l).StructureNullable() })
+func StructureNoChanges() string {
+	return i18n.Say(func(l string) string { return In(l).StructureNoChanges() })
 }
 
-// StructureNullable says "Nullable"
+// StructureNoChanges says "No changes detected"
 // in the language of msgs.
-func (msgs Messages) StructureNullable() string {
-	return Catalog.Format(msgs.locale, "structure_nullable", nil)
+func (msgs Messages) StructureNoChanges() string {
+	return Catalog.Format(msgs.locale, "structure_noChanges", nil)
+}
+
+// StructureNotNull says "Not null"
+// in the language the app shows.
+func StructureNotNull() string {
+	return i18n.Say(func(l string) string { return In(l).StructureNotNull() })
+}
+
+// StructureNotNull says "Not null"
+// in the language of msgs.
+func (msgs Messages) StructureNotNull() string {
+	return Catalog.Format(msgs.locale, "structure_notNull", nil)
+}
+
+// StructureNotNullHint says "NOT NULL — when checked, the column cannot contain NULL."
+// in the language the app shows.
+func StructureNotNullHint() string {
+	return i18n.Say(func(l string) string { return In(l).StructureNotNullHint() })
+}
+
+// StructureNotNullHint says "NOT NULL — when checked, the column cannot contain NULL."
+// in the language of msgs.
+func (msgs Messages) StructureNotNullHint() string {
+	return Catalog.Format(msgs.locale, "structure_notNullHint", nil)
+}
+
+// StructureNotNullShort says "Not null"
+// in the language the app shows.
+func StructureNotNullShort() string {
+	return i18n.Say(func(l string) string { return In(l).StructureNotNullShort() })
+}
+
+// StructureNotNullShort says "Not null"
+// in the language of msgs.
+func (msgs Messages) StructureNotNullShort() string {
+	return Catalog.Format(msgs.locale, "structure_notNullShort", nil)
 }
 
 // StructureOnActionNone says "None"
@@ -6394,28 +6754,100 @@ func (msgs Messages) StructureOptions() string {
 	return Catalog.Format(msgs.locale, "structure_options", nil)
 }
 
-// StructureOptionsHint says "Engine / charset / collation / comment are changed together with the columns in one ALTER preview."
+// StructureOptionsHint says "Engine, charset, collation and table comment are applied together as this tab's ALTER statements."
 // in the language the app shows.
 func StructureOptionsHint() string {
 	return i18n.Say(func(l string) string { return In(l).StructureOptionsHint() })
 }
 
-// StructureOptionsHint says "Engine / charset / collation / comment are changed together with the columns in one ALTER preview."
+// StructureOptionsHint says "Engine, charset, collation and table comment are applied together as this tab's ALTER statements."
 // in the language of msgs.
 func (msgs Messages) StructureOptionsHint() string {
 	return Catalog.Format(msgs.locale, "structure_optionsHint", nil)
 }
 
-// StructureParams says "Parameters"
+// StructureOptionsCommentHint says "The table comment is applied as this tab's ALTER statement."
+// in the language the app shows.
+func StructureOptionsCommentHint() string {
+	return i18n.Say(func(l string) string { return In(l).StructureOptionsCommentHint() })
+}
+
+// StructureOptionsCommentHint says "The table comment is applied as this tab's ALTER statement."
+// in the language of msgs.
+func (msgs Messages) StructureOptionsCommentHint() string {
+	return Catalog.Format(msgs.locale, "structure_optionsCommentHint", nil)
+}
+
+// StructureOptionsUnsupported says "This database does not support table options or comments."
+// in the language the app shows.
+func StructureOptionsUnsupported() string {
+	return i18n.Say(func(l string) string { return In(l).StructureOptionsUnsupported() })
+}
+
+// StructureOptionsUnsupported says "This database does not support table options or comments."
+// in the language of msgs.
+func (msgs Messages) StructureOptionsUnsupported() string {
+	return Catalog.Format(msgs.locale, "structure_optionsUnsupported", nil)
+}
+
+// StructureParams says "Length/Params"
 // in the language the app shows.
 func StructureParams() string {
 	return i18n.Say(func(l string) string { return In(l).StructureParams() })
 }
 
-// StructureParams says "Parameters"
+// StructureParams says "Length/Params"
 // in the language of msgs.
 func (msgs Messages) StructureParams() string {
 	return Catalog.Format(msgs.locale, "structure_params", nil)
+}
+
+// StructureParamsHint says "Type parameters: length for VARCHAR/CHAR, precision,scale for DECIMAL, fractional seconds for DATETIME"
+// in the language the app shows.
+func StructureParamsHint() string {
+	return i18n.Say(func(l string) string { return In(l).StructureParamsHint() })
+}
+
+// StructureParamsHint says "Type parameters: length for VARCHAR/CHAR, precision,scale for DECIMAL, fractional seconds for DATETIME"
+// in the language of msgs.
+func (msgs Messages) StructureParamsHint() string {
+	return Catalog.Format(msgs.locale, "structure_paramsHint", nil)
+}
+
+// StructureParamsShort says "Length/Params"
+// in the language the app shows.
+func StructureParamsShort() string {
+	return i18n.Say(func(l string) string { return In(l).StructureParamsShort() })
+}
+
+// StructureParamsShort says "Length/Params"
+// in the language of msgs.
+func (msgs Messages) StructureParamsShort() string {
+	return Catalog.Format(msgs.locale, "structure_paramsShort", nil)
+}
+
+// StructureParamsUnsupported says "This type has no length or parameters."
+// in the language the app shows.
+func StructureParamsUnsupported() string {
+	return i18n.Say(func(l string) string { return In(l).StructureParamsUnsupported() })
+}
+
+// StructureParamsUnsupported says "This type has no length or parameters."
+// in the language of msgs.
+func (msgs Messages) StructureParamsUnsupported() string {
+	return Catalog.Format(msgs.locale, "structure_paramsUnsupported", nil)
+}
+
+// StructurePlanBuilding says "Building SQL…"
+// in the language the app shows.
+func StructurePlanBuilding() string {
+	return i18n.Say(func(l string) string { return In(l).StructurePlanBuilding() })
+}
+
+// StructurePlanBuilding says "Building SQL…"
+// in the language of msgs.
+func (msgs Messages) StructurePlanBuilding() string {
+	return Catalog.Format(msgs.locale, "structure_planBuilding", nil)
 }
 
 // StructurePlanEmpty says "No changes."
@@ -6442,42 +6874,6 @@ func (msgs Messages) StructurePlanFailed(error string) string {
 	return Catalog.Format(msgs.locale, "structure_planFailed", map[string]any{"error": error})
 }
 
-// StructurePlanHint says "These statements run one by one. Back up important data first."
-// in the language the app shows.
-func StructurePlanHint() string {
-	return i18n.Say(func(l string) string { return In(l).StructurePlanHint() })
-}
-
-// StructurePlanHint says "These statements run one by one. Back up important data first."
-// in the language of msgs.
-func (msgs Messages) StructurePlanHint() string {
-	return Catalog.Format(msgs.locale, "structure_planHint", nil)
-}
-
-// StructurePlanTitle says "ALTER TABLE preview"
-// in the language the app shows.
-func StructurePlanTitle() string {
-	return i18n.Say(func(l string) string { return In(l).StructurePlanTitle() })
-}
-
-// StructurePlanTitle says "ALTER TABLE preview"
-// in the language of msgs.
-func (msgs Messages) StructurePlanTitle() string {
-	return Catalog.Format(msgs.locale, "structure_planTitle", nil)
-}
-
-// StructurePrimary says "Primary"
-// in the language the app shows.
-func StructurePrimary() string {
-	return i18n.Say(func(l string) string { return In(l).StructurePrimary() })
-}
-
-// StructurePrimary says "Primary"
-// in the language of msgs.
-func (msgs Messages) StructurePrimary() string {
-	return Catalog.Format(msgs.locale, "structure_primary", nil)
-}
-
 // StructurePrimaryKey says "PK"
 // in the language the app shows.
 func StructurePrimaryKey() string {
@@ -6488,6 +6884,18 @@ func StructurePrimaryKey() string {
 // in the language of msgs.
 func (msgs Messages) StructurePrimaryKey() string {
 	return Catalog.Format(msgs.locale, "structure_primaryKey", nil)
+}
+
+// StructurePrimaryKeyHint says "Primary key — when enabled the field joins the PRIMARY KEY clause"
+// in the language the app shows.
+func StructurePrimaryKeyHint() string {
+	return i18n.Say(func(l string) string { return In(l).StructurePrimaryKeyHint() })
+}
+
+// StructurePrimaryKeyHint says "Primary key — when enabled the field joins the PRIMARY KEY clause"
+// in the language of msgs.
+func (msgs Messages) StructurePrimaryKeyHint() string {
+	return Catalog.Format(msgs.locale, "structure_primaryKeyHint", nil)
 }
 
 // StructureReferencedColumns says "Referenced columns"
@@ -6526,16 +6934,40 @@ func (msgs Messages) StructureReferencedTable() string {
 	return Catalog.Format(msgs.locale, "structure_referencedTable", nil)
 }
 
-// StructureReferences says "References"
+// StructureReorderColumn says "Drag to reorder"
 // in the language the app shows.
-func StructureReferences() string {
-	return i18n.Say(func(l string) string { return In(l).StructureReferences() })
+func StructureReorderColumn() string {
+	return i18n.Say(func(l string) string { return In(l).StructureReorderColumn() })
 }
 
-// StructureReferences says "References"
+// StructureReorderColumn says "Drag to reorder"
 // in the language of msgs.
-func (msgs Messages) StructureReferences() string {
-	return Catalog.Format(msgs.locale, "structure_references", nil)
+func (msgs Messages) StructureReorderColumn() string {
+	return Catalog.Format(msgs.locale, "structure_reorderColumn", nil)
+}
+
+// StructureSqlEmpty says "Changes you make above appear here as ALTER TABLE SQL."
+// in the language the app shows.
+func StructureSqlEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).StructureSqlEmpty() })
+}
+
+// StructureSqlEmpty says "Changes you make above appear here as ALTER TABLE SQL."
+// in the language of msgs.
+func (msgs Messages) StructureSqlEmpty() string {
+	return Catalog.Format(msgs.locale, "structure_sqlEmpty", nil)
+}
+
+// StructureSqlPanelTitle says "Generated SQL"
+// in the language the app shows.
+func StructureSqlPanelTitle() string {
+	return i18n.Say(func(l string) string { return In(l).StructureSqlPanelTitle() })
+}
+
+// StructureSqlPanelTitle says "Generated SQL"
+// in the language of msgs.
+func (msgs Messages) StructureSqlPanelTitle() string {
+	return Catalog.Format(msgs.locale, "structure_sqlPanelTitle", nil)
 }
 
 // StructureTableComment says "Table comment"
@@ -6595,7 +7027,7 @@ func StructureTypeGroupBinary() string {
 // StructureTypeGroupBinary says "Binary"
 // in the language of msgs.
 func (msgs Messages) StructureTypeGroupBinary() string {
-	return Catalog.Format(msgs.locale, "structure_typeGroup_binary", nil)
+	return Catalog.Format(msgs.locale, "structure_typeGroupBinary", nil)
 }
 
 // StructureTypeGroupBoolean says "Boolean"
@@ -6607,19 +7039,19 @@ func StructureTypeGroupBoolean() string {
 // StructureTypeGroupBoolean says "Boolean"
 // in the language of msgs.
 func (msgs Messages) StructureTypeGroupBoolean() string {
-	return Catalog.Format(msgs.locale, "structure_typeGroup_boolean", nil)
+	return Catalog.Format(msgs.locale, "structure_typeGroupBoolean", nil)
 }
 
-// StructureTypeGroupDatetime says "Date & time"
+// StructureTypeGroupDatetime says "Date & Time"
 // in the language the app shows.
 func StructureTypeGroupDatetime() string {
 	return i18n.Say(func(l string) string { return In(l).StructureTypeGroupDatetime() })
 }
 
-// StructureTypeGroupDatetime says "Date & time"
+// StructureTypeGroupDatetime says "Date & Time"
 // in the language of msgs.
 func (msgs Messages) StructureTypeGroupDatetime() string {
-	return Catalog.Format(msgs.locale, "structure_typeGroup_datetime", nil)
+	return Catalog.Format(msgs.locale, "structure_typeGroupDatetime", nil)
 }
 
 // StructureTypeGroupDecimal says "Decimal"
@@ -6631,7 +7063,7 @@ func StructureTypeGroupDecimal() string {
 // StructureTypeGroupDecimal says "Decimal"
 // in the language of msgs.
 func (msgs Messages) StructureTypeGroupDecimal() string {
-	return Catalog.Format(msgs.locale, "structure_typeGroup_decimal", nil)
+	return Catalog.Format(msgs.locale, "structure_typeGroupDecimal", nil)
 }
 
 // StructureTypeGroupInteger says "Integer"
@@ -6643,7 +7075,7 @@ func StructureTypeGroupInteger() string {
 // StructureTypeGroupInteger says "Integer"
 // in the language of msgs.
 func (msgs Messages) StructureTypeGroupInteger() string {
-	return Catalog.Format(msgs.locale, "structure_typeGroup_integer", nil)
+	return Catalog.Format(msgs.locale, "structure_typeGroupInteger", nil)
 }
 
 // StructureTypeGroupOther says "Other"
@@ -6655,7 +7087,7 @@ func StructureTypeGroupOther() string {
 // StructureTypeGroupOther says "Other"
 // in the language of msgs.
 func (msgs Messages) StructureTypeGroupOther() string {
-	return Catalog.Format(msgs.locale, "structure_typeGroup_other", nil)
+	return Catalog.Format(msgs.locale, "structure_typeGroupOther", nil)
 }
 
 // StructureTypeGroupString says "String"
@@ -6667,7 +7099,7 @@ func StructureTypeGroupString() string {
 // StructureTypeGroupString says "String"
 // in the language of msgs.
 func (msgs Messages) StructureTypeGroupString() string {
-	return Catalog.Format(msgs.locale, "structure_typeGroup_string", nil)
+	return Catalog.Format(msgs.locale, "structure_typeGroupString", nil)
 }
 
 // StructureUnique says "Unique"
@@ -6692,6 +7124,42 @@ func StructureUnsigned() string {
 // in the language of msgs.
 func (msgs Messages) StructureUnsigned() string {
 	return Catalog.Format(msgs.locale, "structure_unsigned", nil)
+}
+
+// StructureUnsignedHint says "UNSIGNED — numeric types only"
+// in the language the app shows.
+func StructureUnsignedHint() string {
+	return i18n.Say(func(l string) string { return In(l).StructureUnsignedHint() })
+}
+
+// StructureUnsignedHint says "UNSIGNED — numeric types only"
+// in the language of msgs.
+func (msgs Messages) StructureUnsignedHint() string {
+	return Catalog.Format(msgs.locale, "structure_unsignedHint", nil)
+}
+
+// StructureUnsignedUnsupported says "This type does not support UNSIGNED."
+// in the language the app shows.
+func StructureUnsignedUnsupported() string {
+	return i18n.Say(func(l string) string { return In(l).StructureUnsignedUnsupported() })
+}
+
+// StructureUnsignedUnsupported says "This type does not support UNSIGNED."
+// in the language of msgs.
+func (msgs Messages) StructureUnsignedUnsupported() string {
+	return Catalog.Format(msgs.locale, "structure_unsignedUnsupported", nil)
+}
+
+// StructureUnsignedShort says "UNS"
+// in the language the app shows.
+func StructureUnsignedShort() string {
+	return i18n.Say(func(l string) string { return In(l).StructureUnsignedShort() })
+}
+
+// StructureUnsignedShort says "UNS"
+// in the language of msgs.
+func (msgs Messages) StructureUnsignedShort() string {
+	return Catalog.Format(msgs.locale, "structure_unsignedShort", nil)
 }
 
 // TabBulkCloseBody says "{n} tab(s) have unsaved changes. Closing them now discards those changes."

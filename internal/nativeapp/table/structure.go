@@ -2,8 +2,12 @@ package table
 
 import (
 	"context"
+	"reflect"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"catdb/internal/core/schemadiff"
 	"catdb/internal/dbdriver"
@@ -23,9 +27,10 @@ func StartStructureEdit(a *core.App, t *wtab.TableState) {
 		return
 	}
 	draft := make([]wtab.DraftColumn, 0, len(sum.Columns))
+	dialect := core.UIDialect(a, t.ConnID)
 	for _, c := range sum.Columns {
 		t.ColSeq++
-		draft = append(draft, wtab.DraftColumn{Id: t.ColSeq, Col: schemadiff.Column{
+		draft = append(draft, newColumnDraft(t.ColSeq, schemadiff.Column{
 			OrigName:        c.Name,
 			Name:            c.Name,
 			NativeType:      c.NativeType,
@@ -34,152 +39,641 @@ func StartStructureEdit(a *core.App, t *wtab.TableState) {
 			IsPrimaryKey:    c.IsPrimaryKey,
 			IsAutoIncrement: c.IsAutoIncrement,
 			Comment:         c.Comment,
-		}})
+		}, dialect))
 	}
 	var indexes []wtab.DraftIndex
 	for _, ix := range sum.Indexes {
-		if ix.Primary {
-			continue
-		}
 		t.IdxSeq++
-		indexes = append(indexes, wtab.DraftIndex{Id: t.IdxSeq, Idx: schemadiff.Index{
+		indexes = append(indexes, newIndexDraft(t.IdxSeq, schemadiff.Index{
 			OrigName: ix.Name, Name: ix.Name, Columns: ix.Columns,
-			Unique: ix.Unique, Type: ix.Type, Comment: ix.Comment,
-		}})
+			Unique: ix.Unique, Primary: ix.Primary, Type: ix.Type, Comment: ix.Comment,
+		}))
 	}
 	var fks []wtab.DraftFK
 	for _, fk := range sum.ForeignKeys {
 		t.FKSeq++
-		fks = append(fks, wtab.DraftFK{Id: t.FKSeq, Fk: schemadiff.ForeignKey{
+		fks = append(fks, newFKDraft(t.FKSeq, schemadiff.ForeignKey{
 			OrigName: fk.Name, Name: fk.Name, Columns: fk.Columns,
 			ReferencedSchema: fk.ReferencedSchema, ReferencedTable: fk.ReferencedTable,
 			ReferencedColumns: fk.ReferencedColumns, OnUpdate: fk.OnUpdate, OnDelete: fk.OnDelete,
-		}})
+		}))
 	}
 	t.DraftCols.Set(draft)
 	t.DraftIdx.Set(indexes)
+	pickStructureIndex(t, indexes)
 	t.DraftFKs.Set(fks)
 	t.OptEngine.Set(sum.Options["engine"])
 	t.OptCharset.Set(sum.Options["charset"])
 	t.OptCollate.Set(sum.Options["collation"])
 	t.OptComment.Set(sum.Comment)
-	t.EditTab.Set(0)
 	t.EditingCols.Set(true)
 }
 
-func CancelStructureEdit(a *core.App, t *wtab.TableState) {
+// ResetStructureDraft drops every staged edit and starts again from the
+// structure last loaded from the server. A new table goes back to its single
+// default column; its name and tab stay.
+func ResetStructureDraft(a *core.App, t *wtab.TableState) {
 	if t == nil {
+		return
+	}
+	StopStructurePlan(t)
+	t.StructurePlan.Set(nil)
+	t.CreateSQL.Set("")
+	t.PlanErr.Set("")
+	if t.Creating {
+		t.DraftCols.Set(nil)
+		t.DraftIdx.Set(nil)
+		t.DraftFKs.Set(nil)
+		t.OptEngine.Set("")
+		t.OptCharset.Set("")
+		t.OptCollate.Set("")
+		t.OptComment.Set("")
+		t.EditingCols.Set(true)
+		AddDraftColumn(a, t)
+		return
+	}
+	if t.Structure.Peek() == nil {
 		return
 	}
 	t.EditingCols.Set(false)
-	t.DraftCols.Set(nil)
-	t.DraftIdx.Set(nil)
-	t.DraftFKs.Set(nil)
-	t.OptEngine.Set("")
-	t.OptCharset.Set("")
-	t.OptCollate.Set("")
-	t.OptComment.Set("")
+	StartStructureEdit(a, t)
 }
 
-func OpenColumnEditor(a *core.App, t *wtab.TableState, id int) {
-	if t == nil || !t.EditingCols.Peek() {
-		return
-	}
-	a.ColEdit.Set(&core.ColumnEditRequest{Tab: t.Tab, Id: id})
-}
-
-func SaveDraftColumn(a *core.App, req *core.ColumnEditRequest, name, typ, def, comment string, nullable, pk, auto, hasDefault bool) {
-	t := req.Tab.Table
+// StopStructurePlan cancels a pending preview and makes any build already in
+// flight obsolete. The structure editor calls it when it goes away.
+func StopStructurePlan(t *wtab.TableState) {
 	if t == nil {
 		return
 	}
-	name, typ = strings.TrimSpace(name), strings.TrimSpace(typ)
-	if name == "" || typ == "" {
-		return
+	t.PlanGen++
+	if t.PlanCancel != nil {
+		t.PlanCancel()
+		t.PlanCancel = nil
 	}
-	ui := core.UIDialect(a, t.ConnID)
-	base, _, _ := SplitColumnType(typ)
-	if pk && ui.PrimaryKeyForcesNotNull {
-		nullable = false
+	t.Planning.Set(false)
+}
+
+// newColumnDraft makes a row of the structure draft with the inline fields
+// that show and edit its column definition.
+func newColumnDraft(id int, col schemadiff.Column, dialect dbdriver.UIDialect) wtab.DraftColumn {
+	d := wtab.DraftColumn{Id: id, Col: col, Edit: wtab.NewColumnDraftFields()}
+	syncColumnDraftFields(d.Edit, col, dialect)
+	return d
+}
+
+// equalDraftColumns compares the definitions, not the derived inline fields,
+// so signaling a slice never churns the table's editable cells.
+func equalDraftColumns(a, b []wtab.DraftColumn) bool {
+	if len(a) != len(b) {
+		return false
 	}
-	// Keep the dialect's auto-increment rules: only the allowed base types,
-	// and at most the number of columns it permits.
-	if auto && !AutoTypeAllowed(ui, base) {
-		auto = false
-	}
-	col := schemadiff.Column{
-		Name:            name,
-		NativeType:      typ,
-		Nullable:        nullable,
-		IsPrimaryKey:    pk,
-		IsAutoIncrement: auto,
-		Comment:         comment,
-	}
-	if hasDefault {
-		d := def
-		col.Default = &d
-	}
-	draft := append([]wtab.DraftColumn(nil), t.DraftCols.Peek()...)
-	if auto && ui.AutoIncrement.MaxPerTable == 1 {
-		for i := range draft {
-			if draft[i].Id != req.Id {
-				draft[i].Col.IsAutoIncrement = false
-			}
+	for i := range a {
+		if a[i].Id != b[i].Id || !reflect.DeepEqual(a[i].Col, b[i].Col) {
+			return false
 		}
 	}
-	if req.Id == 0 {
-		t.ColSeq++
-		draft = append(draft, wtab.DraftColumn{Id: t.ColSeq, Col: col})
-	} else {
-		for i := range draft {
-			if draft[i].Id == req.Id {
-				col.OrigName = draft[i].Col.OrigName
-				draft[i].Col = col
+	return true
+}
+
+// equalDraftIndexes and equalDraftFKs compare definitions for the same reason.
+func equalDraftIndexes(a, b []wtab.DraftIndex) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Id != b[i].Id || !reflect.DeepEqual(a[i].Idx, b[i].Idx) {
+			return false
+		}
+	}
+	return true
+}
+
+func equalDraftFKs(a, b []wtab.DraftFK) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Id != b[i].Id || !reflect.DeepEqual(a[i].Fk, b[i].Fk) {
+			return false
+		}
+	}
+	return true
+}
+
+// syncColumnDraftFields brings a row's editable fields to the state of its
+// definition, for the initial draft and after an apply reloads the columns.
+func syncColumnDraftFields(f *wtab.ColumnDraftFields, col schemadiff.Column, dialect dbdriver.UIDialect) {
+	if f == nil {
+		return
+	}
+	base, params, unsigned := SplitColumnTypeFor(dialect, col.NativeType)
+	f.Name.Set(col.Name)
+	f.Base.Set(base)
+	f.Params.Set(params)
+	f.Unsigned.Set(unsigned)
+	f.NotNull.Set(!col.Nullable)
+	f.PrimaryKey.Set(col.IsPrimaryKey)
+	f.AutoIncrement.Set(col.IsAutoIncrement)
+	def := ""
+	if col.Default != nil {
+		def = *col.Default
+		if def == "" {
+			// The editor spells an empty-string default as '', since a blank
+			// input now means that the column has no default at all.
+			def = "''"
+		}
+	}
+	f.Default.Set(def)
+	f.Comment.Set(col.Comment)
+}
+
+func newIndexDraft(id int, idx schemadiff.Index) wtab.DraftIndex {
+	d := wtab.DraftIndex{Id: id, Idx: idx, Edit: wtab.NewIndexDraftFields()}
+	syncIndexDraftFields(d.Edit, idx)
+	return d
+}
+
+func syncIndexDraftFields(f *wtab.IndexDraftFields, idx schemadiff.Index) {
+	if f == nil {
+		return
+	}
+	f.Name.Set(idx.Name)
+	f.Type.Set(idx.Type)
+	f.Cols.Set(indexColumnDrafts(idx.Columns))
+	f.Comment.Set(idx.Comment)
+	f.Unique.Set(idx.Unique)
+}
+
+// indexColumnDrafts makes the editable rows of an index's columns.
+func indexColumnDrafts(cols []dbdriver.IndexColumn) []wtab.IndexColumnDraft {
+	out := make([]wtab.IndexColumnDraft, 0, len(cols))
+	for i, c := range cols {
+		out = append(out, wtab.IndexColumnDraft{
+			Id: i + 1, Name: ui.NewSignal(c.Name), Order: ui.NewSignal(c.Order),
+		})
+	}
+	return out
+}
+
+// pickStructureIndex selects the first editable index, or the primary when
+// that is all the table has. A selection still present is kept.
+func pickStructureIndex(t *wtab.TableState, list []wtab.DraftIndex) {
+	if t == nil || t.IndexSel == nil {
+		return
+	}
+	if len(list) == 0 {
+		t.IndexSel.Set(0)
+		return
+	}
+	current := t.IndexSel.Peek()
+	for _, d := range list {
+		if d.Id == current {
+			return
+		}
+	}
+	chosen := list[0].Id
+	for _, d := range list {
+		if !d.Idx.Primary {
+			chosen = d.Id
+			break
+		}
+	}
+	t.IndexSel.Set(chosen)
+}
+
+func newFKDraft(id int, fk schemadiff.ForeignKey) wtab.DraftFK {
+	d := wtab.DraftFK{Id: id, Fk: fk, Edit: wtab.NewFKDraftFields()}
+	syncFKDraftFields(d.Edit, fk)
+	return d
+}
+
+func syncFKDraftFields(f *wtab.FKDraftFields, fk schemadiff.ForeignKey) {
+	if f == nil {
+		return
+	}
+	f.Name.Set(fk.Name)
+	f.Columns.Set(strings.Join(fk.Columns, ", "))
+	f.ReferencedSchema.Set(fk.ReferencedSchema)
+	f.ReferencedTable.Set(fk.ReferencedTable)
+	f.ReferencedColumns.Set(strings.Join(fk.ReferencedColumns, ", "))
+	f.OnUpdate.Set(fk.OnUpdate)
+	f.OnDelete.Set(fk.OnDelete)
+}
+
+// emptyColumnDraft is the next column's definition: the dialect's own default
+// type and parameters, as its UIDialect descriptor names them.
+func emptyColumnDraft(ui dbdriver.UIDialect) schemadiff.Column {
+	base := strings.TrimSpace(ui.DefaultColumnType)
+	params := strings.TrimSpace(ui.DefaultColumnParams)
+	if base == "" {
+		for _, g := range ui.TypeGroups {
+			if len(g.Types) > 0 {
+				base = g.Types[0]
 				break
 			}
 		}
 	}
-	t.DraftCols.Set(draft)
-	a.ColEdit.Set(nil)
+	if base == "" {
+		base = "VARCHAR"
+	}
+	return schemadiff.Column{
+		NativeType: ComposeColumnType(strings.ToUpper(base), params, false),
+		Nullable:   true,
+	}
+}
+
+// AddDraftColumn appends a column with the dialect's default type, ready to be
+// named in the inline row.
+func AddDraftColumn(a *core.App, t *wtab.TableState) {
+	if t == nil || !t.EditingCols.Peek() {
+		return
+	}
+	t.ColSeq++
+	list := append([]wtab.DraftColumn(nil), t.DraftCols.Peek()...)
+	dialect := core.UIDialect(a, t.ConnID)
+	list = append(list, newColumnDraft(t.ColSeq, emptyColumnDraft(dialect), dialect))
+	t.DraftCols.Set(list)
+}
+
+// AddDraftIndex appends a new index with one empty column slot and shows it
+// in the master-detail editor.
+func AddDraftIndex(a *core.App, t *wtab.TableState) {
+	if t == nil || !t.EditingCols.Peek() {
+		return
+	}
+	t.IdxSeq++
+	list := append([]wtab.DraftIndex(nil), t.DraftIdx.Peek()...)
+	list = append(list, newIndexDraft(t.IdxSeq, schemadiff.Index{
+		Columns: []dbdriver.IndexColumn{{}},
+	}))
+	t.DraftIdx.Set(list)
+	if t.IndexSel != nil {
+		t.IndexSel.Set(t.IdxSeq)
+	}
+}
+
+// AddDraftIndexColumn appends an empty column row to an index.
+func AddDraftIndexColumn(a *core.App, t *wtab.TableState, indexID int) {
+	if t == nil || !t.EditingCols.Peek() {
+		return
+	}
+	list := append([]wtab.DraftIndex(nil), t.DraftIdx.Peek()...)
+	for i := range list {
+		if list[i].Id != indexID || list[i].Edit == nil {
+			continue
+		}
+		rows := append([]wtab.IndexColumnDraft(nil), list[i].Edit.Cols.Peek()...)
+		next := 1
+		for _, row := range rows {
+			if row.Id >= next {
+				next = row.Id + 1
+			}
+		}
+		rows = append(rows, wtab.IndexColumnDraft{Id: next, Name: ui.NewSignal(""), Order: ui.NewSignal("")})
+		list[i].Edit.Cols.Set(rows)
+		t.DraftIdx.Set(list)
+		ApplyDraftIndexEdit(a, t, indexID)
+		t.DraftIdx.Notify()
+		return
+	}
+}
+
+// DeleteDraftIndexColumn removes one column row from an index.
+func DeleteDraftIndexColumn(a *core.App, t *wtab.TableState, indexID, columnID int) {
+	if t == nil || !t.EditingCols.Peek() {
+		return
+	}
+	list := append([]wtab.DraftIndex(nil), t.DraftIdx.Peek()...)
+	for i := range list {
+		if list[i].Id != indexID || list[i].Edit == nil || list[i].Idx.Primary {
+			continue
+		}
+		rows := make([]wtab.IndexColumnDraft, 0, len(list[i].Edit.Cols.Peek()))
+		for _, row := range list[i].Edit.Cols.Peek() {
+			if row.Id != columnID {
+				rows = append(rows, row)
+			}
+		}
+		list[i].Edit.Cols.Set(rows)
+		t.DraftIdx.Set(list)
+		ApplyDraftIndexEdit(a, t, indexID)
+		t.DraftIdx.Notify()
+		return
+	}
+}
+
+// MoveDraftIndexColumn moves an index column one place up or down. The order
+// is the order the index is declared in.
+func MoveDraftIndexColumn(a *core.App, t *wtab.TableState, indexID, columnID, delta int) {
+	if t == nil || delta == 0 || !t.EditingCols.Peek() {
+		return
+	}
+	list := append([]wtab.DraftIndex(nil), t.DraftIdx.Peek()...)
+	for i := range list {
+		if list[i].Id != indexID || list[i].Edit == nil || list[i].Idx.Primary {
+			continue
+		}
+		rows := append([]wtab.IndexColumnDraft(nil), list[i].Edit.Cols.Peek()...)
+		for j := range rows {
+			if rows[j].Id != columnID {
+				continue
+			}
+			k := j + delta
+			if k < 0 || k >= len(rows) {
+				return
+			}
+			rows[j], rows[k] = rows[k], rows[j]
+			list[i].Edit.Cols.Set(rows)
+			t.DraftIdx.Set(list)
+			ApplyDraftIndexEdit(a, t, indexID)
+			t.DraftIdx.Notify()
+			return
+		}
+		return
+	}
+}
+
+// AddDraftFK appends an empty foreign key whose referenced schema starts at
+// this table's namespace, as the legacy editor did.
+func AddDraftFK(a *core.App, t *wtab.TableState) {
+	if t == nil || !t.EditingCols.Peek() {
+		return
+	}
+	t.FKSeq++
+	list := append([]wtab.DraftFK(nil), t.DraftFKs.Peek()...)
+	list = append(list, newFKDraft(t.FKSeq, schemadiff.ForeignKey{
+		ReferencedSchema: draftNamespace(t),
+	}))
+	t.DraftFKs.Set(list)
+}
+
+func draftNamespace(t *wtab.TableState) string {
+	if t == nil {
+		return ""
+	}
+	if t.Schema != "" {
+		return t.Schema
+	}
+	return t.Db
+}
+
+// ApplyDraftColumnEdit copies a row's inline fields into its column
+// definition, enforcing the dialect's primary-key, unsigned and
+// auto-increment rules on the way. It reports whether the definition changed.
+func ApplyDraftColumnEdit(a *core.App, t *wtab.TableState, id int) bool {
+	if t == nil {
+		return false
+	}
+	draft := t.DraftCols.Peek()
+	idx := -1
+	for i := range draft {
+		if draft[i].Id == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 || draft[idx].Edit == nil {
+		return false
+	}
+	d := &draft[idx]
+	before := d.Col
+	f := d.Edit
+	dialect := core.UIDialect(a, t.ConnID)
+	name := strings.TrimSpace(f.Name.Peek())
+	base := strings.TrimSpace(f.Base.Peek())
+	params := strings.TrimSpace(f.Params.Peek())
+	format := ColumnTypeFormat(dialect, base)
+
+	// Moving to a type that carries no parameters, or a different kind of
+	// parameter, drops what was typed for the previous type.
+	oldBase, _, _ := SplitColumnTypeFor(dialect, d.Col.NativeType)
+	if !strings.EqualFold(oldBase, base) {
+		oldFormat := ColumnTypeFormat(dialect, oldBase)
+		if format.Kind == "none" || oldFormat.Kind != format.Kind {
+			if params != "" {
+				params = ""
+				f.Params.Set("")
+			}
+		}
+	}
+	unsigned := f.Unsigned.Peek() && dialect.HasUnsigned && format.SupportsUnsigned
+	if unsigned != f.Unsigned.Peek() {
+		f.Unsigned.Set(unsigned)
+	}
+	nullable := !f.NotNull.Peek()
+	pk := f.PrimaryKey.Peek()
+	if pk && dialect.PrimaryKeyForcesNotNull {
+		nullable = false
+		f.NotNull.Set(true)
+	}
+	auto := f.AutoIncrement.Peek()
+	if auto && !AutoTypeAllowed(dialect, base) {
+		auto = false
+		f.AutoIncrement.Set(false)
+	}
+	if auto && dialect.AutoIncrement.MaxPerTable == 1 {
+		for i := range draft {
+			if draft[i].Id == id {
+				continue
+			}
+			other := &draft[i]
+			if other.Edit != nil && other.Edit.AutoIncrement.Peek() {
+				other.Edit.AutoIncrement.Set(false)
+			}
+			other.Col.IsAutoIncrement = false
+		}
+	}
+	col := schemadiff.Column{
+		OrigName:        d.Col.OrigName,
+		Name:            name,
+		NativeType:      ComposeColumnType(base, params, unsigned),
+		Nullable:        nullable,
+		IsPrimaryKey:    pk,
+		IsAutoIncrement: auto,
+		Comment:         f.Comment.Peek(),
+	}
+	if def := strings.TrimSpace(f.Default.Peek()); def != "" {
+		if def == "''" {
+			def = ""
+		}
+		col.Default = &def
+	}
+	d.Col = col
+	return !reflect.DeepEqual(before, d.Col)
+}
+
+// ApplyDraftIndexEdit copies an index's fields and column rows into its
+// definition. It reports whether the definition changed.
+func ApplyDraftIndexEdit(a *core.App, t *wtab.TableState, id int) bool {
+	if t == nil {
+		return false
+	}
+	draft := t.DraftIdx.Peek()
+	idx := -1
+	for i := range draft {
+		if draft[i].Id == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 || draft[idx].Edit == nil {
+		return false
+	}
+	d := &draft[idx]
+	before := d.Idx
+	f := d.Edit
+	cols := make([]dbdriver.IndexColumn, 0, len(f.Cols.Peek()))
+	for _, c := range f.Cols.Peek() {
+		name := strings.TrimSpace(c.Name.Peek())
+		if name == "" {
+			continue
+		}
+		cols = append(cols, dbdriver.IndexColumn{
+			Name: name, Order: strings.ToUpper(strings.TrimSpace(c.Order.Peek())),
+		})
+	}
+	d.Idx = schemadiff.Index{
+		OrigName: d.Idx.OrigName,
+		Name:     strings.TrimSpace(f.Name.Peek()),
+		Columns:  cols,
+		Unique:   f.Unique.Peek(),
+		Primary:  d.Idx.Primary,
+		Type:     strings.TrimSpace(f.Type.Peek()),
+		Comment:  strings.TrimSpace(f.Comment.Peek()),
+	}
+	return !reflect.DeepEqual(before, d.Idx)
+}
+
+// ApplyDraftFKEdit copies a foreign-key row's text and actions into its
+// definition. It reports whether the definition changed.
+func ApplyDraftFKEdit(a *core.App, t *wtab.TableState, id int) bool {
+	if t == nil {
+		return false
+	}
+	list := t.DraftFKs.Peek()
+	at := -1
+	for i := range list {
+		if list[i].Id == id {
+			at = i
+			break
+		}
+	}
+	if at < 0 || list[at].Edit == nil {
+		return false
+	}
+	d := &list[at]
+	before := d.Fk
+	f := d.Edit
+	d.Fk = schemadiff.ForeignKey{
+		OrigName:          d.Fk.OrigName,
+		Name:              strings.TrimSpace(f.Name.Peek()),
+		Columns:           splitNames(f.Columns.Peek()),
+		ReferencedSchema:  strings.TrimSpace(f.ReferencedSchema.Peek()),
+		ReferencedTable:   strings.TrimSpace(f.ReferencedTable.Peek()),
+		ReferencedColumns: splitNames(f.ReferencedColumns.Peek()),
+		OnUpdate:          strings.TrimSpace(f.OnUpdate.Peek()),
+		OnDelete:          strings.TrimSpace(f.OnDelete.Peek()),
+	}
+	return !reflect.DeepEqual(before, d.Fk)
 }
 
 // SplitColumnType reads "VARCHAR(64)" / "int unsigned" into its base type,
-// parameters and modifier, as the column editor edits them separately.
+// parameters and modifier, as the column editor edits them separately. It
+// also understands trailing array and time-zone modifiers, so a PostgreSQL
+// "timestamp(6) with time zone" edits as "timestamp with time zone" + "6".
 func SplitColumnType(native string) (base, params string, unsigned bool) {
 	text := strings.TrimSpace(native)
 	if strings.HasSuffix(strings.ToLower(text), " unsigned") {
 		unsigned = true
 		text = strings.TrimSpace(text[:len(text)-len(" unsigned")])
 	}
-	if open := strings.Index(text, "("); open >= 0 && strings.HasSuffix(text, ")") {
-		base = strings.TrimSpace(text[:open])
-		params = strings.TrimSpace(text[open+1 : len(text)-1])
+	core, suffix := splitTypeModifiers(text)
+	if open := strings.Index(core, "("); open >= 0 && strings.HasSuffix(core, ")") {
+		base = strings.TrimSpace(core[:open]) + suffix
+		params = strings.TrimSpace(core[open+1 : len(core)-1])
 		return base, params, unsigned
 	}
 	return text, "", unsigned
 }
 
+// splitTypeModifiers peels a native type's trailing modifier off its core:
+// array suffixes ("[]") and PostgreSQL's "with(out) time zone". The suffix
+// keeps its original spelling so Compose can put it back.
+func splitTypeModifiers(text string) (core, suffix string) {
+	core = strings.TrimSpace(text)
+	arrays := ""
+	for strings.HasSuffix(core, "[]") {
+		arrays = "[]" + arrays
+		core = strings.TrimSpace(strings.TrimSuffix(core, "[]"))
+	}
+	low := strings.ToLower(core)
+	for _, tail := range []string{" with time zone", " without time zone"} {
+		if strings.HasSuffix(low, tail) {
+			suffix = core[len(core)-len(tail):]
+			core = strings.TrimSpace(core[:len(core)-len(tail)])
+			break
+		}
+	}
+	return core, suffix + arrays
+}
+
 // ComposeColumnType builds the native type the editor's parts name.
 func ComposeColumnType(base, params string, unsigned bool) string {
 	base, params = strings.TrimSpace(base), strings.TrimSpace(params)
-	out := base
+	core, suffix := splitTypeModifiers(base)
+	out := core
 	if params != "" {
 		out += "(" + params + ")"
 	}
+	out += suffix
 	if unsigned {
 		out += " unsigned"
 	}
 	return out
 }
 
+// SplitColumnTypeFor is SplitColumnType with the dialect's type aliases
+// applied, so the editor shows a catalog type (PostgreSQL's "character
+// varying" as VARCHAR).
+func SplitColumnTypeFor(ui dbdriver.UIDialect, native string) (base, params string, unsigned bool) {
+	base, params, unsigned = SplitColumnType(native)
+	return canonicalTypeBase(ui, base), params, unsigned
+}
+
+// canonicalTypeBase folds a dialect type alias while keeping its array
+// suffix. The editor composes the canonical spelling from then on; the
+// driver's NormalizeType keeps an unchanged column from diffing.
+func canonicalTypeBase(ui dbdriver.UIDialect, base string) string {
+	base = strings.TrimSpace(base)
+	if len(ui.TypeAliases) == 0 {
+		return base
+	}
+	core, arrays := base, ""
+	for strings.HasSuffix(core, "[]") {
+		arrays += "[]"
+		core = strings.TrimSpace(strings.TrimSuffix(core, "[]"))
+	}
+	if alias, ok := ui.TypeAliases[strings.ToUpper(core)]; ok {
+		return alias + arrays
+	}
+	return base
+}
+
 // ColumnTypeFormat finds a base type's params rules, ignoring case.
 func ColumnTypeFormat(ui dbdriver.UIDialect, base string) dbdriver.UITypeFormat {
+	base = canonicalTypeBase(ui, base)
+	for strings.HasSuffix(base, "[]") {
+		base = strings.TrimSpace(strings.TrimSuffix(base, "[]"))
+	}
 	for name, f := range ui.TypeFormats {
 		if strings.EqualFold(name, base) {
+			if f.Kind == "" {
+				f.Kind = "none"
+			}
 			return f
 		}
 	}
-	return dbdriver.UITypeFormat{}
+	return dbdriver.UITypeFormat{Kind: "none"}
 }
 
 // AutoTypeAllowed reports whether the dialect allows auto-increment on base.
@@ -187,6 +681,7 @@ func AutoTypeAllowed(ui dbdriver.UIDialect, base string) bool {
 	if !ui.AutoIncrement.Supported {
 		return false
 	}
+	base = canonicalTypeBase(ui, base)
 	if len(ui.AutoIncrement.BaseTypes) == 0 {
 		return true
 	}
@@ -196,6 +691,119 @@ func AutoTypeAllowed(ui dbdriver.UIDialect, base string) bool {
 		}
 	}
 	return false
+}
+
+// draftColumnError names the first thing that keeps the column draft from
+// making valid DDL, or "" when it is ready.
+func draftColumnError(a *core.App, t *wtab.TableState) string {
+	if t == nil {
+		return ""
+	}
+	draft := t.DraftCols.Peek()
+	if len(draft) == 0 {
+		return locales.StructureNeedColumns()
+	}
+	dialect := core.UIDialect(a, t.ConnID)
+	for _, d := range draft {
+		name, base, params := d.Col.Name, "", ""
+		if d.Edit != nil {
+			name, base, params = d.Edit.Name.Peek(), d.Edit.Base.Peek(), d.Edit.Params.Peek()
+		} else {
+			base, params, _ = SplitColumnTypeFor(dialect, d.Col.NativeType)
+		}
+		name, base = strings.TrimSpace(name), strings.TrimSpace(base)
+		if name == "" {
+			return locales.StructureColumnNameRequired()
+		}
+		if base == "" {
+			return locales.StructureColumnTypeRequired(name)
+		}
+		if ColumnTypeFormat(dialect, base).ParamsRequired && strings.TrimSpace(params) == "" {
+			return locales.StructureColumnParamsRequired(name)
+		}
+	}
+	return ""
+}
+
+func draftIndexError(t *wtab.TableState) string {
+	for _, d := range t.DraftIdx.Peek() {
+		if d.Idx.Primary {
+			continue
+		}
+		name, columns := d.Idx.Name, len(d.Idx.Columns)
+		if d.Edit != nil {
+			name, columns = d.Edit.Name.Peek(), 0
+			for _, row := range d.Edit.Cols.Peek() {
+				if strings.TrimSpace(row.Name.Peek()) != "" {
+					columns++
+				}
+			}
+		}
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return locales.StructureIndexNameRequired()
+		}
+		if columns == 0 {
+			return locales.StructureIndexColumnsRequired(name)
+		}
+	}
+	return ""
+}
+
+func draftFKError(t *wtab.TableState) string {
+	for _, d := range t.DraftFKs.Peek() {
+		name := d.Fk.Name
+		columns, refTable, refColumns := strings.Join(d.Fk.Columns, ", "), d.Fk.ReferencedTable, strings.Join(d.Fk.ReferencedColumns, ", ")
+		if d.Edit != nil {
+			name = d.Edit.Name.Peek()
+			columns = d.Edit.Columns.Peek()
+			refTable = d.Edit.ReferencedTable.Peek()
+			refColumns = d.Edit.ReferencedColumns.Peek()
+		}
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return locales.StructureFkNameRequired()
+		}
+		if len(splitNames(columns)) == 0 {
+			return locales.StructureFkColumnsRequired(name)
+		}
+		if strings.TrimSpace(refTable) == "" {
+			return locales.StructureFkRefTableRequired(name)
+		}
+		if len(splitNames(refColumns)) == 0 {
+			return locales.StructureFkRefColumnsRequired(name)
+		}
+	}
+	return ""
+}
+
+// DraftError names the first missing part of the whole structure draft, or ""
+// when it is ready to preview.
+func DraftError(a *core.App, t *wtab.TableState) string {
+	if t == nil {
+		return ""
+	}
+	if problem := draftColumnError(a, t); problem != "" {
+		return problem
+	}
+	if problem := draftIndexError(t); problem != "" {
+		return problem
+	}
+	return draftFKError(t)
+}
+
+// syncDraftStructure materializes every inline row before a plan is built, so
+// a field whose cell is out of view still reaches the DDL.
+func syncDraftStructure(a *core.App, t *wtab.TableState) {
+	for _, d := range t.DraftCols.Peek() {
+		ApplyDraftColumnEdit(a, t, d.Id)
+	}
+	for _, d := range t.DraftIdx.Peek() {
+		ApplyDraftIndexEdit(a, t, d.Id)
+	}
+	for _, d := range t.DraftFKs.Peek() {
+		ApplyDraftFKEdit(a, t, d.Id)
+	}
 }
 
 func DeleteDraftColumn(a *core.App, t *wtab.TableState, id int) {
@@ -229,94 +837,208 @@ func draftTable(draft []wtab.DraftColumn, indexes []wtab.DraftIndex, fks []wtab.
 	return out
 }
 
-// optionMap reads the options tab, leaving blank fields for the diff to skip.
-func optionMap(t *wtab.TableState) map[string]string {
+// optionMap reads the options tab's dialect-supported fields, leaving blank
+// fields for the diff to skip.
+func optionMap(t *wtab.TableState, dialect dbdriver.UIDialect) map[string]string {
 	out := map[string]string{}
-	if v := strings.TrimSpace(t.OptEngine.Peek()); v != "" {
-		out["engine"] = v
-	}
-	if v := strings.TrimSpace(t.OptCharset.Peek()); v != "" {
-		out["charset"] = v
-	}
-	if v := strings.TrimSpace(t.OptCollate.Peek()); v != "" {
-		out["collation"] = v
+	for _, key := range dialect.TableOptions {
+		var sig *ui.Signal[string]
+		switch key {
+		case "engine":
+			sig = t.OptEngine
+		case "charset":
+			sig = t.OptCharset
+		case "collation":
+			sig = t.OptCollate
+		}
+		if sig == nil {
+			continue
+		}
+		if v := strings.TrimSpace(sig.Peek()); v != "" {
+			out[key] = v
+		}
 	}
 	return out
 }
 
-func PreviewStructureEdit(a *core.App, t *wtab.TableState) {
-	if t == nil || t.Planning.Peek() || a.Deps.Metadata == nil {
+// ScheduleStructurePlan refreshes the live SQL after a short pause, so a
+// keystroke does not ask the backend to diff the whole table for every
+// character typed. The timer runs on the window's main thread.
+func ScheduleStructurePlan(a *core.App, t *wtab.TableState) {
+	if t == nil || a == nil || a.Deps.Metadata == nil || !t.EditingCols.Peek() {
+		return
+	}
+	t.PlanGen++
+	gen := t.PlanGen
+	if t.PlanCancel != nil {
+		t.PlanCancel()
+		t.PlanCancel = nil
+	}
+	t.Planning.Set(true)
+	t.PlanCancel = ui.Current().After(180*time.Millisecond, func() {
+		t.PlanCancel = nil
+		if t.PlanGen != gen {
+			return
+		}
+		buildStructurePlan(a, t, gen)
+	})
+}
+
+// buildStructurePlan gathers the draft, validates it and asks the metadata
+// service for the matching DDL. A result whose generation is no longer current
+// belongs to an older draft and is thrown away.
+func buildStructurePlan(a *core.App, t *wtab.TableState, gen int) {
+	syncDraftStructure(a, t)
+	if t.PlanGen != gen {
+		return
+	}
+	if t.Altering.Peek() {
+		t.Planning.Set(false)
+		return
+	}
+	dialect := core.UIDialect(a, t.ConnID)
+	if problem := DraftError(a, t); problem != "" {
+		t.Planning.Set(false)
+		t.StructurePlan.Set(nil)
+		t.CreateSQL.Set("")
+		t.PlanErr.Set(problem)
 		return
 	}
 	if t.Creating {
-		PreviewCreateTable(a, t)
+		name := strings.TrimSpace(t.Name.Peek())
+		if name == "" {
+			t.Planning.Set(false)
+			t.StructurePlan.Set(nil)
+			t.CreateSQL.Set("")
+			t.PlanErr.Set(locales.StructureNeedName())
+			return
+		}
+		draft := draftTable(t.DraftCols.Peek(), t.DraftIdx.Peek(), t.DraftFKs.Peek(),
+			strings.TrimSpace(t.OptComment.Peek()), optionMap(t, dialect))
+		req := services.CreateTableRequest{DB: t.Db, Schema: t.Schema, Table: name, Draft: draft}
+		connID := t.ConnID
+		meta := a.Deps.Metadata
+		go func() {
+			sqlText, err := meta.BuildCreateTable(context.Background(), connID, req)
+			core.Post(a, func() {
+				if t.PlanGen != gen {
+					return
+				}
+				t.Planning.Set(false)
+				if err != nil {
+					t.StructurePlan.Set(nil)
+					t.CreateSQL.Set("")
+					t.PlanErr.Set(locales.StructureCreateFailed(err.Error()))
+					return
+				}
+				t.StructurePlan.Set(nil)
+				t.CreateSQL.Set(strings.TrimSpace(sqlText))
+				t.PlanErr.Set("")
+			})
+		}()
 		return
 	}
 	sum := t.Structure.Peek()
 	if sum == nil {
+		t.Planning.Set(false)
 		return
 	}
 	req := services.AlterPlanRequest{
 		DB: t.Db, Schema: t.Schema, Table: t.Table,
 		Orig: *sum, OrigComment: sum.Comment,
 		Draft: draftTable(t.DraftCols.Peek(), t.DraftIdx.Peek(), t.DraftFKs.Peek(),
-			strings.TrimSpace(t.OptComment.Peek()), optionMap(t)),
+			strings.TrimSpace(t.OptComment.Peek()), optionMap(t, dialect)),
 	}
-	t.Planning.Set(true)
 	connID := t.ConnID
 	meta := a.Deps.Metadata
 	go func() {
 		plan, err := meta.BuildAlterPlan(context.Background(), connID, req)
 		core.Post(a, func() {
+			if t.PlanGen != gen {
+				return
+			}
 			t.Planning.Set(false)
 			if err != nil {
-				core.ToastError(a, locales.StructurePlanFailed(err.Error()))
+				t.StructurePlan.Set(nil)
+				t.CreateSQL.Set("")
+				t.PlanErr.Set(locales.StructurePlanFailed(err.Error()))
 				return
 			}
-			if len(plan.All) == 0 {
-				core.Toast(a, locales.StructurePlanEmpty())
-				return
-			}
-			a.AlterPreview.Set(&core.AlterPreviewState{Tab: t.Tab, Statements: plan.All, Plan: plan})
+			t.CreateSQL.Set("")
+			t.PlanErr.Set("")
+			t.StructurePlan.Set(&plan)
 		})
 	}()
 }
 
-// PreviewCreateTable renders the CREATE TABLE from the draft, with the same
-// read-only preview and explicit apply step as ALTER.
-func PreviewCreateTable(a *core.App, t *wtab.TableState) {
-	if t == nil || a.Deps.Metadata == nil {
+// StructureSection maps the visible editor tab to the plan section its SQL
+// applies. The DDL tab has none.
+func StructureSection(editTab int) string {
+	switch editTab {
+	case 0:
+		return "columns"
+	case 1:
+		return "indexes"
+	case 2:
+		return "fks"
+	case 3:
+		return "options"
+	}
+	return ""
+}
+
+// ConfirmStructureApply opens the confirmation for the active tab's live
+// section. It never re-plans: the panel already shows exactly what will run.
+func ConfirmStructureApply(a *core.App, t *wtab.TableState) {
+	if t == nil || t.Planning.Peek() || t.Altering.Peek() {
 		return
 	}
-	name := strings.TrimSpace(t.Name.Peek())
-	if name == "" {
-		core.Toast(a, locales.StructureNeedName())
-		return
-	}
-	draft := draftTable(t.DraftCols.Peek(), t.DraftIdx.Peek(), t.DraftFKs.Peek(),
-		strings.TrimSpace(t.OptComment.Peek()), optionMap(t))
-	req := services.CreateTableRequest{DB: t.Db, Schema: t.Schema, Table: name, Draft: draft}
-	t.Planning.Set(true)
-	connID := t.ConnID
-	meta := a.Deps.Metadata
-	go func() {
-		sqlText, err := meta.BuildCreateTable(context.Background(), connID, req)
-		core.Post(a, func() {
-			t.Planning.Set(false)
-			if err != nil {
-				core.ToastError(a, locales.StructureCreateFailed(err.Error()))
-				return
+	if t.Creating {
+		sqlText := strings.TrimSpace(t.CreateSQL.Peek())
+		if sqlText == "" {
+			if problem := t.PlanErr.Peek(); problem != "" {
+				core.Toast(a, problem)
+			} else {
+				core.Toast(a, locales.StructurePlanEmpty())
 			}
-			if strings.TrimSpace(sqlText) == "" {
-				core.Toast(a, locales.StructureNeedColumns())
-				return
-			}
-			a.AlterPreview.Set(&core.AlterPreviewState{
-				Tab: t.Tab, Statements: []string{sqlText}, Create: true,
-				Title: locales.StructureCreateTitle(),
-			})
+			return
+		}
+		a.AlterPreview.Set(&core.AlterPreviewState{
+			Tab: t.Tab, Statements: []string{sqlText}, Create: true,
+			Section: "all", Title: locales.StructureCreateTable(),
 		})
-	}()
+		return
+	}
+	plan := t.StructurePlan.Peek()
+	section := StructureSection(t.EditTab.Peek())
+	if plan == nil || section == "" {
+		core.Toast(a, locales.StructurePlanEmpty())
+		return
+	}
+	stmts := AlterSectionStatements(*plan, section)
+	if len(stmts) == 0 {
+		core.Toast(a, locales.StructurePlanEmpty())
+		return
+	}
+	a.AlterPreview.Set(&core.AlterPreviewState{
+		Tab: t.Tab, Statements: stmts, Plan: *plan, Section: section,
+		Title: structureApplyTitle(section),
+	})
+}
+
+// structureApplyTitle says which tab's changes the confirmation will apply.
+func structureApplyTitle(section string) string {
+	switch section {
+	case "columns":
+		return locales.StructureApplyColumnChanges()
+	case "indexes":
+		return locales.StructureApplyIndexChanges()
+	case "fks":
+		return locales.StructureApplyForeignKeyChanges()
+	case "options":
+		return locales.StructureApplyTableOptions()
+	}
+	return locales.StructureApply()
 }
 
 func ApplyAlterPreview(a *core.App, st *core.AlterPreviewState, section string) {
@@ -390,88 +1112,16 @@ func ApplyAlterPreview(a *core.App, st *core.AlterPreviewState, section string) 
 	}()
 }
 
-// OpenIndexEditor opens the index editor: id 0 adds one.
-func OpenIndexEditor(a *core.App, t *wtab.TableState, id int) {
-	if t == nil || !t.EditingCols.Peek() {
-		return
-	}
-	a.IndexEdit.Set(&core.IndexEditRequest{Tab: t.Tab, Id: id})
-}
-
-func SaveDraftIndex(a *core.App, req *core.IndexEditRequest, name, typ, columns, comment string, unique bool) {
-	t := req.Tab.Table
-	if t == nil {
-		return
-	}
-	name = strings.TrimSpace(name)
-	cols := parseIndexColumns(columns)
-	if name == "" || len(cols) == 0 {
-		return
-	}
-	idx := schemadiff.Index{Name: name, Unique: unique, Type: strings.TrimSpace(typ),
-		Comment: strings.TrimSpace(comment)}
-	idx.Columns = cols
-	list := append([]wtab.DraftIndex(nil), t.DraftIdx.Peek()...)
-	if req.Id == 0 {
-		t.IdxSeq++
-		list = append(list, wtab.DraftIndex{Id: t.IdxSeq, Idx: idx})
-	} else {
-		for i := range list {
-			if list[i].Id == req.Id {
-				idx.OrigName = list[i].Idx.OrigName
-				// Keep the order of a column whose direction the editor's
-				// text does not name, and the index properties it does not
-				// edit.
-				idx.Primary = list[i].Idx.Primary
-				for j := range idx.Columns {
-					if idx.Columns[j].Order != "" {
-						continue
-					}
-					for _, old := range list[i].Idx.Columns {
-						if old.Name == idx.Columns[j].Name {
-							idx.Columns[j].Order = old.Order
-							break
-						}
-					}
-				}
-				list[i].Idx = idx
-				break
-			}
-		}
-	}
-	t.DraftIdx.Set(list)
-	a.IndexEdit.Set(nil)
-}
-
-// parseIndexColumns reads "col_a, col_b DESC" into index columns: an ASC or
-// DESC suffix sets the direction, anything else is part of the name.
-func parseIndexColumns(text string) []dbdriver.IndexColumn {
-	parts := strings.Split(text, ",")
-	out := make([]dbdriver.IndexColumn, 0, len(parts))
-	for _, part := range parts {
-		fields := strings.Fields(part)
-		if len(fields) == 0 {
-			continue
-		}
-		col := dbdriver.IndexColumn{}
-		last := strings.ToUpper(fields[len(fields)-1])
-		if len(fields) > 1 && (last == "ASC" || last == "DESC") {
-			col.Order = last
-			fields = fields[:len(fields)-1]
-		}
-		col.Name = strings.Join(fields, " ")
-		if col.Name != "" {
-			out = append(out, col)
-		}
-	}
-	return out
-}
-
 func DeleteDraftIndex(a *core.App, t *wtab.TableState, id int) {
 	if t == nil {
 		return
 	}
 	list := t.DraftIdx.Peek()
+	for _, d := range list {
+		if d.Id == id && d.Idx.Primary {
+			return
+		}
+	}
 	out := make([]wtab.DraftIndex, 0, len(list))
 	for _, d := range list {
 		if d.Id != id {
@@ -479,46 +1129,7 @@ func DeleteDraftIndex(a *core.App, t *wtab.TableState, id int) {
 		}
 	}
 	t.DraftIdx.Set(out)
-}
-
-func OpenFKEditor(a *core.App, t *wtab.TableState, id int) {
-	if t == nil || !t.EditingCols.Peek() {
-		return
-	}
-	a.FKEdit.Set(&core.FKEditRequest{Tab: t.Tab, Id: id})
-}
-
-func SaveDraftFK(a *core.App, req *core.FKEditRequest, name, columns, refSchema, refTable, refColumns, onUpdate, onDelete string) {
-	t := req.Tab.Table
-	if t == nil {
-		return
-	}
-	name = strings.TrimSpace(name)
-	refTable = strings.TrimSpace(refTable)
-	cols, refCols := splitNames(columns), splitNames(refColumns)
-	if name == "" || refTable == "" || len(cols) == 0 || len(refCols) == 0 {
-		return
-	}
-	fk := schemadiff.ForeignKey{
-		Name: name, Columns: cols, ReferencedSchema: strings.TrimSpace(refSchema),
-		ReferencedTable: refTable, ReferencedColumns: refCols,
-		OnUpdate: strings.TrimSpace(onUpdate), OnDelete: strings.TrimSpace(onDelete),
-	}
-	list := append([]wtab.DraftFK(nil), t.DraftFKs.Peek()...)
-	if req.Id == 0 {
-		t.FKSeq++
-		list = append(list, wtab.DraftFK{Id: t.FKSeq, Fk: fk})
-	} else {
-		for i := range list {
-			if list[i].Id == req.Id {
-				fk.OrigName = list[i].Fk.OrigName
-				list[i].Fk = fk
-				break
-			}
-		}
-	}
-	t.DraftFKs.Set(list)
-	a.FKEdit.Set(nil)
+	pickStructureIndex(t, out)
 }
 
 func DeleteDraftFK(a *core.App, t *wtab.TableState, id int) {
@@ -590,6 +1201,7 @@ func restoreStructureResume(a *core.App, t *wtab.TableState, resume *wtab.Struct
 	switch resume.Applied {
 	case "columns":
 		t.DraftIdx.Set(resume.Idx)
+		pickStructureIndex(t, resume.Idx)
 		t.DraftFKs.Set(resume.Fks)
 		t.OptEngine.Set(resume.Engine)
 		t.OptCharset.Set(resume.Charset)
@@ -605,6 +1217,7 @@ func restoreStructureResume(a *core.App, t *wtab.TableState, resume *wtab.Struct
 	case "fks":
 		t.DraftCols.Set(resume.Cols)
 		t.DraftIdx.Set(resume.Idx)
+		pickStructureIndex(t, resume.Idx)
 		t.OptEngine.Set(resume.Engine)
 		t.OptCharset.Set(resume.Charset)
 		t.OptCollate.Set(resume.Collate)
@@ -612,6 +1225,7 @@ func restoreStructureResume(a *core.App, t *wtab.TableState, resume *wtab.Struct
 	case "options":
 		t.DraftCols.Set(resume.Cols)
 		t.DraftIdx.Set(resume.Idx)
+		pickStructureIndex(t, resume.Idx)
 		t.DraftFKs.Set(resume.Fks)
 	}
 }

@@ -8,7 +8,6 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/datatools"
 	"catdb/internal/nativeapp/query"
@@ -16,7 +15,6 @@ import (
 	wtab "catdb/internal/nativeapp/tab"
 	tbl "catdb/internal/nativeapp/table"
 	"catdb/internal/nativeapp/widgets"
-	"catdb/internal/services"
 	"catdb/locales"
 )
 
@@ -147,40 +145,17 @@ func tableViewBar(a *core.App, t *wtab.TableState) {
 					s.TextColor(widgets.ColorTextSecondary))
 			})
 		}, func() {
+			structureview.StructureTabs(t)
 			ui.Box().Style(s.Grow(1))
-			ui.Show(func() bool { return t.EditingCols.Get() }, func() {
-				ui.Box().Style(widgets.ButtonStyle).Disabled(func() bool {
-					return t.Planning.Get() || t.Altering.Get()
-				}).OnClick(func() { tbl.PreviewStructureEdit(a, t) }).Children(func() {
-					ui.Text(locales.StructureApplyPlan()).Style(s.NoWrap(true))
-				})
-				ui.Box().Style(widgets.ButtonStyle).Disabled(func() bool {
-					return t.Planning.Get() || t.Altering.Get()
-				}).OnClick(func() { tbl.CancelStructureEdit(a, t) }).Children(func() {
-					ui.Text(locales.CommonCancel()).Style(s.NoWrap(true))
-				})
-			}, func() {
-				ui.Box().Style(widgets.ButtonStyle).Disabled(func() bool {
-					return t.StructLoading.Get() || !t.StructLoaded.Get()
-				}).OnClick(func() { tbl.StartStructureEdit(a, t) }).Children(func() {
-					ui.Text(locales.StructureEditColumns()).Style(s.NoWrap(true))
-				})
-			})
-			ui.Show(func() bool { return t.Planning.Get() || t.Altering.Get() }, func() {
+			ui.Show(func() bool { return t.Altering.Get() }, func() {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
 			}, func() {})
 			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
 				Label(locales.ObjectTreeRefreshTree()).Tooltip(locales.ObjectTreeRefreshTree()).
-				Disabled(func() bool { return t.StructLoading.Get() || t.EditingCols.Get() }).
+				Disabled(func() bool { return t.StructLoading.Get() || t.Altering.Get() }).
 				OnClick(func() { tbl.ReloadStructure(a, t) }).Children(func() {
 				ui.Icon(widgets.Icons.Refresh).Style(s.Width(14), s.Height(14))
 			})
-			ui.MenuButton("⋯", func(m *ui.Menu) {
-				m.Item(locales.TableRenameTable()).OnClick(func() { tbl.AskRenameTable(a, t) })
-				m.Item(locales.TableTruncateTable()).OnClick(func() { tbl.AskTruncateTable(a, t) })
-				m.Separator()
-				m.Item(locales.TableDropTable()).Danger().OnClick(func() { tbl.AskDropTable(a, t) })
-			}).Style(s.Width(26), s.Height(24), widgets.Fs(12))
 		})
 	})
 }
@@ -190,12 +165,13 @@ func createTableBar(a *core.App, t *wtab.TableState) {
 		ui.Text(locales.StructureNewTable()).Style(widgets.SectionTitle)
 		ui.TextInput(t.Name).Placeholder(locales.StructureTableName()).
 			Label(locales.StructureTableName()).
+			AutoFocus().
 			Style(s.Width(240), s.Height(24), widgets.Fs(12))
+		structureview.StructureTabs(t)
 		ui.Box().Style(s.Grow(1))
-		ui.Show(func() bool { return t.Planning.Get() || t.Altering.Get() }, func() {
+		ui.Show(func() bool { return t.Altering.Get() }, func() {
 			ui.Spinner().Style(s.Width(12), s.Height(12))
 		}, func() {})
-		widgets.Button(locales.StructureCreateTable(), func() { tbl.PreviewCreateTable(a, t) })
 		widgets.Button(locales.CommonCancel(), func() { query.CloseTabNow(a, t.Tab) })
 	})
 }
@@ -1042,166 +1018,8 @@ func tableStructurePane(a *core.App, t *wtab.TableState) {
 			})
 		}, func() {})
 		ui.Show(func() bool { return !t.StructLoading.Get() && t.StructErr.Get() == "" && t.StructLoaded.Get() }, func() {
-			ui.Show(func() bool { return t.EditingCols.Get() }, func() {
-				structureview.StructureEditor(a, t)
-			}, func() {
-				ui.ScrollView().Style(s.Grow(1)).Children(func() {
-					ui.Column().Style(widgets.Pad(16), widgets.Gap(16)).Children(func() {
-						ddlSection(a, t)
-						summary := t.Structure.Peek()
-						if summary != nil {
-							optionsSection(a, *summary)
-							columnsSection(a, *summary)
-							indexesSection(a, *summary)
-							foreignKeysSection(a, *summary)
-						}
-					})
-				})
-			})
+			structureview.StructureEditor(a, t)
 		}, func() {})
-	})
-}
-
-func ddlSection(a *core.App, t *wtab.TableState) {
-	ui.Column().Style(widgets.Gap(6)).Children(func() {
-		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(locales.StructureDdl()).Style(widgets.SectionTitle)
-			ui.Box().Style(s.Grow(1))
-			widgets.Button(locales.StructureCopyDdl(), func() {
-				ui.Current().Clipboard().SetText(t.Ddl.Peek())
-				core.Toast(a, locales.StructureCopied())
-			})
-		})
-		if errText := t.DDLErr.Peek(); errText != "" {
-			ui.Text(func() string { return locales.StructureDdlFailed(errText) }).Style(widgets.ResultError).Selectable()
-			return
-		}
-		widgets.DDLCode(t.Ddl, locales.StructureDdl()).
-			Style(s.Width(s.Fill), s.Height(160), s.Radius(6), s.BorderWidth(1),
-				s.BorderColor(widgets.ColorSeparator), s.Overflow(s.Clip))
-	})
-}
-
-func optionsSection(a *core.App, summary services.TableSummary) {
-	if len(summary.Options) == 0 && summary.Comment == "" {
-		return
-	}
-	ui.Column().Style(widgets.Gap(6)).Children(func() {
-		ui.Text(locales.StructureOptions()).Style(widgets.SectionTitle)
-		col := func(label, value string) {
-			if value == "" {
-				return
-			}
-			ui.Row().Style(widgets.Gap(10)).Children(func() {
-				ui.Text(label).Style(s.Width(90), widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
-				ui.Text(value).Style(widgets.GridCell).Selectable()
-			})
-		}
-		col(locales.StructureEngine(), summary.Options["engine"])
-		col(locales.StructureCharset(), summary.Options["charset"])
-		col(locales.StructureCollation(), summary.Options["collation"])
-		col(locales.StructureTableComment(), summary.Comment)
-	})
-}
-
-func columnsSection(a *core.App, summary services.TableSummary) {
-	ui.Column().Style(widgets.Gap(6)).Children(func() {
-		ui.Text(locales.StructureColumns()).Style(widgets.SectionTitle)
-		cols := []ui.TableColumn{
-			{Title: locales.StructureName(), ID: "name", Width: 180, MinWidth: 80},
-			{Title: locales.StructureType(), ID: "type", Width: 160, MinWidth: 80},
-			{Title: locales.StructureNullable(), ID: "nullable", Width: 70},
-			{Title: locales.StructureDefault(), ID: "default", Width: 120, MinWidth: 60},
-			{Title: locales.StructurePrimaryKey(), ID: "pk", Width: 50},
-			{Title: locales.StructureComment(), ID: "comment", Width: 200, MinWidth: 80},
-		}
-		rows := summary.Columns
-		ui.Table(rows, func(c dbdriver.ColumnMeta) string { return c.Name }, cols, func(c dbdriver.ColumnMeta, col int) {
-			switch col {
-			case 0:
-				ui.Text(c.Name).Style(widgets.GridCell)
-			case 1:
-				ui.Text(c.NativeType).Style(widgets.GridCell)
-			case 2:
-				ui.Text(widgets.YesNo(c.Nullable)).Style(widgets.GridCell)
-			case 3:
-				if c.Default == nil {
-					ui.Text("—").Style(widgets.GridNull)
-				} else {
-					ui.Text(*c.Default).Style(widgets.GridCell)
-				}
-			case 4:
-				if c.IsPrimaryKey {
-					ui.Text(locales.CommonYes()).Style(widgets.GridCell)
-				}
-			case 5:
-				ui.Text(c.Comment).Style(widgets.GridCell)
-			}
-		}).RowHeight(24)
-	})
-}
-
-func indexesSection(a *core.App, summary services.TableSummary) {
-	ui.Column().Style(widgets.Gap(6)).Children(func() {
-		ui.Text(locales.StructureIndexes()).Style(widgets.SectionTitle)
-		if len(summary.Indexes) == 0 {
-			ui.Text(locales.StructureEmpty()).Style(widgets.StructEmpty)
-			return
-		}
-		cols := []ui.TableColumn{
-			{Title: locales.StructureName(), ID: "name", Width: 200, MinWidth: 80},
-			{Title: locales.StructureUnique(), ID: "unique", Width: 70},
-			{Title: locales.StructurePrimary(), ID: "primary", Width: 70},
-			{Title: locales.StructureColumnsHeader(), ID: "columns", Width: 300, MinWidth: 100},
-			{Title: locales.StructureType(), ID: "type", Width: 100},
-		}
-		rows := summary.Indexes
-		ui.Table(rows, func(ix dbdriver.IndexInfo) string { return ix.Name }, cols, func(ix dbdriver.IndexInfo, col int) {
-			switch col {
-			case 0:
-				ui.Text(ix.Name).Style(widgets.GridCell)
-			case 1:
-				ui.Text(widgets.YesNo(ix.Unique)).Style(widgets.GridCell)
-			case 2:
-				ui.Text(widgets.YesNo(ix.Primary)).Style(widgets.GridCell)
-			case 3:
-				ui.Text(tbl.IndexColumns(ix)).Style(widgets.GridCell)
-			case 4:
-				ui.Text(ix.Type).Style(widgets.GridCell)
-			}
-		}).RowHeight(24)
-	})
-}
-
-func foreignKeysSection(a *core.App, summary services.TableSummary) {
-	ui.Column().Style(widgets.Gap(6)).Children(func() {
-		ui.Text(locales.StructureForeignKeys()).Style(widgets.SectionTitle)
-		if len(summary.ForeignKeys) == 0 {
-			ui.Text(locales.StructureEmpty()).Style(widgets.StructEmpty)
-			return
-		}
-		cols := []ui.TableColumn{
-			{Title: locales.StructureName(), ID: "name", Width: 200, MinWidth: 80},
-			{Title: locales.StructureColumnsHeader(), ID: "columns", Width: 220, MinWidth: 80},
-			{Title: locales.StructureReferences(), ID: "refs", Width: 280, MinWidth: 100},
-			{Title: locales.StructureOnUpdate(), ID: "onupdate", Width: 110},
-			{Title: locales.StructureOnDelete(), ID: "ondelete", Width: 110},
-		}
-		rows := summary.ForeignKeys
-		ui.Table(rows, func(fk dbdriver.ForeignKeyInfo) string { return fk.Name }, cols, func(fk dbdriver.ForeignKeyInfo, col int) {
-			switch col {
-			case 0:
-				ui.Text(fk.Name).Style(widgets.GridCell)
-			case 1:
-				ui.Text(strings.Join(fk.Columns, ", ")).Style(widgets.GridCell)
-			case 2:
-				ui.Text(tbl.FKReference(fk)).Style(widgets.GridCell)
-			case 3:
-				ui.Text(fk.OnUpdate).Style(widgets.GridCell)
-			case 4:
-				ui.Text(fk.OnDelete).Style(widgets.GridCell)
-			}
-		}).RowHeight(24)
 	})
 }
 

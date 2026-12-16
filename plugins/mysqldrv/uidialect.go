@@ -37,6 +37,9 @@ func (Driver) UIDialect() dbdriver.UIDialect {
 		},
 		PrimaryKeyForcesNotNull: true,
 		IndexTypes:              []string{"BTREE", "HASH", "FULLTEXT"},
+		TableOptions:            []string{"engine", "charset", "collation"},
+		Comments:                true,
+		IndexComments:           true,
 		DefaultCharset:          "utf8mb4",
 	}
 }

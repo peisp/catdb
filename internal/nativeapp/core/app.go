@@ -105,9 +105,6 @@ type App struct {
 	DBEditor     *ui.Signal[*DBEditorRequest]
 	LaunchAuth   *ui.Signal[*LaunchAuthRequest]
 	LaunchAuthID string
-	ColEdit      *ui.Signal[*ColumnEditRequest]
-	IndexEdit    *ui.Signal[*IndexEditRequest]
-	FKEdit       *ui.Signal[*FKEditRequest]
 	AlterPreview *ui.Signal[*AlterPreviewState]
 	DataTool     *ui.Signal[*DataToolRequest]
 	CellView     *ui.Signal[*CellViewReq]

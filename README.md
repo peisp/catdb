@@ -27,9 +27,11 @@
   CSV / Excel / JSON / SQL export in the result footer; saved SQL and copy cells.
 - **Table browser**: paged data, WHERE / ORDER BY filters, on-demand row count, inline cell editing,
   set NULL, add / delete rows, batch save / discard, read-only tables without a unique key.
-- **Structure editor**: columns, indexes, foreign keys and table options (engine / charset /
-  collation / comment) as one draft with a read-only `ALTER TABLE` preview; create table with the
-  same draft, previewed as `CREATE TABLE`.
+- **Structure editor**: directly edit columns, indexes (a list + master-detail column editor),
+  foreign keys and the table options each database supports (engine / charset / collation on
+  MySQL and MariaDB, comments where available) as one draft, with a live SQL preview at the
+  bottom of each section and a DDL tab; create table uses the same editor and previews
+  `CREATE TABLE` live.
 - **Import / export**: streamed CSV / Excel / JSON / SQL table exports, query exports, CSV / Excel / JSON / SQL
   imports.
 - **Data tools**: transfer, structure sync and data sync between connections / databases, with

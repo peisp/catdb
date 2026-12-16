@@ -3,6 +3,7 @@ package widgets
 import (
 	"maps"
 	"strconv"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -17,8 +18,8 @@ import (
 // values by type unless the user aligned the column otherwise: numbers to
 // the end, check marks in the middle, text at the start.
 
-// gridStripe is the fill of every other row of a grid choosing cells, so the
-// eye keeps its line across wide rows.
+// gridStripe is the fill of every other row of a grid, so the eye keeps its
+// line across wide rows.
 var gridStripe = s.Palette.Text.Alpha(0.04)
 
 // GridColumn is one column of a data grid: how the table sizes and places
@@ -26,6 +27,9 @@ var gridStripe = s.Palette.Text.Alpha(0.04)
 type GridColumn struct {
 	Table ui.TableColumn
 	Meta  dbdriver.ColumnMeta
+	// Hint explains the column in the header with a dotted underline
+	// under the title and its text as the hover tooltip.
+	Hint string
 }
 
 // GridColumnFor makes a column of a result: as wide as its type needs, and
@@ -87,11 +91,23 @@ type GridSort struct {
 // arrows that sort the rows by it. The native title is left empty, so the
 // name and type sit in a column that the column's alignment places, with the
 // arrows pinned to the end. A click on the header chooses the column when
-// selectColumn is set.
-func gridHeader(cell ui.Element, c dbdriver.ColumnMeta, id string, align s.Alignment, sort *GridSort, selectColumn func(id string), selected func() bool) {
+// selectColumn is set. With lock, a guard over the header keeps a drag from
+// moving the column while its resize edge at the end stays usable.
+func gridHeader(cell ui.Element, c GridColumn, sort *GridSort, selectColumn func(id string), selected func() bool, lock bool) {
+	meta := c.Meta
+	id := c.Table.ID
+	align := c.Table.Align
+	tooltip := gridColumnTitle(meta)
+	if c.Hint != "" {
+		tooltip = c.Hint
+	}
 	cell.Style(gridHeaderStyle(selectColumn != nil)...)
-	cell.Label(c.Name)
-	cell.Tooltip(gridColumnTitle(c))
+	if meta.Name != "" {
+		cell.Label(meta.Name)
+	}
+	if tooltip != "" {
+		cell.Tooltip(tooltip)
+	}
 	if selectColumn != nil {
 		cell.Focusable()
 		cell.OnClick(func() { selectColumn(id) })
@@ -129,19 +145,41 @@ func gridHeader(cell ui.Element, c dbdriver.ColumnMeta, id string, align s.Align
 			}))
 		}
 		ui.Row().Style(frame...).Children(func() {
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Align(align), s.Justify(s.Center),
-				s.Gap(1), s.Overflow(s.Clip)).Children(func() {
-				ui.Text(c.Name).Style(gridHeaderName)
-				if detail := gridColumnDetail(c); detail != "" {
-					ui.Text(detail).Style(gridHeaderType)
+			name := meta.Name
+			detail := gridColumnDetail(meta)
+			if name != "" || detail != "" {
+				nameStyle := []s.Attr{gridHeaderName, s.DottedUnderline(c.Hint != "")}
+				if c.Hint != "" {
+					nameStyle = append(nameStyle, s.UnderlineOffset(1))
 				}
-			})
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Align(align), s.Justify(s.Center),
+					s.Gap(1), s.Overflow(s.Clip)).Children(func() {
+					if name != "" {
+						ui.Text(name).Style(nameStyle...)
+					}
+					if detail != "" {
+						ui.Text(detail).Style(gridHeaderType)
+					}
+				})
+			}
 			if sort != nil {
-				gridSortControl(*sort, id, c.Name)
+				gridSortControl(*sort, id, meta.Name)
 			}
 		})
+		if lock {
+			guard := ui.Box().Style(gridHeaderGuardStyle).AccessHidden(true)
+			guard.OnPointer(func(ui.PointerEvent) {})
+			if tooltip != "" {
+				guard.Tooltip(tooltip)
+			}
+		}
 	})
 }
+
+// gridHeaderGuardStyle covers a header's title, stopping a drag from moving
+// its column during a header drag while leaving the resize edge at the end.
+var gridHeaderGuardStyle = s.Of(s.Position(s.Absolute), s.Top(0), s.Bottom(0),
+	s.Left(0), s.Right(8))
 
 // gridColumnDetail is the small line under a column's name: its native
 // type, marked when the column is part of the primary key.
@@ -418,15 +456,28 @@ var gridCellsStyle = ui.CellsStyle{
 // grid whose rows the server orders, as a query's results, leaves it nil.
 type GridSpec[T any, K comparable] struct {
 	Key func(T) K
-	// Columns are the data columns; the grid adds the row numbers first.
+	// Columns are the data columns; the grid adds the row numbers first
+	// unless NoRowHeader is set.
 	Columns []GridColumn
 	// Cell draws a cell's content into the frame it is given, col 0 being
-	// the row number and the others the columns in order.
+	// the row number and the others the columns in order, or with
+	// NoRowHeader the columns in order from 0.
 	Cell func(row T, col int, frame ui.Element)
 	// Picked and Cells are the rows and the block of cells the user
-	// chooses.
+	// chooses; without them the grid chooses nothing.
 	Picked *ui.Set[K]
 	Cells  *ui.Signal[ui.ColumnRange]
+	// NoRowHeader leaves out the row numbers, for a grid whose columns
+	// include their own.
+	NoRowHeader bool
+	// RowHeight is the height of every row; 0 uses the data grids' height.
+	RowHeight float32
+	// LockHeaders stops a header drag from moving its column; the resize
+	// edge at its end still resizes it.
+	LockHeaders bool
+	// Stripe marks the rows that take the alternate fill. A grid that
+	// chooses cells stripes its rows itself, from CellsStyle.
+	Stripe func(row T) bool
 	// Sort, when set, lets the headers' arrows sort the rows.
 	Sort *GridSort
 	// Layout, when set, is the columns' arrangement the user keeps; a move
@@ -439,31 +490,55 @@ type GridSpec[T any, K comparable] struct {
 }
 
 // GridView makes a data grid with the shared look: the row height, the
-// stripes and chosen rows, the lines between cells, the row numbers and the
-// headers. Callers add their menus, their activation and their sorting.
+// stripes and chosen rows when given, the lines between cells, the row
+// numbers unless NoRowHeader is set, and the headers. Callers add their
+// menus, their activation and their sorting.
 func GridView[T any, K comparable, V ui.ListValue[T]](rows V, spec GridSpec[T, K]) *ui.TableElement[T, K] {
 	cols := make([]ui.TableColumn, 0, len(spec.Columns)+1)
-	cols = append(cols, GridRowHeader())
+	if !spec.NoRowHeader {
+		cols = append(cols, GridRowHeader())
+	}
 	for _, c := range spec.Columns {
 		col := c.Table
-		if min := gridHeaderMinWidth(c.Meta, spec.Sort != nil); min > col.MinWidth {
-			col.MinWidth = min
+		if strings.TrimSpace(c.Meta.Name) != "" {
+			if min := gridHeaderMinWidth(c.Meta, spec.Sort != nil); min > col.MinWidth {
+				col.MinWidth = min
+			}
 		}
 		cols = append(cols, col)
 	}
+	rowHeight := spec.RowHeight
+	if rowHeight <= 0 {
+		rowHeight = gridRowHeight
+	}
 	table := ui.Table(rows, spec.Key, cols, func(row T, col int) {
+		dataCol := col
+		if !spec.NoRowHeader {
+			dataCol = col - 1
+		}
 		align := s.End
-		if col > 0 {
-			align = spec.Columns[col-1].Table.Align
+		if dataCol >= 0 && dataCol < len(spec.Columns) {
+			align = spec.Columns[dataCol].Table.Align
 		}
 		frame := ui.Row().Style(gridCellFrame(align))
+		if spec.Stripe != nil {
+			frame.Style(s.Background(func() s.Color {
+				if spec.Stripe(row) {
+					return gridStripe
+				}
+				return s.Transparent
+			}))
+		}
 		frame.Children(func() {
 			ui.Row().Style(gridCellClip(align)).Children(func() { spec.Cell(row, col, frame) })
 		})
-	}).RowHeight(gridRowHeight).
-		CellsStyle(gridCellsStyle).
-		SelectMany(spec.Picked).
-		CellSelect(spec.Cells)
+	}).RowHeight(rowHeight).CellsStyle(gridCellsStyle)
+	if spec.Picked != nil {
+		table.SelectMany(spec.Picked)
+	}
+	if spec.Cells != nil && spec.Picked != nil {
+		table.CellSelect(spec.Cells)
+	}
 	if spec.Layout != nil {
 		// A table's own Columns method, not the style attribute of that name:
 		// it keeps the order and the widths the user gives the columns.
@@ -471,20 +546,27 @@ func GridView[T any, K comparable, V ui.ListValue[T]](rows V, spec GridSpec[T, K
 	}
 	var heads []gridHeaderCell
 	table.HeaderCell(func(cell ui.Element, col int) {
-		if col == 0 {
-			gridHeader(cell, dbdriver.ColumnMeta{Name: "#"}, "row", s.End, nil, nil, nil)
+		if !spec.NoRowHeader && col == 0 {
+			gridHeader(cell, GridColumn{
+				Table: ui.TableColumn{ID: "row", Align: s.End},
+				Meta:  dbdriver.ColumnMeta{Name: "#"},
+			}, nil, nil, nil, false)
 			heads = append(heads, gridHeaderCell{el: cell})
 			return
 		}
-		if col-1 >= len(spec.Columns) {
+		idx := col
+		if !spec.NoRowHeader {
+			idx--
+		}
+		if idx < 0 || idx >= len(spec.Columns) {
 			return
 		}
-		c := spec.Columns[col-1]
+		c := spec.Columns[idx]
 		var picked func() bool
 		if spec.ColumnPicked != nil {
 			picked = func() bool { return spec.ColumnPicked(c.Table.ID) }
 		}
-		gridHeader(cell, c.Meta, c.Table.ID, c.Table.Align, spec.Sort, spec.PickColumn, picked)
+		gridHeader(cell, c, spec.Sort, spec.PickColumn, picked, spec.LockHeaders)
 		heads = append(heads, gridHeaderCell{el: cell, clickable: spec.PickColumn != nil})
 	})
 	if spec.Layout != nil {

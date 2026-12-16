@@ -39,6 +39,7 @@ func (driver) UIDialect() dbdriver.UIDialect {
 			MaxPerTable: 1,
 		},
 		PrimaryKeyForcesNotNull: true,
+		Comments:                true,
 		// BTREE is the only method the DDL renderer emits — hide the selector.
 		IndexTypes: nil,
 		// Charset is fixed at instance init time, not a table-level knob.

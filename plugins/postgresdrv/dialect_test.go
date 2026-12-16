@@ -15,6 +15,28 @@ func TestUIDialectDescriptor(t *testing.T) {
 	contract.TestUIDialect(t, driver{})
 }
 
+func TestUIDialectStructureEditing(t *testing.T) {
+	ui := driver{}.UIDialect()
+	if !ui.Comments || !ui.IndexComments {
+		t.Fatalf("Postgres comments should be editable: comments=%v indexComments=%v", ui.Comments, ui.IndexComments)
+	}
+	if len(ui.TableOptions) != 0 {
+		t.Fatalf("Postgres has no MySQL-style table options: %v", ui.TableOptions)
+	}
+	for _, tt := range []struct{ from, to string }{
+		{"character varying", "VARCHAR"},
+		{"character", "CHAR"},
+		{"timestamp without time zone", "TIMESTAMP"},
+		{"timestamp with time zone", "TIMESTAMPTZ"},
+		{"time without time zone", "TIME"},
+		{"time with time zone", "TIMETZ"},
+	} {
+		if got := ui.TypeAliases[strings.ToUpper(tt.from)]; got != tt.to {
+			t.Errorf("TypeAliases[%q] = %q, want %q", tt.from, got, tt.to)
+		}
+	}
+}
+
 func TestQuoteIdentifier(t *testing.T) {
 	d := dialect{}
 	cases := []struct{ in, want string }{

@@ -64,6 +64,12 @@ type UIDialect struct {
 	// behaves. Types absent from the map take {Kind:"none"}.
 	TypeFormats map[string]UITypeFormat `json:"typeFormats,omitempty"`
 
+	// TypeAliases maps alternate base-type spellings (uppercase) to the
+	// canonical key in TypeGroups and TypeFormats, so the structure editor
+	// shows and edits an introspected type under its catalog name (Postgres:
+	// "CHARACTER VARYING" → "VARCHAR"). Values are uppercase.
+	TypeAliases map[string]string `json:"typeAliases,omitempty"`
+
 	// DefaultColumnType/Params seed a newly-added column row
 	// (MySQL: VARCHAR / 255).
 	DefaultColumnType   string `json:"defaultColumnType,omitempty"`
@@ -82,6 +88,16 @@ type UIDialect struct {
 	// IndexTypes are the selectable index methods (MySQL: BTREE/HASH/FULLTEXT;
 	// Postgres: btree/hash/gin/gist). Empty hides the selector.
 	IndexTypes []string `json:"indexTypes,omitempty"`
+
+	// TableOptions lists the table options the structure editor offers in
+	// its Options tab: "engine", "charset", "collation". Empty hides them,
+	// leaving only the comment when Comments is set.
+	TableOptions []string `json:"tableOptions,omitempty"`
+
+	// Comments reports whether tables and columns have editable comments.
+	Comments bool `json:"comments,omitempty"`
+	// IndexComments reports whether indexes have editable comments.
+	IndexComments bool `json:"indexComments,omitempty"`
 
 	// DefaultCharset preselects the database editor's charset picker
 	// (MySQL: utf8mb4). Empty leaves the picker blank.

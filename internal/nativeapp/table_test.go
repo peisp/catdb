@@ -376,9 +376,25 @@ func TestTableStructureRenders(t *testing.T) {
 	if got := tab.Table.Ddl.Peek(); got != "CREATE TABLE `t` (\n  `id` int NOT NULL\n)" {
 		t.Fatalf("ddl = %q", got)
 	}
-	for _, want := range []string{"DDL", "Copy DDL", "Columns", "Indexes", "Foreign keys", "fk_owner", "CASCADE"} {
+	for _, want := range []string{"DDL", "Columns", "Indexes", "Foreign keys", "Options", "Add column"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in structure: %q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click(locales.StructureDdl()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText(locales.StructureCopyDdl()) || !hasReadOnlyText(tt, "`id` int NOT NULL") {
+		t.Fatalf("the DDL tab is missing its contents: %q", tt.Texts())
+	}
+	if err := tt.Click(locales.StructureForeignKeys()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, want := range []string{"fk_owner", "CASCADE"} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing %q in the foreign-key tab: %q", want, tt.Texts())
 		}
 	}
 }

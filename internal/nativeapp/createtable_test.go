@@ -26,7 +26,8 @@ func TestCreateTableUI(t *testing.T) {
 	tab := tbl.NewCreateTableTab(a, "1", "db", "")
 	tt.Frame()
 	for _, want := range []string{locales.StructureNewTable(), locales.StructureTableName(),
-		locales.StructureCreateTable(), locales.StructureAddColumn(), locales.StructureOptions()} {
+		locales.StructureAddColumn(), locales.StructureOptions(), locales.StructureApply(),
+		locales.StructureDiscardChanges()} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in create table tab: %q", want, tt.Texts())
 		}
@@ -37,28 +38,31 @@ func TestCreateTableUI(t *testing.T) {
 	if tab.Kind != wtab.TabStructure {
 		t.Fatalf("new table kind = %v", tab.Kind)
 	}
+	draft := tab.Table.DraftCols.Peek()
+	if len(draft) != 1 || draft[0].Edit == nil || draft[0].Col.Name != "" ||
+		draft[0].Col.NativeType != "VARCHAR" || !draft[0].Col.Nullable {
+		t.Fatalf("a new table starts with one editable default column: %+v", draft)
+	}
 }
 
 func TestCreateTablePreviewAndApply(t *testing.T) {
 	a, meta, query, tt := createTableApp(t)
 	meta.createSQL = "CREATE TABLE `db`.`new_t` (`id` int NOT NULL);"
 	tab := tbl.NewCreateTableTab(a, "1", "db", "")
-	tbl.SaveDraftColumn(a, &core.ColumnEditRequest{Tab: tab, Id: 0}, "id", "int", "", "", false, true, true, false)
+	tbl.DeleteDraftColumn(a, tab.Table, tab.Table.DraftCols.Peek()[0].Id)
+	addTestColumn(a, tab.Table, "id", "int", "", "", false, true, true, false)
 	tab.Table.OptEngine.Set("InnoDB")
 	tab.Table.OptCharset.Set("utf8mb4")
 	tab.Table.OptComment.Set("demo")
 	tab.Table.Name.Set("new_t")
 
-	tbl.PreviewCreateTable(a, tab.Table)
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		tt.Advance(2 * time.Millisecond)
-		if a.AlterPreview.Peek() != nil {
-			break
-		}
-	}
+	awaitStructure(t, tt, "live CREATE TABLE preview", func() bool {
+		return !tab.Table.Planning.Peek() && tab.Table.CreateSQL.Peek() != "" &&
+			meta.createReq != nil && meta.createReq.Table == "new_t" && meta.createReq.DB == "db"
+	})
+	tbl.ConfirmStructureApply(a, tab.Table)
 	preview := a.AlterPreview.Peek()
-	if preview == nil || !preview.Create || len(preview.Statements) != 1 {
+	if preview == nil || !preview.Create || len(preview.Statements) != 1 || preview.Section != "all" {
 		t.Fatalf("preview = %+v", preview)
 	}
 	if meta.createReq == nil || meta.createReq.Table != "new_t" || meta.createReq.DB != "db" {
@@ -73,7 +77,7 @@ func TestCreateTablePreviewAndApply(t *testing.T) {
 	}
 
 	tbl.ApplyAlterPreview(a, preview, "all")
-	deadline = time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
 		if len(query.ranSQL) > 0 && len(a.Tabs.Peek()) == 2 && a.Tabs.Peek()[1].Title.Peek() == "db.new_t" {

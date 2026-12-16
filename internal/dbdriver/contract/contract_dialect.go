@@ -202,6 +202,18 @@ func TestUIDialect(t *testing.T, d dbdriver.Driver) {
 			t.Fatalf("TypeFormats[%s].Kind %q is not a known kind", typ, f.Kind)
 		}
 	}
+	tableOptions := map[string]bool{}
+	for _, opt := range ui.TableOptions {
+		switch opt {
+		case "engine", "charset", "collation":
+		default:
+			t.Fatalf("TableOptions contains unknown option %q", opt)
+		}
+		if tableOptions[opt] {
+			t.Fatalf("TableOptions contains %q more than once", opt)
+		}
+		tableOptions[opt] = true
+	}
 	seen := map[string]bool{}
 	for _, g := range ui.TypeGroups {
 		if g.Key == "" {
@@ -215,6 +227,16 @@ func TestUIDialect(t *testing.T, d dbdriver.Driver) {
 				t.Fatalf("type %q appears in more than one group", typ)
 			}
 			seen[typ] = true
+		}
+	}
+	for alias, canonical := range ui.TypeAliases {
+		if alias != strings.ToUpper(alias) || canonical != strings.ToUpper(canonical) || canonical == "" {
+			t.Fatalf("TypeAliases[%q] = %q must map an uppercase alias to a non-empty uppercase type", alias, canonical)
+		}
+		if !seen[canonical] {
+			if _, ok := ui.TypeFormats[canonical]; !ok {
+				t.Fatalf("TypeAliases[%q] = %q is not a type in TypeGroups or TypeFormats", alias, canonical)
+			}
 		}
 	}
 	if ui.AutoIncrement.Supported {

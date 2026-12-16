@@ -14,7 +14,7 @@ UI 使用 **MyGo 原生界面**（`github.com/egoist/mygo`，Go 直接绘制窗�
 - `internal/nativeapp/`：主窗口（隐藏标题栏 + 侧栏毛玻璃 + 记忆位置）、连接侧栏（真实数据、分组、右键菜单、连接/断开、状态）、工具栏、Tab 条、状态栏、原生菜单、明暗主题；
   连接编辑器子窗口（驱动 schema 动态表单、测试连接、密码保留/清除）；对象树（库 → 表/视图/查询，懒加载、计数、刷新）；
   查询工作区（多 Tab 且重启恢复（`ui.workspace` 快照；未保存的 SQL 与脏状态一并恢复，关闭单个 Tab 仍询问）、可横向滚动/右键移动的 Tab 条、一次确认的批量关闭、`ui/editor` SQL 编辑器（上下文感知补全：表/视图/列/库、自动别名与别名槽、CTE/子查询作用域、INSERT/SET 列过滤、JOIN ON 条件、ORDER/GROUP BY 选择别名、类型值、片段与方言函数；表/列/函数/别名 hover 与函数参数提示）、SQL 格式化、运行/选中/取消、EXPLAIN、手动事务、数据库/ Schema 命名空间下拉、虚拟化结果网格（自动加载全部结果 + 分页、行数、执行 SQL 与导出）、单表主键结果就地编辑与 Copy as INSERT/UPDATE、保存/打开 SQL、对象树联动）；
-  表 Tab（数据分页浏览、WHERE/ORDER BY 过滤、多行选择 / 复制 TSV、双击单元格就地编辑 + Tab 换格、新增 / 批量删除行、设为 NULL、批量保存/放弃、无唯一键只读、右侧列抽屉（筛选 / 显示隐藏 / 点击定位列）与 DDL 侧栏（互斥）、列 / 索引 / 外键 / 表选项结构编辑 + ALTER 预览、建表、CSV/Excel/JSON/SQL 导出、CSV/Excel/JSON/SQL 导入）；
+  表 Tab（数据分页浏览、WHERE/ORDER BY 过滤、多行选择 / 复制 TSV、双击单元格就地编辑 + Tab 换格、新增 / 批量删除行、设为 NULL、批量保存/放弃、无唯一键只读、右侧列抽屉（筛选 / 显示隐藏 / 点击定位列）与 DDL 侧栏（互斥）、结构编辑（打开即直接编辑；列 / 索引 / 外键 / 表选项分标签，索引为左侧列表 + 右侧主从编辑，列支持拖动排序；底部实时 SQL 预览与放弃 / 复制 / 应用，另有 DDL 标签页）、建表（默认带一列）、CSV/Excel/JSON/SQL 导出、CSV/Excel/JSON/SQL 导入）；
   数据库表总览 Tab（表列表、过滤、双击打开表、重命名 / 清空 / 删除表）；设置窗口（外观 / 语言 / 更新 / 关于 / AI Provider、默认模型、隐私与限额、审计日志、模型定价）；
   数据库编辑器（对象树新建 / 编辑数据库，驱动选项表单 + DDL 预览）；
   数据工具对话框（传输 / 结构同步 / 数据同步，源与目标可用当前表 Tab 预填；数据库下拉与表选择 sheet）；
@@ -130,7 +130,7 @@ plugins/
 ### 目录与生成
 - 键用下划线分段（`table_renameFailed`），生成器把键变成函数名（`TableRenameFailed`）；参数写 `{name}`，生成器按出现顺序给出 typed 参数：`locales.TableRenamed(name string)`。
 - 源语言在 `mygo.json` 的 `"i18n": {"dir": "locales", "source": "en"}`。加一条文案 = **两个 catalog 都加** + `go tool mygo generate .`；`go tool mygo i18n check .` 校验解析、参数、复数形式和缺失条目。
-- 消息文本按 MyGo catalog 的引号规则解析：两个单引号只算一个（要显示 SQL 的 `DEFAULT ''` 就写 `DEFAULT ''''`，见 `structure_defaultValueHint`），`'{'` 是字面花括号；普通撇号（`don't`）不用转义。
+- 消息文本按 MyGo catalog 的引号规则解析：两个单引号只算一个（要显示 SQL 的 `DEFAULT ''` 就写 `DEFAULT ''''`），`'{'` 是字面花括号；普通撇号（`don't`）不用转义。
 - `locales/catalog_gen.go` 要提交：`main.go` 空导入 `_ "catdb/locales"` 把语言注册给 MyGo。
 
 ### 在视图里用

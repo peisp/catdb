@@ -56,6 +56,9 @@ func fakeDrivers() []services.DriverInfo {
 				Supported: true, BaseTypes: []string{"INT", "BIGINT"}, MaxPerTable: 1,
 			},
 			PrimaryKeyForcesNotNull: true,
+			TableOptions:            []string{"engine", "charset", "collation"},
+			Comments:                true,
+			IndexComments:           true,
 			TypeGroups: []dbdriver.UITypeGroup{
 				{Key: "string", Types: []string{"VARCHAR", "TEXT"}},
 				{Key: "integer", Types: []string{"INT", "BIGINT"}},
