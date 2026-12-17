@@ -70,7 +70,7 @@ func openMainWindow(a *core.App) *mygo.Window {
 		// Draws the view under the system's window controls; the toolbar is
 		// the merged title bar.
 		TitleBarStyle:  mygo.TitleBarHiddenInset,
-		TitleBarHeight: toolbarHeight(runtime.GOOS == "darwin"),
+		TitleBarHeight: core.ToolbarHeight,
 		// The sidebar shows the desktop material through it on macOS.
 		Vibrancy: vibrancy,
 		// The menu hides behind Alt on Windows/Linux: the shell has its own
