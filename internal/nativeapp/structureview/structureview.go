@@ -234,40 +234,50 @@ func structureColumnsTab(a *core.App, t *wtab.TableState) {
 	cols = append(cols, ui.TableColumn{Title: "", ID: "actions", Width: 34, Fixed: true})
 	helps = append(helps, "")
 	cells = append(cells, columnDeleteCell(a, t))
-	gridCols := structureGridColumns(cols, helps)
-
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Show(func() bool { return len(t.DraftCols.Get()) == 0 }, func() {
 			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				ui.Text(locales.StructureEmptyColumns()).Style(widgets.StructEmpty)
 			})
 		}, func() {
-			table := widgets.GridView(t.DraftCols, widgets.GridSpec[wtab.DraftColumn, int]{
-				Key:         func(d wtab.DraftColumn) int { return d.Id },
-				Columns:     gridCols,
-				NoRowHeader: true,
-				RowHeight:   28,
-				LockHeaders: true,
-				Stripe: func(d wtab.DraftColumn) bool {
-					for i, row := range t.DraftCols.Get() {
-						if row.Id == d.Id {
-							return i%2 == 1
+			// The row numbers take a digit more as the list grows; the
+			// column follows, remade only when their width changes.
+			ui.DynamicOn(func() int {
+				return structureRowNumberDigits(len(t.DraftCols.Get()))
+			}, func(digits int) {
+				numbered := slices.Clone(cols)
+				for i := range numbered {
+					if numbered[i].ID == "pos" {
+						numbered[i].Width = structureRowNumberWidth(digits)
+					}
+				}
+				table := widgets.GridView(t.DraftCols, widgets.GridSpec[wtab.DraftColumn, int]{
+					Key:         func(d wtab.DraftColumn) int { return d.Id },
+					Columns:     structureGridColumns(numbered, helps),
+					NoRowHeader: true,
+					RowHeight:   28,
+					LockHeaders: true,
+					Stripe: func(d wtab.DraftColumn) bool {
+						for i, row := range t.DraftCols.Get() {
+							if row.Id == d.Id {
+								return i%2 == 1
+							}
 						}
-					}
-					return false
-				},
-				Cell: func(d wtab.DraftColumn, col int, _ ui.Element) {
-					if col >= 0 && col < len(cells) {
-						cells[col](d)
-					}
-				},
-				Layout: t.ColsLayout,
+						return false
+					},
+					Cell: func(d wtab.DraftColumn, col int, _ ui.Element) {
+						if col >= 0 && col < len(cells) {
+							cells[col](d)
+						}
+					},
+					Layout: t.ColsLayout,
+				})
+				table.Reorder(func(rows []int, to int) {
+					t.DraftCols.Set(ui.MoveItems(t.DraftCols.Peek(), rows, to))
+				}).
+					Label(locales.StructureColumns()).
+					Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
 			})
-			table.Reorder(func(rows []int, to int) {
-				t.DraftCols.Set(ui.MoveItems(t.DraftCols.Peek(), rows, to))
-			}).
-				Label(locales.StructureColumns()).
-				Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
 		})
 		ui.Row().Style(structureFooter).Children(func() {
 			widgets.ButtonWhen(locales.StructureAddColumn(), func() bool { return t.Altering.Get() },
@@ -641,6 +651,30 @@ func structureHeaderWidth(title string) float32 {
 		ctx := ui.Current()
 		theme := ctx.Theme()
 		return ctx.ShapeText(title, s.Of(s.FontSize(theme.FontSize), s.FontWeight(s.Semibold)), 0).Width + 22
+	})
+}
+
+// structureRowNumberDigits counts the digits the row number of n rows
+// reaches, at least one, so the number column knows when it gains a digit.
+func structureRowNumberDigits(n int) int {
+	if n < 1 {
+		n = 1
+	}
+	return len(strconv.Itoa(n))
+}
+
+// structureRowNumberWidth is how wide the columns table's row number column
+// stays for numbers of digits digits: the widest of them, the cell's 10
+// padding on both sides and the line at the column's end.
+func structureRowNumberWidth(digits int) float32 {
+	if digits < 1 {
+		digits = 1
+	}
+	return ui.Untrack(func() float32 {
+		ctx := ui.Current()
+		theme := ctx.Theme()
+		return ctx.ShapeText(strings.Repeat("9", digits),
+			s.Of(s.FontSize(theme.Rem(11.0/13.0)), s.Font("monospace")), 0).Width + 21
 	})
 }
 

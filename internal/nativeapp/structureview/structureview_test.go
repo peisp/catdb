@@ -38,3 +38,26 @@ func TestStructureTableColumnsCanResizeDownToHeaderWidth(t *testing.T) {
 		t.Fatalf("width %v is below its header minimum %v", cols[0].Width, cols[0].MinWidth)
 	}
 }
+
+func TestStructureRowNumbersWidenWithTheirLength(t *testing.T) {
+	var one, two, ten float32
+	tt := ui.NewTester(func() {
+		ui.Button("size").OnClick(func() {
+			one = structureRowNumberWidth(1)
+			two = structureRowNumberWidth(2)
+			ten = structureRowNumberWidth(10)
+		})
+	}, 300, 200)
+	tt.Frame()
+	if err := tt.Click("size"); err != nil {
+		t.Fatal(err)
+	}
+	if one <= 0 || two <= one || ten <= two {
+		t.Fatalf("row number widths = %v, %v, %v; want them growing with the digits", one, two, ten)
+	}
+	for n, want := range map[int]int{0: 1, 1: 1, 9: 1, 10: 2, 99: 2, 100: 3, 1000: 4} {
+		if got := structureRowNumberDigits(n); got != want {
+			t.Fatalf("structureRowNumberDigits(%d) = %d, want %d", n, got, want)
+		}
+	}
+}

@@ -727,6 +727,37 @@ func TestStructureTableHeadersStayPutAndResize(t *testing.T) {
 	}
 }
 
+func TestStructureRowNumberColumnFitsItsNumbers(t *testing.T) {
+	a, _, _, tt, tab := structureApp(t)
+	tst := tab.Table
+	header := func() (ui.Rect, bool) {
+		for _, info := range tt.AccessAll() {
+			if info.Role == ui.RoleColumnHeader && info.Name == "#" {
+				return info.Bounds, true
+			}
+		}
+		return ui.Rect{}, false
+	}
+	before, ok := header()
+	if !ok {
+		t.Fatalf("the columns table has no row number header: %+v", tt.AccessAll())
+	}
+	for len(tst.DraftCols.Peek()) < 10 {
+		tbl.AddDraftColumn(a, tst)
+	}
+	tt.Frame()
+	after, ok := header()
+	if !ok {
+		t.Fatalf("the columns table lost its row number header: %+v", tt.AccessAll())
+	}
+	if after.X != before.X {
+		t.Fatalf("widening the row numbers moved the column: %+v → %+v", before, after)
+	}
+	if after.W <= before.W {
+		t.Fatalf("the row number column did not widen for two-digit numbers: %+v → %+v", before, after)
+	}
+}
+
 func TestColumnTypeParts(t *testing.T) {
 	base, params, unsigned := tbl.SplitColumnType("decimal(10,2) unsigned")
 	if base != "decimal" || params != "10,2" || !unsigned {
