@@ -17,8 +17,6 @@ var // Sidebar: 24px rows, 11px section labels. Over the window material it
 // draws no background; the divider beside it is its right edge.
 sidebarColumn = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical))
 
-var sidebarHeader = s.Of(s.Height(28), s.NoShrink(true), widgets.Pad(0, 8, 0, 10), widgets.Gap(2), s.Align(s.Center))
-
 var groupHeader = s.Of(widgets.Pad(6, 10, 2, 10), widgets.Gap(2))
 
 var groupLabelStyle = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary), s.Opacity(0.75), s.NoWrap(true))
@@ -169,14 +167,6 @@ func sidebar(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool], mac b
 			// Windows the toolbar is above it instead.
 			ui.Box().Style(s.Height(36), s.NoShrink(true)).DragWindow()
 		}
-
-		ui.Row().Style(sidebarHeader).DragWindow().Children(func() {
-			ui.Text(locales.SidebarTitle()).Style(widgets.SidebarTitle)
-			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
-				Label(locales.SidebarRefresh()).Tooltip(locales.SidebarRefresh()).
-				Disabled(func() bool { return a.M.Loading.Get() }).
-				OnClick(func() { a.Actions.Refresh() }).Children(func() { ui.Icon(widgets.Icons.Refresh).Style(s.Width(14), s.Height(14)) })
-		})
 
 		ui.Show(func() bool {
 			conn, ok := a.M.Selected()

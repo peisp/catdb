@@ -194,23 +194,15 @@ func TestWindowsToolbarSitsAboveSidebar(t *testing.T) {
 	if toggle.Y+toggle.H > float32(core.ToolbarHeight) {
 		t.Fatalf("sidebar toggle ends at y=%v, below the compact toolbar", toggle.Y+toggle.H)
 	}
-	refresh, ok := tt.Find(locales.SidebarRefresh())
+	if _, ok := tt.Find(locales.SidebarRefresh()); ok {
+		t.Fatal("the sidebar should not have a Connections header row")
+	}
+	connection, ok := tt.Find("Local MySQL")
 	if !ok {
-		t.Fatalf("no sidebar refresh button: %q", tt.Texts())
+		t.Fatalf("no connection row: %q", tt.Texts())
 	}
-	if refresh.Y < float32(core.ToolbarHeight) {
-		t.Fatalf("sidebar refresh starts at y=%v, above the toolbar", refresh.Y)
-	}
-
-	title, ok := tt.Find(locales.SidebarTitle())
-	if !ok {
-		t.Fatalf("no sidebar title: %q", tt.Texts())
-	}
-	if title.Y < float32(core.ToolbarHeight) {
-		t.Fatalf("sidebar title starts at y=%v, above the toolbar", title.Y)
-	}
-	if title.Y >= float32(core.ToolbarHeight+28) {
-		t.Fatalf("sidebar title starts at y=%v, leaving a band under the toolbar", title.Y)
+	if connection.Y < float32(core.ToolbarHeight) {
+		t.Fatalf("connection row starts at y=%v, above the toolbar", connection.Y)
 	}
 
 	if err := tt.Click(locales.SidebarCollapse()); err != nil {
