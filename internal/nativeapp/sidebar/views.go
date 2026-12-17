@@ -39,7 +39,7 @@ SidebarMotion = ui.Animation{Duration: 250 * time.Millisecond, Ease: ui.EaseOut}
 // pointer drags to size it. The pane closes to nothing as the sidebar hides
 // and opens back as it shows, its content laid out at its width and clipped
 // by the edge as it goes, so that the list does not reflow on the way.
-func SidebarPane(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool], closed *ui.Animated, mac bool) {
+func SidebarPane(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool], closed *ui.Animated) {
 	ui.Box().Style(
 		s.Width(func() float32 { return max(float32(0), a.SidebarWidth.Get()-closed.Get()) }),
 		s.Height(s.Fill), s.NoShrink(true), s.Overflow(s.Clip),
@@ -50,7 +50,7 @@ func SidebarPane(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool], c
 		ui.Show(func() bool { return closed.Get() < a.SidebarWidth.Get()-0.5 }, func() {
 			ui.Box().Style(s.Width(func() float32 { return a.SidebarWidth.Get() }),
 				s.Height(s.Fill), s.NoShrink(true)).Children(func() {
-				sidebar(a, vibrant, active, mac)
+				sidebar(a, vibrant, active)
 			})
 		}, func() {})
 	})
@@ -155,18 +155,16 @@ func SidebarToggle(a *core.App) {
 }
 
 // sidebar shows the connection list over the window material.
-func sidebar(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool], mac bool) {
+func sidebar(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool]) {
 	ui.Column().Style(s.Dynamic(func() s.Attr {
 		if vibrant.Get() {
 			return sidebarColumn
 		}
 		return s.Of(sidebarColumn, s.Background(widgets.ColorSidebar))
 	})).Children(func() {
-		if mac {
-			// Room for the traffic lights above the sidebar's content; the
-			// other platforms have none there.
-			ui.Box().Style(s.Height(36), s.NoShrink(true)).DragWindow()
-		}
+		// The band above the connections drags the window; on macOS it also
+		// clears the traffic lights.
+		ui.Box().Style(s.Height(core.ToolbarHeight), s.NoShrink(true)).DragWindow()
 
 		ui.Show(func() bool {
 			conn, ok := a.M.Selected()

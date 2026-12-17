@@ -1,8 +1,6 @@
 package nativeapp
 
 import (
-	"runtime"
-
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -45,11 +43,7 @@ var (
 )
 
 // view makes the window's interface once, as the window opens.
-func view(a *core.App) { viewFor(a, runtime.GOOS == "darwin") }
-
-// viewFor makes the window's interface; mac reserves the traffic lights'
-// room above the sidebar, while the other platforms start it at the top.
-func viewFor(a *core.App, mac bool) {
+func view(a *core.App) {
 	c := ui.Current()
 	a.Ctx = c
 
@@ -78,9 +72,9 @@ func viewFor(a *core.App, mac bool) {
 
 	ui.Box().Style(rootBox).Children(func() {
 		ui.Row().Style(rootRow).Children(func() {
-			sidepane.SidebarPane(a, vibrant, active, closed, mac)
+			sidepane.SidebarPane(a, vibrant, active, closed)
 			ui.Column().Style(mainColumn).Children(func() {
-				toolbar(a, bar, closed, mac)
+				toolbar(a, bar, closed)
 				mainContent(a)
 			})
 		})
@@ -121,13 +115,14 @@ func mainContent(a *core.App) {
 	statusBar(a)
 }
 
-func toolbar(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Animated, mac bool) {
+func toolbar(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
 	ui.Row().Style(s.Dynamic(func() s.Attr {
 		left := float32(8)
-		if mac {
+		if l := bar.Get().Left; l > 0 {
 			// With the sidebar closed the main pane reaches the window's
-			// edge: clear the traffic lights as the sidebar moves away.
-			left = max(8, bar.Get().Left+12-(a.SidebarWidth.Get()-closed.Get()))
+			// edge: clear the window controls on the left, as macOS's
+			// traffic lights.
+			left = max(8, l+12-(a.SidebarWidth.Get()-closed.Get()))
 		}
 		// On Windows the window controls live in this band at the right edge.
 		return s.Of(toolbarStyle, s.PaddingLeft(left), s.PaddingRight(bar.Get().Right+8))

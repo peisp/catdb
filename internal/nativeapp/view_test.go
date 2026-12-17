@@ -19,12 +19,11 @@ func tester(a *core.App) *ui.Tester {
 
 const trafficLightsLeft = 79
 
-// testerOn mounts the window's view with a platform's shell layout.
-func testerOn(a *core.App, mac bool) *ui.Tester {
-	tt := ui.NewTester(func() { viewFor(a, mac) }, 1200, 760)
-	if mac {
-		tt.SetTitleBar(ui.TitleBar{Height: 28, Left: trafficLightsLeft, Bottom: 25, ControlsLeft: 19})
-	}
+// testerWithTrafficLights mounts the window with macOS's window controls to
+// the left of the toolbar.
+func testerWithTrafficLights(a *core.App) *ui.Tester {
+	tt := ui.NewTester(func() { view(a) }, 1200, 760)
+	tt.SetTitleBar(ui.TitleBar{Height: 28, Left: trafficLightsLeft, Bottom: 25, ControlsLeft: 19})
 	return tt
 }
 
@@ -170,85 +169,90 @@ func TestToggleSidebar(t *testing.T) {
 	}
 }
 
-// The sidebar runs the window's full height on every platform, with the
-// toolbar at the top of the main pane beside it. Only macOS reserves room
-// above the sidebar for the traffic lights.
+// The sidebar runs the window's full height beside the main pane, with the
+// toolbar at the top of the main pane and a draggable band above the
+// connections on every platform.
 func TestSidebarRunsBesideToolbar(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")},
+	})
+	tt := tester(a)
+	tt.Frame()
+
+	newConnection, ok := tt.Find(locales.ToolbarNewConnection())
+	if !ok {
+		t.Fatalf("no New Connection button: %q", tt.Texts())
+	}
+	if newConnection.X < core.DefaultSidebar {
+		t.Fatalf("New Connection starts at x=%v, left of the sidebar", newConnection.X)
+	}
+	if newConnection.Y+newConnection.H > float32(core.ToolbarHeight) {
+		t.Fatalf("New Connection ends at y=%v, below the toolbar", newConnection.Y+newConnection.H)
+	}
+
+	toggle, ok := tt.Find(locales.SidebarCollapse())
+	if !ok {
+		t.Fatalf("no sidebar toggle: %q", tt.Texts())
+	}
+	if toggle.X < core.DefaultSidebar {
+		t.Fatalf("sidebar toggle at x=%v, left of the sidebar", toggle.X)
+	}
+	if toggle.Y+toggle.H > float32(core.ToolbarHeight) {
+		t.Fatalf("sidebar toggle ends at y=%v, below the toolbar", toggle.Y+toggle.H)
+	}
+	if _, ok := tt.Find(locales.SidebarRefresh()); ok {
+		t.Fatal("the sidebar should not have a Connections header row")
+	}
+	connection, ok := tt.Find("Local MySQL")
+	if !ok {
+		t.Fatalf("no connection row: %q", tt.Texts())
+	}
+	if connection.Y < float32(core.ToolbarHeight) {
+		t.Fatalf("connection row starts at y=%v, without the drag band above it", connection.Y)
+	}
+}
+
+// With the sidebar closed the main pane reaches the window's left edge: the
+// toolbar clears controls on the left, and takes no inset without them.
+func TestToolbarClearsLeftWindowControls(t *testing.T) {
 	for _, test := range []struct {
-		name string
-		mac  bool
+		name    string
+		control bool
 	}{
-		{name: "Windows", mac: false},
-		{name: "macOS", mac: true},
+		{name: "no left controls"},
+		{name: "traffic lights", control: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			a := newTestApp(t, &fakeConnections{
 				conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")},
 			})
-			tt := testerOn(a, test.mac)
+			var tt *ui.Tester
+			if test.control {
+				tt = testerWithTrafficLights(a)
+			} else {
+				tt = tester(a)
+			}
 			tt.Frame()
 
-			newConnection, ok := tt.Find(locales.ToolbarNewConnection())
+			if err := tt.Click(locales.SidebarCollapse()); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(600 * time.Millisecond)
+			show, ok := tt.Find(locales.SidebarExpand())
 			if !ok {
-				t.Fatalf("no New Connection button: %q", tt.Texts())
+				t.Fatalf("no sidebar toggle after hiding: %q", tt.Texts())
 			}
-			if newConnection.X < core.DefaultSidebar {
-				t.Fatalf("New Connection starts at x=%v, left of the sidebar", newConnection.X)
-			}
-			if newConnection.Y+newConnection.H > float32(core.ToolbarHeight) {
-				t.Fatalf("New Connection ends at y=%v, below the toolbar", newConnection.Y+newConnection.H)
-			}
-
-			toggle, ok := tt.Find(locales.SidebarCollapse())
-			if !ok {
-				t.Fatalf("no sidebar toggle: %q", tt.Texts())
-			}
-			if toggle.X < core.DefaultSidebar {
-				t.Fatalf("sidebar toggle at x=%v, left of the sidebar", toggle.X)
-			}
-			if toggle.Y+toggle.H > float32(core.ToolbarHeight) {
-				t.Fatalf("sidebar toggle ends at y=%v, below the toolbar", toggle.Y+toggle.H)
-			}
-			if _, ok := tt.Find(locales.SidebarRefresh()); ok {
-				t.Fatal("the sidebar should not have a Connections header row")
-			}
-			connection, ok := tt.Find("Local MySQL")
-			if !ok {
-				t.Fatalf("no connection row: %q", tt.Texts())
-			}
-			if test.mac {
-				if connection.Y < float32(core.ToolbarHeight) {
-					t.Fatalf("macOS connection row starts at y=%v, over the traffic lights", connection.Y)
+			if test.control {
+				if show.X <= trafficLightsLeft {
+					t.Fatalf("sidebar toggle at x=%v, over the traffic lights", show.X)
 				}
-			} else if connection.Y >= float32(core.ToolbarHeight) {
-				t.Fatalf("non-macOS connection row starts at y=%v, reserving traffic light room", connection.Y)
+			} else if show.X >= trafficLightsLeft {
+				t.Fatalf("sidebar toggle at x=%v, reserving space without left controls", show.X)
+			}
+			if show.Y+show.H > float32(core.ToolbarHeight) {
+				t.Fatalf("sidebar toggle ends at y=%v, below the toolbar", show.Y+show.H)
 			}
 		})
-	}
-}
-
-// With the sidebar closed the main pane reaches the window's left edge, so
-// the toolbar clears the traffic lights on macOS.
-func TestMacToolbarClearsTrafficLights(t *testing.T) {
-	a := newTestApp(t, &fakeConnections{
-		conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")},
-	})
-	tt := testerOn(a, true)
-	tt.Frame()
-
-	if err := tt.Click(locales.SidebarCollapse()); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(600 * time.Millisecond)
-	show, ok := tt.Find(locales.SidebarExpand())
-	if !ok {
-		t.Fatalf("no sidebar toggle after hiding: %q", tt.Texts())
-	}
-	if show.X <= trafficLightsLeft {
-		t.Fatalf("sidebar toggle at x=%v, over the traffic lights", show.X)
-	}
-	if show.Y+show.H > float32(core.ToolbarHeight) {
-		t.Fatalf("sidebar toggle ends at y=%v, below the toolbar", show.Y+show.H)
 	}
 }
 

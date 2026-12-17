@@ -12,8 +12,8 @@ import (
 	"catdb/internal/storage"
 )
 
-// The traffic lights share the toolbar's center line, so the compact toolbar
-// does not leave them sitting higher than its buttons.
+// The traffic lights share the toolbar's center line, within the half DIP
+// that whole-DIP traffic light positions allow.
 func TestTrafficLightsCenterOnToolbar(t *testing.T) {
 	if got := trafficLightPosition(false); got != nil {
 		t.Fatalf("non-macOS traffic light position = %+v, want none", got)
@@ -25,8 +25,10 @@ func TestTrafficLightsCenterOnToolbar(t *testing.T) {
 	if p.X != macTrafficLightInset {
 		t.Fatalf("traffic light x = %d, want %d", p.X, macTrafficLightInset)
 	}
-	if got := 2*p.Y + macTrafficLightSize; got != core.ToolbarHeight {
-		t.Fatalf("traffic lights centered at y=%d with %d-tall buttons, want toolbar height %d", got/2, macTrafficLightSize, core.ToolbarHeight)
+	center := float32(p.Y) + float32(macTrafficLightSize)/2
+	want := float32(core.ToolbarHeight) / 2
+	if center < want-0.5 || center > want+0.5 {
+		t.Fatalf("traffic lights centered at y=%v with %d-tall buttons, want %v", center, macTrafficLightSize, want)
 	}
 }
 
