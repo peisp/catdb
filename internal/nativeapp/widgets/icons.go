@@ -46,6 +46,17 @@ var Icons = struct {
 	ScanEye         *ui.SVG
 	Schema          *ui.SVG
 	Pencil          *ui.SVG
+	PencilLine      *ui.SVG
+	TableProperties *ui.SVG
+	Play            *ui.SVG
+	TextSelect      *ui.SVG
+	CircleStop      *ui.SVG
+	ListTree        *ui.SVG
+	WandSparkles    *ui.SVG
+	Save            *ui.SVG
+	GitBranch       *ui.SVG
+	Undo2           *ui.SVG
+	Check           *ui.SVG
 	Trash           *ui.SVG
 	Lock            *ui.SVG
 	Search          *ui.SVG
@@ -89,6 +100,17 @@ var Icons = struct {
 	ScanEye:         mustIcon("scan-eye"),
 	Schema:          mustIcon("schema"),
 	Pencil:          mustIcon("pencil"),
+	PencilLine:      mustIcon("pencil-line"),
+	TableProperties: mustIcon("table-properties"),
+	Play:            mustIcon("play"),
+	TextSelect:      mustIcon("text-select"),
+	CircleStop:      mustIcon("circle-stop"),
+	ListTree:        mustIcon("list-tree"),
+	WandSparkles:    mustIcon("wand-sparkles"),
+	Save:            mustIcon("save"),
+	GitBranch:       mustIcon("git-branch"),
+	Undo2:           mustIcon("undo-2"),
+	Check:           mustIcon("check"),
 	Trash:           mustIcon("trash"),
 	Lock:            mustIcon("lock"),
 	Search:          mustIcon("search"),

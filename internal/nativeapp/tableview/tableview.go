@@ -146,6 +146,7 @@ func tableViewBar(a *core.App, t *wtab.TableState) {
 			})
 		}, func() {
 			structureview.StructureTabs(t)
+			structureview.StructureColumnAction(a, t)
 			ui.Box().Style(s.Grow(1))
 			ui.Show(func() bool { return t.Altering.Get() }, func() {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
@@ -168,6 +169,7 @@ func createTableBar(a *core.App, t *wtab.TableState) {
 			AutoFocus().
 			Style(s.Width(240), s.Height(24), widgets.Fs(12))
 		structureview.StructureTabs(t)
+		structureview.StructureColumnAction(a, t)
 		ui.Box().Style(s.Grow(1))
 		ui.Show(func() bool { return t.Altering.Get() }, func() {
 			ui.Spinner().Style(s.Width(12), s.Height(12))

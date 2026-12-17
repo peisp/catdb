@@ -18,6 +18,12 @@ import (
 	"catdb/locales"
 )
 
+// tablesScope is the database / schema name leading the overview's toolbar.
+// It keeps to one line and gives way when the name is long.
+var tablesScope = s.Of(widgets.Fs(12), s.FontWeight(s.Semibold),
+	s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true), s.MaxLines(1),
+	s.SingleLine(true), s.MaxWidth(240))
+
 func NewTablesTab(a *core.App, connID, db, schema string) *wtab.WorkspaceTab {
 	return OpenTablesAt(a, connID, db, schema)
 }
@@ -76,6 +82,7 @@ func newTablesState(connID, db, schema string) *wtab.TablesState {
 		Err:        ui.NewSignal(""),
 		Filter:     ui.NewSignal(""),
 		Chosen:     ui.NewSignal(""),
+		Scope:      ui.NewSignal(scopeTitle(db, schema)),
 		Picked:     ui.NewSet[string](),
 		Cells:      ui.NewSignal(ui.ColumnRange{}),
 		Sort:       ui.NewSignal(ui.SortOrder{}),
@@ -96,6 +103,21 @@ func tablesTabTitle(db, schema string) string {
 		name = locales.TablesTitle()
 	}
 	return name
+}
+
+// scopeTitle names the overview's scope: the database, the schema, or
+// "db/schema" when the driver nests one in the other.
+func scopeTitle(db, schema string) string {
+	if db != "" && schema != "" {
+		return db + "/" + schema
+	}
+	if db != "" {
+		return db
+	}
+	if schema != "" {
+		return schema
+	}
+	return locales.TablesTitle()
 }
 
 func loadTables(a *core.App, t *wtab.TablesState) {
@@ -147,6 +169,7 @@ func OpenTablesAt(a *core.App, connID, db, schema string) *wtab.WorkspaceTab {
 	if ts.Db != db || ts.Schema != schema {
 		ts.Db, ts.Schema = db, schema
 		tab.Title.Set(tablesTabTitle(db, schema))
+		ts.Scope.Set(scopeTitle(db, schema))
 		ts.Rows.Set(nil)
 		ts.Chosen.Set("")
 		ts.Picked.Clear()
@@ -206,47 +229,12 @@ func TablesPane(a *core.App, tab *wtab.WorkspaceTab) {
 	})
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(widgets.QueryBar).Children(func() {
-			widgets.ButtonWhen(locales.TablesNewTable(), func() bool {
-				return t.Db == "" && t.Schema == ""
-			}, func() {
-				tbl.NewCreateTableTab(a, t.ConnID, t.Db, t.Schema)
-			})
-			ui.Show(func() bool { return t.Chosen.Get() != "" }, func() {
-				widgets.Button(locales.CtxOpen(), func() {
-					tbl.OpenTableTabAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek(), false)
-				})
-				widgets.Button(locales.StructureEdit(), func() {
-					OpenTableStructure(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
-				})
-				widgets.Button(locales.TableRename(), func() {
-					tbl.AskRenameTableAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
-				})
-				widgets.Button(locales.TableTruncate(), func() {
-					tbl.AskTruncateTableAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
-				})
-				widgets.Button(locales.TableDrop(), func() {
-					tbl.AskDropTableAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
-				})
-			}, func() {})
-			ui.Box().Style(widgets.ButtonStyle).Role(ui.RoleButton).Focusable().
-				Label(locales.StructureDdl()).Tooltip(locales.StructureDdl()).
-				Disabled(func() bool { return t.Chosen.Get() == "" }).
-				Style(s.Background(func() s.Color {
-					if t.DDLOpen.Get() {
-						return widgets.ColorAccentSoft
-					}
-					return s.Transparent
-				})).
-				OnClick(func() { toggleTablesDDL(a, t) }).Children(func() {
-				ui.Text("DDL").Style(s.NoWrap(true))
-			})
-			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
-				Label(locales.ObjectTreeRefreshTree()).Tooltip(locales.ObjectTreeRefreshTree()).
-				Disabled(func() bool { return t.Loading.Get() }).
-				OnClick(func() { loadTables(a, t) }).Children(func() {
-				ui.Icon(widgets.Icons.Refresh).Style(s.Width(14), s.Height(14))
-			})
-			ui.Box().Style(s.Grow(1))
+			// Scope and table count lead the bar, then the actions on the
+			// chosen table. Open, truncate and drop live in the grid's
+			// context menu, where a row is already the target.
+			ui.Text(func() string { return t.Scope.Get() }).Style(tablesScope).
+				Tooltip(func() string { return t.Scope.Get() })
+			ui.Text("·").Style(widgets.ViewStatus)
 			ui.Text(func() string {
 				n := len(t.FilteredTables())
 				if n == 1 {
@@ -254,7 +242,54 @@ func TablesPane(a *core.App, tab *wtab.WorkspaceTab) {
 				}
 				return locales.TablesCount(strconv.Itoa(n))
 			}).Style(widgets.ViewStatus)
-			ui.Box().Style(s.Width(6))
+			ui.Box().Style(s.Width(4))
+			ui.Box().Style(widgets.StatusSep)
+			ui.Box().Style(s.Width(4))
+			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
+				Label(locales.TablesNewTable()).Tooltip(locales.TablesNewTable()).
+				Disabled(func() bool { return t.Db == "" && t.Schema == "" }).
+				OnClick(func() {
+					tbl.NewCreateTableTab(a, t.ConnID, t.Db, t.Schema)
+				}).Children(func() {
+				ui.Icon(widgets.Icons.Plus).Style(s.Width(14), s.Height(14),
+					s.TextColor(widgets.ColorTextPrimary))
+			})
+			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
+				Label(locales.StructureEdit()).Tooltip(locales.StructureEdit()).
+				Disabled(func() bool { return t.Chosen.Get() == "" }).
+				OnClick(func() {
+					OpenTableStructure(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
+				}).Children(func() {
+				ui.Icon(widgets.Icons.TableProperties).Style(s.Width(14), s.Height(14),
+					s.TextColor(widgets.ColorTextPrimary))
+			})
+			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
+				Label(locales.TableRename()).Tooltip(locales.TableRename()).
+				Disabled(func() bool { return t.Chosen.Get() == "" }).
+				OnClick(func() {
+					tbl.AskRenameTableAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
+				}).Children(func() {
+				ui.Icon(widgets.Icons.PencilLine).Style(s.Width(14), s.Height(14),
+					s.TextColor(widgets.ColorTextPrimary))
+			})
+			ui.Box().Style(widgets.IconButton, s.Background(func() s.Color {
+				if t.DDLOpen.Get() {
+					return widgets.ColorAccentSoft
+				}
+				return s.Transparent
+			})).Role(ui.RoleButton).Focusable().
+				Label(locales.StructureDdl()).Tooltip(locales.StructureDdl()).
+				Disabled(func() bool { return t.Chosen.Get() == "" }).
+				OnClick(func() { toggleTablesDDL(a, t) }).Children(func() {
+				ui.Icon(widgets.Icons.Code).Style(s.Width(14), s.Height(14),
+					s.TextColor(func() s.Color {
+						if t.DDLOpen.Get() {
+							return widgets.ColorAccent
+						}
+						return widgets.ColorTextPrimary
+					}))
+			})
+			ui.Box().Style(s.Grow(1))
 			search := widgets.SearchField(t.Filter, locales.TablesFilter(), locales.TablesFilter(), s.Width(180))
 			search.Style(widgets.Fs(12))
 			search.OnKey(func(e ui.KeyEvent) bool {
@@ -263,6 +298,12 @@ func TablesPane(a *core.App, tab *wtab.WorkspaceTab) {
 					return true
 				}
 				return false
+			})
+			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
+				Label(locales.ObjectTreeRefreshTree()).Tooltip(locales.ObjectTreeRefreshTree()).
+				Disabled(func() bool { return t.Loading.Get() }).
+				OnClick(func() { loadTables(a, t) }).Children(func() {
+				ui.Icon(widgets.Icons.Refresh).Style(s.Width(14), s.Height(14))
 			})
 		})
 		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {

@@ -1291,9 +1291,12 @@ type TablesState struct {
 	Err     *ui.Signal[string]
 	Filter  *ui.Signal[string]
 	Chosen  *ui.Signal[string]
-	Picked  *ui.Set[string]
-	Cells   *ui.Signal[ui.ColumnRange]
-	Sort    *ui.Signal[ui.SortOrder]
+	// Scope is the scope's display name ("db", "schema" or "db/schema"),
+	// shown at the head of the overview's toolbar.
+	Scope  *ui.Signal[string]
+	Picked *ui.Set[string]
+	Cells  *ui.Signal[ui.ColumnRange]
+	Sort   *ui.Signal[ui.SortOrder]
 
 	DDLOpen    *ui.Signal[bool]
 	Ddl        *ui.Signal[string]

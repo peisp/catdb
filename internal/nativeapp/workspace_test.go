@@ -1279,3 +1279,20 @@ func TestQueryNamespaceFollowsTreeDatabaseFilter(t *testing.T) {
 		t.Fatalf("current database should stay selectable: %+v", opts)
 	}
 }
+
+// The query toolbar's actions are icon buttons; their labels stay the
+// accessible names and tooltips, so the actions remain discoverable.
+func TestQueryToolbarIconsKeepNames(t *testing.T) {
+	a := liveApp(t)
+	query.NewQueryTab(a, "1", "SELECT 1", "Query 1", "", "", "", "")
+	tt := tester(a)
+	tt.Frame()
+	for _, name := range []string{
+		locales.WorkspaceRun(), locales.WorkspaceRunSelection(),
+		locales.WorkspaceFormat(), locales.WorkspaceSaveSql(),
+	} {
+		if !hasAccessName(tt, name) {
+			t.Fatalf("query toolbar action %q missing: %+v", name, tt.AccessAll())
+		}
+	}
+}

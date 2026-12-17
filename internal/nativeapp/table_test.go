@@ -2373,6 +2373,38 @@ func TestTablesOverviewDDLPanel(t *testing.T) {
 	}
 }
 
+// The overview's toolbar leads with the scope and table count, then icon
+// actions that keep their names for accessibility.
+func TestTablesOverviewToolbar(t *testing.T) {
+	a, _, _ := tableApp(t, services.BrowseResult{})
+	meta := a.Deps.Metadata.(*fakeMetadata)
+	meta.tables = map[string][]dbdriver.TableInfo{
+		scopeKey("db", ""): {{Name: "users"}},
+	}
+	selectConn(a, "1")
+	tt := tester(a)
+	tab := dbtables.OpenTablesTab(a, &core.TreeNode{Kind: core.TreeDatabase, Db: "db"})
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if !tab.Tables.Loading.Peek() && len(tab.Tables.Rows.Peek()) == 1 {
+			break
+		}
+	}
+	tt.Frame()
+	if got := tab.Tables.Scope.Peek(); got != "db" {
+		t.Fatalf("toolbar scope = %q", got)
+	}
+	for _, name := range []string{
+		locales.TablesNewTable(), locales.StructureEdit(),
+		locales.TableRename(), locales.StructureDdl(),
+	} {
+		if !hasAccessName(tt, name) {
+			t.Fatalf("toolbar action %q missing: %+v", name, tt.AccessAll())
+		}
+	}
+}
+
 // The overview's filter is a field of its own: its text stops where the clear
 // button begins, so a long value runs under neither the magnifier nor the
 // clear button.

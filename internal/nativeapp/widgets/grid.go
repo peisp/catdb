@@ -27,8 +27,8 @@ var gridStripe = s.Palette.Text.Alpha(0.04)
 type GridColumn struct {
 	Table ui.TableColumn
 	Meta  dbdriver.ColumnMeta
-	// Hint explains the column in the header with a dotted underline
-	// under the title and its text as the hover tooltip.
+	// Hint explains the column in the header: its text is the hover
+	// tooltip for the title.
 	Hint string
 }
 
@@ -166,14 +166,10 @@ func gridHeader(cell ui.Element, c GridColumn, sort *GridSort, selectColumn func
 			name := meta.Name
 			detail := gridColumnDetail(meta)
 			if name != "" || detail != "" {
-				nameStyle := []s.Attr{gridHeaderName, s.DottedUnderline(c.Hint != "")}
-				if c.Hint != "" {
-					nameStyle = append(nameStyle, s.UnderlineOffset(1))
-				}
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Align(align), s.Justify(s.Center),
 					s.Gap(1), s.Overflow(s.Clip)).Children(func() {
 					if name != "" {
-						ui.Text(name).Style(nameStyle...)
+						ui.Text(name).Style(gridHeaderName)
 					}
 					if detail != "" {
 						ui.Text(detail).Style(gridHeaderType)

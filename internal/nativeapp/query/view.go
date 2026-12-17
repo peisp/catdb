@@ -46,19 +46,21 @@ func queryToolbar(a *core.App, t *wtab.WorkspaceTab) {
 	running := func() bool { return t.Status.Get() == int(queryRunning) }
 	caps := core.DriverCaps(a, t.ConnID)
 	ui.Row().Style(widgets.QueryBar).Children(func() {
-		widgets.ButtonWhen(locales.WorkspaceRun(), running, func() { RunQuery(a, t, false) })
-		widgets.ButtonWhen(locales.WorkspaceRunSelection(), func() bool {
+		queryToolButton(widgets.Icons.Play, locales.WorkspaceRun(), running,
+			func() { RunQuery(a, t, false) })
+		queryToolButton(widgets.Icons.TextSelect, locales.WorkspaceRunSelection(), func() bool {
 			return running() || t.State.SelectedText() == ""
 		}, func() { RunQuery(a, t, true) })
 		ui.Show(func() bool { return running() || t.Fetching.Get() }, func() {
-			ui.Box().Style(widgets.ButtonStyle).OnClick(func() { cancelQueryWork(a, t) }).Children(func() {
-				ui.Text(locales.WorkspaceCancel()).Style(s.NoWrap(true))
-			})
+			queryToolButton(widgets.Icons.CircleStop, locales.WorkspaceCancel(), nil,
+				func() { cancelQueryWork(a, t) })
 		}, func() {})
 		if caps.ExplainPlan {
-			widgets.ButtonWhen(locales.MenuExplain(), running, func() { ExplainQuery(a, t) })
+			queryToolButton(widgets.Icons.ListTree, locales.MenuExplain(), running,
+				func() { ExplainQuery(a, t) })
 		}
-		widgets.ButtonWhen(locales.WorkspaceFormat(), running, func() { FormatQuery(a, t) })
+		queryToolButton(widgets.Icons.WandSparkles, locales.WorkspaceFormat(), running,
+			func() { FormatQuery(a, t) })
 		ui.Select(t.NsPick, func() []string { return NamespaceOptions(a, t) }).
 			Style(s.Width(150), s.Height(22), widgets.Fs(11)).
 			Label(locales.WorkspaceNamespace()).
@@ -73,20 +75,24 @@ func queryToolbar(a *core.App, t *wtab.WorkspaceTab) {
 				Disabled(func() bool { return t.TxOn.Get() || running() }).
 				OnChange(func() { PickNamespaceSchema(a, t) })
 		}, func() {})
-		widgets.ButtonWhen(locales.WorkspaceSaveSql(), running, func() {
-			if t.SavedID != "" {
-				SaveQueryAs(a, t, t.SavedName)
-				return
-			}
-			a.SaveSQL.Set(t)
-		})
+		queryToolButton(widgets.Icons.Save, locales.WorkspaceSaveSql(), running,
+			func() {
+				if t.SavedID != "" {
+					SaveQueryAs(a, t, t.SavedName)
+					return
+				}
+				a.SaveSQL.Set(t)
+			})
 		if caps.Transactions {
 			ui.Show(func() bool { return t.TxOn.Get() }, func() {
 				ui.Text(locales.WorkspaceTxActive()).Style(widgets.ViewStatus)
-				widgets.ButtonWhen(locales.WorkspaceCommit(), running, func() { CommitTransaction(a, t) })
-				widgets.ButtonWhen(locales.WorkspaceRollback(), running, func() { rollbackTransaction(a, t) })
+				queryToolButton(widgets.Icons.Check, locales.WorkspaceCommit(), running,
+					func() { CommitTransaction(a, t) })
+				queryToolButton(widgets.Icons.Undo2, locales.WorkspaceRollback(), running,
+					func() { rollbackTransaction(a, t) })
 			}, func() {
-				widgets.ButtonWhen(locales.WorkspaceManualTx(), running, func() { BeginTransaction(a, t) })
+				queryToolButton(widgets.Icons.GitBranch, locales.WorkspaceManualTx(), running,
+					func() { BeginTransaction(a, t) })
 			})
 		}
 		ui.Box().Style(s.Grow(1))
@@ -95,6 +101,19 @@ func queryToolbar(a *core.App, t *wtab.WorkspaceTab) {
 		}, func() {})
 		ui.Text(func() string { return QueryStatusText(t) }).Style(widgets.ViewStatus, s.MaxWidth(420))
 	})
+}
+
+// queryToolButton is a toolbar action drawn as an icon; its label stays the
+// accessible name and tooltip, as the text button it replaced had it.
+func queryToolButton(icon *ui.SVG, label string, disabled func() bool, onClick func()) ui.Element {
+	el := ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
+		Label(label).Tooltip(label).OnClick(onClick).Children(func() {
+		ui.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(widgets.ColorTextPrimary))
+	})
+	if disabled != nil {
+		el = el.Disabled(disabled)
+	}
+	return el
 }
 
 // queryErrorCard draws a failed run's driver message: the driver's code

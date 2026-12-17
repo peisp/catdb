@@ -50,6 +50,21 @@ func StructureTabs(t *wtab.TableState) {
 	ui.Tabs(t.EditTab, labels...).Style(widgets.TabRow, s.NoShrink(true))
 }
 
+// StructureColumnAction is the Columns section's Add column action, shown in
+// the toolbar while that section is open.
+func StructureColumnAction(a *core.App, t *wtab.TableState) {
+	ui.Show(func() bool { return t.EditTab.Get() == 0 }, func() {
+		ui.Box().Style(widgets.StatusSep)
+		ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
+			Label(locales.StructureAddColumn()).Tooltip(locales.StructureAddColumn()).
+			Disabled(func() bool { return t.Altering.Get() }).
+			OnClick(func() { tbl.AddDraftColumn(a, t) }).Children(func() {
+			ui.Icon(widgets.Icons.Plus).Style(s.Width(14), s.Height(14),
+				s.TextColor(widgets.ColorTextPrimary))
+		})
+	}, func() {})
+}
+
 // structureTabBody shows one section's editor. DynamicOn rebuilds it when the
 // tab changes, so the SQL panel beside it always describes the same section.
 func structureTabBody(a *core.App, t *wtab.TableState, tab int) {
@@ -136,21 +151,32 @@ func structureSQLPanel(a *core.App, t *wtab.TableState, tab int) {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
 			}, func() {})
 			ui.Text(func() string { return status() }).Style(widgets.ViewStatus, s.Grow(1), s.MinWidth(0))
-			widgets.ButtonWhen(locales.StructureDiscardChanges(),
-				func() bool { return t.Altering.Get() }, func() {
-					tbl.ResetStructureDraft(a, t)
-				})
-			ui.Box().Style(widgets.ButtonStyle).Role(ui.RoleButton).Focusable().
-				Label(locales.CommonCopySql()).Disabled(func() bool { return noSQL() }).
+			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
+				Label(locales.StructureDiscardChanges()).Tooltip(locales.StructureDiscardChanges()).
+				Disabled(func() bool { return t.Altering.Get() }).OnClick(func() {
+				tbl.ResetStructureDraft(a, t)
+			}).Children(func() {
+				ui.Icon(widgets.Icons.Undo2).Style(s.Width(14), s.Height(14),
+					s.TextColor(widgets.ColorTextPrimary))
+			})
+			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
+				Label(locales.CommonCopySql()).Tooltip(locales.CommonCopySql()).
+				Disabled(func() bool { return noSQL() }).
 				OnClick(func() {
 					ui.Current().Clipboard().SetText(sqlSig.Peek())
 					core.Toast(a, locales.StructureCopied())
 				}).Children(func() {
-				ui.Text(locales.CommonCopySql()).Style(s.NoWrap(true))
+				ui.Icon(widgets.Icons.Copy).Style(s.Width(14), s.Height(14),
+					s.TextColor(widgets.ColorTextPrimary))
 			})
-			ui.PrimaryButton(locales.StructureApply()).Disabled(func() bool {
-				return t.Planning.Get() || t.Altering.Get() || noSQL()
-			}).OnClick(func() { tbl.ConfirmStructureApply(a, t) })
+			ui.Box().Style(structureApplyButton).Role(ui.RoleButton).Focusable().
+				Label(locales.StructureApply()).Tooltip(locales.StructureApply()).
+				Disabled(func() bool {
+					return t.Planning.Get() || t.Altering.Get() || noSQL()
+				}).OnClick(func() { tbl.ConfirmStructureApply(a, t) }).Children(func() {
+				ui.Icon(widgets.Icons.Check).Style(s.Width(14), s.Height(14),
+					s.TextColor(widgets.ColorTextOnAccent))
+			})
 		})
 		ui.Box().Style(s.Grow(1), s.MinHeight(0), widgets.Pad(0, 10, 8, 8)).Children(func() {
 			ui.Show(func() bool { return !noSQL() }, func() {
@@ -279,10 +305,6 @@ func structureColumnsTab(a *core.App, t *wtab.TableState) {
 					Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
 			})
 		})
-		ui.Row().Style(structureFooter).Children(func() {
-			widgets.ButtonWhen(locales.StructureAddColumn(), func() bool { return t.Altering.Get() },
-				func() { tbl.AddDraftColumn(a, t) })
-		})
 	})
 }
 
@@ -306,6 +328,13 @@ var (
 	structureSQLHeader = s.Of(s.Height(30), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(8),
 		s.Align(s.Center),
 		s.Background(widgets.ColorChrome))
+	// structureApplyButton is the SQL panel's primary action: the accent fill
+	// keeps Apply standing out now that it is an icon.
+	structureApplyButton = s.Of(widgets.IconButton,
+		s.Background(widgets.ColorAccent),
+		s.Hover(s.Background(s.Palette.AccentHover)),
+		s.Pressed(s.Background(s.Palette.AccentPressed)),
+		s.TextColor(widgets.ColorTextOnAccent))
 	structureFooter = s.Of(s.Height(34), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(8),
 		s.Align(s.Center), s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator),
 		s.Background(widgets.ColorChrome))
