@@ -1,6 +1,7 @@
 package nativeapp
 
 import (
+	"math"
 	"runtime"
 
 	"github.com/egoist/mygo"
@@ -24,8 +25,9 @@ var (
 	rootBox = s.Of(s.Width(s.Fill), s.Height(s.Fill))
 	rootRow = s.Of(s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
 
-	// Main pane. It takes what the sidebar leaves, as a row's growing child.
-	mainColumn = s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill), s.Direction(s.Vertical),
+	// Main pane. It takes what the sidebar leaves, as a row's growing child;
+	// the view gives it the toolbar's content width as its minimum.
+	mainColumn = s.Of(s.Grow(1), s.MinHeight(0), s.Height(s.Fill), s.Direction(s.Vertical),
 		s.Background(widgets.ColorContent))
 	toolbarStyle = s.Of(s.Height(core.ToolbarHeight), s.NoShrink(true), s.Align(s.Center), widgets.Gap(2), s.Background(widgets.ColorChrome),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
@@ -79,13 +81,16 @@ func viewFor(a *core.App, mac bool) {
 	ui.Box().Style(rootBox).Children(func() {
 		ui.Row().Style(rootRow).Children(func() {
 			sidepane.SidebarPane(a, vibrant, active, closed, mac)
-			ui.Column().Style(mainColumn).Children(func() {
+			ui.Column().Style(mainColumn, s.MinWidth(func() float32 {
+				return toolbarContentWidth(c, bar.Get(), a.SidebarWidth.Get(), closed.Get())
+			})).Children(func() {
 				toolbar(a, bar, closed)
 				mainContent(a)
 			})
 		})
 	})
 	dialogs(a)
+	ui.Effect(func() { keepMainPaneWidth(a, c, bar, closed) })
 
 	// Tabs the workspace does not preserve (table edits) feed the window's
 	// close guard; query tabs come back dirty from the workspace snapshot.
@@ -123,15 +128,8 @@ func mainContent(a *core.App) {
 
 func toolbar(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
 	ui.Row().Style(s.Dynamic(func() s.Attr {
-		left := float32(8)
-		if l := bar.Get().Left; l > 0 {
-			// With the sidebar closed the main pane reaches the window's
-			// edge: clear the window controls on the left, as macOS's
-			// traffic lights.
-			left = max(8, l+12-(a.SidebarWidth.Get()-closed.Get()))
-		}
-		// On Windows the window controls live in this band at the right edge.
-		return s.Of(toolbarStyle, s.PaddingLeft(left), s.PaddingRight(bar.Get().Right+8))
+		left, right := toolbarInsets(bar.Get(), a.SidebarWidth.Get(), closed.Get())
+		return s.Of(toolbarStyle, s.PaddingLeft(left), s.PaddingRight(right))
 	})).DragWindow().Children(func() {
 		sidepane.SidebarToggle(a)
 		toolbarButton(a, widgets.Icons.Unplug, locales.ToolbarNewConnection(), func() {
@@ -148,6 +146,81 @@ func toolbar(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
 		toolbarIconButton(a, widgets.Icons.Agent, locales.ToolbarAgent(), func() { agent.ToggleAgent(a) })
 		toolbarIconButton(a, widgets.Icons.Settings, locales.ToolbarSettings(), func() { settings.OpenSettings(a) })
 	})
+}
+
+// toolbarInsets is how far the toolbar's content sits from its edges. The
+// left inset clears the window controls only when the main pane reaches the
+// window's edge (the sidebar closed), as macOS's traffic lights; the right
+// inset always clears the controls there, as Windows's three window buttons
+// (minimize, maximize and close, measured in TitleBar.Right).
+func toolbarInsets(bar ui.TitleBar, sidebar, closed float32) (left, right float32) {
+	left = 8
+	if l := bar.Left; l > 0 {
+		left = max(8, l+12-(sidebar-closed))
+	}
+	return left, bar.Right + 8
+}
+
+// toolbarContentWidth is the width the toolbar's controls need, with their
+// gaps and the room for the window controls. The main pane never narrows
+// below it, so the toolbar keeps its content.
+func toolbarContentWidth(c *ui.Context, bar ui.TitleBar, sidebar, closed float32) float32 {
+	labels := []string{
+		locales.ToolbarNewConnection(),
+		locales.ToolbarDataTransfer(),
+		locales.ToolbarStructureSync(),
+		locales.ToolbarDataSync(),
+		locales.ToolbarNewQuery(),
+	}
+	return ui.Untrack(func() float32 {
+		theme := c.Theme()
+		font := s.Of(s.FontSize(theme.Rem(12.0 / 13.0)))
+		pad := theme.Space(10.0 / 4)
+		btnGap := theme.Space(5.0 / 4)
+		rowGap := theme.Space(2.0 / 4)
+		// The sidebar toggle and the two icons at the other end of the bar,
+		// and the gaps between its nine children.
+		w := float32(24+24+24) + 8*rowGap
+		for _, label := range labels {
+			// The icon, the gap to the label, the label and the button's
+			// horizontal padding.
+			w += 14 + btnGap + c.ShapeText(label, font, 0).Width + 2*pad
+		}
+		left, right := toolbarInsets(bar, sidebar, closed)
+		return w + left + right
+	})
+}
+
+// keepMainPaneWidth holds the window's minimum width at the sidebar plus
+// the main pane's minimum: the main pane never narrows below the toolbar's
+// content. The sidebar cannot be dragged past that bound either, and a
+// window that is somehow smaller grows back to it.
+func keepMainPaneWidth(a *core.App, c *ui.Context, bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
+	size := c.Size().Get()
+	collapsed := a.Collapsed.Get()
+	sidebar := a.SidebarWidth.Get()
+	closedAtRest := float32(0)
+	if collapsed {
+		closedAtRest = sidebar
+		sidebar = 0
+	}
+	mainMin := toolbarContentWidth(c, bar.Get(), a.SidebarWidth.Get(), closedAtRest)
+	if !collapsed {
+		if max := size.Width - mainMin; max >= core.SidebarMin && a.SidebarWidth.Peek() > max {
+			a.SidebarWidth.Set(max)
+			return
+		}
+	}
+	need := mainMin + sidebar
+	if w := a.Win; w != nil {
+		// The window's own sizes are in window DIPs, which the content's
+		// zoom scales.
+		z := c.Zoom()
+		w.SetMinimumSize(int(math.Ceil(float64(need*z))), core.MinHeight)
+		if size.Width < need-0.5 {
+			w.SetContentSize(int(math.Ceil(float64(need*z))), int(math.Ceil(float64(size.Height*z))))
+		}
+	}
 }
 
 func toolbarButton(a *core.App, icon *ui.SVG, label string, onClick func()) ui.Element {

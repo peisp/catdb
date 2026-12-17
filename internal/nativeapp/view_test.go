@@ -291,6 +291,51 @@ func TestSidebarDividerResizes(t *testing.T) {
 	}
 }
 
+// The main pane never narrows below the toolbar's content: dragging the
+// sidebar wider stops where the window's edge minus that width is reached.
+func TestSidebarStopsAtToolbarWidth(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")},
+	})
+	const width = 900
+	tt := ui.NewTester(func() { view(a) }, width, 760)
+	tt.Frame()
+	tt.Drag(ui.Point{X: core.DefaultSidebar, Y: 300}, ui.Point{X: 480, Y: 300})
+	tt.Frame()
+	mainMin := toolbarContentWidth(a.Ctx, ui.TitleBar{}, core.DefaultSidebar, 0)
+	want := float32(width) - mainMin
+	if got := a.SidebarWidth.Peek(); got > want+0.5 {
+		t.Fatalf("sidebar width = %v, want at most %v to keep the main pane %v wide", got, want, mainMin)
+	}
+}
+
+// Windows puts minimize, maximize and close over the toolbar's right end, so
+// the minimum main pane width leaves their room as well.
+func TestToolbarMinimumLeavesWindowsButtonsRoom(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")},
+	})
+	const width = 1050
+	const buttons = 138
+	bar := ui.TitleBar{Height: core.ToolbarHeight, Right: buttons, Bottom: core.ToolbarHeight}
+	tt := ui.NewTester(func() { viewFor(a, false) }, width, 760)
+	tt.SetTitleBar(bar)
+	tt.Frame()
+	tt.Drag(ui.Point{X: core.DefaultSidebar, Y: 300}, ui.Point{X: 480, Y: 300})
+	tt.Frame()
+	withButtons := toolbarContentWidth(a.Ctx, bar, core.DefaultSidebar, 0)
+	withoutButtons := toolbarContentWidth(a.Ctx, ui.TitleBar{}, core.DefaultSidebar, 0)
+	if withButtons < withoutButtons+buttons-0.5 {
+		t.Fatalf("main minimum %v leaves no room for the %v window buttons beside %v",
+			withButtons, buttons, withoutButtons)
+	}
+	want := float32(width) - withButtons
+	if got := a.SidebarWidth.Peek(); got > want+0.5 {
+		t.Fatalf("sidebar width = %v, want at most %v to leave the window buttons their room",
+			got, want)
+	}
+}
+
 // Dragging the sidebar's edge past its minimum width closes the sidebar.
 func TestSidebarDragPastMinimumCloses(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{

@@ -114,7 +114,9 @@ func TestTabTooltipNamesTheUserAndHost(t *testing.T) {
 
 func TestNewTabScrollsIntoView(t *testing.T) {
 	a := liveApp(t)
-	tt := ui.NewTester(func() { view(a) }, 640, 760)
+	// Narrow, but not below the main pane's minimum width (the toolbar's
+	// content), so the tab strip still has to scroll.
+	tt := ui.NewTester(func() { view(a) }, 900, 760)
 	var last *wtab.WorkspaceTab
 	for range 20 {
 		last = query.NewQueryTab(a, "1", "", "", "", "", "", "")
@@ -124,8 +126,8 @@ func TestNewTabScrollsIntoView(t *testing.T) {
 	if !ok {
 		t.Fatalf("tab %q not found: %q", last.Title.Peek(), tt.Texts())
 	}
-	if rect.X < 0 || rect.X+rect.W > 640 {
-		t.Fatalf("the new tab should scroll into view: %v in a 640 wide window", rect)
+	if rect.X < 0 || rect.X+rect.W > 900 {
+		t.Fatalf("the new tab should scroll into view: %v in a 900 wide window", rect)
 	}
 }
 
