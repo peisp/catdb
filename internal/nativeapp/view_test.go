@@ -17,6 +17,11 @@ func tester(a *core.App) *ui.Tester {
 	return ui.NewTester(func() { view(a) }, 1200, 760)
 }
 
+// testerOn mounts the window's view with a platform's shell layout.
+func testerOn(a *core.App, mac bool) *ui.Tester {
+	return ui.NewTester(func() { viewFor(a, mac) }, 1200, 760)
+}
+
 // An error toast offers Copy: the whole message goes to the clipboard and a
 // confirmation says so.
 func TestErrorToastCopiesItsMessage(t *testing.T) {
@@ -156,6 +161,82 @@ func TestToggleSidebar(t *testing.T) {
 	tt.Advance(600 * time.Millisecond)
 	if !tt.HasText("Local MySQL") {
 		t.Fatalf("sidebar should be back, texts %q", tt.Texts())
+	}
+}
+
+// On Windows the compact toolbar spans the window above the sidebar: the
+// sidebar toggle leads the toolbar and the sidebar's content starts below it.
+func TestWindowsToolbarSitsAboveSidebar(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")},
+	})
+	tt := testerOn(a, false)
+	tt.Frame()
+
+	newConnection, ok := tt.Find(locales.ToolbarNewConnection())
+	if !ok {
+		t.Fatalf("no New Connection button: %q", tt.Texts())
+	}
+	if newConnection.X >= core.DefaultSidebar {
+		t.Fatalf("New Connection starts at x=%v, inside the sidebar instead of above it", newConnection.X)
+	}
+	if newConnection.Y+newConnection.H > float32(core.ToolbarHeightCompact) {
+		t.Fatalf("New Connection ends at y=%v, below the compact toolbar", newConnection.Y+newConnection.H)
+	}
+
+	toggle, ok := tt.Find(locales.SidebarCollapse())
+	if !ok {
+		t.Fatalf("no sidebar toggle: %q", tt.Texts())
+	}
+	if toggle.X >= newConnection.X {
+		t.Fatalf("sidebar toggle at x=%v, after New Connection at x=%v", toggle.X, newConnection.X)
+	}
+	if toggle.Y+toggle.H > float32(core.ToolbarHeightCompact) {
+		t.Fatalf("sidebar toggle ends at y=%v, below the compact toolbar", toggle.Y+toggle.H)
+	}
+
+	title, ok := tt.Find(locales.SidebarTitle())
+	if !ok {
+		t.Fatalf("no sidebar title: %q", tt.Texts())
+	}
+	if title.Y < float32(core.ToolbarHeightCompact) {
+		t.Fatalf("sidebar title starts at y=%v, above the toolbar", title.Y)
+	}
+	if title.Y >= float32(core.ToolbarHeightCompact+28) {
+		t.Fatalf("sidebar title starts at y=%v, leaving a band under the toolbar", title.Y)
+	}
+
+	if err := tt.Click(locales.SidebarCollapse()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(600 * time.Millisecond)
+	if tt.HasText("Local MySQL") {
+		t.Fatalf("the connection should be hidden with the sidebar, texts %q", tt.Texts())
+	}
+	show, ok := tt.Find(locales.SidebarExpand())
+	if !ok {
+		t.Fatalf("no sidebar toggle after hiding: %q", tt.Texts())
+	}
+	if show.Y+show.H > float32(core.ToolbarHeightCompact) {
+		t.Fatalf("sidebar toggle ends at y=%v, below the compact toolbar", show.Y+show.H)
+	}
+}
+
+// On macOS the sidebar still runs beside the main pane's toolbar, under the
+// traffic lights.
+func TestMacToolbarSitsBesideSidebar(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")},
+	})
+	tt := testerOn(a, true)
+	tt.Frame()
+
+	newConnection, ok := tt.Find(locales.ToolbarNewConnection())
+	if !ok {
+		t.Fatalf("no New Connection button: %q", tt.Texts())
+	}
+	if newConnection.X < core.DefaultSidebar {
+		t.Fatalf("New Connection starts at x=%v, left of the sidebar", newConnection.X)
 	}
 }
 

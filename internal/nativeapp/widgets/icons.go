@@ -21,7 +21,8 @@ func mustIcon(name string) *ui.SVG {
 }
 
 var Icons = struct {
-	Sidebar         *ui.SVG
+	PanelLeftClose  *ui.SVG
+	PanelLeftOpen   *ui.SVG
 	Plus            *ui.SVG
 	Unplug          *ui.SVG
 	Transfer        *ui.SVG
@@ -63,7 +64,8 @@ var Icons = struct {
 	Alert           *ui.SVG
 	Grip            *ui.SVG
 }{
-	Sidebar:         mustIcon("sidebar.left"),
+	PanelLeftClose:  mustIcon("panel-left-close"),
+	PanelLeftOpen:   mustIcon("panel-left-open"),
 	Plus:            mustIcon("plus"),
 	Unplug:          mustIcon("unplug"),
 	Transfer:        mustIcon("arrow-left-right"),

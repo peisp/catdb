@@ -21,13 +21,14 @@ import (
 )
 
 var (
-	rootBox = s.Of(s.Width(s.Fill), s.Height(s.Fill))
-	rootRow = s.Of(s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
+	rootBox    = s.Of(s.Width(s.Fill), s.Height(s.Fill))
+	rootColumn = s.Of(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill))
+	rootRow    = s.Of(s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
 
 	// Main pane. It takes what the sidebar leaves, as a row's growing child.
 	mainColumn = s.Of(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Direction(s.Vertical),
 		s.Background(widgets.ColorContent))
-	toolbarStyle = s.Of(s.Height(core.ToolbarHeight), s.NoShrink(true), s.Align(s.Center), widgets.Gap(2), s.Background(widgets.ColorChrome),
+	toolbarStyle = s.Of(s.NoShrink(true), s.Align(s.Center), widgets.Gap(2), s.Background(widgets.ColorChrome),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
 	toolbarBtn = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(24), widgets.Pad(0, 10), s.Radius(6), widgets.Gap(5),
 		s.Background(s.Transparent), s.Hover(s.Background(widgets.ColorHoverFill)), s.Pressed(s.Background(widgets.ColorPressedFill)),
@@ -44,8 +45,23 @@ var (
 	statusMono = s.Of(widgets.Fs(12), s.Font("monospace"), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
 )
 
+// toolbarHeight is the shell toolbar's height: macOS merges it with the title
+// bar under the traffic lights, while Windows and Linux show a compact toolbar
+// above the sidebar.
+func toolbarHeight(mac bool) int {
+	if mac {
+		return core.ToolbarHeight
+	}
+	return core.ToolbarHeightCompact
+}
+
 // view makes the window's interface once, as the window opens.
-func view(a *core.App) {
+func view(a *core.App) { viewFor(a, runtime.GOOS == "darwin") }
+
+// viewFor makes the window's interface for a platform's shell layout: macOS
+// runs the sidebar the full height beside the main pane's toolbar, while
+// Windows and Linux put the toolbar across the window above the sidebar.
+func viewFor(a *core.App, mac bool) {
 	c := ui.Current()
 	a.Ctx = c
 
@@ -73,11 +89,25 @@ func view(a *core.App) {
 	}, sidepane.SidebarMotion)
 
 	ui.Box().Style(rootBox).Children(func() {
-		ui.Row().Style(rootRow).Children(func() {
-			sidepane.SidebarPane(a, vibrant, active, closed)
-			mainPane(a, bar, closed)
-		})
-		sidepane.SidebarToggle(a, bar, vibrant, c.NativeGlassSupported(), closed)
+		if mac {
+			ui.Row().Style(rootRow).Children(func() {
+				sidepane.SidebarPane(a, vibrant, active, closed, true)
+				ui.Column().Style(mainColumn).Children(func() {
+					toolbar(a, bar, closed, true)
+					mainContent(a)
+				})
+			})
+		} else {
+			ui.Column().Style(rootColumn).Children(func() {
+				toolbar(a, bar, closed, false)
+				ui.Row().Style(rootRow).Children(func() {
+					sidepane.SidebarPane(a, vibrant, active, closed, false)
+					ui.Column().Style(mainColumn).Children(func() {
+						mainContent(a)
+					})
+				})
+			})
+		}
 	})
 	dialogs(a)
 
@@ -90,49 +120,43 @@ func view(a *core.App) {
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter, func() { query.RunQuery(a, core.ActiveTab(a), false) })
 }
 
-// mainPane is the toolbar, the workspace and the status bar. closed is how
-// far the sidebar has closed, which the toolbar follows.
-func mainPane(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
-	ui.Column().Style(mainColumn).Children(func() {
-		toolbar(a, bar, closed)
-		ui.Show(func() bool { _, ok := a.M.Selected(); return ok && a.AgentOpen.Get() }, func() {
-			ui.Split(a.AgentWidth,
-				func() {
-					ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Height(s.Fill)).Children(func() {
-						wspace.Workspace(a)
-					})
-				},
-				func() { agent.AgentPane(a) },
-			).Second().Reset(380).
-				Limits(ui.SplitLimits{SecondMin: 300, SecondMax: 620}).
-				Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
-		}, func() {
-			ui.Show(func() bool { _, ok := a.M.Selected(); return ok }, func() {
+// mainContent is the workspace and the status bar, without the toolbar.
+func mainContent(a *core.App) {
+	ui.Show(func() bool { _, ok := a.M.Selected(); return ok && a.AgentOpen.Get() }, func() {
+		ui.Split(a.AgentWidth,
+			func() {
 				ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Height(s.Fill)).Children(func() {
 					wspace.Workspace(a)
 				})
-			}, func() {
-				welcome(a)
+			},
+			func() { agent.AgentPane(a) },
+		).Second().Reset(380).
+			Limits(ui.SplitLimits{SecondMin: 300, SecondMax: 620}).
+			Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
+	}, func() {
+		ui.Show(func() bool { _, ok := a.M.Selected(); return ok }, func() {
+			ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Height(s.Fill)).Children(func() {
+				wspace.Workspace(a)
 			})
+		}, func() {
+			welcome(a)
 		})
-		statusBar(a)
 	})
+	statusBar(a)
 }
 
-func toolbar(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
+func toolbar(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Animated, mac bool) {
 	ui.Row().Style(s.Dynamic(func() s.Attr {
-		// The window controls and the floating toggle sit over the pane
-		// while the sidebar closes: the toolbar's content clears them as
-		// the pane's edge comes near, and stays put once it passes, rather
-		// than jumping as the sidebar is toggled.
-		clear := float32(58)
-		if runtime.GOOS == "darwin" {
-			clear = 150
+		left := float32(8)
+		if mac {
+			// With the sidebar closed the main pane reaches the window's
+			// edge: clear the traffic lights as the sidebar moves away.
+			left = max(8, bar.Get().Left+12-(a.SidebarWidth.Get()-closed.Get()))
 		}
-		left := max(float32(8), clear-(a.SidebarWidth.Get()-closed.Get()))
 		// On Windows the window controls live in this band at the right edge.
-		return s.Of(toolbarStyle, s.PaddingLeft(left), s.PaddingRight(bar.Get().Right+8))
+		return s.Of(toolbarStyle, s.Height(toolbarHeight(mac)), s.PaddingLeft(left), s.PaddingRight(bar.Get().Right+8))
 	})).DragWindow().Children(func() {
+		sidepane.SidebarToggle(a)
 		toolbarButton(a, widgets.Icons.Unplug, locales.ToolbarNewConnection(), func() {
 			conneditor.Open(a, "", "")
 		})

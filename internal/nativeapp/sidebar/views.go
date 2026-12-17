@@ -1,11 +1,9 @@
 package sidebar
 
 import (
-	"runtime"
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -35,18 +33,15 @@ var connDriver = s.Of(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.
 
 var liveDot = s.Of(s.Width(6), s.Height(6), s.Radius(3))
 
-var // sidebarMotion closes and opens the sidebar, and turns the toggle's
-// icon: quick, as macOS's sidebar control, and in place where the
-// desktop asks for less motion.
+var // sidebarMotion closes and opens the sidebar: quick, as macOS's sidebar
+// control, and in place where the desktop asks for less motion.
 SidebarMotion = ui.Animation{Duration: 250 * time.Millisecond, Ease: ui.EaseOut}
-
-var sidebarIconMotion = &ui.Transition{Pose: true, Animation: SidebarMotion}
 
 // SidebarPane is the sidebar beside the main pane, and the divider the
 // pointer drags to size it. The pane closes to nothing as the sidebar hides
 // and opens back as it shows, its content laid out at its width and clipped
 // by the edge as it goes, so that the list does not reflow on the way.
-func SidebarPane(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool], closed *ui.Animated) {
+func SidebarPane(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool], closed *ui.Animated, mac bool) {
 	ui.Box().Style(
 		s.Width(func() float32 { return max(float32(0), a.SidebarWidth.Get()-closed.Get()) }),
 		s.Height(s.Fill), s.NoShrink(true), s.Overflow(s.Clip),
@@ -57,7 +52,7 @@ func SidebarPane(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool], c
 		ui.Show(func() bool { return closed.Get() < a.SidebarWidth.Get()-0.5 }, func() {
 			ui.Box().Style(s.Width(func() float32 { return a.SidebarWidth.Get() }),
 				s.Height(s.Fill), s.NoShrink(true)).Children(func() {
-				sidebar(a, vibrant, active)
+				sidebar(a, vibrant, active, mac)
 			})
 		}, func() {})
 	})
@@ -136,82 +131,39 @@ func sidebarDivider(a *core.App, closed *ui.Animated) {
 	})
 }
 
-// Where the sidebar toggle sits. On macOS it is just beside the traffic
-// lights; elsewhere the Wails app kept it 110 DIPs in while the sidebar was
-// open and moved it to 10 as the sidebar closed, so the toggle also clears
-// the toolbar's content once the pane is gone.
-const (
-	sidebarToggleOpen   = 110
-	sidebarToggleClosed = 10
-)
-
-// sidebarToggleLeft is the toggle's left edge. closed is how far the sidebar
-// has closed, from 0 to its width, so the toggle follows the pane's edge as
-// it moves rather than jumping when the sidebar is toggled.
-func sidebarToggleLeft(bar ui.TitleBar, closed, width float32, mac bool) float32 {
-	if mac {
-		return bar.Left + 12
-	}
-	progress := float32(1)
-	if width > 0 {
-		progress = min(max(closed/width, 0), 1)
-	}
-	return sidebarToggleOpen + (sidebarToggleClosed-sidebarToggleOpen)*progress
-}
-
-// SidebarToggle floats beside the window controls, over whichever pane shows.
-// native says the window draws the system's glass (macOS 26 and later).
-func SidebarToggle(a *core.App, bar ui.Reader[ui.TitleBar], vibrant ui.Reader[bool], native bool, closed *ui.Animated) {
+// SidebarToggle is the toolbar's sidebar control. It shows the panel closing
+// while the sidebar is open and the panel opening once it has closed.
+func SidebarToggle(a *core.App) {
 	label := func() string {
 		if a.Collapsed.Get() {
 			return locales.SidebarExpand()
 		}
 		return locales.SidebarCollapse()
 	}
-	// A control of the window's Liquid Glass, as macOS's toolbar controls
-	// are: the system draws it where it can, sampling the window's material
-	// under it. The shader samples what the frame painted, and the sidebar
-	// paints nothing over the material, so where the system has no glass the
-	// control takes a tint of the theme's surface, not a gray disc over
-	// black.
-	var face ui.Material = glass.Glass{Native: true}
-	if !native && vibrant.Peek() {
-		face = glass.Glass{Tint: s.Palette.Surface, Interactive: true}
-	}
-	ui.Box().Style(s.Dynamic(func() s.Attr {
-		return s.Of(
-			s.Position(s.Absolute),
-			s.Left(sidebarToggleLeft(bar.Get(), closed.Get(), a.SidebarWidth.Get(), runtime.GOOS == "darwin")),
-			s.Top(10),
-			s.Width(35), s.Height(35), s.Radius(17.5),
-			s.Align(s.Center), s.Justify(s.Center),
-			s.TextColor(widgets.ColorTextPrimary),
-		)
-	})).Material(face).
+	ui.Box().Style(widgets.IconButton).
 		Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).OnClick(func() { a.Actions.ToggleSidebar() }).Children(func() {
-		// The icon turns over as the sidebar changes sides, as the control
-		// says which way it goes.
-		ui.Icon(widgets.Icons.Sidebar).Style(s.Dynamic(func() s.Attr {
+		ui.Icon(func() *ui.SVG {
 			if a.Collapsed.Get() {
-				return s.Of(s.Width(18), s.Height(18), s.Rotate(180), ui.Animate(sidebarIconMotion))
+				return widgets.Icons.PanelLeftOpen
 			}
-			return s.Of(s.Width(18), s.Height(18), ui.Animate(sidebarIconMotion))
-		}))
+			return widgets.Icons.PanelLeftClose
+		}).Style(s.Width(16), s.Height(16))
 	})
 }
 
 // sidebar shows the connection list over the window material.
-func sidebar(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool]) {
+func sidebar(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool], mac bool) {
 	ui.Column().Style(s.Dynamic(func() s.Attr {
 		if vibrant.Get() {
 			return sidebarColumn
 		}
 		return s.Of(sidebarColumn, s.Background(widgets.ColorSidebar))
 	})).Children(func() {
-		// Room for the traffic lights and the floating toggle: the sidebar
-		// content starts below the title bar band, not below the whole
-		// toolbar.
-		ui.Box().Style(s.Height(36), s.NoShrink(true)).DragWindow()
+		if mac {
+			// Room for the traffic lights above the sidebar's content. On
+			// Windows the toolbar is above it instead.
+			ui.Box().Style(s.Height(36), s.NoShrink(true)).DragWindow()
+		}
 
 		ui.Row().Style(sidebarHeader).DragWindow().Children(func() {
 			ui.Text(locales.SidebarTitle()).Style(widgets.SidebarTitle)

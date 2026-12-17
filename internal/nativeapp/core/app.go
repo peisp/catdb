@@ -162,8 +162,12 @@ const (
 	MinWidth     = 600
 	MinHeight    = 500
 
-	ToolbarHeight  = 55
-	TabStripHeight = 36
+	// ToolbarHeight is the macOS toolbar's height, merged with the title bar
+	// under the traffic lights. ToolbarHeightCompact is the Windows and Linux
+	// toolbar: a compact row above the sidebar.
+	ToolbarHeight        = 55
+	ToolbarHeightCompact = 38
+	TabStripHeight       = 36
 	// WorkspaceTabHeight matches the connection editor's tabs; the strip's
 	// scroll bar along its bottom edge stays clear of the tabs' two lines of
 	// text.
