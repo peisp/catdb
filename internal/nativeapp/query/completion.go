@@ -536,13 +536,7 @@ func (c *completer) allDatabases() []string {
 // visibleDatabases applies the object tree's database filter to suggestions,
 // keeping the tab's current database visible.
 func (c *completer) visibleDatabases() []string {
-	var out []string
-	for _, db := range NamespaceOptions(c.a, c.t) {
-		if db != locales.WorkspaceDefaultDb() {
-			out = append(out, db)
-		}
-	}
-	return out
+	return NamespaceOptions(c.a, c.t)
 }
 
 func (c *completer) findDatabase(name string) (string, bool) {

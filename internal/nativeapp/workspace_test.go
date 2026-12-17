@@ -461,7 +461,7 @@ func TestQueryNamespacePicker(t *testing.T) {
 	tab := query.NewQueryTab(a, "1", "SELECT 1", "", "db", "", "", "")
 	a.Tree.Reset("1", "mysql")
 	a.Tree.Roots.Set(objtree.BuildRoots(a, []string{"db", "other"}))
-	if opts := query.NamespaceOptions(a, tab); len(opts) != 3 {
+	if opts := query.NamespaceOptions(a, tab); len(opts) != 2 || slices.Contains(opts, locales.WorkspaceDefaultDb()) {
 		t.Fatalf("namespace options = %+v", opts)
 	}
 	tab.NsPick.Set("other")
@@ -469,10 +469,28 @@ func TestQueryNamespacePicker(t *testing.T) {
 	if tab.Db != "other" || tab.Schema != "" {
 		t.Fatalf("namespace = %q/%q", tab.Db, tab.Schema)
 	}
-	tab.NsPick.Set(locales.WorkspaceDefaultDb())
-	query.PickNamespace(a, tab)
-	if tab.Db != "" || tab.Schema != "" {
-		t.Fatalf("default namespace = %q/%q", tab.Db, tab.Schema)
+}
+
+func TestQueryNamespaceUsesConnectionDatabase(t *testing.T) {
+	conn := testConn("1", "Local MySQL", "")
+	conn.Database = "sales"
+	a := newTestApp(t, &fakeConnections{conns: []storage.ConnectionProfile{conn}, live: []string{"1"}})
+	selectConn(a, "1")
+	a.Deps.Metadata.(*fakeMetadata).dbs = []string{"accounting", "sales"}
+	tt := tester(a)
+	tab := query.NewQueryTab(a, "1", "", "", "", "", "", "")
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if len(tab.NsOptions.Peek()) == 2 {
+			break
+		}
+	}
+	if tab.Db != "sales" || tab.NsPick.Peek() != "sales" {
+		t.Fatalf("the tab should open the connection's database: %q/%q", tab.Db, tab.NsPick.Peek())
+	}
+	if opts := query.NamespaceOptions(a, tab); slices.Contains(opts, locales.WorkspaceDefaultDb()) {
+		t.Fatalf("namespace options = %+v", opts)
 	}
 }
 
@@ -958,8 +976,11 @@ func TestQueryNamespaceSchemas(t *testing.T) {
 			break
 		}
 	}
-	if got := query.NamespaceOptions(a, tab); len(got) != 3 || got[1] != "db1" {
+	if got := query.NamespaceOptions(a, tab); len(got) != 2 || got[0] != "db1" || slices.Contains(got, locales.WorkspaceDefaultDb()) {
 		t.Fatalf("database options = %+v", got)
+	}
+	if tab.Db != "db1" || tab.NsPick.Peek() != "db1" {
+		t.Fatalf("a tab without a database should pick the first offered one: %q/%q", tab.Db, tab.NsPick.Peek())
 	}
 
 	tab.NsPick.Set("db1")

@@ -915,10 +915,10 @@ func deleteSavedQuery(a *core.App, n *core.TreeNode) {
 }
 
 // NamespaceOptions lists the connection's databases for a query tab's
-// namespace picker; the first entry means the connection default.
+// namespace picker.
 func NamespaceOptions(a *core.App, t *wtab.WorkspaceTab) []string {
-	out := []string{locales.WorkspaceDefaultDb()}
-	seen := map[string]bool{"": true}
+	var out []string
+	seen := map[string]bool{}
 	add := func(db string) {
 		if db == "" || seen[db] {
 			return
@@ -952,6 +952,29 @@ func NamespaceOptions(a *core.App, t *wtab.WorkspaceTab) []string {
 	return out
 }
 
+// pickDefaultNamespace gives a query tab without a database the one its
+// connection profile opens when the picker offers it, otherwise the
+// picker's first database. The picker has no "default database" entry to
+// stand for a tab that names none.
+func pickDefaultNamespace(a *core.App, t *wtab.WorkspaceTab) bool {
+	if t == nil || t.Db != "" {
+		return false
+	}
+	opts := NamespaceOptions(a, t)
+	if len(opts) == 0 {
+		return false
+	}
+	db := opts[0]
+	if a.M != nil {
+		if conn, ok := a.M.Lookup(t.ConnID); ok && conn.Database != "" && slices.Contains(opts, conn.Database) {
+			db = conn.Database
+		}
+	}
+	t.Db = db
+	t.NsPick.Set(db)
+	return true
+}
+
 // loadNamespaceOptions reads the connection's databases once, so the picker
 // does not depend on the object tree having loaded.
 func loadNamespaceOptions(a *core.App, t *wtab.WorkspaceTab) {
@@ -964,7 +987,13 @@ func loadNamespaceOptions(a *core.App, t *wtab.WorkspaceTab) {
 		if err != nil {
 			return
 		}
-		core.Post(a, func() { t.NsOptions.Set(dbs) })
+		core.Post(a, func() {
+			t.NsOptions.Set(dbs)
+			if pickDefaultNamespace(a, t) {
+				loadNamespaceSchemas(a, t)
+				loadCompletionTables(a, t)
+			}
+		})
 	}()
 }
 
@@ -1012,19 +1041,16 @@ func SchemaOptions(a *core.App, t *wtab.WorkspaceTab) []string {
 	return append(out, t.NsSchemas.Peek()...)
 }
 
-// PickNamespace applies the namespace the user picked; an empty database
-// means the connection default and clears the schema.
+// PickNamespace applies the database the user picked and loads its schemas
+// and completion tables.
 func PickNamespace(a *core.App, t *wtab.WorkspaceTab) {
 	label := t.NsPick.Peek()
-	if label == locales.WorkspaceDefaultDb() {
-		t.Db, t.Schema = "", ""
-		t.NsSchemaPick.Set(locales.WorkspaceDefaultSchema())
-		t.NsSchemas.Set(nil)
-	} else {
-		t.Db, t.Schema = label, ""
-		t.NsSchemaPick.Set(locales.WorkspaceDefaultSchema())
-		loadNamespaceSchemas(a, t)
+	if label == "" {
+		return
 	}
+	t.Db, t.Schema = label, ""
+	t.NsSchemaPick.Set(locales.WorkspaceDefaultSchema())
+	loadNamespaceSchemas(a, t)
 	loadCompletionTables(a, t)
 }
 
@@ -1259,12 +1285,10 @@ func newQueryTab(a *core.App, connID, sql, savedSQL, title, db, schema, savedID,
 		TxBusy:         ui.NewSignal(false),
 	}
 	tab.NsPick = ui.NewSignal(tab.Db)
-	if tab.Db == "" {
-		tab.NsPick.Set(locales.WorkspaceDefaultDb())
-	}
 	tab.NsOptions = ui.NewSignalFunc[[]string](nil, func(a, b []string) bool { return reflect.DeepEqual(a, b) })
 	tab.NsSchemas = ui.NewSignalFunc[[]string](nil, func(a, b []string) bool { return reflect.DeepEqual(a, b) })
 	tab.NsSchemaPick = ui.NewSignal(locales.WorkspaceDefaultSchema())
+	pickDefaultNamespace(a, tab)
 	installCompletion(a, tab)
 	loadNamespaceOptions(a, tab)
 	loadNamespaceSchemas(a, tab)
