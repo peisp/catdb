@@ -21,10 +21,10 @@ UI 使用 **MyGo 原生界面**（`github.com/egoist/mygo`，Go 直接绘制窗�
   Agent 面板（主窗口内可拖动宽度，不新开窗口；草稿会话（首条消息才落库）、会话历史对话框（搜索 / 最后使用时间 / 重命名删除）、流式 Markdown（保留单换行、SQL 块可插入编辑器或新查询）、Enter 发送、@表内联补全、工具结果表（排序 / 复制 / 历史保留精简副本）、审批与计划、事务栏、会话模型（Provider 模型下拉）、数据库 / Schema 范围、写入权限、消息编辑重发、错误条、Trace、压缩上下文、Provider 配置，事件经 `agent:*`）。
 - `bridge/`：小型防腐层，只服务不能 import 框架的 services：事件总线、原生对话框、主题应用、应用菜单重建、主窗口登记、单实例关闭守卫。剪贴板（`ui.Current().Clipboard()`）与语言（`mygo.App.SetLocale` + `locales` catalog）直接用 MyGo。
 - **连接 live 状态**：`session.Manager` 的连接开关经 `connection:live-changed` 通知 UI；侧栏 live 标记、服务器信息与对象树跟随真实会话集合（查询/元数据/Agent/数据工具的懒连接也会点亮连接）。恢复的查询 Tab 不会自动连接；对未连接的连接执行 SQL 先询问“连接并执行”，元数据与补全加载也等到连接 live 后再开始。
-- **系统能力**：MyGo `plugins/updater` 自动更新（About 下方菜单项）、单实例（`RequestSingleInstanceLock` + `OnSecondInstance`）、`-con` / DBeaver 命令行（`internal/cli` + `internal/launch`）、启动鉴权弹窗（`LaunchPasswordBroker` → `connection:password-request` → 原生密码对话框）。
+- **系统能力**：MyGo `plugins/updater` 自动更新（About 下方菜单项；`mygo.json` 的 `updates` 指向 GitHub 发布，稳定/测试通道存 `updater.channel`，启动与设置切换时经 `bridge.SetUpdateChannel` 应用到 `mygo.Updater.SetPrereleases`）、单实例（`RequestSingleInstanceLock` + `OnSecondInstance`）、`-con` / DBeaver 命令行（`internal/cli` + `internal/launch`）、启动鉴权弹窗（`LaunchPasswordBroker` → `connection:password-request` → 原生密码对话框）。
 - **AI Agent**：`main.go` 装配 `agent.Engine`（`llmconfig.Resolve`）+ `AgentService` / `AgentSettingsService`；右侧面板消费 `agent:*` 事件并回写审批 / 计划 / 事务决策。
 - **未迁移**：DBeaver 的 `-newInstance`（评估结论：单实例 + 共享 SQLite/钥匙串下不实现，识别并警告）。
-- **刻意适配**：结果内联编辑只在“单表 SELECT + 结果含主键 + 非手动事务”时启用；发布更新仍需在 `mygo.json` 补 `updates` 源，仓库内不虚构签名源。
+- **刻意适配**：结果内联编辑只在“单表 SELECT + 结果含主键 + 非手动事务”时启用；发布流程用 `MYGO_UPDATER_PRIVATE_KEY` 签名并用 `mygo build -upload` 传到草稿 Release（macOS universal、Windows amd64/arm64、Linux amd64/arm64），版本说明取 `CHANGELOG.md` 对应版本小节；macOS/Windows 另传旧 Wails 命名（`darwin-*.dmg`、`windows-*-installer.exe`）的兼容资产，供 ≤ v0.2.5 的旧更新器识别。
 - **刻意适配（连接侧栏）**：侧栏保留自绘，没有换成 `ui.Sidebar`——`ui.SidebarSection` 的分组头不能作为拖放目标，换控件会丢掉“把连接拖进分组”；`ui.Split` 等适用控件已经用上。
 - **MyGo 1.0.0-beta.12（当前锁定版本）**：发布构建使用 `mygo_nowebview`，语言切换与剪贴板走 MyGo API；`go tool mygo skills` 提供与锁定版本一致的 agent 指南。构建输出在 `build/`（gitignored）。
 - **框架约束**：UI 使用 MyGo 原生控件；不要重新引入 Wails、WebView 或 Vue 前端。
@@ -117,7 +117,7 @@ plugins/
 7. **驱动靠 `init()` 注册**：新驱动在自己包的 `init()` 里 `registry.Register(...)`，并在 `plugins/plugins_<name>.go` 匿名导入（带 `//go:build !no_<name>`）。不要写运行时动态加载（go plugin / Goja），那不是本项目主线。
 8. **密码绝不明文落盘**：连接配置（host/port/user/options）存 SQLite，密码只进 keyring。代码评审看到明文密码持久化直接拒绝。
 9. **并发隔离**：事务/独占操作走会话管理器分离的独立连接（`Manager.OpenDedicated`），事务期间该物理连接不被共享池借调。不要把未提交事务放在共享连接池上裸跑。
-10. **平台与构建**：交付目标是 Windows + macOS（**macOS 13 起**：MyGo 1.0 的默认最低版本，Go 程序本身就要求 13）。MyGo 自绘 UI 在 Linux（OpenGL/Vulkan）和手机端同样能跑，但**不为非交付目标写平台特例**。硬约束是 `CGO_ENABLED=0`：依赖必须是纯 Go（`modernc.org/sqlite`，禁止 cgo 的 SQLite），这样任何机器都能交叉编译。本项目窗口全是 native UI，发布构建带 `-tags=mygo_nowebview`（`GOFLAGS=-tags=mygo_nowebview go tool mygo build`，见 `Taskfile.yml`），别让 WebKit 进产物。
+10. **平台与构建**：交付目标是 Windows + macOS（**macOS 13 起**：MyGo 1.0 的默认最低版本，Go 程序本身就要求 13），发布矩阵同时产出 Linux amd64/arm64 构建。MyGo 自绘 UI 在 Linux（OpenGL/Vulkan）和手机端同样能跑，但**不为非交付目标写平台特例**。硬约束是 `CGO_ENABLED=0`：依赖必须是纯 Go（`modernc.org/sqlite`，禁止 cgo 的 SQLite），这样任何机器都能交叉编译。本项目窗口全是 native UI，发布构建带 `-tags=mygo_nowebview`（`GOFLAGS=-tags=mygo_nowebview go tool mygo build`，见 `Taskfile.yml`），别让 WebKit 进产物。
 11. **UI 外观用 MyGo 的推荐值**：不自建主题色板/字阶/控件样式，也不新增自建设计规范文件。外观由 `mygo.Theme.SetSource` 指定（light/dark/system，窗口不调 `SetTheme`），颜色只用 `style.Palette` 的 token（`internal/nativeapp/widgets/theme.go` 里的 `color*` 是它们的语义别名），控件与对话框用 MyGo `ui`，SQL 配色用 `editor.DefaultTheme`；尺寸用主题的 `Radius/FontSize/Spacing` 与 `Theme.Space/Rem`（`internal/nativeapp/widgets/theme.go` 的 `fs/gap/pad/tracking` 已按主题取值，新样式沿用它，别写裸字号/间距）。需要新外观先看 MyGo 的 `docs/ui/`。
 12. **数据库差异只落在两处**：针对特定数据库类型的行为/SQL 方言/quirk，只能写在 ① `dbdriver` 接口层的通用原语（由 `Capabilities`/`Dialect`/可选扩展接口如 `DatabaseRouter` 驱动，例：`NamespacedQuerier`）或 ② 对应驱动插件内部。`core`/`services`/`agent` 等通用层**禁止**出现 `if driver == "mysql"` 式分支或手写方言 SQL——发现通用层缺能力时，先在接口层补通用原语，再让驱动实现契约。目标：新数据库接入只需实现驱动契约，通用层零改动。
 

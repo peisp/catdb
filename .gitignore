@@ -16,6 +16,9 @@ bin
 .mygo/
 build/
 
+# Update signing keys must never enter the repository
+mygo-update*.key
+
 # Migration notes and screenshots: kept local for now
 /docs/migration/
 

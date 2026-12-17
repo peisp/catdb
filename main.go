@@ -98,6 +98,7 @@ func main() {
 	// setters wait for it, and it runs before the first window.
 	storedTheme, _ := settings.GetTheme(context.Background())
 	storedLocale, _ := settings.GetLocale(context.Background())
+	storedUpdateChannel, _ := settings.GetUpdateChannel(context.Background())
 
 	app := nativeapp.New(nativeapp.Deps{
 		Connections:   conns,
@@ -134,6 +135,8 @@ func main() {
 		// The stored language wins; "" follows the user's languages, as MyGo
 		// keeps the choice and its language for the next launches.
 		bridge.InitLocale(storedLocale)
+		// The update channel decides whether checks offer prereleases.
+		bridge.SetUpdateChannel(storedUpdateChannel)
 		nativeapp.Start(app)
 		go nativeapp.HandleLaunch(app, launcher.ConsumePendingLaunch(context.Background()))
 	})

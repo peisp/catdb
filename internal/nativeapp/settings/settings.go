@@ -31,20 +31,26 @@ type SettingsWindow struct {
 	win *mygo.Window
 	Ctx *ui.Context
 
-	themeIdx  *ui.Signal[int]
-	localeIdx *ui.Signal[int]
-	section   *ui.Signal[int]
-	status    *ui.Signal[string]
-	Ai        *settingsAI
+	themeIdx   *ui.Signal[int]
+	localeIdx  *ui.Signal[int]
+	channelIdx *ui.Signal[int]
+	section    *ui.Signal[int]
+	status     *ui.Signal[string]
+	Ai         *settingsAI
 }
 
 func NewSettingsWindow(a *core.App) *SettingsWindow {
+	channelIdx := 0
+	if channel, err := a.Deps.Settings.GetUpdateChannel(context.Background()); err == nil && channel == bridge.UpdateChannelBeta {
+		channelIdx = 1
+	}
 	sw := &SettingsWindow{
-		app:       a,
-		themeIdx:  ui.NewSignal(themeIndex(string(mygo.Theme.Source()))),
-		localeIdx: ui.NewSignal(localeIndex(bridge.CurrentLocale())),
-		section:   ui.NewSignal(0),
-		status:    ui.NewSignal(""),
+		app:        a,
+		themeIdx:   ui.NewSignal(themeIndex(string(mygo.Theme.Source()))),
+		localeIdx:  ui.NewSignal(localeIndex(bridge.CurrentLocale())),
+		channelIdx: ui.NewSignal(channelIdx),
+		section:    ui.NewSignal(0),
+		status:     ui.NewSignal(""),
 	}
 	sw.Ai = newSettingsAI(a, sw)
 	return sw
@@ -216,6 +222,22 @@ func (sw *SettingsWindow) updatesCards() {
 			ui.Watch(auto.Get, func(on, _ bool) { updater.SetAutomaticChecks(on) })
 			ui.Checkbox(auto, locales.SettingsAutomaticChecks()).Style(widgets.Fs(12))
 			ui.Text(locales.SettingsAutomaticChecksHint()).Style(settingsHint)
+			ui.Text(locales.SettingsUpdateChannel()).Style(widgets.Fs(12))
+			ui.Tabs(sw.channelIdx,
+				locales.SettingsUpdateChannelStable(), locales.SettingsUpdateChannelBeta()).
+				Style(widgets.TabRow).
+				OnChange(func() {
+					channel := bridge.UpdateChannelStable
+					if sw.channelIdx.Peek() == 1 {
+						channel = bridge.UpdateChannelBeta
+					}
+					if err := sw.app.Deps.Settings.SetUpdateChannel(context.Background(), channel); err != nil {
+						log.Printf("settings: set update channel: %v", err)
+						return
+					}
+					updater.CheckForUpdates()
+				})
+			ui.Text(locales.SettingsUpdateChannelHint()).Style(settingsHint)
 		}
 	})
 }

@@ -1,4 +1,4 @@
-name: Release artifacts
+name: Release
 
 on:
   push:
@@ -6,30 +6,34 @@ on:
       - 'v*'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  macos:
-    name: Build macOS (universal)
-    runs-on: macos-latest
+  draft-release:
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - name: Build .app and .dmg
+      - name: Create the draft release
         env:
-          GOFLAGS: -tags=mygo_nowebview
-        run: go tool mygo build -platform darwin/universal -version "${{ github.ref_name }}"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: catdb-darwin-universal
-          path: build/**
-          if-no-files-found: error
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+          fi
 
-  windows:
-    name: Build Windows (amd64)
-    runs-on: windows-latest
+  build:
+    needs: draft-release
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS (universal), os: macos-latest, platform: "darwin/universal" }
+          - { name: Windows (amd64), os: windows-latest, platform: "windows/amd64" }
+          - { name: Windows (arm64), os: windows-latest, platform: "windows/arm64" }
+          - { name: Linux (amd64), os: ubuntu-latest, platform: "linux/amd64" }
+          - { name: Linux (arm64), os: ubuntu-latest, platform: "linux/arm64" }
     defaults:
       run:
         shell: bash
@@ -38,12 +42,39 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Build installer
+      - name: Build, sign and upload
         env:
+          GH_TOKEN: ${{ github.token }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
           GOFLAGS: -tags=mygo_nowebview
-        run: go tool mygo build -platform windows/amd64 -version "${{ github.ref_name }}"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: catdb-windows-amd64
-          path: build/**
-          if-no-files-found: error
+        run: go tool mygo build -platform "${{ matrix.platform }}" -version "${{ github.ref_name }}" -upload
+
+      # Wails builds (<= v0.2.5) update through GitHub Releases by matching
+      # asset names: darwin-*.dmg for macOS and windows-*-installer.exe for
+      # Windows. Keep old-named copies of the MyGo artifacts so those installs
+      # can move to this release.
+      - name: Upload legacy Wails update assets
+        if: startsWith(matrix.platform, 'darwin/') || startsWith(matrix.platform, 'windows/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.platform }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          case "$TARGET" in
+            darwin/*)
+              cp "build/darwin-universal/catdb-${version}.dmg" "catdb-${version}-darwin-amd64.dmg"
+              cp "build/darwin-universal/catdb-${version}.dmg" "catdb-${version}-darwin-arm64.dmg"
+              gh release upload "$GITHUB_REF_NAME" \
+                "catdb-${version}-darwin-amd64.dmg" \
+                "catdb-${version}-darwin-arm64.dmg" \
+                --repo "$GITHUB_REPOSITORY" --clobber
+              ;;
+            windows/*)
+              arch="${TARGET#windows/}"
+              cp "build/windows-${arch}/catdb-setup-${version}-${arch}.exe" \
+                "catdb-${version}-windows-${arch}-installer.exe"
+              gh release upload "$GITHUB_REF_NAME" \
+                "catdb-${version}-windows-${arch}-installer.exe" \
+                --repo "$GITHUB_REPOSITORY" --clobber
+              ;;
+          esac

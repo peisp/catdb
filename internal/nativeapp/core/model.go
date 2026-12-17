@@ -162,6 +162,8 @@ type launchAuthService interface {
 type settingsService interface {
 	GetTheme(ctx context.Context) (string, error)
 	SetTheme(ctx context.Context, theme string) error
+	GetUpdateChannel(ctx context.Context) (string, error)
+	SetUpdateChannel(ctx context.Context, channel string) error
 	GetLocale(ctx context.Context) (string, error)
 	SetLocale(ctx context.Context, locale string) error
 	GetWorkspace(ctx context.Context) (string, error)

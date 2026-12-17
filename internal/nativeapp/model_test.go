@@ -808,6 +808,7 @@ type fakeSettings struct {
 	treeDBs   string
 	theme     string
 	locale    string
+	channel   string
 	workspace string
 	mu        sync.Mutex
 	layouts   map[string]string
@@ -824,6 +825,18 @@ func (f *fakeSettings) layout(key string) string {
 
 func (f *fakeSettings) GetTheme(context.Context) (string, error)  { return f.theme, nil }
 func (f *fakeSettings) GetLocale(context.Context) (string, error) { return f.locale, nil }
+
+func (f *fakeSettings) GetUpdateChannel(context.Context) (string, error) {
+	if f.channel == "" {
+		return "stable", nil
+	}
+	return f.channel, nil
+}
+
+func (f *fakeSettings) SetUpdateChannel(_ context.Context, channel string) error {
+	f.channel = channel
+	return nil
+}
 
 func (f *fakeSettings) SetTheme(_ context.Context, theme string) error {
 	f.theme = theme

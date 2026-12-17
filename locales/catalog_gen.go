@@ -5494,6 +5494,54 @@ func (msgs Messages) SettingsTitle() string {
 	return Catalog.Format(msgs.locale, "settings_title", nil)
 }
 
+// SettingsUpdateChannel says "Update channel"
+// in the language the app shows.
+func SettingsUpdateChannel() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateChannel() })
+}
+
+// SettingsUpdateChannel says "Update channel"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateChannel() string {
+	return Catalog.Format(msgs.locale, "settings_updateChannel", nil)
+}
+
+// SettingsUpdateChannelBeta says "Beta"
+// in the language the app shows.
+func SettingsUpdateChannelBeta() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateChannelBeta() })
+}
+
+// SettingsUpdateChannelBeta says "Beta"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateChannelBeta() string {
+	return Catalog.Format(msgs.locale, "settings_updateChannelBeta", nil)
+}
+
+// SettingsUpdateChannelHint says "Beta also checks prereleases; every update is still signed."
+// in the language the app shows.
+func SettingsUpdateChannelHint() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateChannelHint() })
+}
+
+// SettingsUpdateChannelHint says "Beta also checks prereleases; every update is still signed."
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateChannelHint() string {
+	return Catalog.Format(msgs.locale, "settings_updateChannelHint", nil)
+}
+
+// SettingsUpdateChannelStable says "Stable"
+// in the language the app shows.
+func SettingsUpdateChannelStable() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateChannelStable() })
+}
+
+// SettingsUpdateChannelStable says "Stable"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateChannelStable() string {
+	return Catalog.Format(msgs.locale, "settings_updateChannelStable", nil)
+}
+
 // SettingsUpdates says "Updates"
 // in the language the app shows.
 func SettingsUpdates() string {

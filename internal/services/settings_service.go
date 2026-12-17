@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"strings"
 
 	"catdb/bridge"
 	"catdb/internal/storage"
@@ -20,6 +21,9 @@ const (
 	// settingsKeyTreeDBsPrefix names the databases the object tree shows for
 	// a connection; empty means all of them.
 	settingsKeyTreeDBsPrefix = "ui.tree.dbs."
+	// settingsKeyUpdateChannel is the update channel ("stable" or "beta"),
+	// under the key the Wails build also used.
+	settingsKeyUpdateChannel = "updater.channel"
 )
 
 // themeSystem is the default theme preference: follow the OS appearance.
@@ -34,6 +38,15 @@ func normalizeTheme(theme string) string {
 	default:
 		return themeSystem
 	}
+}
+
+// normalizeUpdateChannel maps an arbitrary stored/incoming value onto the two
+// update channels, falling back to stable for empty or unknown input.
+func normalizeUpdateChannel(channel string) string {
+	if channel == bridge.UpdateChannelBeta {
+		return bridge.UpdateChannelBeta
+	}
+	return bridge.UpdateChannelStable
 }
 
 // SettingsService exposes user preferences (UI locale, theme) to the
@@ -81,6 +94,32 @@ func (s *SettingsService) SetTheme(ctx context.Context, theme string) error {
 	// Flip the app's appearance, which every native window follows.
 	bridge.ApplyTheme(theme)
 	bridge.Emit("app:theme-changed", map[string]any{"theme": theme})
+	return nil
+}
+
+// GetUpdateChannel returns the update channel preference: "beta" when the
+// user chose beta, otherwise "stable".
+func (s *SettingsService) GetUpdateChannel(ctx context.Context) (string, error) {
+	stored, err := s.store.GetSetting(ctx, settingsKeyUpdateChannel)
+	if err != nil {
+		return "", err
+	}
+	// An unchosen channel follows the build, as the Wails build did: a
+	// prerelease build follows beta so the next beta reaches it.
+	if stored == "" && strings.Contains(bridge.AppVersion(), "-") {
+		return bridge.UpdateChannelBeta, nil
+	}
+	return normalizeUpdateChannel(stored), nil
+}
+
+// SetUpdateChannel persists the update channel and applies it to MyGo's
+// updater, so the next check offers prereleases when beta is on.
+func (s *SettingsService) SetUpdateChannel(ctx context.Context, channel string) error {
+	channel = normalizeUpdateChannel(channel)
+	if err := s.store.SetSetting(ctx, settingsKeyUpdateChannel, channel); err != nil {
+		return err
+	}
+	bridge.SetUpdateChannel(channel)
 	return nil
 }
 

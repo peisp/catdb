@@ -1,11 +1,15 @@
 {
   "name": "catdb",
   "identifier": "com.catdb.app",
-  "version": "0.1.0",
+  "version": "0.3.0-beta.1",
   "out": "build",
   "i18n": {
     "dir": "locales",
     "source": "en"
+  },
+  "updates": {
+    "publicKey": "dsI8psyZb7OiHt170XgBPWLF2L+yuyDmTQDTlG22wHc=",
+    "github": "peisp/catdb"
   },
   "macos": {
     "infoPlist": {
