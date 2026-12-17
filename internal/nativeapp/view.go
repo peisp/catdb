@@ -28,7 +28,7 @@ var (
 	// Main pane. It takes what the sidebar leaves, as a row's growing child.
 	mainColumn = s.Of(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Direction(s.Vertical),
 		s.Background(widgets.ColorContent))
-	toolbarStyle = s.Of(s.Height(core.ToolbarHeight), s.NoShrink(true), s.Align(s.Center), widgets.Gap(2), s.Background(widgets.ColorChrome),
+	toolbarStyle = s.Of(s.NoShrink(true), s.Align(s.Center), widgets.Gap(2), s.Background(widgets.ColorChrome),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
 	toolbarBtn = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(24), widgets.Pad(0, 10), s.Radius(6), widgets.Gap(5),
 		s.Background(s.Transparent), s.Hover(s.Background(widgets.ColorHoverFill)), s.Pressed(s.Background(widgets.ColorPressedFill)),
@@ -44,6 +44,16 @@ var (
 	statusText = s.Of(widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
 	statusMono = s.Of(widgets.Fs(12), s.Font("monospace"), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
 )
+
+// toolbarHeight is the shell toolbar's height: macOS merges it with the title
+// bar under the traffic lights, while Windows and Linux show a compact toolbar
+// above the sidebar.
+func toolbarHeight(mac bool) int {
+	if mac {
+		return core.ToolbarHeight
+	}
+	return core.ToolbarHeightCompact
+}
 
 // view makes the window's interface once, as the window opens.
 func view(a *core.App) { viewFor(a, runtime.GOOS == "darwin") }
@@ -144,7 +154,7 @@ func toolbar(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Animated, mac b
 			left = max(8, bar.Get().Left+12-(a.SidebarWidth.Get()-closed.Get()))
 		}
 		// On Windows the window controls live in this band at the right edge.
-		return s.Of(toolbarStyle, s.PaddingLeft(left), s.PaddingRight(bar.Get().Right+8))
+		return s.Of(toolbarStyle, s.Height(toolbarHeight(mac)), s.PaddingLeft(left), s.PaddingRight(bar.Get().Right+8))
 	})).DragWindow().Children(func() {
 		sidepane.SidebarToggle(a)
 		toolbarButton(a, widgets.Icons.Unplug, locales.ToolbarNewConnection(), func() {
