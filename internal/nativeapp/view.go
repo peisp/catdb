@@ -1,6 +1,8 @@
 package nativeapp
 
 import (
+	"runtime"
+
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -43,7 +45,11 @@ var (
 )
 
 // view makes the window's interface once, as the window opens.
-func view(a *core.App) {
+func view(a *core.App) { viewFor(a, runtime.GOOS == "darwin") }
+
+// viewFor makes the window's interface for a platform, whose only difference
+// in the shell is the room the sidebar leaves above its connections.
+func viewFor(a *core.App, mac bool) {
 	c := ui.Current()
 	a.Ctx = c
 
@@ -72,7 +78,7 @@ func view(a *core.App) {
 
 	ui.Box().Style(rootBox).Children(func() {
 		ui.Row().Style(rootRow).Children(func() {
-			sidepane.SidebarPane(a, vibrant, active, closed)
+			sidepane.SidebarPane(a, vibrant, active, closed, mac)
 			ui.Column().Style(mainColumn).Children(func() {
 				toolbar(a, bar, closed)
 				mainContent(a)
