@@ -1,6 +1,7 @@
 package sidebar
 
 import (
+	"runtime"
 	"strings"
 	"time"
 
@@ -135,9 +136,32 @@ func sidebarDivider(a *core.App, closed *ui.Animated) {
 	})
 }
 
+// Where the sidebar toggle sits. On macOS it is just beside the traffic
+// lights; elsewhere the Wails app kept it 110 DIPs in while the sidebar was
+// open and moved it to 10 as the sidebar closed, so the toggle also clears
+// the toolbar's content once the pane is gone.
+const (
+	sidebarToggleOpen   = 110
+	sidebarToggleClosed = 10
+)
+
+// sidebarToggleLeft is the toggle's left edge. closed is how far the sidebar
+// has closed, from 0 to its width, so the toggle follows the pane's edge as
+// it moves rather than jumping when the sidebar is toggled.
+func sidebarToggleLeft(bar ui.TitleBar, closed, width float32, mac bool) float32 {
+	if mac {
+		return bar.Left + 12
+	}
+	progress := float32(1)
+	if width > 0 {
+		progress = min(max(closed/width, 0), 1)
+	}
+	return sidebarToggleOpen + (sidebarToggleClosed-sidebarToggleOpen)*progress
+}
+
 // SidebarToggle floats beside the window controls, over whichever pane shows.
 // native says the window draws the system's glass (macOS 26 and later).
-func SidebarToggle(a *core.App, bar ui.Reader[ui.TitleBar], vibrant ui.Reader[bool], native bool) {
+func SidebarToggle(a *core.App, bar ui.Reader[ui.TitleBar], vibrant ui.Reader[bool], native bool, closed *ui.Animated) {
 	label := func() string {
 		if a.Collapsed.Get() {
 			return locales.SidebarExpand()
@@ -157,7 +181,7 @@ func SidebarToggle(a *core.App, bar ui.Reader[ui.TitleBar], vibrant ui.Reader[bo
 	ui.Box().Style(s.Dynamic(func() s.Attr {
 		return s.Of(
 			s.Position(s.Absolute),
-			s.Left(bar.Get().Left+12),
+			s.Left(sidebarToggleLeft(bar.Get(), closed.Get(), a.SidebarWidth.Get(), runtime.GOOS == "darwin")),
 			s.Top(10),
 			s.Width(35), s.Height(35), s.Radius(17.5),
 			s.Align(s.Center), s.Justify(s.Center),

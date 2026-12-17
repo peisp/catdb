@@ -77,7 +77,7 @@ func view(a *core.App) {
 			sidepane.SidebarPane(a, vibrant, active, closed)
 			mainPane(a, bar, closed)
 		})
-		sidepane.SidebarToggle(a, bar, vibrant, c.NativeGlassSupported())
+		sidepane.SidebarToggle(a, bar, vibrant, c.NativeGlassSupported(), closed)
 	})
 	dialogs(a)
 
