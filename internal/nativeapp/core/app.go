@@ -162,18 +162,18 @@ const (
 	MinWidth     = 600
 	MinHeight    = 500
 
-	// ToolbarHeight is the shell toolbar's compact height on every platform.
-	ToolbarHeight  = 38
 	TabStripHeight = 36
 	// WorkspaceTabHeight matches the connection editor's tabs; the strip's
 	// scroll bar along its bottom edge stays clear of the tabs' two lines of
 	// text.
 	WorkspaceTabHeight = 36
-	StatusHeight       = 24
-	DefaultSidebar     = 210
-	SidebarMin         = 180
-	SidebarMax         = 480
-	SidebarStep        = 10
+	// ToolbarHeight matches the workspace tab strip so the two rows line up.
+	ToolbarHeight  = WorkspaceTabHeight
+	StatusHeight   = 24
+	DefaultSidebar = 210
+	SidebarMin     = 180
+	SidebarMax     = 480
+	SidebarStep    = 10
 	// SidebarCollapseWidth is where dragging the sidebar's edge farther left
 	// closes it, past its minimum width.
 	SidebarCollapseWidth = 50
