@@ -164,9 +164,8 @@ func TestToggleSidebar(t *testing.T) {
 	}
 }
 
-// On Windows the compact toolbar spans the window above the sidebar: the
-// sidebar's toggle sits beside its Refresh button while open, and the toolbar
-// keeps one to reopen it once the pane has closed.
+// On Windows the compact toolbar spans the window above the sidebar, with the
+// sidebar toggle leading the toolbar on either platform.
 func TestWindowsToolbarSitsAboveSidebar(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{
 		conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")},
@@ -185,26 +184,22 @@ func TestWindowsToolbarSitsAboveSidebar(t *testing.T) {
 		t.Fatalf("New Connection ends at y=%v, below the compact toolbar", newConnection.Y+newConnection.H)
 	}
 
+	toggle, ok := tt.Find(locales.SidebarCollapse())
+	if !ok {
+		t.Fatalf("no sidebar toggle: %q", tt.Texts())
+	}
+	if toggle.X >= newConnection.X {
+		t.Fatalf("sidebar toggle at x=%v, after New Connection at x=%v", toggle.X, newConnection.X)
+	}
+	if toggle.Y+toggle.H > float32(core.ToolbarHeight) {
+		t.Fatalf("sidebar toggle ends at y=%v, below the compact toolbar", toggle.Y+toggle.H)
+	}
 	refresh, ok := tt.Find(locales.SidebarRefresh())
 	if !ok {
 		t.Fatalf("no sidebar refresh button: %q", tt.Texts())
 	}
 	if refresh.Y < float32(core.ToolbarHeight) {
 		t.Fatalf("sidebar refresh starts at y=%v, above the toolbar", refresh.Y)
-	}
-
-	toggle, ok := tt.Find(locales.SidebarCollapse())
-	if !ok {
-		t.Fatalf("no sidebar toggle: %q", tt.Texts())
-	}
-	if toggle.X <= refresh.X {
-		t.Fatalf("sidebar toggle at x=%v, before Refresh at x=%v", toggle.X, refresh.X)
-	}
-	if toggle.X >= core.DefaultSidebar {
-		t.Fatalf("sidebar toggle at x=%v, outside the sidebar", toggle.X)
-	}
-	if toggle.Y < float32(core.ToolbarHeight) {
-		t.Fatalf("sidebar toggle starts at y=%v, above the toolbar", toggle.Y)
 	}
 
 	title, ok := tt.Find(locales.SidebarTitle())

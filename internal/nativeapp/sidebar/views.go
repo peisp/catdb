@@ -176,9 +176,6 @@ func sidebar(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool], mac b
 				Label(locales.SidebarRefresh()).Tooltip(locales.SidebarRefresh()).
 				Disabled(func() bool { return a.M.Loading.Get() }).
 				OnClick(func() { a.Actions.Refresh() }).Children(func() { ui.Icon(widgets.Icons.Refresh).Style(s.Width(14), s.Height(14)) })
-			if !mac {
-				SidebarToggle(a)
-			}
 		})
 
 		ui.Show(func() bool {
