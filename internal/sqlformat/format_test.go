@@ -34,6 +34,51 @@ func TestFormatFunctionsAndCasts(t *testing.T) {
 	}
 }
 
+func TestFormatKeepsQualifiedKeywordsAsIdentifiers(t *testing.T) {
+	in := "select c.explain, c.order, c.group, c.where, c.select, c.join, c.left, c.values, c.set from t"
+	want := "SELECT c.explain, c.order, c.group, c.where, c.select, c.join, c.left, c.values, c.set\nFROM t"
+	if got := Format(in); got != want {
+		t.Fatalf("Format:\n got: %q\nwant: %q", got, want)
+	}
+}
+
+func TestFormatKeepsJoinPhrasesTogether(t *testing.T) {
+	in := "select * from a left outer join b on a.id=b.id natural join c right join d on c.id=d.id cross join e join f on e.id=f.id"
+	want := "SELECT *\nFROM a\nLEFT OUTER JOIN b\nON a.id = b.id\nNATURAL JOIN c\nRIGHT JOIN d\nON c.id = d.id\nCROSS JOIN e\nJOIN f\nON e.id = f.id"
+	if got := Format(in); got != want {
+		t.Fatalf("Format:\n got: %q\nwant: %q", got, want)
+	}
+}
+
+func TestFormatKeepsStatementPhrasesTogether(t *testing.T) {
+	for in, want := range map[string]string{
+		"delete from t where id=1":                               "DELETE FROM t\nWHERE id = 1",
+		"create or replace view v as select 1":                   "CREATE OR REPLACE VIEW v AS\nSELECT 1",
+		"insert into t(a) values(1) on duplicate key update a=2": "INSERT INTO t(a)\nVALUES (1)\nON DUPLICATE KEY UPDATE a = 2",
+		"select * from t where id=1 for update":                  "SELECT *\nFROM t\nWHERE id = 1 FOR UPDATE",
+	} {
+		if got := Format(in); got != want {
+			t.Fatalf("Format(%q):\n got: %q\nwant: %q", in, got, want)
+		}
+	}
+}
+
+func TestFormatQualifiedKeywordInsideCast(t *testing.T) {
+	in := "select distinct a.id, a.`groupType`, a.explain, a.order, a.`order`, a.state from orders a left join (select * from items where kind='x') b on a.id=b.order_id and b.`code`=a.`code` where a.`parent`=7 and a.`user_id`=42 order by CAST(a.order as unsigned),CAST(b.`order` as unsigned)"
+	want := "SELECT DISTINCT a.id, a.`groupType`, a.explain, a.order, a.`order`, a.state\n" +
+		"FROM orders a\n" +
+		"LEFT JOIN (\n" +
+		"  SELECT *\n" +
+		"  FROM items\n" +
+		"  WHERE kind = 'x') b\n" +
+		"ON a.id = b.order_id AND b.`code` = a.`code`\n" +
+		"WHERE a.`parent` = 7 AND a.`user_id` = 42\n" +
+		"ORDER BY CAST(a.order AS UNSIGNED), CAST(b.`order` AS UNSIGNED)"
+	if got := Format(in); got != want {
+		t.Fatalf("Format:\n got: %q\nwant: %q", got, want)
+	}
+}
+
 func TestFormatEmpty(t *testing.T) {
 	if got := Format("  \n\t "); got != "" {
 		t.Fatalf("Format(blank) = %q", got)

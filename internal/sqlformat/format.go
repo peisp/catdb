@@ -32,10 +32,38 @@ var breakBefore = map[string]bool{
 	"SELECT": true, "FROM": true, "WHERE": true, "GROUP": true, "ORDER": true,
 	"HAVING": true, "LIMIT": true, "OFFSET": true, "UNION": true, "EXCEPT": true,
 	"INTERSECT": true, "JOIN": true, "INNER": true, "LEFT": true, "RIGHT": true,
-	"FULL": true, "CROSS": true, "ON": true, "VALUES": true, "SET": true,
+	"FULL": true, "CROSS": true, "NATURAL": true, "ON": true, "VALUES": true, "SET": true,
 	"UPDATE": true, "INSERT": true, "DELETE": true, "REPLACE": true,
 	"CREATE": true, "ALTER": true, "DROP": true, "TRUNCATE": true, "WITH": true,
 	"RETURNING": true, "EXPLAIN": true,
+}
+
+// joinLeads are the words before JOIN that make one join phrase, as in LEFT
+// JOIN and LEFT OUTER JOIN. The JOIN must stay on their line.
+var joinLeads = map[string]bool{
+	"INNER": true, "LEFT": true, "RIGHT": true, "FULL": true, "CROSS": true,
+	"OUTER": true, "NATURAL": true,
+}
+
+// joinsPhrase says whether up continues the phrase prev ends, so it must not
+// start a new line: JOIN after a join modifier, FROM after DELETE, REPLACE
+// after OR and UPDATE after KEY or FOR.
+func joinsPhrase(up string, prev token) bool {
+	if prev.kind != tWord {
+		return false
+	}
+	prevUp := strings.ToUpper(prev.text)
+	switch {
+	case up == "JOIN" && joinLeads[prevUp]:
+		return true
+	case prevUp == "DELETE":
+		return up == "FROM"
+	case prevUp == "OR":
+		return up == "REPLACE"
+	case prevUp == "KEY" || prevUp == "FOR":
+		return up == "UPDATE"
+	}
+	return false
 }
 
 // keywords are uppercased outside literals. Types are included because SQL
@@ -44,17 +72,17 @@ var keywords = map[string]bool{
 	"SELECT": true, "FROM": true, "WHERE": true, "GROUP": true, "BY": true, "ORDER": true,
 	"HAVING": true, "LIMIT": true, "OFFSET": true, "UNION": true, "ALL": true, "DISTINCT": true,
 	"EXCEPT": true, "INTERSECT": true, "JOIN": true, "INNER": true, "LEFT": true, "RIGHT": true,
-	"FULL": true, "CROSS": true, "OUTER": true, "ON": true, "USING": true, "AS": true,
+	"FULL": true, "CROSS": true, "OUTER": true, "NATURAL": true, "ON": true, "USING": true, "AS": true,
 	"AND": true, "OR": true, "NOT": true, "NULL": true, "IS": true, "IN": true, "EXISTS": true,
 	"BETWEEN": true, "LIKE": true, "ILIKE": true, "CASE": true, "WHEN": true, "THEN": true,
 	"ELSE": true, "END": true, "ASC": true, "DESC": true, "TRUE": true, "FALSE": true,
 	"DEFAULT": true, "PRIMARY": true, "FOREIGN": true, "KEY": true, "REFERENCES": true,
-	"UNIQUE": true, "INDEX": true, "CONSTRAINT": true, "AUTO_INCREMENT": true,
+	"UNIQUE": true, "INDEX": true, "CONSTRAINT": true, "AUTO_INCREMENT": true, "DUPLICATE": true,
 	"INSERT": true, "INTO": true, "VALUES": true, "UPDATE": true, "SET": true,
 	"DELETE": true, "REPLACE": true, "CREATE": true, "ALTER": true, "DROP": true,
 	"TRUNCATE": true, "TABLE": true, "VIEW": true, "DATABASE": true, "SCHEMA": true,
 	"WITH": true, "RECURSIVE": true, "RETURNING": true, "EXPLAIN": true, "ANALYZE": true,
-	"BEGIN": true, "COMMIT": true, "ROLLBACK": true, "GRANT": true, "REVOKE": true,
+	"FOR": true, "BEGIN": true, "COMMIT": true, "ROLLBACK": true, "GRANT": true, "REVOKE": true,
 	"INT": true, "INTEGER": true, "BIGINT": true, "SMALLINT": true, "TINYINT": true,
 	"VARCHAR": true, "CHAR": true, "TEXT": true, "BOOLEAN": true, "BOOL": true,
 	"DATE": true, "DATETIME": true, "TIMESTAMP": true, "TIME": true, "JSON": true,
@@ -124,10 +152,15 @@ func Format(sql string) string {
 			space()
 			write(tk.text)
 		case tWord:
-			if breakBefore[up] && !lineStart {
+			// A word after a dot names a member of the object before it,
+			// whatever keyword it spells: it starts no clause and keeps
+			// its case. A type after :: starts no clause either.
+			member := havePrev && prev.kind == tPunct && prev.text == "."
+			if breakBefore[up] && !member && !joinsPhrase(up, prev) &&
+				!(havePrev && prev.kind == tPunct && prev.text == "::") && !lineStart {
 				newline()
 			}
-			if keywords[up] {
+			if keywords[up] && !member {
 				if !lineStart && !(prev.kind == tPunct && (prev.text == "(" || prev.text == "." || prev.text == "::")) {
 					space()
 				}
