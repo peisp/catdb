@@ -1,6 +1,7 @@
 package nativeapp
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -297,6 +298,28 @@ func TestWelcomeWithoutConnections(t *testing.T) {
 
 	if !tt.HasText("No connections yet") {
 		t.Fatalf("empty welcome missing: %q", tt.Texts())
+	}
+}
+
+// The status bar's connection details give way to its controls: a long name
+// or server user may clip, but the controls stay in the window.
+func TestStatusBarFitsWindowWithLongNames(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", strings.Repeat("Very Long Connection Name ", 5), "")},
+		live:  []string{"1"},
+	})
+	selectConn(a, "1")
+	info := dbServerInfo("8.0.36", strings.Repeat("root", 30))
+	a.M.Server.Set(&info)
+	tt := ui.NewTester(func() { viewFor(a, false) }, core.MinWidth, 760)
+	tt.Frame()
+
+	update, ok := tt.Find(locales.StatusCheckUpdates())
+	if !ok {
+		t.Fatalf("no update control in the status bar: %q", tt.Texts())
+	}
+	if update.X+update.W > core.MinWidth {
+		t.Fatalf("update control ends at x=%v, beyond the window width %d", update.X+update.W, core.MinWidth)
 	}
 }
 

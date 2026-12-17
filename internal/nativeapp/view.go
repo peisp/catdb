@@ -41,6 +41,7 @@ var (
 
 	statusBarStyle = s.Of(s.Height(core.StatusHeight), s.NoShrink(true), widgets.Pad(0, 18), widgets.Gap(8), s.Align(s.Center),
 		s.Background(widgets.ColorChrome), s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator))
+	statusInfo = s.Of(s.Grow(1), s.MinWidth(0), s.Overflow(s.Clip), widgets.Gap(8), s.Align(s.Center))
 	statusText = s.Of(widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
 	statusMono = s.Of(widgets.Fs(12), s.Font("monospace"), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
 )
@@ -173,7 +174,7 @@ func toolbarButton(a *core.App, icon *ui.SVG, label string, onClick func()) ui.E
 }
 
 func toolbarIconButton(a *core.App, icon *ui.SVG, label string, onClick func()) {
-	ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).
+	ui.Box().Style(widgets.IconButton, s.NoShrink(true)).Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).
 		OnClick(onClick).Children(func() {
 		ui.Icon(icon).Style(s.Width(16), s.Height(16))
 	})
@@ -197,55 +198,56 @@ func welcome(a *core.App) {
 
 func statusBar(a *core.App) {
 	ui.Row().Style(statusBarStyle).Children(func() {
-		ui.Text(func() string {
-			if conn, ok := a.M.Selected(); ok {
-				return conn.Name
-			}
-			return locales.StatusNoConnection()
-		}).Style(statusMono)
-		ui.Box().Style(widgets.StatusSep)
-		ui.Text(func() string {
-			if conn, ok := a.M.Selected(); ok && a.M.Live.Has(conn.ID) {
-				return locales.StatusConnected()
-			}
-			if _, ok := a.M.Selected(); ok {
-				if a.M.Connecting.Get() {
-					return locales.DetailConnecting()
+		ui.Row().Style(statusInfo).Children(func() {
+			ui.Text(func() string {
+				if conn, ok := a.M.Selected(); ok {
+					return conn.Name
 				}
-				return locales.StatusDisconnected()
-			}
-			return "—"
-		}).Style(statusText)
-
-		ui.Show(func() bool {
-			info := a.M.Server.Get()
-			return info != nil && info.Version != ""
-		}, func() {
+				return locales.StatusNoConnection()
+			}).Style(statusMono)
 			ui.Box().Style(widgets.StatusSep)
 			ui.Text(func() string {
-				if info := a.M.Server.Get(); info != nil {
-					return info.Version
+				if conn, ok := a.M.Selected(); ok && a.M.Live.Has(conn.ID) {
+					return locales.StatusConnected()
 				}
-				return ""
-			}).Style(statusMono)
+				if _, ok := a.M.Selected(); ok {
+					if a.M.Connecting.Get() {
+						return locales.DetailConnecting()
+					}
+					return locales.StatusDisconnected()
+				}
+				return "—"
+			}).Style(statusText)
+
 			ui.Show(func() bool {
 				info := a.M.Server.Get()
-				return info != nil && info.User != ""
+				return info != nil && info.Version != ""
 			}, func() {
 				ui.Box().Style(widgets.StatusSep)
 				ui.Text(func() string {
 					if info := a.M.Server.Get(); info != nil {
-						return info.User
+						return info.Version
 					}
 					return ""
 				}).Style(statusMono)
+				ui.Show(func() bool {
+					info := a.M.Server.Get()
+					return info != nil && info.User != ""
+				}, func() {
+					ui.Box().Style(widgets.StatusSep)
+					ui.Text(func() string {
+						if info := a.M.Server.Get(); info != nil {
+							return info.User
+						}
+						return ""
+					}).Style(statusMono)
+				}, func() {})
 			}, func() {})
-		}, func() {})
+		})
 
-		ui.Box().Style(s.Grow(1))
 		themeButton(a)
 		ui.Box().Style(widgets.StatusSep)
-		ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
+		ui.Box().Style(widgets.IconButton, s.NoShrink(true)).Role(ui.RoleButton).Focusable().
 			Label(locales.StatusViewRepo()).Tooltip(locales.StatusViewRepo()).
 			OnClick(func() {
 				if err := bridge.OpenURL(core.RepoURL); err != nil {
@@ -254,7 +256,7 @@ func statusBar(a *core.App) {
 			}).Children(func() { ui.Icon(widgets.Icons.Github).Style(s.Width(13), s.Height(13)) })
 		ui.Box().Style(widgets.StatusSep)
 		ui.Box().Role(ui.RoleButton).Focusable().
-			Style(statusMono, s.Radius(4), widgets.Pad(0, 6), s.Hover(s.Background(widgets.ColorHoverFill))).
+			Style(statusMono, s.NoShrink(true), s.Radius(4), widgets.Pad(0, 6), s.Hover(s.Background(widgets.ColorHoverFill))).
 			Label(locales.StatusCheckUpdates()).Tooltip(func() string {
 			if v := a.UpdateVersion.Get(); v != "" {
 				return locales.StatusUpdateAvailable(v)
