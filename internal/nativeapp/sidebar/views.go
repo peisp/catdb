@@ -122,7 +122,12 @@ func sidebarDivider(a *core.App, closed *ui.Animated) {
 					dragging.Set(true)
 				case ui.PointerMove:
 					if dragging.Peek() {
-						a.SidebarWidth.Set(min(max(from+ev.Window.X-at, core.SidebarMin), core.SidebarMax))
+						raw := from + ev.Window.X - at
+						a.SidebarWidth.Set(min(max(raw, core.SidebarMin), core.SidebarMax))
+						if raw < core.SidebarCollapseWidth {
+							dragging.Set(false)
+							a.Collapsed.Set(true)
+						}
 					}
 				case ui.PointerRelease, ui.PointerCancel:
 					dragging.Set(false)
@@ -131,8 +136,8 @@ func sidebarDivider(a *core.App, closed *ui.Animated) {
 	})
 }
 
-// SidebarToggle is the toolbar's sidebar control. It shows the panel closing
-// while the sidebar is open and the panel opening once it has closed.
+// SidebarToggle is the sidebar's control. It shows the panel closing while
+// the sidebar is open and the panel opening once it has closed.
 func SidebarToggle(a *core.App) {
 	label := func() string {
 		if a.Collapsed.Get() {
@@ -171,6 +176,9 @@ func sidebar(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool], mac b
 				Label(locales.SidebarRefresh()).Tooltip(locales.SidebarRefresh()).
 				Disabled(func() bool { return a.M.Loading.Get() }).
 				OnClick(func() { a.Actions.Refresh() }).Children(func() { ui.Icon(widgets.Icons.Refresh).Style(s.Width(14), s.Height(14)) })
+			if !mac {
+				SidebarToggle(a)
+			}
 		})
 
 		ui.Show(func() bool {

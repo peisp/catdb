@@ -146,7 +146,15 @@ func toolbar(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Animated, mac b
 		// On Windows the window controls live in this band at the right edge.
 		return s.Of(toolbarStyle, s.PaddingLeft(left), s.PaddingRight(bar.Get().Right+8))
 	})).DragWindow().Children(func() {
-		sidepane.SidebarToggle(a)
+		if mac {
+			sidepane.SidebarToggle(a)
+		} else {
+			// The sidebar owns the toggle while its header shows; once the
+			// pane has closed, the toolbar keeps a way back in.
+			ui.Show(func() bool { return closed.Get() >= a.SidebarWidth.Get()-0.5 }, func() {
+				sidepane.SidebarToggle(a)
+			}, func() {})
+		}
 		toolbarButton(a, widgets.Icons.Unplug, locales.ToolbarNewConnection(), func() {
 			conneditor.Open(a, "", "")
 		})

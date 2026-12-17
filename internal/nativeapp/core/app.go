@@ -174,6 +174,9 @@ const (
 	SidebarMin         = 180
 	SidebarMax         = 480
 	SidebarStep        = 10
+	// SidebarCollapseWidth is where dragging the sidebar's edge farther left
+	// closes it, past its minimum width.
+	SidebarCollapseWidth = 50
 )
 
 // RepoURL is the project's home, opened from Help → Documentation.

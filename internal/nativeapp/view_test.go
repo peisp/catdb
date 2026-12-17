@@ -165,7 +165,8 @@ func TestToggleSidebar(t *testing.T) {
 }
 
 // On Windows the compact toolbar spans the window above the sidebar: the
-// sidebar toggle leads the toolbar and the sidebar's content starts below it.
+// sidebar's toggle sits beside its Refresh button while open, and the toolbar
+// keeps one to reopen it once the pane has closed.
 func TestWindowsToolbarSitsAboveSidebar(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{
 		conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")},
@@ -184,15 +185,26 @@ func TestWindowsToolbarSitsAboveSidebar(t *testing.T) {
 		t.Fatalf("New Connection ends at y=%v, below the compact toolbar", newConnection.Y+newConnection.H)
 	}
 
+	refresh, ok := tt.Find(locales.SidebarRefresh())
+	if !ok {
+		t.Fatalf("no sidebar refresh button: %q", tt.Texts())
+	}
+	if refresh.Y < float32(core.ToolbarHeight) {
+		t.Fatalf("sidebar refresh starts at y=%v, above the toolbar", refresh.Y)
+	}
+
 	toggle, ok := tt.Find(locales.SidebarCollapse())
 	if !ok {
 		t.Fatalf("no sidebar toggle: %q", tt.Texts())
 	}
-	if toggle.X >= newConnection.X {
-		t.Fatalf("sidebar toggle at x=%v, after New Connection at x=%v", toggle.X, newConnection.X)
+	if toggle.X <= refresh.X {
+		t.Fatalf("sidebar toggle at x=%v, before Refresh at x=%v", toggle.X, refresh.X)
 	}
-	if toggle.Y+toggle.H > float32(core.ToolbarHeight) {
-		t.Fatalf("sidebar toggle ends at y=%v, below the compact toolbar", toggle.Y+toggle.H)
+	if toggle.X >= core.DefaultSidebar {
+		t.Fatalf("sidebar toggle at x=%v, outside the sidebar", toggle.X)
+	}
+	if toggle.Y < float32(core.ToolbarHeight) {
+		t.Fatalf("sidebar toggle starts at y=%v, above the toolbar", toggle.Y)
 	}
 
 	title, ok := tt.Find(locales.SidebarTitle())
@@ -241,6 +253,16 @@ func TestMacToolbarSitsBesideSidebar(t *testing.T) {
 	if newConnection.Y+newConnection.H > float32(core.ToolbarHeight) {
 		t.Fatalf("New Connection ends at y=%v, below the toolbar", newConnection.Y+newConnection.H)
 	}
+	toggle, ok := tt.Find(locales.SidebarCollapse())
+	if !ok {
+		t.Fatalf("no sidebar toggle: %q", tt.Texts())
+	}
+	if toggle.Y+toggle.H > float32(core.ToolbarHeight) {
+		t.Fatalf("sidebar toggle ends at y=%v, below the toolbar", toggle.Y+toggle.H)
+	}
+	if toggle.X < core.DefaultSidebar {
+		t.Fatalf("sidebar toggle at x=%v, left of the sidebar", toggle.X)
+	}
 }
 
 // TestSidebarDividerResizes checks the sidebar's edge: the pointer drags it
@@ -263,6 +285,22 @@ func TestSidebarDividerResizes(t *testing.T) {
 	tt.ReleaseButton(ui.Point{X: core.SidebarMin, Y: 300}, 0)
 	if got := a.SidebarWidth.Peek(); got != core.DefaultSidebar {
 		t.Fatalf("double click left %v, want %v", got, core.DefaultSidebar)
+	}
+}
+
+// Dragging the sidebar's edge past its minimum width closes the sidebar.
+func TestSidebarDragPastMinimumCloses(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")},
+	})
+	tt := tester(a)
+
+	tt.Drag(ui.Point{X: core.DefaultSidebar, Y: 300}, ui.Point{X: core.SidebarCollapseWidth - 10, Y: 300})
+	if !a.Collapsed.Peek() {
+		t.Fatal("dragging past the minimum width should close the sidebar")
+	}
+	if got := a.SidebarWidth.Peek(); got != core.SidebarMin {
+		t.Fatalf("sidebar width after the collapse = %v, want %v", got, core.SidebarMin)
 	}
 }
 
