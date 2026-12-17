@@ -27,6 +27,24 @@ import (
 	"catdb/locales"
 )
 
+const (
+	// macTrafficLightSize is the height of a macOS traffic-light button in
+	// DIPs, and macTrafficLightInset is where TitleBarHiddenInset starts the
+	// close button.
+	macTrafficLightSize  = 14
+	macTrafficLightInset = 19
+)
+
+// trafficLightPosition centers the macOS traffic lights on the toolbar. The
+// hidden inset title bar then takes the toolbar's height, so the controls and
+// the toolbar's buttons share a center line.
+func trafficLightPosition(mac bool) *mygo.Point {
+	if !mac {
+		return nil
+	}
+	return &mygo.Point{X: macTrafficLightInset, Y: (core.ToolbarHeight - macTrafficLightSize) / 2}
+}
+
 // Start loads the saved connections and opens the window. It runs on the
 // framework's main thread.
 func Start(a *core.App) {
@@ -69,8 +87,9 @@ func openMainWindow(a *core.App) *mygo.Window {
 		StateKey: "main",
 		// Draws the view under the system's window controls; the toolbar is
 		// the merged title bar.
-		TitleBarStyle:  mygo.TitleBarHiddenInset,
-		TitleBarHeight: toolbarHeight(runtime.GOOS == "darwin"),
+		TitleBarStyle:        mygo.TitleBarHiddenInset,
+		TitleBarHeight:       core.ToolbarHeight,
+		TrafficLightPosition: trafficLightPosition(runtime.GOOS == "darwin"),
 		// The sidebar shows the desktop material through it on macOS.
 		Vibrancy: vibrancy,
 		// The menu hides behind Alt on Windows/Linux: the shell has its own

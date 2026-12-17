@@ -180,7 +180,7 @@ func TestWindowsToolbarSitsAboveSidebar(t *testing.T) {
 	if newConnection.X >= core.DefaultSidebar {
 		t.Fatalf("New Connection starts at x=%v, inside the sidebar instead of above it", newConnection.X)
 	}
-	if newConnection.Y+newConnection.H > float32(core.ToolbarHeightCompact) {
+	if newConnection.Y+newConnection.H > float32(core.ToolbarHeight) {
 		t.Fatalf("New Connection ends at y=%v, below the compact toolbar", newConnection.Y+newConnection.H)
 	}
 
@@ -191,7 +191,7 @@ func TestWindowsToolbarSitsAboveSidebar(t *testing.T) {
 	if toggle.X >= newConnection.X {
 		t.Fatalf("sidebar toggle at x=%v, after New Connection at x=%v", toggle.X, newConnection.X)
 	}
-	if toggle.Y+toggle.H > float32(core.ToolbarHeightCompact) {
+	if toggle.Y+toggle.H > float32(core.ToolbarHeight) {
 		t.Fatalf("sidebar toggle ends at y=%v, below the compact toolbar", toggle.Y+toggle.H)
 	}
 
@@ -199,10 +199,10 @@ func TestWindowsToolbarSitsAboveSidebar(t *testing.T) {
 	if !ok {
 		t.Fatalf("no sidebar title: %q", tt.Texts())
 	}
-	if title.Y < float32(core.ToolbarHeightCompact) {
+	if title.Y < float32(core.ToolbarHeight) {
 		t.Fatalf("sidebar title starts at y=%v, above the toolbar", title.Y)
 	}
-	if title.Y >= float32(core.ToolbarHeightCompact+28) {
+	if title.Y >= float32(core.ToolbarHeight+28) {
 		t.Fatalf("sidebar title starts at y=%v, leaving a band under the toolbar", title.Y)
 	}
 
@@ -217,7 +217,7 @@ func TestWindowsToolbarSitsAboveSidebar(t *testing.T) {
 	if !ok {
 		t.Fatalf("no sidebar toggle after hiding: %q", tt.Texts())
 	}
-	if show.Y+show.H > float32(core.ToolbarHeightCompact) {
+	if show.Y+show.H > float32(core.ToolbarHeight) {
 		t.Fatalf("sidebar toggle ends at y=%v, below the compact toolbar", show.Y+show.H)
 	}
 }
@@ -237,6 +237,9 @@ func TestMacToolbarSitsBesideSidebar(t *testing.T) {
 	}
 	if newConnection.X < core.DefaultSidebar {
 		t.Fatalf("New Connection starts at x=%v, left of the sidebar", newConnection.X)
+	}
+	if newConnection.Y+newConnection.H > float32(core.ToolbarHeight) {
+		t.Fatalf("New Connection ends at y=%v, below the toolbar", newConnection.Y+newConnection.H)
 	}
 }
 
