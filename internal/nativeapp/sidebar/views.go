@@ -163,8 +163,8 @@ func sidebar(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool], mac b
 		return s.Of(sidebarColumn, s.Background(widgets.ColorSidebar))
 	})).Children(func() {
 		if mac {
-			// Room for the traffic lights above the sidebar's content. On
-			// Windows the toolbar is above it instead.
+			// Room for the traffic lights above the sidebar's content; the
+			// other platforms have none there.
 			ui.Box().Style(s.Height(36), s.NoShrink(true)).DragWindow()
 		}
 
