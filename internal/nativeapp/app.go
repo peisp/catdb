@@ -70,6 +70,7 @@ func Start(a *core.App) {
 // openMainWindow creates the shell window and installs its callbacks. It is
 // called again when a language change rebuilds the window in place.
 func openMainWindow(a *core.App) *mygo.Window {
+	windows := runtime.GOOS == "windows"
 	// The translucent sidebar material is macOS-only: Windows draws the
 	// sidebar's own surface instead.
 	vibrancy := mygo.VibrancyNone
@@ -92,12 +93,23 @@ func openMainWindow(a *core.App) *mygo.Window {
 		TrafficLightPosition: trafficLightPosition(runtime.GOOS == "darwin"),
 		// The sidebar shows the desktop material through it on macOS.
 		Vibrancy: vibrancy,
+		// Windows fits the saved window to its display before showing it.
+		Hidden: windows,
 		// The menu hides behind Alt on Windows/Linux: the shell has its own
 		// toolbar, as on macOS.
 		AutoHideMenuBar: runtime.GOOS != "darwin",
 		Content:         ui.View(func() { view(a) }),
 	})
 	a.Win = w
+	if windows {
+		// A saved Windows window keeps its pixel size even when a smaller or
+		// scaled display no longer fits it; fit it once the first frame is
+		// ready, then show it there.
+		w.OnReadyToShow(func() {
+			fitWindowToWorkArea(w)
+			w.Show()
+		})
+	}
 
 	bridge.SetMainWindow(w)
 	bridge.SetThemeApplier(func(pref string) { widgets.ApplyTheme(a, pref) })

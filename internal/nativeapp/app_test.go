@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
+
 	"catdb/internal/nativeapp/core"
 	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/services"
@@ -25,6 +27,61 @@ func TestTrafficLightsCenterOnToolbar(t *testing.T) {
 	}
 	if got := 2*p.Y + macTrafficLightSize; got != core.ToolbarHeight {
 		t.Fatalf("traffic lights centered at y=%d with %d-tall buttons, want toolbar height %d", got/2, macTrafficLightSize, core.ToolbarHeight)
+	}
+}
+
+// A window taller than the display's work area is shrunk and moved into it,
+// so the workspace footer and status bar cannot sit behind the taskbar.
+func TestFitWindowToWorkArea(t *testing.T) {
+	display := func(x, y, w, h int) mygo.Display {
+		return mygo.Display{WorkArea: mygo.Rectangle{X: x, Y: y, Width: w, Height: h}}
+	}
+	cases := []struct {
+		name    string
+		window  mygo.Rectangle
+		display []mygo.Display
+		want    mygo.Rectangle
+	}{
+		{
+			name:    "already fits",
+			window:  mygo.Rectangle{X: 100, Y: 100, Width: 1200, Height: 760},
+			display: []mygo.Display{display(0, 0, 1920, 1040)},
+			want:    mygo.Rectangle{X: 100, Y: 100, Width: 1200, Height: 760},
+		},
+		{
+			name:    "taller than the work area",
+			window:  mygo.Rectangle{X: 100, Y: 100, Width: 1200, Height: 760},
+			display: []mygo.Display{display(0, 0, 1366, 720)},
+			want:    mygo.Rectangle{X: 100, Y: 0, Width: 1200, Height: 720},
+		},
+		{
+			name:    "larger than the work area",
+			window:  mygo.Rectangle{X: -100, Y: -50, Width: 1400, Height: 900},
+			display: []mygo.Display{display(0, 0, 1000, 700)},
+			want:    mygo.Rectangle{X: 0, Y: 0, Width: 1000, Height: 700},
+		},
+		{
+			name:   "moves to the display it overlaps most",
+			window: mygo.Rectangle{X: 1500, Y: 100, Width: 1200, Height: 600},
+			display: []mygo.Display{
+				display(0, 0, 1920, 1040),
+				display(1920, 0, 1920, 1040),
+			},
+			want: mygo.Rectangle{X: 1920, Y: 100, Width: 1200, Height: 600},
+		},
+		{
+			name:    "off every display",
+			window:  mygo.Rectangle{X: -5000, Y: -5000, Width: 1200, Height: 760},
+			display: []mygo.Display{{Primary: true, WorkArea: mygo.Rectangle{X: 0, Y: 0, Width: 1920, Height: 1040}}},
+			want:    mygo.Rectangle{X: 0, Y: 0, Width: 1200, Height: 760},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := fitBoundsToWorkArea(c.window, c.display); got != c.want {
+				t.Fatalf("fitted = %+v, want %+v", got, c.want)
+			}
+		})
 	}
 }
 

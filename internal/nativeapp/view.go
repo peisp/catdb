@@ -24,9 +24,11 @@ var (
 	rootBox    = s.Of(s.Width(s.Fill), s.Height(s.Fill))
 	rootColumn = s.Of(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill))
 	rootRow    = s.Of(s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
+	// rootBody is the sidebar and main pane below the Windows toolbar.
+	rootBody = s.Of(s.Direction(s.Horizontal), s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Stretch))
 
 	// Main pane. It takes what the sidebar leaves, as a row's growing child.
-	mainColumn = s.Of(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Direction(s.Vertical),
+	mainColumn = s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill), s.Direction(s.Vertical),
 		s.Background(widgets.ColorContent))
 	toolbarStyle = s.Of(s.Height(core.ToolbarHeight), s.NoShrink(true), s.Align(s.Center), widgets.Gap(2), s.Background(widgets.ColorChrome),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
@@ -90,7 +92,7 @@ func viewFor(a *core.App, mac bool) {
 		} else {
 			ui.Column().Style(rootColumn).Children(func() {
 				toolbar(a, bar, closed, false)
-				ui.Row().Style(rootRow).Children(func() {
+				ui.Row().Style(rootBody).Children(func() {
 					sidepane.SidebarPane(a, vibrant, active, closed, false)
 					ui.Column().Style(mainColumn).Children(func() {
 						mainContent(a)
