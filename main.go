@@ -12,8 +12,10 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
@@ -41,22 +43,25 @@ func main() {
 		return // the running instance takes the command line
 	}
 
-	// A `-con` (or DBeaver-style) command line is parsed before the window
-	// opens; failures are logged and the GUI still starts.
-	workDir, _ := os.Getwd()
-	resolver := cli.NewBuiltinResolver(cli.Environment{
-		AppName: "catdb", AppVersion: mygo.App.Version(),
-	})
-	launchReq, parseErr := cli.ParseArgs(os.Args[1:], resolver, workDir)
-	if parseErr != nil {
-		log.Printf("cli: %v", parseErr)
-	}
-
 	store, err := storage.Open("")
 	if err != nil {
 		log.Fatalf("storage: %v", err)
 	}
 	defer store.Close()
+
+	// A `-con` (or DBeaver-style) command line is parsed before the window
+	// opens; failures are logged and the GUI still starts.
+	workDir, _ := os.Getwd()
+	resolver := builtinVars(store)
+	launchReq, parseErr := cli.ParseArgs(os.Args[1:], resolver, workDir)
+	if parseErr != nil {
+		log.Printf("cli: %v", parseErr)
+		fmt.Fprint(os.Stderr, cliUsage)
+	} else if len(launchReq.Specs) > 0 {
+		// An external launcher probes for DBeaver's SWT_Window0 before it
+		// starts feeding the authentication dialog (docs/CLI_CON_DESIGN.md §6.1).
+		bridge.EnsureDBeaverMarker()
+	}
 
 	// Empty service name → storage's build-tag default ("catdb" / "catdb-dev"),
 	// keeping dev keyring entries separate from a production install.
@@ -87,7 +92,14 @@ func main() {
 	go agentSettingsSvc.AutoCleanAudit(context.Background())
 	launcher := launch.New(conns, store, secrets)
 	launchAuth := services.NewLaunchPasswordBroker()
+	// A `-con` that wants to connect without a password asks for one. On
+	// Windows the native dialog is the one external launchers drive through
+	// the Win32 API; elsewhere — and whenever it is not available — the
+	// in-app dialog answers through the broker.
 	launcher.SetPrompter(launch.PrompterFunc(func(ctx context.Context, req launch.PromptRequest) (string, bool) {
+		if pwd, ok, handled := bridge.PromptPasswordNative(req.ConnectionName, req.User, req.Locale, ctx.Done()); handled {
+			return pwd, ok
+		}
 		return launchAuth.Prompt(ctx, req.ConnectionName, req.User)
 	}))
 	launcher.CleanupEphemeral(context.Background())
@@ -125,6 +137,11 @@ func main() {
 			bridge.FocusMainWindow()
 			return
 		}
+		if len(req.Specs) > 0 {
+			// The first instance may have started without a `-con` request,
+			// so the marker has to be ensured on this path as well.
+			bridge.EnsureDBeaverMarker()
+		}
 		go nativeapp.HandleLaunch(app, launcher.ExecuteLaunch(context.Background(), req))
 	})
 
@@ -143,4 +160,25 @@ func main() {
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// cliUsage is printed to stderr when the command line cannot be parsed. It is
+// technical output, deliberately English and un-localized.
+const cliUsage = `usage: catdb [-con <spec>]... [-vars <file>] [-f <file>] [-nl <locale>]
+  -con <spec>   connection specification, DBeaver syntax:
+                "driver=mysql|host=localhost|port=3306|database=app|user=root|password=secret"
+                or an existing connection's name/id: "-con MyConnection"
+  -vars <file>  Java properties file feeding ${variable} expansion
+  -f <file>     SQL file to open in a query tab
+  -nl <locale>  language of the Windows authentication dialog
+`
+
+// builtinVars supplies the ${…} names catdb can answer on its own. Workspace is
+// the directory holding the SQLite profile store.
+func builtinVars(store *storage.Store) cli.VarResolver {
+	return cli.NewBuiltinResolver(cli.Environment{
+		Workspace:  filepath.Dir(store.Path()),
+		AppName:    "catdb",
+		AppVersion: mygo.App.Version(),
+	})
 }

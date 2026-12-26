@@ -109,6 +109,7 @@ func FocusMainWindow() {
 		return
 	}
 	w.Show()
+	w.Restore()
 	w.Focus()
 }
 

@@ -160,10 +160,11 @@ type ExternalCompat interface {
 
 ## 6. UI 自动化认证兼容（Windows）
 
-> **实现状态**：catdb 当前在所有平台使用 MyGo 应用内原生密码对话框（`internal/nativeapp/launchauth.go`），
-> 能让手工 `-con` 用户输入密码；但**尚未实现**下面这套 Win32 可自动化契约（marker 窗口、独立 Win32
-> 对话框、`-nl` 控制标题）。在实现前，堡垒机类外部启动器无法通过 `WM_SETTEXT` 给 catdb 喂密码。
-> 本节保留为目标设计。
+> **实现状态**：Windows 使用 `bridge/dbeavercompat_*.go` 的原生 Win32 认证对话框与
+> `SWT_Window0` marker 窗口（Wails 版已有能力，已迁回），堡垒机类外部启动器可用
+> `WM_SETTEXT` 给 catdb 喂密码，`-nl` 控制对话框标题语言。其他平台使用
+> `internal/nativeapp/launchauth.go` 的 MyGo 应用内密码对话框（`LaunchPasswordBroker`）；
+> 两套对话框都支持手工 `-con` 的无密码提示。
 
 > 目标：兼容通过 UI 自动化给 DBeaver 喂密码的外部启动器（堡垒机类工具，如 bhmultauth：
 > `-con` 不带密码 + `savePassword=false` 启动 → 等认证对话框 → `WM_SETTEXT` 塞密码 → 模拟点 OK）。
@@ -174,7 +175,7 @@ type ExternalCompat interface {
 1. **主窗口探测**：`FindWindow('SWT_Window0', None)` + 标题含 `"DBeaver "`（≤10s）。
    → Windows 上按需创建**隐藏原生顶层 marker 窗口**（class `SWT_Window0`、标题 `DBeaver Compatibility (catdb)`）。
    `FindWindow` 能找到隐藏顶层窗口；跨进程 `GetWindowText` 读缓存标题，无需消息泵配合。
-   仅在存在 `-con` 启动请求时创建（冷启动 pending 非空 / 二次实例转发时，幂等）。
+   仅在存在 `-con` 启动请求时创建（冷启动解析出 `-con` / 二次实例转发时，幂等）。
    已知局限：同机同时运行真 DBeaver 时对方可能找错实例——这是其按 class 全局找窗口的固有缺陷。
 2. **认证对话框探测**：顶层窗口、标题**逐字节**等于 `'{连接名}' 身份验证`（zh；≤100s）。
    → 独立的原生 Win32 对话框（MyGo 自绘控件不是 Win32 子控件，外部工具无法用 `FindWindow` 定位或用 `WM_SETTEXT` 填入密码）。
@@ -187,13 +188,13 @@ type ExternalCompat interface {
 
 - **触发条件**（与 DBeaver 一致）：`connect=true`、spec 的 `SetKeys` 无 `password`、keyring 亦无该连接密码 → Connect 前弹认证对话框阻塞等待（超时 5 分钟，ctx 可取消）。
 - **拿到密码后**：暂存 keyring → `Connect(id)`；`savePassword=false` → 该 spec 处理完即删凭据（复用现有 dropSecrets 语义）；`savePassword=true` → 保留。密码全程不落盘、不进日志（铁律 #8）。
-- **当前实现**：`launch.Launcher.SetPrompter` 注入 `LaunchPasswordBroker`（`internal/services/launch.go`）。`Prompt` 发 `connection:password-request`，`internal/nativeapp/launchauth.go` 用 `ui.DialogFor` 弹原生密码框，`Submit(requestID, password, ok)` 回传；等待表按 requestId 配对。
-- **目标实现（未完成）**：Windows 用独立 Win32 对话框（独立 locked OS 线程 + 自身消息泵，不阻塞主 UI；平台文件只暴露纯函数，不 import launch/services，防环）；macOS/Linux 保持当前的 MyGo 对话框。
-- **marker 窗口（未实现）**：目标是在 Windows 上按需创建 `SWT_Window0` 隐藏窗口，由 main 在冷启动（pending 非空）与二次实例回调两处调用。
+- **当前实现（Windows）**：`main.go` 的认证提示先走 `bridge.PromptPasswordNative`：独立 locked OS 线程 + 自身消息泵的 Win32 对话框，不阻塞主 UI；平台文件只暴露纯函数，不 import launch/services，防环。`handled=false` 时回退到应用内对话框。
+- **当前实现（macOS/Linux）**：`launch.Launcher.SetPrompter` 注入 `LaunchPasswordBroker`（`internal/services/launch.go`）。`Prompt` 发 `connection:password-request`，`internal/nativeapp/launchauth.go` 用 `ui.DialogFor` 弹原生密码框，`Submit(requestID, password, ok)` 回传；等待表按 requestId 配对。
+- **marker 窗口（Windows）**：`bridge.EnsureDBeaverMarker()` 按需创建 `SWT_Window0` 隐藏顶层窗口，由 `main.go` 在冷启动（解析出 `-con`）与 `OnSecondInstance` 两处调用，幂等；非 Windows 为 no-op。
 
 ### 6.3 `-nl` 参数
 
-目标：`-nl` 影响认证对话框标题语言（`zh*` → `'{name}' 身份验证`，其余 → `Authentication for '{name}'`），**不**改 catdb 应用 UI locale（那是用户设置）。当前 `LaunchRequest.Locale` 已解析并传入 `PromptRequest`，但 MyGo 对话框标题仍走 catalog（跟随应用语言），尚未按 `-nl` 覆盖。
+`-nl` 影响 Windows 原生认证对话框标题语言（`zh*` → `'{name}' 身份验证`，其余 → `Authentication for '{name}'`），**不**改 catdb 应用 UI locale（那是用户设置）。`LaunchRequest.Locale` 经 `PromptRequest.Locale` 传入 `bridge.PromptPasswordNative`；macOS/Linux 的 MyGo 对话框标题仍走 catalog（跟随应用语言）。
 
 ## 7. 测试策略
 

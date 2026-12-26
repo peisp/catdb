@@ -21,9 +21,9 @@ UI 使用 **MyGo 原生界面**（`github.com/egoist/mygo`，Go 直接绘制窗�
   Agent 面板（主窗口内可拖动宽度，不新开窗口；草稿会话（首条消息才落库）、会话历史对话框（搜索 / 最后使用时间 / 重命名删除）、流式 Markdown（保留单换行、SQL 块可插入编辑器或新查询）、Enter 发送、@表内联补全、工具结果表（排序 / 复制 / 历史保留精简副本）、审批与计划、事务栏、会话模型（Provider 模型下拉）、数据库 / Schema 范围、写入权限、消息编辑重发、错误条、Trace、压缩上下文、Provider 配置，事件经 `agent:*`）。
 - `bridge/`：小型防腐层，只服务不能 import 框架的 services：事件总线、原生对话框、主题应用、应用菜单重建、主窗口登记、单实例关闭守卫。剪贴板（`ui.Current().Clipboard()`）与语言（`mygo.App.SetLocale` + `locales` catalog）直接用 MyGo。
 - **连接 live 状态**：`session.Manager` 的连接开关经 `connection:live-changed` 通知 UI；侧栏 live 标记、服务器信息与对象树跟随真实会话集合（查询/元数据/Agent/数据工具的懒连接也会点亮连接）。恢复的查询 Tab 不会自动连接；对未连接的连接执行 SQL 先询问“连接并执行”，元数据与补全加载也等到连接 live 后再开始。
-- **系统能力**：MyGo `plugins/updater` 自动更新（About 下方菜单项；`mygo.json` 的 `updates` 指向 GitHub 发布，稳定/测试通道存 `updater.channel`，启动与设置切换时经 `bridge.SetUpdateChannel` 应用到 `mygo.Updater.SetPrereleases`）、单实例（`RequestSingleInstanceLock` + `OnSecondInstance`）、`-con` / DBeaver 命令行（`internal/cli` + `internal/launch`）、启动鉴权弹窗（`LaunchPasswordBroker` → `connection:password-request` → 原生密码对话框）。
+- **系统能力**：MyGo `plugins/updater` 自动更新（About 下方菜单项；`mygo.json` 的 `updates` 指向 GitHub 发布，稳定/测试通道存 `updater.channel`，启动与设置切换时经 `bridge.SetUpdateChannel` 应用到 `mygo.Updater.SetPrereleases`）、单实例（`RequestSingleInstanceLock` + `OnSecondInstance`）、`-con` / DBeaver 命令行（`internal/cli` + `internal/launch`）、启动鉴权弹窗（`LaunchPasswordBroker` → `connection:password-request` → 原生密码对话框；Windows 走 `bridge.PromptPasswordNative` 的 Win32 对话框 + `SWT_Window0` marker，兼容堡垒机 UI 自动化）。
 - **AI Agent**：`main.go` 装配 `agent.Engine`（`llmconfig.Resolve`）+ `AgentService` / `AgentSettingsService`；右侧面板消费 `agent:*` 事件并回写审批 / 计划 / 事务决策。
-- **未迁移**：DBeaver 的 `-newInstance`（评估结论：单实例 + 共享 SQLite/钥匙串下不实现，识别并警告）。
+- **刻意不实现**：DBeaver 的 `-newInstance`（评估结论：单实例 + 共享 SQLite/钥匙串下不实现，识别并警告）。
 - **刻意适配**：结果内联编辑只在“单表 SELECT + 结果含主键 + 非手动事务”时启用；发布流程用 `MYGO_UPDATER_PRIVATE_KEY` 签名并用 `mygo build -upload` 传到草稿 Release（macOS universal、Windows amd64/arm64、Linux amd64/arm64），版本说明取 `CHANGELOG.md` 对应版本小节；macOS/Windows 另传旧 Wails 命名（`darwin-*.dmg`、`windows-*-installer.exe`）的兼容资产，供 ≤ v0.2.5 的旧更新器识别。
 - **刻意适配（连接侧栏）**：侧栏保留自绘，没有换成 `ui.Sidebar`——`ui.SidebarSection` 的分组头不能作为拖放目标，换控件会丢掉“把连接拖进分组”；`ui.Split` 等适用控件已经用上。
 - **MyGo 1.0.0-beta.16（当前锁定版本）**：发布构建使用 `mygo_nowebview`，语言切换与剪贴板走 MyGo API；`go tool mygo skills` 提供与锁定版本一致的 agent 指南。构建输出在 `build/`（gitignored）。
