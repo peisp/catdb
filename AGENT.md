@@ -26,12 +26,12 @@ UI 使用 **MyGo 原生界面**（`github.com/egoist/mygo`，Go 直接绘制窗�
 - **未迁移**：DBeaver 的 `-newInstance`（评估结论：单实例 + 共享 SQLite/钥匙串下不实现，识别并警告）。
 - **刻意适配**：结果内联编辑只在“单表 SELECT + 结果含主键 + 非手动事务”时启用；发布流程用 `MYGO_UPDATER_PRIVATE_KEY` 签名并用 `mygo build -upload` 传到草稿 Release（macOS universal、Windows amd64/arm64、Linux amd64/arm64），版本说明取 `CHANGELOG.md` 对应版本小节；macOS/Windows 另传旧 Wails 命名（`darwin-*.dmg`、`windows-*-installer.exe`）的兼容资产，供 ≤ v0.2.5 的旧更新器识别。
 - **刻意适配（连接侧栏）**：侧栏保留自绘，没有换成 `ui.Sidebar`——`ui.SidebarSection` 的分组头不能作为拖放目标，换控件会丢掉“把连接拖进分组”；`ui.Split` 等适用控件已经用上。
-- **MyGo 1.0.0-beta.12（当前锁定版本）**：发布构建使用 `mygo_nowebview`，语言切换与剪贴板走 MyGo API；`go tool mygo skills` 提供与锁定版本一致的 agent 指南。构建输出在 `build/`（gitignored）。
+- **MyGo 1.0.0-beta.16（当前锁定版本）**：发布构建使用 `mygo_nowebview`，语言切换与剪贴板走 MyGo API；`go tool mygo skills` 提供与锁定版本一致的 agent 指南。构建输出在 `build/`（gitignored）。
 - **框架约束**：UI 使用 MyGo 原生控件；不要重新引入 Wails、WebView 或 Vue 前端。
 
 ## 技术栈（不要擅自替换）
 
-- **后端/UI**：Go 1.27+，MyGo **锁定 `v1.0.0-beta.12`**（`go.mod` 与 `go tool mygo` 都钉死，禁止 `@latest`）。原生界面用 `ui` / `style` 包，经 `bridge/` 与 `internal/nativeapp/` 使用。
+- **后端/UI**：Go 1.27+，MyGo **锁定 `v1.0.0-beta.16`**（`go.mod` 与 `go tool mygo` 都钉死，禁止 `@latest`）。原生界面用 `ui` / `style` 包，经 `bridge/` 与 `internal/nativeapp/` 使用。
 - **无前端构建链**：旧 Vue / Vite / Node 工程已删除；native UI 直接由 Go 绘制，没有 TypeScript 绑定。
 - **多语言**：MyGo catalog（`locales/en.json` + `locales/zh-CN.json`，`go tool mygo generate` 生成 `locales/catalog_gen.go`），运行时用 `mygo.App.SetLocale` 切换；规约见下方「多语言（i18n）」。
 - **UI 规范**：不维护自建设计 token/规范文件，外观一律用 MyGo 的推荐值——默认主题跟随桌面外观/强调色/对比度/字号（`mygo.Theme.SetSource`），颜色只用 `style.Palette`，控件只用 MyGo `ui` / `style`，SQL 编辑器用 `editor.DefaultTheme`。

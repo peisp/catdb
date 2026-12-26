@@ -90,7 +90,20 @@ func viewFor(a *core.App, mac bool) {
 		})
 	})
 	dialogs(a)
-	ui.Effect(func() { keepMainPaneWidth(a, c, bar, closed) })
+	// Keeping the main pane wide enough also clamps the sidebar, so it
+	// runs in a Watch's apply, where a signal write belongs.
+	ui.WatchFunc(func() struct{} {
+		c.Size().Get()
+		a.Collapsed.Get()
+		a.SidebarWidth.Get()
+		bar.Get()
+		if a.Win != nil {
+			c.Zoom()
+		}
+		return struct{}{}
+	}, func(struct{}, struct{}) {
+		keepMainPaneWidth(a, bar, closed)
+	}, nil)
 
 	// Tabs the workspace does not preserve (table edits) feed the window's
 	// close guard; query tabs come back dirty from the workspace snapshot.
@@ -164,7 +177,7 @@ func toolbarInsets(bar ui.TitleBar, sidebar, closed float32) (left, right float3
 // toolbarContentWidth is the width the toolbar's controls need, with their
 // gaps and the room for the window controls. The main pane never narrows
 // below it, so the toolbar keeps its content.
-func toolbarContentWidth(c *ui.Context, bar ui.TitleBar, sidebar, closed float32) float32 {
+func toolbarContentWidth(c toolbarMeasure, bar ui.TitleBar, sidebar, closed float32) float32 {
 	labels := []string{
 		locales.ToolbarNewConnection(),
 		locales.ToolbarDataTransfer(),
@@ -191,11 +204,19 @@ func toolbarContentWidth(c *ui.Context, bar ui.TitleBar, sidebar, closed float32
 	})
 }
 
+// toolbarMeasure is what measuring the toolbar needs from the window's
+// context: its theme and text shaping.
+type toolbarMeasure interface {
+	Theme() *ui.Theme
+	ShapeText(string, s.Attr, float32) *ui.TextLayout
+}
+
 // keepMainPaneWidth holds the window's minimum width at the sidebar plus
 // the main pane's minimum: the main pane never narrows below the toolbar's
 // content. The sidebar cannot be dragged past that bound either, and a
 // window that is somehow smaller grows back to it.
-func keepMainPaneWidth(a *core.App, c *ui.Context, bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
+func keepMainPaneWidth(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
+	c := ui.Current()
 	size := c.Size().Get()
 	collapsed := a.Collapsed.Get()
 	sidebar := a.SidebarWidth.Get()

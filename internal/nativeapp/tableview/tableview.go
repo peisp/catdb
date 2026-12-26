@@ -1155,6 +1155,8 @@ func tableColumnsDrawer(a *core.App, t *wtab.TableState) {
 				Select(t.ColPick)
 			list.RowLabel(func(id string) string { return t.TableColumnName(id) })
 			list.Label(locales.TableColumns())
+			// ListElement.SelectionColor is the list's row highlight;
+			// style.SelectionColor is for selected text.
 			list.SelectionColor(s.Transparent)
 			list.SelectionTextColor(widgets.ColorTextPrimary)
 			list.RowHeight(ui.Untrack(func() float32 { return ui.Current().Theme().Rem(30.0 / 13.0) }))
