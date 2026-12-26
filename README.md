@@ -60,7 +60,7 @@ No Vue, no WebView, no Node.js toolchain.
 
 ```bash
 go tool mygo dev       # native window with live reload
-GOFLAGS=-tags=mygo_nowebview go tool mygo build   # packaged app (.app / .dmg on macOS) into build/
+GOFLAGS=-tags=mygo_nowebview,production go tool mygo build   # packaged app (.app / .dmg on macOS) into build/
 task test              # Go unit + contract tests
 go tool mygo vet .     # native UI checks (signals, view lifetime)
 go vet ./...
@@ -68,6 +68,23 @@ go vet ./...
 
 Go 1.27+ is required. `go tool mygo` is pinned by `go.mod`; the app icon lives in
 `resources/icon.png` and the build configuration in `mygo.json`.
+The packaged build uses the `production` identity (`catdb`) for its SQLite data
+and keyring entries, matching the Wails3 builds. `go tool mygo dev` keeps using
+the isolated `catdb-dev` identity.
+
+### Windows install scope
+
+The Windows installer's first wizard page asks the install scope: **All users** installs to
+`%ProgramFiles%\catdb`, adds an all-users Start menu shortcut and an HKLM uninstall entry,
+and requests administrator rights; **Only the current user** keeps the per-user install in
+`%LOCALAPPDATA%\Programs\catdb`. An existing per-user install is preselected; otherwise All
+users is. Silent installs keep the per-user default unless `/ALLUSERS` is passed;
+`/CURRENTUSER` forces the per-user install. An all-users install lives under Program Files,
+so a normal-privilege app cannot update itself: run a newer installer as administrator instead.
+
+Build the Windows installer with `bash scripts/build-windows.sh -platform windows/amd64`
+(or `task build:windows`); the release workflow uses the same script. It installs a small
+`makensis` wrapper that inserts the scope page before the destination page.
 
 ## Project layout
 

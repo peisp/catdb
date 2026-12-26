@@ -46,8 +46,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
-          GOFLAGS: -tags=mygo_nowebview
-        run: go tool mygo build -platform "${{ matrix.platform }}" -version "${{ github.ref_name }}" -upload
+          # production selects the catdb data/keyring identity; without it the
+          # packaged app silently uses the isolated catdb-dev identity.
+          GOFLAGS: -tags=mygo_nowebview,production
+        run: |
+          if [[ "${{ matrix.platform }}" == windows/* ]]; then
+            bash scripts/build-windows.sh -platform "${{ matrix.platform }}" -version "${{ github.ref_name }}" -upload
+          else
+            go tool mygo build -platform "${{ matrix.platform }}" -version "${{ github.ref_name }}" -upload
+          fi
 
       # Wails builds (<= v0.2.5) update through GitHub Releases by matching
       # asset names: darwin-*.dmg for macOS and windows-*-installer.exe for

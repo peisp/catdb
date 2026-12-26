@@ -12,7 +12,12 @@ tasks:
   build:
     summary: Build the packaged app (a .app and a .dmg on macOS)
     cmds:
-      - GOFLAGS=-tags=mygo_nowebview go tool mygo build
+      - GOFLAGS=-tags=mygo_nowebview,production go tool mygo build
+
+  "build:windows":
+    summary: Build the Windows app and installer with the install-scope page
+    cmds:
+      - bash scripts/build-windows.sh -platform windows/amd64
 
   test:
     summary: Run Go unit + contract tests (no Docker)

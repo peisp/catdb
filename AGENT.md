@@ -26,7 +26,8 @@ UI 使用 **MyGo 原生界面**（`github.com/egoist/mygo`，Go 直接绘制窗�
 - **刻意不实现**：DBeaver 的 `-newInstance`（评估结论：单实例 + 共享 SQLite/钥匙串下不实现，识别并警告）。
 - **刻意适配**：结果内联编辑只在“单表 SELECT + 结果含主键 + 非手动事务”时启用；发布流程用 `MYGO_UPDATER_PRIVATE_KEY` 签名并用 `mygo build -upload` 传到草稿 Release（macOS universal、Windows amd64/arm64、Linux amd64/arm64），版本说明取 `CHANGELOG.md` 对应版本小节；macOS/Windows 另传旧 Wails 命名（`darwin-*.dmg`、`windows-*-installer.exe`）的兼容资产，供 ≤ v0.2.5 的旧更新器识别。
 - **刻意适配（连接侧栏）**：侧栏保留自绘，没有换成 `ui.Sidebar`——`ui.SidebarSection` 的分组头不能作为拖放目标，换控件会丢掉“把连接拖进分组”；`ui.Split` 等适用控件已经用上。
-- **MyGo 1.0.0-beta.16（当前锁定版本）**：发布构建使用 `mygo_nowebview`，语言切换与剪贴板走 MyGo API；`go tool mygo skills` 提供与锁定版本一致的 agent 指南。构建输出在 `build/`（gitignored）。
+- **MyGo 1.0.0-beta.16（当前锁定版本）**：发布构建使用 `mygo_nowebview,production`，语言切换与剪贴板走 MyGo API；`production` 同时选择对 Wails3 兼容的 `catdb` 数据目录/钥匙串身份并关闭 Agent trace（仅 `dev` 使用隔离的 `catdb-dev`）；`go tool mygo skills` 提供与锁定版本一致的 agent 指南。构建输出在 `build/`（gitignored）。
+- **Windows 安装范围**：`mygo.json` 的 `windows.installerInclude` 指向 `packaging/windows/installer.nsh`，`packaging/windows/installer-page.nsh` 是安装向导第一页（所有用户 / 仅当前用户；已有当前用户安装时预选当前用户，否则预选所有用户）。用 `scripts/build-windows.sh`（或 `task build:windows`）构建：`tools/nsiswrap` 的 `makensis` wrapper 在 `MUI_PAGE_DIRECTORY` 前插入该页；CI 的 Windows 构建也走此脚本。直接 `go tool mygo build` 没有 wrapper 时回退为是/否提示。所有用户安装需 UAC，写 `%ProgramFiles%\catdb`、HKLM 卸载项；静默安装默认当前用户，`/ALLUSERS` / `/CURRENTUSER` 指定范围。所有用户安装位于 Program Files，普通权限下 MyGo 自更新不可用，需用管理员身份运行新版安装包。
 - **框架约束**：UI 使用 MyGo 原生控件；不要重新引入 Wails、WebView 或 Vue 前端。
 
 ## 技术栈（不要擅自替换）
@@ -48,7 +49,7 @@ UI 使用 **MyGo 原生界面**（`github.com/egoist/mygo`，Go 直接绘制窗�
 
 ```bash
 go tool mygo dev           # 热重载开发（原生窗口）
-GOFLAGS=-tags=mygo_nowebview go tool mygo build   # 生产构建（.app / .dmg）：纯 native 应用不带 WebKit
+GOFLAGS=-tags=mygo_nowebview,production go tool mygo build   # 生产构建（.app / .dmg）：纯 native 应用不带 WebKit
 task test                  # Go 单元测试 + 契约测试
 task test:integration      # testcontainers 起真实 MySQL / MariaDB / PostgreSQL 的集成测试（需 Docker）
 go tool mygo vet .         # 原生 UI 静态检查：binding 外/里面读信号、view 外造元素、goroutine 里的 ui.Current()、binding/Effect/goroutine 里写信号、Watch/Effect 先读普通值、不稳定的 For key、style 里会 panic 的动态值
@@ -117,7 +118,7 @@ plugins/
 7. **驱动靠 `init()` 注册**：新驱动在自己包的 `init()` 里 `registry.Register(...)`，并在 `plugins/plugins_<name>.go` 匿名导入（带 `//go:build !no_<name>`）。不要写运行时动态加载（go plugin / Goja），那不是本项目主线。
 8. **密码绝不明文落盘**：连接配置（host/port/user/options）存 SQLite，密码只进 keyring。代码评审看到明文密码持久化直接拒绝。
 9. **并发隔离**：事务/独占操作走会话管理器分离的独立连接（`Manager.OpenDedicated`），事务期间该物理连接不被共享池借调。不要把未提交事务放在共享连接池上裸跑。
-10. **平台与构建**：交付目标是 Windows + macOS（**macOS 13 起**：MyGo 1.0 的默认最低版本，Go 程序本身就要求 13），发布矩阵同时产出 Linux amd64/arm64 构建。MyGo 自绘 UI 在 Linux（OpenGL/Vulkan）和手机端同样能跑，但**不为非交付目标写平台特例**。硬约束是 `CGO_ENABLED=0`：依赖必须是纯 Go（`modernc.org/sqlite`，禁止 cgo 的 SQLite），这样任何机器都能交叉编译。本项目窗口全是 native UI，发布构建带 `-tags=mygo_nowebview`（`GOFLAGS=-tags=mygo_nowebview go tool mygo build`，见 `Taskfile.yml`），别让 WebKit 进产物。
+10. **平台与构建**：交付目标是 Windows + macOS（**macOS 13 起**：MyGo 1.0 的默认最低版本，Go 程序本身就要求 13），发布矩阵同时产出 Linux amd64/arm64 构建。MyGo 自绘 UI 在 Linux（OpenGL/Vulkan）和手机端同样能跑，但**不为非交付目标写平台特例**。硬约束是 `CGO_ENABLED=0`：依赖必须是纯 Go（`modernc.org/sqlite`，禁止 cgo 的 SQLite），这样任何机器都能交叉编译。本项目窗口全是 native UI，发布/打包构建带 `-tags=mygo_nowebview,production`（`GOFLAGS=-tags=mygo_nowebview,production go tool mygo build`，见 `Taskfile.yml`、`scripts/build-windows.sh`、`.github/workflows/release.yml`），别让 WebKit 进产物；缺 `production` 会误用 `catdb-dev` 数据身份。
 11. **UI 外观用 MyGo 的推荐值**：不自建主题色板/字阶/控件样式，也不新增自建设计规范文件。外观由 `mygo.Theme.SetSource` 指定（light/dark/system，窗口不调 `SetTheme`），颜色只用 `style.Palette` 的 token（`internal/nativeapp/widgets/theme.go` 里的 `color*` 是它们的语义别名），控件与对话框用 MyGo `ui`，SQL 配色用 `editor.DefaultTheme`；尺寸用主题的 `Radius/FontSize/Spacing` 与 `Theme.Space/Rem`（`internal/nativeapp/widgets/theme.go` 的 `fs/gap/pad/tracking` 已按主题取值，新样式沿用它，别写裸字号/间距）。需要新外观先看 MyGo 的 `docs/ui/`。
 12. **数据库差异只落在两处**：针对特定数据库类型的行为/SQL 方言/quirk，只能写在 ① `dbdriver` 接口层的通用原语（由 `Capabilities`/`Dialect`/可选扩展接口如 `DatabaseRouter` 驱动，例：`NamespacedQuerier`）或 ② 对应驱动插件内部。`core`/`services`/`agent` 等通用层**禁止**出现 `if driver == "mysql"` 式分支或手写方言 SQL——发现通用层缺能力时，先在接口层补通用原语，再让驱动实现契约。目标：新数据库接入只需实现驱动契约，通用层零改动。
 

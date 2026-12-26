@@ -15,5 +15,8 @@
     "infoPlist": {
       "NSLocalNetworkUsageDescription": "catdb connects to database servers on your local network."
     }
+  },
+  "windows": {
+    "installerInclude": "packaging/windows/installer.nsh"
   }
 }

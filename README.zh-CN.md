@@ -55,7 +55,7 @@
 
 ```bash
 go tool mygo dev       # 原生窗口 + 热重载
-GOFLAGS=-tags=mygo_nowebview go tool mygo build   # 打包（macOS 生成 .app / .dmg，输出到 build/）
+GOFLAGS=-tags=mygo_nowebview,production go tool mygo build   # 打包（macOS 生成 .app / .dmg，输出到 build/）
 task test              # Go 单元 + 契约测试
 go tool mygo vet .     # 原生 UI 检查（信号、视图生命周期）
 go vet ./...
@@ -63,6 +63,21 @@ go vet ./...
 
 需要 Go 1.27+。`go tool mygo` 由 `go.mod` 锁定；应用图标在 `resources/icon.png`，
 构建配置在 `mygo.json`。
+打包构建使用 `production` 应用身份（`catdb`）读写 SQLite 数据和系统钥匙串，与 Wails3
+版本一致；`go tool mygo dev` 继续使用隔离的 `catdb-dev` 身份。
+
+### Windows 安装范围
+
+Windows 安装向导第一页选择安装范围：**所有用户**会安装到 `%ProgramFiles%\catdb`，创建所有用户的
+开始菜单快捷方式和 HKLM 卸载项，并请求管理员权限；**仅当前用户**沿用
+`%LOCALAPPDATA%\Programs\catdb` 的当前用户安装。已有当前用户安装时预选“仅当前用户”，否则预选
+“所有用户”。静默安装默认仍为当前用户，传入 `/ALLUSERS` 改为所有用户，传入 `/CURRENTUSER`
+强制当前用户。所有用户安装位于 Program Files，普通权限下应用不能自更新，请用管理员身份运行
+新版安装包升级。
+
+请用 `task build:windows`（或 `bash scripts/build-windows.sh -platform windows/amd64`）构建
+Windows 安装包；发布 workflow 用的是同一个脚本。它会构建一个小型 `makensis` wrapper，把安装范围页
+插到目标目录页之前。
 
 ## 目录
 

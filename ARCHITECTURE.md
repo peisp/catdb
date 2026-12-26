@@ -403,7 +403,7 @@ UI 全部是 Go 绘制的 MyGo 控件，没有 HTML/CSS/前端框架：
 | MyGo 仍是 beta，API 可能 break | 锁 `v1.0.0-beta.16`；`bridge/` 隔离框架 API |
 | 自绘 UI 的控件能力有限 | 优先用 MyGo `ui`；缺口先看模块 `docs/ui/`，不手搓一套设计系统 |
 | macOS 最低 13、Windows 目标 | 不为 Linux/移动端写平台特例（MyGo 能跑，但不是交付目标） |
-| CGO 复杂化交叉编译 | SQLite 用 modernc 纯 Go；依赖优先纯 Go，发布构建带 `-tags=mygo_nowebview` |
+| CGO 复杂化交叉编译 | SQLite 用 modernc 纯 Go；依赖优先纯 Go，发布构建带 `-tags=mygo_nowebview,production` |
 | 大结果集撑爆内存/布局 | 后端分页 + `ui.Table` 虚拟化 + 行数上限 + 流式导出 |
 
 ---
