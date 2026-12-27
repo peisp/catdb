@@ -53,6 +53,8 @@
   {"sql": "EXPLAIN ANALYZE DELETE FROM t WHERE id = 1", "class": "write_dml", "verb": "delete", "missingWhere": false},
   {"sql": "EXPLAIN ANALYZE DELETE FROM t", "class": "write_dml", "verb": "delete", "missingWhere": true},
   {"sql": "EXPLAIN ANALYZE UPDATE t SET a = 1", "class": "write_dml", "verb": "update", "missingWhere": true},
+  {"sql": "WITH x AS (UPDATE t SET a=1 WHERE id=1 RETURNING id) DELETE FROM logs", "class": "write_dml", "verb": "delete", "missingWhere": true},
+  {"sql": "UPDATE t SET a=(SELECT max(a) FROM u WHERE active=1)", "class": "write_dml", "verb": "update", "missingWhere": true},
   {"sql": "WITH x AS (DELETE FROM logs RETURNING id) SELECT * FROM x", "class": "write_dml", "verb": "delete", "missingWhere": true},
   {"sql": "WITH x AS (INSERT INTO t VALUES (1) RETURNING id) SELECT * FROM x", "class": "write_dml", "verb": "insert"},
   {"sql": "WITH u AS (UPDATE t SET a = 1 WHERE id = 2 RETURNING *) SELECT * FROM u", "class": "write_dml", "verb": "update", "missingWhere": false},

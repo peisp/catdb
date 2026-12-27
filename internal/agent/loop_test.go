@@ -284,6 +284,14 @@ func TestIterationCap(t *testing.T) {
 	if len(p.Requests) != 3 {
 		t.Fatalf("want 3 llm calls, got %d", len(p.Requests))
 	}
+	rows, err := store.ListAgentMessages(context.Background(), sess.ID)
+	if err != nil || len(rows) < 2 || rows[len(rows)-2].Role != "tool" || rows[len(rows)-1].Role != "notice" || rows[len(rows)-1].Content != mustContent(msgContent{Notice: "max_iterations"}) {
+		t.Fatalf("expected turn notice after final tool: %+v, %v", rows, err)
+	}
+	logical, err := e.loadLogical(context.Background(), sess.ID)
+	if err != nil || len(logical) != len(rows)-1 {
+		t.Fatalf("notice leaked into context: %d messages, %v", len(logical), err)
+	}
 	var done map[string]any
 	for _, ev := range log.events {
 		if ev.Name == "agent:done" {

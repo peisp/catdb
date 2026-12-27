@@ -34,6 +34,126 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// AgentDetails says "Details"
+// in the language the app shows.
+func AgentDetails() string {
+	return Catalog.Say("agent_details", nil)
+}
+
+// AgentDetails says "Details"
+// in the language of msgs.
+func (msgs Messages) AgentDetails() string {
+	return Catalog.Format(msgs.locale, "agent_details", nil)
+}
+
+// AgentThoughts says "Thinking process"
+// in the language the app shows.
+func AgentThoughts() string {
+	return Catalog.Say("agent_thoughts", nil)
+}
+
+// AgentThoughts says "Thinking process"
+// in the language of msgs.
+func (msgs Messages) AgentThoughts() string {
+	return Catalog.Format(msgs.locale, "agent_thoughts", nil)
+}
+
+// AgentArguments says "Arguments"
+// in the language the app shows.
+func AgentArguments() string {
+	return Catalog.Say("agent_arguments", nil)
+}
+
+// AgentArguments says "Arguments"
+// in the language of msgs.
+func (msgs Messages) AgentArguments() string {
+	return Catalog.Format(msgs.locale, "agent_arguments", nil)
+}
+
+// AgentOutput says "Result"
+// in the language the app shows.
+func AgentOutput() string {
+	return Catalog.Say("agent_output", nil)
+}
+
+// AgentOutput says "Result"
+// in the language of msgs.
+func (msgs Messages) AgentOutput() string {
+	return Catalog.Format(msgs.locale, "agent_output", nil)
+}
+
+// AgentExecutionPlan says "Execution plan"
+// in the language the app shows.
+func AgentExecutionPlan() string {
+	return Catalog.Say("agent_executionPlan", nil)
+}
+
+// AgentExecutionPlan says "Execution plan"
+// in the language of msgs.
+func (msgs Messages) AgentExecutionPlan() string {
+	return Catalog.Format(msgs.locale, "agent_executionPlan", nil)
+}
+
+// AgentStatementCount says "SQL × {n}"
+// in the language the app shows.
+func AgentStatementCount(n string) string {
+	return Catalog.Say("agent_statementCount", map[string]any{"n": n})
+}
+
+// AgentStatementCount says "SQL × {n}"
+// in the language of msgs.
+func (msgs Messages) AgentStatementCount(n string) string {
+	return Catalog.Format(msgs.locale, "agent_statementCount", map[string]any{"n": n})
+}
+
+// AgentToolFailed says "Failed"
+// in the language the app shows.
+func AgentToolFailed() string {
+	return Catalog.Say("agent_toolFailed", nil)
+}
+
+// AgentToolFailed says "Failed"
+// in the language of msgs.
+func (msgs Messages) AgentToolFailed() string {
+	return Catalog.Format(msgs.locale, "agent_toolFailed", nil)
+}
+
+// AgentToolRunning says "Running…"
+// in the language the app shows.
+func AgentToolRunning() string {
+	return Catalog.Say("agent_toolRunning", nil)
+}
+
+// AgentToolRunning says "Running…"
+// in the language of msgs.
+func (msgs Messages) AgentToolRunning() string {
+	return Catalog.Format(msgs.locale, "agent_toolRunning", nil)
+}
+
+// AgentAddReason says "Rejection reason"
+// in the language the app shows.
+func AgentAddReason() string {
+	return Catalog.Say("agent_addReason", nil)
+}
+
+// AgentAddReason says "Rejection reason"
+// in the language of msgs.
+func (msgs Messages) AgentAddReason() string {
+	return Catalog.Format(msgs.locale, "agent_addReason", nil)
+}
+
+// AgentJumpLatest says "Jump to latest"
+// in the language the app shows.
+func AgentJumpLatest() string {
+	return Catalog.Say("agent_jump_latest", nil)
+}
+
+// AgentJumpLatest says "Jump to latest"
+// in the language of msgs.
+func (msgs Messages) AgentJumpLatest() string {
+	return Catalog.Format(msgs.locale, "agent_jump_latest", nil)
+}
+
 // AgentApproval says "Approval needed"
 // in the language the app shows.
 func AgentApproval() string {
@@ -104,6 +224,18 @@ func AgentAssistant() string {
 // in the language of msgs.
 func (msgs Messages) AgentAssistant() string {
 	return Catalog.Format(msgs.locale, "agent_assistant", nil)
+}
+
+// AgentBack says "Back"
+// in the language the app shows.
+func AgentBack() string {
+	return Catalog.Say("agent_back", nil)
+}
+
+// AgentBack says "Back"
+// in the language of msgs.
+func (msgs Messages) AgentBack() string {
+	return Catalog.Format(msgs.locale, "agent_back", nil)
 }
 
 // AgentCancel says "Stop"
@@ -200,6 +332,42 @@ func AgentCompact() string {
 // in the language of msgs.
 func (msgs Messages) AgentCompact() string {
 	return Catalog.Format(msgs.locale, "agent_compact", nil)
+}
+
+// AgentCompactCount says "{n} messages"
+// in the language the app shows.
+func AgentCompactCount(n string) string {
+	return Catalog.Say("agent_compactCount", map[string]any{"n": n})
+}
+
+// AgentCompactCount says "{n} messages"
+// in the language of msgs.
+func (msgs Messages) AgentCompactCount(n string) string {
+	return Catalog.Format(msgs.locale, "agent_compactCount", map[string]any{"n": n})
+}
+
+// AgentCompactSummary says "View context summary"
+// in the language the app shows.
+func AgentCompactSummary() string {
+	return Catalog.Say("agent_compactSummary", nil)
+}
+
+// AgentCompactSummary says "View context summary"
+// in the language of msgs.
+func (msgs Messages) AgentCompactSummary() string {
+	return Catalog.Format(msgs.locale, "agent_compactSummary", nil)
+}
+
+// AgentCompactSkipped says "No earlier messages to compact"
+// in the language the app shows.
+func AgentCompactSkipped() string {
+	return Catalog.Say("agent_compactSkipped", nil)
+}
+
+// AgentCompactSkipped says "No earlier messages to compact"
+// in the language of msgs.
+func (msgs Messages) AgentCompactSkipped() string {
+	return Catalog.Format(msgs.locale, "agent_compactSkipped", nil)
 }
 
 // AgentCompactDone says "Context compacted"
@@ -346,18 +514,6 @@ func (msgs Messages) AgentEnvReadOnly() string {
 	return Catalog.Format(msgs.locale, "agent_env_readOnly", nil)
 }
 
-// AgentEnvUnmarkedTooltip says "Label this connection's environment in its settings so the assistant treats it correctly."
-// in the language the app shows.
-func AgentEnvUnmarkedTooltip() string {
-	return Catalog.Say("agent_env_unmarkedTooltip", nil)
-}
-
-// AgentEnvUnmarkedTooltip says "Label this connection's environment in its settings so the assistant treats it correctly."
-// in the language of msgs.
-func (msgs Messages) AgentEnvUnmarkedTooltip() string {
-	return Catalog.Format(msgs.locale, "agent_env_unmarkedTooltip", nil)
-}
-
 // AgentErrEnvReadonly says "This is a Production connection: the assistant is read-only here."
 // in the language the app shows.
 func AgentErrEnvReadonly() string {
@@ -442,6 +598,18 @@ func (msgs Messages) AgentGrantInsert() string {
 	return Catalog.Format(msgs.locale, "agent_grant_insert", nil)
 }
 
+// AgentGrantSelect says "Select"
+// in the language the app shows.
+func AgentGrantSelect() string {
+	return Catalog.Say("agent_grant_select", nil)
+}
+
+// AgentGrantSelect says "Select"
+// in the language of msgs.
+func (msgs Messages) AgentGrantSelect() string {
+	return Catalog.Format(msgs.locale, "agent_grant_select", nil)
+}
+
 // AgentGrantUpdate says "Update"
 // in the language the app shows.
 func AgentGrantUpdate() string {
@@ -452,6 +620,18 @@ func AgentGrantUpdate() string {
 // in the language of msgs.
 func (msgs Messages) AgentGrantUpdate() string {
 	return Catalog.Format(msgs.locale, "agent_grant_update", nil)
+}
+
+// AgentGrantHint says "Allow this operation for this conversation. DDL plans still require approval. Updates and deletes require individual …"
+// in the language the app shows.
+func AgentGrantHint() string {
+	return Catalog.Say("agent_grantHint", nil)
+}
+
+// AgentGrantHint says "Allow this operation for this conversation. DDL plans still require approval. Updates and deletes require individual …"
+// in the language of msgs.
+func (msgs Messages) AgentGrantHint() string {
+	return Catalog.Format(msgs.locale, "agent_grantHint", nil)
 }
 
 // AgentGrants says "Permissions"
@@ -514,16 +694,232 @@ func (msgs Messages) AgentHistoryTitle() string {
 	return Catalog.Format(msgs.locale, "agent_historyTitle", nil)
 }
 
-// AgentInputPlaceholder says "Ask about your database… (Enter to send, Shift+Enter for a new line)"
+// AgentNoMessages says "What would you like to explore?"
+// in the language the app shows.
+func AgentNoMessages() string {
+	return Catalog.Say("agent_noMessages", nil)
+}
+
+// AgentNoMessages says "What would you like to explore?"
+// in the language of msgs.
+func (msgs Messages) AgentNoMessages() string {
+	return Catalog.Format(msgs.locale, "agent_noMessages", nil)
+}
+
+// AgentExploreTables says "Explore table relationships"
+// in the language the app shows.
+func AgentExploreTables() string {
+	return Catalog.Say("agent_exploreTables", nil)
+}
+
+// AgentExploreTables says "Explore table relationships"
+// in the language of msgs.
+func (msgs Messages) AgentExploreTables() string {
+	return Catalog.Format(msgs.locale, "agent_exploreTables", nil)
+}
+
+// AgentExplorePrompt says "Summarize the tables in this database and explain how their keys relate."
+// in the language the app shows.
+func AgentExplorePrompt() string {
+	return Catalog.Say("agent_explorePrompt", nil)
+}
+
+// AgentExplorePrompt says "Summarize the tables in this database and explain how their keys relate."
+// in the language of msgs.
+func (msgs Messages) AgentExplorePrompt() string {
+	return Catalog.Format(msgs.locale, "agent_explorePrompt", nil)
+}
+
+// AgentReviewIndexes says "Find missing indexes"
+// in the language the app shows.
+func AgentReviewIndexes() string {
+	return Catalog.Say("agent_reviewIndexes", nil)
+}
+
+// AgentReviewIndexes says "Find missing indexes"
+// in the language of msgs.
+func (msgs Messages) AgentReviewIndexes() string {
+	return Catalog.Format(msgs.locale, "agent_reviewIndexes", nil)
+}
+
+// AgentIndexPrompt says "Review the schema for missing indexes and explain which queries would benefit."
+// in the language the app shows.
+func AgentIndexPrompt() string {
+	return Catalog.Say("agent_indexPrompt", nil)
+}
+
+// AgentIndexPrompt says "Review the schema for missing indexes and explain which queries would benefit."
+// in the language of msgs.
+func (msgs Messages) AgentIndexPrompt() string {
+	return Catalog.Format(msgs.locale, "agent_indexPrompt", nil)
+}
+
+// AgentWriteQuery says "Write a summary query"
+// in the language the app shows.
+func AgentWriteQuery() string {
+	return Catalog.Say("agent_writeQuery", nil)
+}
+
+// AgentWriteQuery says "Write a summary query"
+// in the language of msgs.
+func (msgs Messages) AgentWriteQuery() string {
+	return Catalog.Format(msgs.locale, "agent_writeQuery", nil)
+}
+
+// AgentQueryPrompt says "Write a read-only SQL query to summarize daily counts for the last 30 days. Ask me which table and date column to use."
+// in the language the app shows.
+func AgentQueryPrompt() string {
+	return Catalog.Say("agent_queryPrompt", nil)
+}
+
+// AgentQueryPrompt says "Write a read-only SQL query to summarize daily counts for the last 30 days. Ask me which table and date column to use."
+// in the language of msgs.
+func (msgs Messages) AgentQueryPrompt() string {
+	return Catalog.Format(msgs.locale, "agent_queryPrompt", nil)
+}
+
+// AgentCopyReply says "Copy reply"
+// in the language the app shows.
+func AgentCopyReply() string {
+	return Catalog.Say("agent_copyReply", nil)
+}
+
+// AgentCopyReply says "Copy reply"
+// in the language of msgs.
+func (msgs Messages) AgentCopyReply() string {
+	return Catalog.Format(msgs.locale, "agent_copyReply", nil)
+}
+
+// AgentInputPlaceholder says "Ask about your database or type @ to add a table…"
 // in the language the app shows.
 func AgentInputPlaceholder() string {
 	return Catalog.Say("agent_inputPlaceholder", nil)
 }
 
-// AgentInputPlaceholder says "Ask about your database… (Enter to send, Shift+Enter for a new line)"
+// AgentInputPlaceholder says "Ask about your database or type @ to add a table…"
 // in the language of msgs.
 func (msgs Messages) AgentInputPlaceholder() string {
 	return Catalog.Format(msgs.locale, "agent_inputPlaceholder", nil)
+}
+
+// AgentInputKeys says "Enter to send · Shift+Enter for a new line"
+// in the language the app shows.
+func AgentInputKeys() string {
+	return Catalog.Say("agent_inputKeys", nil)
+}
+
+// AgentInputKeys says "Enter to send · Shift+Enter for a new line"
+// in the language of msgs.
+func (msgs Messages) AgentInputKeys() string {
+	return Catalog.Format(msgs.locale, "agent_inputKeys", nil)
+}
+
+// AgentConfigureModel says "Choose a model in AI Settings to start chatting."
+// in the language the app shows.
+func AgentConfigureModel() string {
+	return Catalog.Say("agent_configureModel", nil)
+}
+
+// AgentConfigureModel says "Choose a model in AI Settings to start chatting."
+// in the language of msgs.
+func (msgs Messages) AgentConfigureModel() string {
+	return Catalog.Format(msgs.locale, "agent_configureModel", nil)
+}
+
+// AgentSearchDB says "Search databases"
+// in the language the app shows.
+func AgentSearchDB() string {
+	return Catalog.Say("agent_searchDB", nil)
+}
+
+// AgentSearchDB says "Search databases"
+// in the language of msgs.
+func (msgs Messages) AgentSearchDB() string {
+	return Catalog.Format(msgs.locale, "agent_searchDB", nil)
+}
+
+// AgentSearchSchema says "Search schemas"
+// in the language the app shows.
+func AgentSearchSchema() string {
+	return Catalog.Say("agent_searchSchema", nil)
+}
+
+// AgentSearchSchema says "Search schemas"
+// in the language of msgs.
+func (msgs Messages) AgentSearchSchema() string {
+	return Catalog.Format(msgs.locale, "agent_searchSchema", nil)
+}
+
+// AgentSearchTables says "Search tables"
+// in the language the app shows.
+func AgentSearchTables() string {
+	return Catalog.Say("agent_searchTables", nil)
+}
+
+// AgentSearchTables says "Search tables"
+// in the language of msgs.
+func (msgs Messages) AgentSearchTables() string {
+	return Catalog.Format(msgs.locale, "agent_searchTables", nil)
+}
+
+// AgentNoResults says "No matches"
+// in the language the app shows.
+func AgentNoResults() string {
+	return Catalog.Say("agent_noResults", nil)
+}
+
+// AgentNoResults says "No matches"
+// in the language of msgs.
+func (msgs Messages) AgentNoResults() string {
+	return Catalog.Format(msgs.locale, "agent_noResults", nil)
+}
+
+// AgentDone says "Done"
+// in the language the app shows.
+func AgentDone() string {
+	return Catalog.Say("agent_done", nil)
+}
+
+// AgentDone says "Done"
+// in the language of msgs.
+func (msgs Messages) AgentDone() string {
+	return Catalog.Format(msgs.locale, "agent_done", nil)
+}
+
+// AgentAskHint says "Ask about the schema and draft SQL without running it."
+// in the language the app shows.
+func AgentAskHint() string {
+	return Catalog.Say("agent_askHint", nil)
+}
+
+// AgentAskHint says "Ask about the schema and draft SQL without running it."
+// in the language of msgs.
+func (msgs Messages) AgentAskHint() string {
+	return Catalog.Format(msgs.locale, "agent_askHint", nil)
+}
+
+// AgentExecuteHint says "Use tools and run SQL within the granted permissions."
+// in the language the app shows.
+func AgentExecuteHint() string {
+	return Catalog.Say("agent_executeHint", nil)
+}
+
+// AgentExecuteHint says "Use tools and run SQL within the granted permissions."
+// in the language of msgs.
+func (msgs Messages) AgentExecuteHint() string {
+	return Catalog.Format(msgs.locale, "agent_executeHint", nil)
+}
+
+// AgentModeLabel says "Conversation mode"
+// in the language the app shows.
+func AgentModeLabel() string {
+	return Catalog.Say("agent_modeLabel", nil)
+}
+
+// AgentModeLabel says "Conversation mode"
+// in the language of msgs.
+func (msgs Messages) AgentModeLabel() string {
+	return Catalog.Format(msgs.locale, "agent_modeLabel", nil)
 }
 
 // AgentMention says "Mention table"
@@ -574,18 +970,6 @@ func (msgs Messages) AgentMentionLimit() string {
 	return Catalog.Format(msgs.locale, "agent_mentionLimit", nil)
 }
 
-// AgentMentionRemove says "Remove {name}"
-// in the language the app shows.
-func AgentMentionRemove(name string) string {
-	return Catalog.Say("agent_mentionRemove", map[string]any{"name": name})
-}
-
-// AgentMentionRemove says "Remove {name}"
-// in the language of msgs.
-func (msgs Messages) AgentMentionRemove(name string) string {
-	return Catalog.Format(msgs.locale, "agent_mentionRemove", map[string]any{"name": name})
-}
-
 // AgentMessageInput says "Message"
 // in the language the app shows.
 func AgentMessageInput() string {
@@ -622,6 +1006,54 @@ func (msgs Messages) AgentModeAsk() string {
 	return Catalog.Format(msgs.locale, "agent_mode_ask", nil)
 }
 
+// AgentErrTxTimeout says "The idle transaction was rolled back automatically."
+// in the language the app shows.
+func AgentErrTxTimeout() string {
+	return Catalog.Say("agent_err_txTimeout", nil)
+}
+
+// AgentErrTxTimeout says "The idle transaction was rolled back automatically."
+// in the language of msgs.
+func (msgs Messages) AgentErrTxTimeout() string {
+	return Catalog.Format(msgs.locale, "agent_err_txTimeout", nil)
+}
+
+// AgentSwitchConnection says "Switch connection"
+// in the language the app shows.
+func AgentSwitchConnection() string {
+	return Catalog.Say("agent_switchConnection", nil)
+}
+
+// AgentSwitchConnection says "Switch connection"
+// in the language of msgs.
+func (msgs Messages) AgentSwitchConnection() string {
+	return Catalog.Format(msgs.locale, "agent_switchConnection", nil)
+}
+
+// AgentMissingConnection says "Connection deleted · read-only"
+// in the language the app shows.
+func AgentMissingConnection() string {
+	return Catalog.Say("agent_missingConnection", nil)
+}
+
+// AgentMissingConnection says "Connection deleted · read-only"
+// in the language of msgs.
+func (msgs Messages) AgentMissingConnection() string {
+	return Catalog.Format(msgs.locale, "agent_missingConnection", nil)
+}
+
+// AgentLoadingTables says "Loading tables…"
+// in the language the app shows.
+func AgentLoadingTables() string {
+	return Catalog.Say("agent_loadingTables", nil)
+}
+
+// AgentLoadingTables says "Loading tables…"
+// in the language of msgs.
+func (msgs Messages) AgentLoadingTables() string {
+	return Catalog.Format(msgs.locale, "agent_loadingTables", nil)
+}
+
 // AgentModel says "Model"
 // in the language the app shows.
 func AgentModel() string {
@@ -634,61 +1066,37 @@ func (msgs Messages) AgentModel() string {
 	return Catalog.Format(msgs.locale, "agent_model", nil)
 }
 
-// AgentModelHint says "The model id used by this session's requests."
+// AgentModelSwitched says "Model switched to {model}"
 // in the language the app shows.
-func AgentModelHint() string {
-	return Catalog.Say("agent_modelHint", nil)
+func AgentModelSwitched(model string) string {
+	return Catalog.Say("agent_modelSwitched", map[string]any{"model": model})
 }
 
-// AgentModelHint says "The model id used by this session's requests."
+// AgentModelSwitched says "Model switched to {model}"
 // in the language of msgs.
-func (msgs Messages) AgentModelHint() string {
-	return Catalog.Format(msgs.locale, "agent_modelHint", nil)
+func (msgs Messages) AgentModelSwitched(model string) string {
+	return Catalog.Format(msgs.locale, "agent_modelSwitched", map[string]any{"model": model})
 }
 
-// AgentModelTitle says "Session model"
-// in the language the app shows.
-func AgentModelTitle() string {
-	return Catalog.Say("agent_modelTitle", nil)
-}
-
-// AgentModelTitle says "Session model"
-// in the language of msgs.
-func (msgs Messages) AgentModelTitle() string {
-	return Catalog.Format(msgs.locale, "agent_modelTitle", nil)
-}
-
-// AgentNeedConn says "Select a connected database first."
+// AgentNeedConn says "Add a database connection first."
 // in the language the app shows.
 func AgentNeedConn() string {
 	return Catalog.Say("agent_needConn", nil)
 }
 
-// AgentNeedConn says "Select a connected database first."
+// AgentNeedConn says "Add a database connection first."
 // in the language of msgs.
 func (msgs Messages) AgentNeedConn() string {
 	return Catalog.Format(msgs.locale, "agent_needConn", nil)
 }
 
-// AgentNeedModel says "Enter a model id."
-// in the language the app shows.
-func AgentNeedModel() string {
-	return Catalog.Say("agent_needModel", nil)
-}
-
-// AgentNeedModel says "Enter a model id."
-// in the language of msgs.
-func (msgs Messages) AgentNeedModel() string {
-	return Catalog.Format(msgs.locale, "agent_needModel", nil)
-}
-
-// AgentNeedProvider says "Configure an AI provider first."
+// AgentNeedProvider says "Choose an available model first."
 // in the language the app shows.
 func AgentNeedProvider() string {
 	return Catalog.Say("agent_needProvider", nil)
 }
 
-// AgentNeedProvider says "Configure an AI provider first."
+// AgentNeedProvider says "Choose an available model first."
 // in the language of msgs.
 func (msgs Messages) AgentNeedProvider() string {
 	return Catalog.Format(msgs.locale, "agent_needProvider", nil)
@@ -716,18 +1124,6 @@ func AgentNoMatches() string {
 // in the language of msgs.
 func (msgs Messages) AgentNoMatches() string {
 	return Catalog.Format(msgs.locale, "agent_noMatches", nil)
-}
-
-// AgentNoMessages says "Ask about your data to start."
-// in the language the app shows.
-func AgentNoMessages() string {
-	return Catalog.Say("agent_noMessages", nil)
-}
-
-// AgentNoMessages says "Ask about your data to start."
-// in the language of msgs.
-func (msgs Messages) AgentNoMessages() string {
-	return Catalog.Format(msgs.locale, "agent_noMessages", nil)
 }
 
 // AgentNoSessions says "No conversations yet."
@@ -802,18 +1198,6 @@ func (msgs Messages) AgentProviderBase() string {
 	return Catalog.Format(msgs.locale, "agent_providerBase", nil)
 }
 
-// AgentProviderHint says "The API key is stored in the system keychain."
-// in the language the app shows.
-func AgentProviderHint() string {
-	return Catalog.Say("agent_providerHint", nil)
-}
-
-// AgentProviderHint says "The API key is stored in the system keychain."
-// in the language of msgs.
-func (msgs Messages) AgentProviderHint() string {
-	return Catalog.Format(msgs.locale, "agent_providerHint", nil)
-}
-
 // AgentProviderKey says "API key"
 // in the language the app shows.
 func AgentProviderKey() string {
@@ -826,13 +1210,13 @@ func (msgs Messages) AgentProviderKey() string {
 	return Catalog.Format(msgs.locale, "agent_providerKey", nil)
 }
 
-// AgentProviderKeyHint says "leave empty to keep the saved key"
+// AgentProviderKeyHint says "Leave blank to keep the saved key"
 // in the language the app shows.
 func AgentProviderKeyHint() string {
 	return Catalog.Say("agent_providerKeyHint", nil)
 }
 
-// AgentProviderKeyHint says "leave empty to keep the saved key"
+// AgentProviderKeyHint says "Leave blank to keep the saved key"
 // in the language of msgs.
 func (msgs Messages) AgentProviderKeyHint() string {
 	return Catalog.Format(msgs.locale, "agent_providerKeyHint", nil)
@@ -992,6 +1376,30 @@ func AgentResend() string {
 // in the language of msgs.
 func (msgs Messages) AgentResend() string {
 	return Catalog.Format(msgs.locale, "agent_resend", nil)
+}
+
+// AgentGridSize says "{rows} rows · {cols} columns"
+// in the language the app shows.
+func AgentGridSize(rows string, cols string) string {
+	return Catalog.Say("agent_gridSize", map[string]any{"rows": rows, "cols": cols})
+}
+
+// AgentGridSize says "{rows} rows · {cols} columns"
+// in the language of msgs.
+func (msgs Messages) AgentGridSize(rows string, cols string) string {
+	return Catalog.Format(msgs.locale, "agent_gridSize", map[string]any{"rows": rows, "cols": cols})
+}
+
+// AgentRowsAffected says "{n} rows affected"
+// in the language the app shows.
+func AgentRowsAffected(n string) string {
+	return Catalog.Say("agent_rowsAffected", map[string]any{"n": n})
+}
+
+// AgentRowsAffected says "{n} rows affected"
+// in the language of msgs.
+func (msgs Messages) AgentRowsAffected(n string) string {
+	return Catalog.Format(msgs.locale, "agent_rowsAffected", map[string]any{"n": n})
 }
 
 // AgentResultRows says "Result · {n} rows"
@@ -1880,6 +2288,30 @@ func AgentTruncated() string {
 // in the language of msgs.
 func (msgs Messages) AgentTruncated() string {
 	return Catalog.Format(msgs.locale, "agent_truncated", nil)
+}
+
+// AgentTxCommitted says "Committed {n} statements"
+// in the language the app shows.
+func AgentTxCommitted(n string) string {
+	return Catalog.Say("agent_tx_committed", map[string]any{"n": n})
+}
+
+// AgentTxCommitted says "Committed {n} statements"
+// in the language of msgs.
+func (msgs Messages) AgentTxCommitted(n string) string {
+	return Catalog.Format(msgs.locale, "agent_tx_committed", map[string]any{"n": n})
+}
+
+// AgentTxRolledBack says "Transaction rolled back"
+// in the language the app shows.
+func AgentTxRolledBack() string {
+	return Catalog.Say("agent_tx_rolledBack", nil)
+}
+
+// AgentTxRolledBack says "Transaction rolled back"
+// in the language of msgs.
+func (msgs Messages) AgentTxRolledBack() string {
+	return Catalog.Format(msgs.locale, "agent_tx_rolledBack", nil)
 }
 
 // AgentTxBlockHint says "Commit or roll back the transaction before sending another message."
@@ -4942,18 +5374,6 @@ func (msgs Messages) SavedQueryRenameTitle() string {
 	return Catalog.Format(msgs.locale, "savedQuery_renameTitle", nil)
 }
 
-// SettingsAbout says "About"
-// in the language the app shows.
-func SettingsAbout() string {
-	return Catalog.Say("settings_about", nil)
-}
-
-// SettingsAbout says "About"
-// in the language of msgs.
-func (msgs Messages) SettingsAbout() string {
-	return Catalog.Format(msgs.locale, "settings_about", nil)
-}
-
 // SettingsAiCompactAuto says "Auto-compact context"
 // in the language the app shows.
 func SettingsAiCompactAuto() string {
@@ -4990,13 +5410,13 @@ func (msgs Messages) SettingsAiDefaults() string {
 	return Catalog.Format(msgs.locale, "settings_ai_defaults", nil)
 }
 
-// SettingsAiDefaultsHint says "The provider and model new Agent sessions start with."
+// SettingsAiDefaultsHint says "New chats start with this provider and model."
 // in the language the app shows.
 func SettingsAiDefaultsHint() string {
 	return Catalog.Say("settings_ai_defaultsHint", nil)
 }
 
-// SettingsAiDefaultsHint says "The provider and model new Agent sessions start with."
+// SettingsAiDefaultsHint says "New chats start with this provider and model."
 // in the language of msgs.
 func (msgs Messages) SettingsAiDefaultsHint() string {
 	return Catalog.Format(msgs.locale, "settings_ai_defaultsHint", nil)
@@ -5242,13 +5662,13 @@ func (msgs Messages) SettingsAiProviders() string {
 	return Catalog.Format(msgs.locale, "settings_ai_providers", nil)
 }
 
-// SettingsAiProvidersHint says "Add, edit or remove model providers. The API key lives in the system keychain."
+// SettingsAiProvidersHint says "API keys are stored in the system keychain."
 // in the language the app shows.
 func SettingsAiProvidersHint() string {
 	return Catalog.Say("settings_ai_providersHint", nil)
 }
 
-// SettingsAiProvidersHint says "Add, edit or remove model providers. The API key lives in the system keychain."
+// SettingsAiProvidersHint says "API keys are stored in the system keychain."
 // in the language of msgs.
 func (msgs Messages) SettingsAiProvidersHint() string {
 	return Catalog.Format(msgs.locale, "settings_ai_providersHint", nil)
@@ -5338,6 +5758,90 @@ func (msgs Messages) SettingsAiTxTimeout() string {
 	return Catalog.Format(msgs.locale, "settings_ai_txTimeout", nil)
 }
 
+// SettingsEnglish says "English"
+// in the language the app shows.
+func SettingsEnglish() string {
+	return Catalog.Say("settings_english", nil)
+}
+
+// SettingsEnglish says "English"
+// in the language of msgs.
+func (msgs Messages) SettingsEnglish() string {
+	return Catalog.Format(msgs.locale, "settings_english", nil)
+}
+
+// SettingsChinese says "简体中文"
+// in the language the app shows.
+func SettingsChinese() string {
+	return Catalog.Say("settings_chinese", nil)
+}
+
+// SettingsChinese says "简体中文"
+// in the language of msgs.
+func (msgs Messages) SettingsChinese() string {
+	return Catalog.Format(msgs.locale, "settings_chinese", nil)
+}
+
+// SettingsAiThreshold says "Compaction threshold (0–1)"
+// in the language the app shows.
+func SettingsAiThreshold() string {
+	return Catalog.Say("settings_ai_threshold", nil)
+}
+
+// SettingsAiThreshold says "Compaction threshold (0–1)"
+// in the language of msgs.
+func (msgs Messages) SettingsAiThreshold() string {
+	return Catalog.Format(msgs.locale, "settings_ai_threshold", nil)
+}
+
+// SettingsAiInvalidLimits says "Use positive whole numbers for limits, 0 or more for the token budget, and a threshold between 0 and 1."
+// in the language the app shows.
+func SettingsAiInvalidLimits() string {
+	return Catalog.Say("settings_ai_invalidLimits", nil)
+}
+
+// SettingsAiInvalidLimits says "Use positive whole numbers for limits, 0 or more for the token budget, and a threshold between 0 and 1."
+// in the language of msgs.
+func (msgs Messages) SettingsAiInvalidLimits() string {
+	return Catalog.Format(msgs.locale, "settings_ai_invalidLimits", nil)
+}
+
+// SettingsAiInvalidPrice says "Enter a unique model name and non-negative prices for each row."
+// in the language the app shows.
+func SettingsAiInvalidPrice() string {
+	return Catalog.Say("settings_ai_invalidPrice", nil)
+}
+
+// SettingsAiInvalidPrice says "Enter a unique model name and non-negative prices for each row."
+// in the language of msgs.
+func (msgs Messages) SettingsAiInvalidPrice() string {
+	return Catalog.Format(msgs.locale, "settings_ai_invalidPrice", nil)
+}
+
+// SettingsAiInvalidDays says "Enter a retention period of 1 to 30 days."
+// in the language the app shows.
+func SettingsAiInvalidDays() string {
+	return Catalog.Say("settings_ai_invalidDays", nil)
+}
+
+// SettingsAiInvalidDays says "Enter a retention period of 1 to 30 days."
+// in the language of msgs.
+func (msgs Messages) SettingsAiInvalidDays() string {
+	return Catalog.Format(msgs.locale, "settings_ai_invalidDays", nil)
+}
+
+// SettingsAiOpenai says "OpenAI compatible"
+// in the language the app shows.
+func SettingsAiOpenai() string {
+	return Catalog.Say("settings_ai_openai", nil)
+}
+
+// SettingsAiOpenai says "OpenAI compatible"
+// in the language of msgs.
+func (msgs Messages) SettingsAiOpenai() string {
+	return Catalog.Format(msgs.locale, "settings_ai_openai", nil)
+}
+
 // SettingsAppearance says "Appearance"
 // in the language the app shows.
 func SettingsAppearance() string {
@@ -5384,6 +5888,18 @@ func SettingsCheckUpdates() string {
 // in the language of msgs.
 func (msgs Messages) SettingsCheckUpdates() string {
 	return Catalog.Format(msgs.locale, "settings_checkUpdates", nil)
+}
+
+// SettingsLanguageSystem says "System language"
+// in the language the app shows.
+func SettingsLanguageSystem() string {
+	return Catalog.Say("settings_languageSystem", nil)
+}
+
+// SettingsLanguageSystem says "System language"
+// in the language of msgs.
+func (msgs Messages) SettingsLanguageSystem() string {
+	return Catalog.Format(msgs.locale, "settings_languageSystem", nil)
 }
 
 // SettingsLanguage says "Language"
@@ -5540,18 +6056,6 @@ func SettingsUpdateChannelStable() string {
 // in the language of msgs.
 func (msgs Messages) SettingsUpdateChannelStable() string {
 	return Catalog.Format(msgs.locale, "settings_updateChannelStable", nil)
-}
-
-// SettingsUpdates says "Updates"
-// in the language the app shows.
-func SettingsUpdates() string {
-	return Catalog.Say("settings_updates", nil)
-}
-
-// SettingsUpdates says "Updates"
-// in the language of msgs.
-func (msgs Messages) SettingsUpdates() string {
-	return Catalog.Format(msgs.locale, "settings_updates", nil)
 }
 
 // SettingsUpdatesHint says "Release builds use MyGo's signed updater and check in the background."

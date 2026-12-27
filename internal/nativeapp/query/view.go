@@ -61,19 +61,18 @@ func queryToolbar(a *core.App, t *wtab.WorkspaceTab) {
 		}
 		queryToolButton(widgets.Icons.WandSparkles, locales.WorkspaceFormat(), running,
 			func() { FormatQuery(a, t) })
-		ui.Select(t.NsPick, func() []string { return NamespaceOptions(a, t) }).
-			Style(s.Width(150), s.Height(22), widgets.Fs(11)).
-			Label(locales.WorkspaceNamespace()).
-			Disabled(func() bool { return t.TxOn.Get() || running() }).
-			OnChange(func() { PickNamespace(a, t) })
+		locked := func() bool { return t.TxOn.Get() || t.TxBusy.Get() || running() }
+		widgets.NamespaceSelect(widgets.NamespacePicker{
+			Value: t.NsPick, Names: func() []string { return NamespaceOptions(a, t) }, Disabled: locked,
+			Choose: func(name string) { t.NsPick.Set(name); PickNamespace(a, t) },
+		})
 		ui.Show(func() bool {
-			return caps.Schemas && t.Db != "" && len(t.NsSchemas.Get()) > 0
+			return caps.Schemas && t.NsPick.Get() != "" && len(t.NsSchemas.Get()) > 0
 		}, func() {
-			ui.Select(t.NsSchemaPick, func() []string { return SchemaOptions(a, t) }).
-				Style(s.Width(130), s.Height(22), widgets.Fs(11)).
-				Label(locales.WorkspaceSchema()).
-				Disabled(func() bool { return t.TxOn.Get() || running() }).
-				OnChange(func() { PickNamespaceSchema(a, t) })
+			widgets.NamespaceSelect(widgets.NamespacePicker{
+				Schema: true, Value: t.NsSchemaPick, Names: func() []string { return SchemaOptions(a, t) }, Disabled: locked,
+				Choose: func(name string) { t.NsSchemaPick.Set(name); PickNamespaceSchema(a, t) },
+			})
 		}, func() {})
 		queryToolButton(widgets.Icons.Save, locales.WorkspaceSaveSql(), running,
 			func() {

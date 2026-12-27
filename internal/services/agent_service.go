@@ -108,9 +108,7 @@ func (s *AgentService) SetNamespace(ctx context.Context, sessID, db, schema stri
 
 // SetSessionModel switches the session's provider/model (takes effect next turn).
 func (s *AgentService) SetSessionModel(ctx context.Context, sessID, providerID, model string) error {
-	return s.updateMeta(ctx, sessID, func(m *storage.AgentSessionMeta) {
-		m.ProviderID, m.Model = providerID, model
-	})
+	return s.store.SetAgentSessionModel(ctx, sessID, providerID, model)
 }
 
 // --- conversation ---
@@ -152,7 +150,7 @@ func (s *AgentService) Compact(ctx context.Context, sessID string) error {
 // --- approvals & task transaction (M2, §5 gates 4/5) ---
 
 // Approve resolves a pending statement approval or task plan.
-// scope: "once" | "task-verb" (auto-approve same verb for the rest of the task).
+// "task-verb" is accepted for older callers but cannot extend session grants.
 func (s *AgentService) Approve(ctx context.Context, approvalID, scope string) error {
 	if scope != "once" && scope != "task-verb" {
 		return fmt.Errorf("AgentService: invalid approval scope %q", scope)
@@ -163,6 +161,14 @@ func (s *AgentService) Approve(ctx context.Context, approvalID, scope string) er
 // Reject declines a pending approval; reason (optional) is fed back to the model.
 func (s *AgentService) Reject(ctx context.Context, approvalID, reason string) error {
 	return s.engine.Reject(approvalID, reason)
+}
+
+// AgentTxStmt keeps the engine and native panel on the same Go event type.
+type AgentTxStmt = agent.TxStatement
+
+// PendingTx returns the current statements without opening a connection.
+func (s *AgentService) PendingTx(sessID string) []AgentTxStmt {
+	return s.engine.PendingTx(sessID)
 }
 
 // CommitTx commits the session's pending task transaction.

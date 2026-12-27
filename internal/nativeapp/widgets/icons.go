@@ -62,6 +62,9 @@ var Icons = struct {
 	Search          *ui.SVG
 	History         *ui.SVG
 	Copy            *ui.SVG
+	ArrowUp         *ui.SVG
+	ArrowLeft       *ui.SVG
+	Compress        *ui.SVG
 	PanelRight      *ui.SVG
 	Code            *ui.SVG
 	RowAdd          *ui.SVG
@@ -116,6 +119,9 @@ var Icons = struct {
 	Search:          mustIcon("search"),
 	History:         mustIcon("history"),
 	Copy:            mustIcon("copy"),
+	ArrowUp:         mustIcon("arrow-up"),
+	ArrowLeft:       mustIcon("arrow-left"),
+	Compress:        mustIcon("compress"),
 	PanelRight:      mustIcon("panel-right"),
 	Code:            mustIcon("code"),
 	RowAdd:          mustIcon("row-add"),

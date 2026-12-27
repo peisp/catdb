@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"catdb/internal/dbdriver"
 	"catdb/internal/llm"
@@ -175,20 +176,21 @@ func newAgentEngine(t *testing.T, p llm.Provider, env string, grants []string, d
 		if name != "agent:approval" && name != "agent:plan" {
 			return
 		}
-		dmu.Lock()
-		if len(queue) == 0 {
-			dmu.Unlock()
-			t.Errorf("unexpected %s event, empty decision queue", name)
-			return
-		}
-		d := queue[0]
-		queue = queue[1:]
-		dmu.Unlock()
 		m := data.(map[string]any)
 		id, _ := m["approvalID"].(string)
 		if id == "" {
 			id, _ = m["planID"].(string)
 		}
+		dmu.Lock()
+		if len(queue) == 0 {
+			dmu.Unlock()
+			t.Errorf("unexpected %s event, empty decision queue", name)
+			_ = e.Reject(id, "unexpected prompt")
+			return
+		}
+		d := queue[0]
+		queue = queue[1:]
+		dmu.Unlock()
 		go func() {
 			if d.approve {
 				_ = e.Approve(id, d.scope)
@@ -310,18 +312,18 @@ func TestProdHardReadonly(t *testing.T) {
 	}
 }
 
-func TestPlanApproveExecuteCommit(t *testing.T) {
+func TestRecordedPlanExecuteCommit(t *testing.T) {
 	p := llmtest.New("fake",
 		toolRound("submit_plan", `{"goal":"插入一行","statements":["INSERT INTO t (a) VALUES (1)"],"impact":"1 行"}`),
 		toolRound("run_sql", `{"db":"shop","sql":"INSERT INTO t (a) VALUES (1)"}`),
 		endRound("已执行，等待提交"),
 	)
 	e, store, sessID, probe, log := newAgentEngine(t, p, "dev", []string{"select", "insert"},
-		[]decision{{approve: true, scope: scopeOnce}, {approve: true, scope: scopeOnce}})
+		nil)
 	if err := e.Send(context.Background(), sessID, "插入一行", nil); err != nil {
 		t.Fatal(err)
 	}
-	if log.count("agent:plan") != 1 || log.count("agent:approval") != 1 {
+	if log.count("agent:plan") != 0 || log.count("agent:approval") != 0 {
 		t.Fatalf("plan/approval events: %v", log.names())
 	}
 	if len(probe.txExecs) != 1 {
@@ -346,7 +348,7 @@ func TestPlanApproveExecuteCommit(t *testing.T) {
 		t.Fatalf("commit=%v closed=%v", probe.committed, probe.closed)
 	}
 	audits, _ = store.ListAgentAudit(context.Background(), storage.AgentAuditFilter{SessionID: sessID})
-	if len(audits) != 1 || audits[0].Status != "ok" || audits[0].Class != "insert" || audits[0].Approval != "manual" {
+	if len(audits) != 1 || audits[0].Status != "ok" || audits[0].Class != "insert" || audits[0].Approval != "auto" {
 		t.Fatalf("audit after commit = %+v", audits)
 	}
 }
@@ -371,7 +373,7 @@ func TestRunSQLDefaultsToSessionDB(t *testing.T) {
 		endRound("done"),
 	)
 	e, store, sessID, probe, _ := newAgentEngine(t, p, "dev", []string{"select", "insert"},
-		[]decision{{approve: true, scope: scopeOnce}, {approve: true, scope: scopeOnce}})
+		nil)
 	e.connect = func(ctx context.Context, id string) (dbdriver.Connection, dbdriver.Driver, error) {
 		return agentConn{probe: probe}, nsDriver{}, nil
 	}
@@ -400,6 +402,7 @@ func TestRunSQLDefaultsToSessionDB(t *testing.T) {
 func TestRejectionFedBackToModel(t *testing.T) {
 	p := llmtest.New("fake",
 		toolRound("submit_plan", `{"goal":"g","statements":["DELETE FROM t"]}`),
+		toolRound("run_sql", `{"sql":"DELETE FROM t"}`),
 		endRound("好的，不执行"),
 	)
 	e, store, sessID, _, _ := newAgentEngine(t, p, "dev", []string{"select", "delete"},
@@ -413,22 +416,20 @@ func TestRejectionFedBackToModel(t *testing.T) {
 	}
 }
 
-func TestTaskVerbAutoApprove(t *testing.T) {
+func TestSessionGrantCoversFirstAndRepeatedWrites(t *testing.T) {
 	p := llmtest.New("fake",
 		toolRound("submit_plan", `{"goal":"两次插入","statements":["INSERT ...","INSERT ..."]}`),
 		toolRound("run_sql", `{"db":"d","sql":"INSERT INTO t (a) VALUES (1)"}`),
 		toolRound("run_sql", `{"db":"d","sql":"INSERT INTO t (a) VALUES (2)"}`),
 		endRound("done"),
 	)
-	// Plan approve + first insert approve with task-verb scope; second insert
-	// must NOT produce an approval event.
-	e, _, sessID, probe, log := newAgentEngine(t, p, "dev", []string{"select", "insert"},
-		[]decision{{approve: true, scope: scopeOnce}, {approve: true, scope: scopeTaskVerb}})
+	e, _, sessID, probe, log := newAgentEngine(t, p, "", []string{"select", "insert"},
+		nil)
 	if err := e.Send(context.Background(), sessID, "插两行", nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := log.count("agent:approval"); got != 1 {
-		t.Fatalf("want exactly 1 approval event, got %d", got)
+	if got := log.count("agent:approval"); got != 0 {
+		t.Fatalf("want no statement approval events, got %d", got)
 	}
 	if len(probe.txExecs) != 2 {
 		t.Fatalf("txExecs = %v", probe.txExecs)
@@ -460,5 +461,169 @@ func TestHistoryTableSanitizes(t *testing.T) {
 	kept, omitted = historyTable(many)
 	if !omitted || len(kept) != historyTableRows {
 		t.Fatalf("rows kept = %d omitted=%v", len(kept), omitted)
+	}
+}
+
+func TestSessionGrantDoesNotApproveUnboundedWrites(t *testing.T) {
+	p := llmtest.New("fake",
+		toolRound("submit_plan", `{"goal":"cleanup","statements":["DELETE FROM t"]}`),
+		toolRound("run_sql", `{"sql":"DELETE FROM t"}`),
+		toolRound("run_sql", `{"sql":"DELETE FROM t"}`), endRound("done"))
+	e, _, sid, probe, log := newAgentEngine(t, p, "dev", []string{"select", "delete"}, []decision{{approve: true, scope: scopeTaskVerb}, {approve: false, reason: "stop"}})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := e.Send(ctx, sid, "cleanup", nil); err != nil {
+		t.Fatal(err)
+	}
+	if log.count("agent:approval") != 2 || len(probe.txExecs) != 1 {
+		t.Fatalf("events %v, statements %v", log.names(), probe.txExecs)
+	}
+	_ = e.RollbackTx(ctx, sid)
+}
+
+func TestSessionGrantRevokedBetweenTurns(t *testing.T) {
+	plan := toolRound("submit_plan", `{"goal":"insert","statements":["INSERT INTO t VALUES (1)"]}`)
+	write := toolRound("run_sql", `{"sql":"INSERT INTO t VALUES (1)"}`)
+	p := llmtest.New("fake", plan, write, endRound("done"), plan, write, endRound("stopped"))
+	e, store, id, probe, log := newAgentEngine(t, p, "dev", []string{"select", "insert"}, nil)
+	ctx := context.Background()
+	if err := e.Send(ctx, id, "first", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.CommitTx(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateAgentSessionMeta(ctx, id, storage.AgentSessionMeta{Mode: "agent", ProviderID: "p1", Model: "m1", Grants: []string{"select"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Send(ctx, id, "second", nil); err != nil {
+		t.Fatal(err)
+	}
+	result := lastToolResult(t, store, id)
+	if !result.IsError || !strings.Contains(result.Content, slugNotGranted) || len(probe.txExecs) != 1 || log.count("agent:approval") != 0 {
+		t.Fatalf("revoked grant: result=%+v executed=%v events=%v", result, probe.txExecs, log.names())
+	}
+}
+
+func TestUpdateDeleteApprovalByWhereAndGrant(t *testing.T) {
+	for _, tc := range []struct{ verb, sql string }{
+		{"update", "UPDATE t SET a=1"}, {"delete", "DELETE FROM t"},
+	} {
+		for _, checked := range []bool{false, true} {
+			label := "unchecked"
+			grants := []string{"select"}
+			if checked {
+				label = "checked"
+				grants = append(grants, tc.verb)
+			}
+			t.Run(tc.verb+"/"+label, func(t *testing.T) {
+				filtered := tc.sql + " WHERE id=7"
+				next := tc.sql + " WHERE id=8"
+				p := llmtest.New("fake",
+					toolRound("submit_plan", `{"goal":"change","statements":["`+tc.sql+`","`+filtered+`","`+next+`"]}`),
+					toolRound("run_sql", `{"sql":"`+tc.sql+`"}`),
+					toolRound("run_sql", `{"sql":"`+filtered+`"}`),
+					toolRound("run_sql", `{"sql":"`+next+`"}`), endRound("done"))
+				once := decision{approve: true, scope: scopeOnce}
+				decisions := []decision{once} // unbounded statement
+				if !checked {
+					// Approve the first filtered write, then reject the second.
+					decisions = append(decisions, once, decision{reason: "stop here"})
+				}
+				e, store, id, probe, log := newAgentEngine(t, p, "dev", grants, decisions)
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				if err := e.Send(ctx, id, "change", nil); err != nil {
+					t.Fatal(err)
+				}
+				defer e.RollbackTx(ctx, id)
+				card := log.first("agent:approval")
+				if card["sql"] != tc.sql || card["warning"] != warnNoWhere || card["autoOffered"] != false {
+					t.Fatalf("unexpected approval: %v events=%v", card, log.names())
+				}
+				result := lastToolResult(t, store, id)
+				if checked {
+					if result.IsError || log.count("agent:approval") != 1 || len(probe.txExecs) != 3 || probe.txExecs[1] != filtered || probe.txExecs[2] != next {
+						t.Fatalf("granted: %+v, executed %v", result, probe.txExecs)
+					}
+				} else if !result.IsError || !strings.Contains(result.Content, "stop here") || log.count("agent:approval") != 3 || len(probe.txExecs) != 2 || probe.txExecs[0] != tc.sql || probe.txExecs[1] != filtered {
+					t.Fatalf("ungranted: %+v, executed %v", result, probe.txExecs)
+				}
+			})
+		}
+	}
+}
+
+func TestCRUDPlanOnlyPromptsForUncheckedDelete(t *testing.T) {
+	p := llmtest.New("fake",
+		toolRound("submit_plan", `{"goal":"CRUD","statements":["SELECT id FROM t","INSERT INTO t VALUES (7)","UPDATE t SET a=1 WHERE id=7","DELETE FROM t WHERE id=7"]}`),
+		toolRound("run_sql", `{"sql":"SELECT id FROM t"}`),
+		toolRound("run_sql", `{"sql":"INSERT INTO t VALUES (7)"}`),
+		toolRound("run_sql", `{"sql":"UPDATE t SET a=1 WHERE id=7"}`),
+		toolRound("run_sql", `{"sql":"DELETE FROM t WHERE id=7"}`),
+		endRound("done"), endRound("follow-up answer"))
+	e, store, id, probe, log := newAgentEngine(t, p, "dev", []string{"select", "insert", "update"}, []decision{{approve: true, scope: scopeOnce}})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := e.Send(ctx, id, "CRUD", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if log.count("agent:plan") != 0 || log.count("agent:approval") != 1 || log.first("agent:approval")["sql"] != "DELETE FROM t WHERE id=7" {
+		t.Fatalf("unexpected confirmations: %v, %v", log.names(), log.first("agent:approval"))
+	}
+	if len(probe.txExecs) != 3 || log.count("agent:result") != 1 || log.count("agent:tx-pending") != 1 {
+		t.Fatalf("CRUD execution: %v, events %v", probe.txExecs, log.names())
+	}
+
+	pending := e.PendingTx(id)
+	if len(pending) != 3 || pending[2].SQL != "DELETE FROM t WHERE id=7" || pending[2].Rows != 3 {
+		t.Fatalf("pending=%+v", pending)
+	}
+	if err := e.CommitTx(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if e.PendingTx(id) != nil {
+		t.Fatal("finished transaction still pending")
+	}
+	if err := e.Send(ctx, id, "follow-up", nil); err != nil {
+		t.Fatal(err)
+	}
+	msgs, err := store.ListAgentMessages(ctx, id)
+	if err != nil || len(msgs) < 2 || msgs[len(msgs)-2].Role != "user" || !strings.Contains(msgs[len(msgs)-2].Content, "follow-up") {
+		t.Fatalf("follow-up not persisted: %v %v", err, msgs)
+	}
+}
+
+func TestCRUDPlanCannotAuthorizeDDL(t *testing.T) {
+	for _, tc := range []struct {
+		name, plan     string
+		grant, confirm bool
+	}{
+		{"changed after submission", "UPDATE t SET a=1 WHERE id=7", true, false},
+		{"ungranted schema change", "DROP TABLE t", false, false},
+		{"mixed script", "SELECT 1; DROP TABLE t", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := llmtest.New("fake", toolRound("submit_plan", `{"goal":"change","statements":["`+tc.plan+`"]}`),
+				toolRound("run_sql", `{"sql":"DROP TABLE t"}`), endRound("done"))
+			grants := []string{"select", "update"}
+			if tc.grant {
+				grants = append(grants, "ddl")
+			}
+			var decisions []decision
+			if tc.confirm {
+				decisions = []decision{{approve: true, scope: scopeOnce}}
+			}
+			e, _, id, probe, log := newAgentEngine(t, p, "dev", grants, decisions)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := e.Send(ctx, id, "change", nil); err != nil {
+				t.Fatal(err)
+			}
+			if log.count("agent:plan") != len(decisions) || len(probe.execs) != len(decisions) {
+				t.Fatalf("statements %v, events %v", probe.execs, log.names())
+			}
+		})
 	}
 }

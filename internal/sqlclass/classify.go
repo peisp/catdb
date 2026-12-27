@@ -196,7 +196,8 @@ func classifyWith(toks []token, fi, base int) dbdriver.StatementClassification {
 	}
 	best := cands[0]
 	for _, c := range cands[1:] {
-		if rank(c.Class) > rank(best.Class) {
+		// A filtered CTE must not mask an unbounded write of the same class.
+		if rank(c.Class) > rank(best.Class) || (c.Class == best.Class && c.MissingWhere && !best.MissingWhere) {
 			best = c
 		}
 	}

@@ -281,7 +281,7 @@ func (e *Engine) compactSession(ctx context.Context, sessID string, provider llm
 
 	summary := e.summarize(ctx, sessID, provider, model, folded)
 	if _, err := e.store.AppendAgentMessage(ctx, storage.AgentMessage{
-		SessionID: sessID, Role: "summary", Content: mustContent(msgContent{Text: summary}),
+		SessionID: sessID, Role: "summary", Content: mustContent(msgContent{Text: summary, Count: len(folded)}),
 	}); err != nil {
 		return 0, fmt.Errorf("agent: persist summary: %w", err)
 	}

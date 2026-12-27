@@ -116,11 +116,11 @@ func viewFor(a *core.App, mac bool) {
 
 // mainContent is the workspace and the status bar, without the toolbar.
 func mainContent(a *core.App) {
-	ui.Show(func() bool { _, ok := a.M.Selected(); return ok && a.AgentOpen.Get() }, func() {
+	ui.Show(a.AgentOpen.Get, func() {
 		ui.Split(a.AgentWidth,
 			func() {
 				ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Height(s.Fill)).Children(func() {
-					wspace.Workspace(a)
+					ui.Show(func() bool { _, ok := a.M.Selected(); return ok }, func() { wspace.Workspace(a) }, func() { welcome(a) })
 				})
 			},
 			func() { agent.AgentPane(a) },
@@ -156,7 +156,7 @@ func toolbar(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
 			return !ok
 		})
 		ui.Box().Style(toolbarSpace)
-		toolbarIconButton(a, widgets.Icons.Agent, locales.ToolbarAgent(), func() { agent.ToggleAgent(a) })
+		toolbarIconButton(a, widgets.Icons.Agent, locales.ToolbarAgent(), func() { agent.ToggleAgent(a) }).Style(s.When(a.AgentOpen.Get, s.Background(widgets.ColorAccentSoft), s.TextColor(widgets.ColorAccent)))
 		toolbarIconButton(a, widgets.Icons.Settings, locales.ToolbarSettings(), func() { settings.OpenSettings(a) })
 	})
 }
@@ -253,8 +253,8 @@ func toolbarButton(a *core.App, icon *ui.SVG, label string, onClick func()) ui.E
 	return el
 }
 
-func toolbarIconButton(a *core.App, icon *ui.SVG, label string, onClick func()) {
-	ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).
+func toolbarIconButton(a *core.App, icon *ui.SVG, label string, onClick func()) ui.Element {
+	return ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).
 		OnClick(onClick).Children(func() {
 		ui.Icon(icon).Style(s.Width(16), s.Height(16))
 	})

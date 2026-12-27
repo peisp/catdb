@@ -15,6 +15,8 @@ func TestGateMatrix(t *testing.T) {
 	grantSets := []map[string]bool{
 		{},               // read-only session (default)
 		{"insert": true}, // single verb
+		{"delete": true},
+		{"update": true},
 		{"insert": true, "update": true, "delete": true, "ddl": true}, // all
 	}
 	classes := []dbdriver.StatementClassification{
@@ -58,7 +60,21 @@ func TestGateMatrix(t *testing.T) {
 					}
 					continue
 				}
-				// Invariant: verb outside grants denied not-granted.
+				// Unbounded changes always require explicit consent, even
+				// if the conversation has no write grants.
+				if c.MissingWhere {
+					if v.Deny != "" || !v.NeedsApproval || v.Warning != warnNoWhere {
+						t.Fatalf("env=%q grants=%v unbounded %+v: %+v", env, grants, c, v)
+					}
+					continue
+				}
+				if c.Verb == "update" || c.Verb == "delete" {
+					if v.Deny != "" || v.NeedsApproval != !grants[string(c.Verb)] || v.Warning != "" {
+						t.Fatalf("env=%q grants=%v filtered %+v: %+v", env, grants, c, v)
+					}
+					continue
+				}
+				// Other ungranted write verbs are denied.
 				key := string(c.Verb)
 				if c.Class == dbdriver.ClassDDL {
 					key = "ddl"
@@ -69,28 +85,9 @@ func TestGateMatrix(t *testing.T) {
 					}
 					continue
 				}
-				// Granted write: always needs approval (gate 4 default-on).
-				if v.Deny != "" || !v.NeedsApproval {
-					t.Fatalf("granted write must need approval, got %+v (env=%q class=%s)", v, env, c.Class)
-				}
-				// Invariant: DDL never auto-approvable.
-				if c.Class == dbdriver.ClassDDL && v.AutoApprovable {
-					t.Fatalf("DDL must not be auto-approvable")
-				}
-				// Invariant: unmarked env never auto-approvable (决策 2).
-				if env == "" && v.AutoApprovable {
-					t.Fatalf("unmarked env must not be auto-approvable")
-				}
-				// Invariant: missing WHERE → warning + never auto.
-				if c.MissingWhere {
-					if v.Warning != warnNoWhere || v.AutoApprovable {
-						t.Fatalf("missing-where must warn and disable auto, got %+v", v)
-					}
-				}
-				// DML in a marked non-prod env without the no-where flag is
-				// auto-approvable.
-				if c.Class == dbdriver.ClassWriteDML && !c.MissingWhere && env != "" && !v.AutoApprovable {
-					t.Fatalf("marked-env DML should be auto-approvable, got %+v (env=%q)", v, env)
+				// Session grants apply to the first statement as well as repeats.
+				if v.Deny != "" || v.NeedsApproval {
+					t.Fatalf("env=%q granted %+v: unexpected verdict %+v", env, c, v)
 				}
 			}
 		}

@@ -1,7 +1,7 @@
 //go:build integration
 
 // Integration test for the agent task-transaction mode (§5 gate 5) against a
-// real MySQL: plan → approval → DML inside the dedicated-connection tx →
+// real MySQL: plan → DML inside the dedicated-connection tx →
 // read-your-writes before commit → commit visibility, and the rollback path.
 //
 // Run locally (requires Docker):
@@ -174,7 +174,7 @@ func TestTaskTxCommitAgainstMySQL(t *testing.T) {
 		endRound("done"),
 	)
 	e, store, sessID := newRealEngine(t, env, p,
-		[]decision{{approve: true, scope: scopeOnce}, {approve: true, scope: scopeOnce}})
+		nil)
 
 	if err := e.Send(ctx, sessID, "插入一行", nil); err != nil {
 		t.Fatal(err)
@@ -215,7 +215,7 @@ func TestTaskTxRollbackAgainstMySQL(t *testing.T) {
 		endRound("done"),
 	)
 	e, store, sessID := newRealEngine(t, env, p,
-		[]decision{{approve: true, scope: scopeOnce}, {approve: true, scope: scopeOnce}})
+		nil)
 
 	if err := e.Send(ctx, sessID, "插入", nil); err != nil {
 		t.Fatal(err)

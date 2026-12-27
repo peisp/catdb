@@ -48,6 +48,7 @@ type (
 
 	agentHandle interface {
 		ConnID() string
+		Unsubscribe()
 	}
 )
 
@@ -163,11 +164,12 @@ const (
 	MinHeight    = 500
 
 	TabStripHeight = 36
-	// WorkspaceTabHeight is the workspace tab strip's height; its scroll bar
+	// WorkspaceTabHeight matches the connection editor's tabs; its scroll bar
 	// along the bottom edge stays clear of the tabs' two lines of text.
-	WorkspaceTabHeight = 45
-	// ToolbarHeight matches the workspace tab strip so the two rows line up.
-	ToolbarHeight  = WorkspaceTabHeight
+	WorkspaceTabHeight = TabStripHeight
+	// ToolbarHeight is the merged title bar height. It is independent of the
+	// more compact workspace tabs.
+	ToolbarHeight  = 45
 	StatusHeight   = 24
 	DefaultSidebar = 210
 	SidebarMin     = 180

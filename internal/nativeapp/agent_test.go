@@ -1,12 +1,16 @@
 package nativeapp
 
 import (
+	"context"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"catdb/internal/dbdriver"
 	"catdb/internal/llm"
 	"catdb/internal/llmconfig"
 	"catdb/internal/nativeapp/agent"
@@ -23,6 +27,9 @@ func agentTestWindow(t *testing.T) (*core.App, *fakeAgent, *agent.AgentPanel, *u
 		live:  []string{"1"},
 	})
 	selectConn(a, "1")
+	a.Deps.AgentSettings.(*fakeAgentSettings).providers = []llmconfig.ProviderConfig{
+		{ID: "test", Name: "Test", DefaultModel: "test-model"},
+	}
 	fa := a.Deps.Agent.(*fakeAgent)
 	fa.sessions = []storage.AgentSession{{ID: "s1", ConnID: "1", Mode: "ask", Title: "Chat", Grants: []string{"select"}}}
 	fa.messages = map[string][]storage.AgentMessage{
@@ -40,47 +47,66 @@ func agentTestWindow(t *testing.T) (*core.App, *fakeAgent, *agent.AgentPanel, *u
 
 func TestAgentPanelRendersSessionAndMessages(t *testing.T) {
 	_, _, w, tt := agentTestWindow(t)
-	for _, want := range []string{"AI Assistant", "Chat", "hello", "hi", "AI provider", "Model", "API key", "New chat",
-		locales.AgentScope(), "@ " + locales.AgentMention(), "@users"} {
+	for _, want := range []string{"AI Assistant", "Chat", "hello", "hi", "test-model", "New chat",
+		locales.AgentScope(), locales.AgentMention(), "@users"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in agent panel: %q", want, tt.Texts())
 		}
+	}
+	if err := tt.Click("Chat"); err != nil {
+		t.Fatal(err)
+	}
+	if menu := tt.Menu(); slices.Contains(menu, locales.AgentProvider()) || !slices.Contains(menu, locales.AgentOpenSettings()) {
+		t.Fatalf("session menu = %v", menu)
 	}
 	if w.CurrentID.Peek() != "s1" {
 		t.Fatalf("current session = %q", w.CurrentID.Peek())
 	}
 }
 
-func TestAgentProviderSaveAndSend(t *testing.T) {
-	a, fa, w, tt := agentTestWindow(t)
-	w.ProvModel.Set("test-model")
-	w.ProvKey.Set("secret")
-	w.ProvName.Set("Test")
-	w.ProvBase.Set("https://example.test/v1")
-	w.SaveProvider()
-	if len(fa.messages) == 0 {
-		t.Fatal("fake messages missing")
-	}
-	fs := a.Deps.AgentSettings.(*fakeAgentSettings)
-	if len(fs.saved) != 1 || len(fs.keys) != 1 || fs.defaults.Model != "test-model" {
-		t.Fatalf("saved=%+v keys=%+v defaults=%+v", fs.saved, fs.keys, fs.defaults)
-	}
-	if !w.Ready.Peek() || w.SetupOpen.Peek() {
-		t.Fatalf("provider not ready: ready=%v setup=%v", w.Ready.Peek(), w.SetupOpen.Peek())
-	}
-	tt.Frame()
+type agentSettingsActions struct {
+	core.Actions
+	section int
+}
 
+func (a *agentSettingsActions) OpenSettingsAt(section int) { a.section = section }
+
+func TestAgentWithoutModelsLinksToSettings(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{conns: []storage.ConnectionProfile{testConn("1", "One", "")}, live: []string{"1"}})
+	selectConn(a, "1")
+	actions := &agentSettingsActions{Actions: a.Actions}
+	a.Actions = actions
+	w := agent.NewAgentPanel(a, "1", "One")
+	t.Cleanup(w.Unsubscribe)
+	tt := ui.NewTester(w.View, 380, 660)
+	if w.Ready.Peek() || tt.HasText(locales.AgentProvider()) || tt.HasText(locales.AgentProviderKey()) {
+		t.Fatalf("unexpected provider controls: %v", tt.Texts())
+	}
+	if err := tt.Click(locales.AgentOpenSettings()); err != nil || actions.section != 1 {
+		t.Fatalf("open settings: section=%d, err=%v", actions.section, err)
+	}
+}
+
+func TestAgentSendsWithConfiguredModel(t *testing.T) {
+	a, fa, w, tt := agentTestWindow(t)
+	if !w.Ready.Peek() || w.ProviderModel != "test-model" {
+		t.Fatal("saved model not loaded")
+	}
 	w.Composer.Set("select 1")
 	w.Send()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(fa.sent) > 0 && !w.Running.Peek() {
+		if !w.Running.Peek() {
 			break
 		}
 	}
 	if len(fa.sent) != 1 || fa.sent[0] != "select 1" {
 		t.Fatalf("sent = %+v", fa.sent)
+	}
+	fs := a.Deps.AgentSettings.(*fakeAgentSettings)
+	if len(fs.saved) != 0 || len(fs.keys) != 0 || fs.tested != 0 || fs.defaults.Model != "" {
+		t.Fatal("sending changed or tested provider settings")
 	}
 	if !tt.HasText("ok") {
 		t.Fatalf("missing reply after send: %q", tt.Texts())
@@ -134,14 +160,6 @@ func TestAgentSessionDialogsOpen(t *testing.T) {
 	if err := tt.Click(locales.CommonCancel()); err != nil {
 		t.Fatal(err)
 	}
-	w.ModelEdit.Set(sess)
-	tt.Frame()
-	if !tt.HasText(locales.AgentModelTitle()) {
-		t.Fatalf("model dialog missing: %q", tt.Texts())
-	}
-	if err := tt.Click(locales.CommonCancel()); err != nil {
-		t.Fatal(err)
-	}
 	w.Remove.Set(sess)
 	tt.Frame()
 	if !tt.HasText(locales.AgentDeleteTitle()) {
@@ -149,14 +167,42 @@ func TestAgentSessionDialogsOpen(t *testing.T) {
 	}
 }
 
+func TestAgentHeaderAlignsWithWorkspace(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", "Local", "")},
+		live:  []string{"1"},
+	})
+	selectConn(a, "1")
+	tt := tester(a)
+	tt.Frame()
+	query.NewQueryTab(a, "1", "", "Orders", "demo", "", "", "")
+	agent.ToggleAgent(a)
+	t.Cleanup(a.Agent.Unsubscribe)
+	tt.Frame()
+	center := func(label string) float32 {
+		t.Helper()
+		box, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing control %q", label)
+		}
+		return box.Y + box.H/2
+	}
+	// Allow half a pixel for the tab strip's bottom border.
+	for _, pair := range [][2]string{{"Orders", locales.AgentHistoryTitle()}, {locales.WorkspaceRun(), locales.AgentSwitchConnection()}} {
+		if dy := center(pair[0]) - center(pair[1]); dy < -0.5 || dy > 0.5 {
+			t.Errorf("%q and %q are misaligned by %v", pair[0], pair[1], dy)
+		}
+	}
+}
+
 func TestAgentPanelTogglesInMainWindow(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{
 		conns: []storage.ConnectionProfile{testConn("1", "One", ""), testConn("2", "Two", "")},
-		live:  []string{"1", "2"},
 	})
 	selectConn(a, "1")
 	tt := tester(a)
 	agent.ToggleAgent(a)
+	t.Cleanup(a.Agent.Unsubscribe)
 	tt.Frame()
 	if !a.AgentOpen.Peek() || a.Agent == nil || a.Agent.ConnID() != "1" {
 		t.Fatalf("panel not open: open=%v agent=%+v", a.AgentOpen.Peek(), a.Agent)
@@ -166,26 +212,36 @@ func TestAgentPanelTogglesInMainWindow(t *testing.T) {
 	}
 	selectConn(a, "2")
 	tt.Frame()
+	if !a.AgentOpen.Peek() || a.Agent.ConnID() != "1" {
+		t.Fatal("selecting a workspace connection redirected the conversation")
+	}
+	w := a.Agent.(*agent.AgentPanel)
+	w.Composer.Set("draft")
+	if err := tt.Click(locales.AgentSwitchConnection()); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("Two"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if w.ConnID() != "2" || !w.Draft.Peek() || w.Composer.Peek() != "draft" {
+		t.Fatal("switch lost draft or failed to change connection")
+	}
+	agent.ToggleAgent(a)
+	tt.Frame()
 	if a.AgentOpen.Peek() {
-		t.Fatal("panel must close when the connection changes")
+		t.Fatal("second toggle must close the drawer")
 	}
 	selectConn(a, "1")
 	agent.ToggleAgent(a)
 	tt.Frame()
-	agent.ToggleAgent(a)
-	tt.Frame()
-	if a.AgentOpen.Peek() {
-		t.Fatal("second toggle must close the panel")
+	if w.ConnID() != "2" || a.Agent != w || w.Composer.Peek() != "draft" {
+		t.Fatal("drawer did not resume the same conversation")
 	}
 }
 
 func TestAgentMentionsAttachToMessage(t *testing.T) {
 	_, fa, w, tt := agentTestWindow(t)
-	w.ProvModel.Set("test-model")
-	w.ProvKey.Set("secret")
-	w.ProvName.Set("Test")
-	w.ProvBase.Set("https://example.test/v1")
-	w.SaveProvider()
 
 	w.AddMention("users")
 	w.AddMention("orders")
@@ -194,16 +250,16 @@ func TestAgentMentionsAttachToMessage(t *testing.T) {
 		t.Fatalf("mentions = %v", got)
 	}
 	tt.Frame()
-	if !tt.HasText("@users") || !tt.HasText("@orders") {
-		t.Fatalf("mention chips missing: %q", tt.Texts())
+	if w.Composer.Peek() != "@users @orders " {
+		t.Fatalf("inline references missing: %q", w.Composer.Peek())
 	}
 
-	w.Composer.Set("join them")
+	w.Composer.Set("@users @orders join them")
 	w.Send()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(fa.sent) > 0 && !w.Running.Peek() {
+		if !w.Running.Peek() {
 			break
 		}
 	}
@@ -265,25 +321,21 @@ func TestAgentGrantToggle(t *testing.T) {
 }
 
 func TestAgentEditResend(t *testing.T) {
-	_, fa, w, _ := agentTestWindow(t)
-	w.ProvModel.Set("test-model")
-	w.ProvKey.Set("secret")
-	w.ProvName.Set("Test")
-	w.ProvBase.Set("https://example.test/v1")
-	w.SaveProvider()
+	_, fa, w, tt := agentTestWindow(t)
 
 	w.BeginEdit(agent.AgentMsgView{Id: "m1", Role: "user", Text: "hello", Mentions: []string{"users"}})
-	if w.Composer.Peek() != "hello" || len(w.Mentions.Peek()) != 1 {
+	if w.Composer.Peek() != "hello @users" || len(w.Mentions.Peek()) != 1 {
 		t.Fatalf("edit seed = %q %v", w.Composer.Peek(), w.Mentions.Peek())
 	}
 	w.Composer.Set("hello again")
 	w.Send()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if len(fa.edits) > 0 && !w.Running.Peek() {
+		tt.Advance(2 * time.Millisecond)
+		if !w.Running.Peek() {
 			break
 		}
-		time.Sleep(time.Millisecond)
+
 	}
 	if len(fa.edits) != 1 || fa.edits[0] != "m1:hello again" {
 		t.Fatalf("edits = %v", fa.edits)
@@ -367,7 +419,7 @@ func TestAgentClearAllSessions(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(fa.sessions) == 0 && w.CurrentID.Peek() == "" {
+		if w.CurrentID.Peek() == "" {
 			break
 		}
 	}
@@ -433,7 +485,6 @@ func TestAgentEnterSends(t *testing.T) {
 	a, fa, w, tt := agentTestWindow(t)
 	_ = a
 	w.Ready.Set(true)
-	w.SetupOpen.Set(false)
 	tt.Frame()
 	if err := tt.Focus(locales.AgentMessageInput()); err != nil {
 		t.Fatal(err)
@@ -443,7 +494,7 @@ func TestAgentEnterSends(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(fa.sent) > 0 && !w.Running.Peek() {
+		if !w.Running.Peek() {
 			break
 		}
 	}
@@ -485,7 +536,7 @@ func TestAgentMarkdownKeepsLineBreaks(t *testing.T) {
 func TestAgentApprovalCardFreezesDecision(t *testing.T) {
 	_, _, w, tt := agentTestWindow(t)
 	card := agent.AgentCard{Id: "a1", Kind: "approval", Sql: "UPDATE t SET x = 1",
-		Class: "update", Verb: "update", Warning: "no-where-clause", AutoOffered: false}
+		Class: "update", Verb: "update", Warning: "no-where-clause"}
 	w.Cards.Set([]agent.AgentCard{card})
 	tt.Frame()
 	if !tt.HasText(locales.AgentWarnNoWhere()) {
@@ -531,7 +582,7 @@ func TestAgentTxBarBlocksSending(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(fa.tx) > 0 && len(w.TxStmts.Peek()) == 0 {
+		if len(w.TxStmts.Peek()) == 0 {
 			break
 		}
 	}
@@ -550,12 +601,22 @@ func TestAgentToolStepCard(t *testing.T) {
 	if !tt.HasText("run_sql") || !tt.HasText("1 row") {
 		t.Fatalf("missing tool card: %q", tt.Texts())
 	}
+	if !tt.HasText("SELECT 1") || !tt.HasText("ok") {
+		t.Fatal("run_sql must start expanded")
+	}
+	if err := tt.Click(locales.AgentToolCopySql()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("SELECT 1") || tt.Clipboard() != "SELECT 1" {
+		t.Fatal("copying SQL should leave the tool open")
+	}
 	if err := tt.Click("run_sql"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("SELECT 1") || !tt.HasText("ok") {
-		t.Fatalf("tool details missing: %q", tt.Texts())
+	if tt.HasText("SELECT 1") || tt.HasText("ok") {
+		t.Fatal("run_sql did not collapse")
 	}
 }
 
@@ -569,7 +630,7 @@ func TestAgentHistoryToolCard(t *testing.T) {
 	}
 	w.LoadMessages()
 	tt.Frame()
-	if !tt.HasText("run_sql") || !tt.HasText("1 row affected") {
+	if !tt.HasText("run_sql") || tt.HasText("→ run_sql") || !tt.HasText("1 row affected") {
 		t.Fatalf("history tool card missing: %q", tt.Texts())
 	}
 }
@@ -627,13 +688,12 @@ func TestAgentDraftSessionSavedOnFirstSend(t *testing.T) {
 		t.Fatalf("new chat persisted early: %+v", fa.sessions)
 	}
 	w.Ready.Set(true)
-	w.SetupOpen.Set(false)
 	w.Composer.Set("hello")
 	w.Send()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(fa.sent) > 0 && !w.Running.Peek() {
+		if !w.Running.Peek() {
 			break
 		}
 	}
@@ -653,7 +713,11 @@ func TestAgentScopeSchema(t *testing.T) {
 	driver.Capabilities.Schemas = true
 	a.Drivers["mysql"] = driver
 
-	w.LoadAgentSchemas("db")
+	w.SetScope("db", "")
+	tt.Frame()
+	if err := tt.Click(locales.AgentSchema()); err != nil {
+		t.Fatal(err)
+	}
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -664,7 +728,9 @@ func TestAgentScopeSchema(t *testing.T) {
 	if got := w.SchemaNames.Peek(); len(got) != 2 || got[1] != "sales" {
 		t.Fatalf("schemas = %+v", got)
 	}
-	w.SetScope("db", "public")
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
 	if len(fa.scopes) == 0 || fa.scopes[len(fa.scopes)-1] != "s1:db/public" {
 		t.Fatalf("scopes = %+v", fa.scopes)
 	}
@@ -675,7 +741,7 @@ func TestAgentScopeSchema(t *testing.T) {
 
 func TestAgentMentionExtraction(t *testing.T) {
 	mentions := agent.ExtractMentions("join @users with @Orders and @unknown", []string{"users", "orders"}, []string{"orders"})
-	if len(mentions) != 2 || mentions[0] != "orders" || mentions[1] != "users" {
+	if len(mentions) != 2 || mentions[0] != "users" || mentions[1] != "orders" {
 		t.Fatalf("mentions = %+v", mentions)
 	}
 }
@@ -683,7 +749,6 @@ func TestAgentMentionExtraction(t *testing.T) {
 func TestAgentMentionSuggest(t *testing.T) {
 	_, _, w, tt := agentTestWindow(t)
 	w.Ready.Set(true)
-	w.SetupOpen.Set(false)
 	tt.Frame()
 	w.MenuTables.Set([]string{"users", "orders"})
 	tt.Frame()
@@ -734,5 +799,567 @@ func TestAgentResultTSVAndOrder(t *testing.T) {
 	}
 	if got := agent.AgentRowsTSV([]string{"id", "name"}, rows); got != "id\tname\n10\tb\n2\ta b\n" {
 		t.Fatalf("tsv = %q", got)
+	}
+}
+
+func TestAgentGrantsAreInlineAndDraftChoicesPersist(t *testing.T) {
+	_, fa, w, tt := agentTestWindow(t)
+	w.NewSession()
+	w.Mode.Set(1)
+	tt.Frame()
+	if !tt.HasText(locales.AgentGrants()) || !tt.HasText(locales.AgentGrantInsert()) {
+		t.Fatalf("Agent grants are not in the composer dock: %q", tt.Texts())
+	}
+	if err := tt.Click(locales.AgentGrantInsert()); err != nil {
+		t.Fatal(err)
+	}
+	if !w.HasGrant("insert") {
+		t.Fatal("the draft did not keep the insert grant")
+	}
+	w.SetScope("analytics", "")
+
+	w.Ready.Set(true)
+	w.Composer.Set("hello")
+	w.Send()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+		if !w.Running.Peek() {
+			break
+		}
+	}
+	if len(fa.grants) == 0 || !strings.Contains(fa.grants[len(fa.grants)-1], "select,insert") {
+		t.Fatalf("draft grants not applied to the new session: %v", fa.grants)
+	}
+	if len(fa.scopes) == 0 || !strings.HasSuffix(fa.scopes[len(fa.scopes)-1], ":analytics/") {
+		t.Fatalf("draft namespace not applied to the new session: %v", fa.scopes)
+	}
+	if !w.HasGrant("insert") || w.ScopeLabel.Peek() != "analytics" {
+		t.Fatalf("new session lost its draft choices: grants=%v scope=%q", w.HasGrant("insert"), w.ScopeLabel.Peek())
+	}
+}
+
+func TestAgentModelPickerChangesSessionModel(t *testing.T) {
+	_, fa, w, tt := agentTestWindow(t)
+	w.Ready.Set(true)
+	w.Providers = []llmconfig.ProviderConfig{{
+		ID: "p1", Name: "Test Provider",
+		Models: []llm.ModelInfo{{ID: "m1"}, {ID: "m2"}},
+	}}
+	tt.Frame()
+	if err := tt.Click(locales.AgentModel()); err != nil {
+		t.Fatal(err)
+	}
+	menu := tt.Menu()
+	if !slices.Contains(menu, "m2") || slices.Contains(menu, "Test Provider") {
+		t.Fatalf("expected direct model choices, got %v", menu)
+	}
+	if err := tt.ChooseMenuItem("m2"); err != nil {
+		t.Fatalf("choose model: %v (menu %q)", err, menu)
+	}
+	tt.Frame()
+	if len(fa.sessions) == 0 || fa.sessions[0].Model != "m2" {
+		t.Fatalf("session model not changed: %+v", fa.sessions)
+	}
+	if !tt.HasText("m2") {
+		t.Fatalf("the model picker still shows the old model: %q", tt.Texts())
+	}
+}
+
+func TestAgentResultTablesDockUnderTheirTool(t *testing.T) {
+	_, _, w, tt := agentTestWindow(t)
+	w.Running.Set(true)
+	w.ToolSteps.Set([]agent.AgentToolStep{
+		{Id: "t1", Name: "run_sql", Summary: "Ada", Args: `{"sql":"SELECT name FROM users"}`},
+		{Id: "t2", Name: "second_tool", Summary: "two"},
+	})
+	w.Results.Set([]agent.AgentResult{{
+		Id: "r1", CallID: "t1", Columns: []string{"name"}, Rows: [][]any{{"Ada"}},
+	}})
+	tt.Frame()
+	if !tt.HasText("Ada") || !tt.HasText(locales.AgentResultRows("1")) {
+		t.Fatalf("streaming result missing: %q", tt.Texts())
+	}
+	text := strings.Join(tt.Texts(), "\n")
+	first := strings.Index(text, "run_sql")
+	cell := strings.Index(text, "Ada")
+	second := strings.Index(text, "second_tool")
+	if first < 0 || cell < 0 || second < 0 || first > cell || cell > second {
+		t.Fatalf("a tool result is not docked under its own card: %q", text)
+	}
+	w.Results.Set(append(slices.Clone(w.Results.Peek()), agent.AgentResult{Id: "r2", CallID: "t1", Columns: []string{"name"}, Rows: [][]any{{"Grace"}}}))
+	tt.Frame()
+	if !tt.HasText("Ada") || !tt.HasText("Grace") {
+		t.Fatal("new result reset the expanded tool")
+	}
+	if err := tt.Click("run_sql"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("Ada") || tt.HasText("Grace") {
+		t.Fatal("collapsing the tool left a grid visible")
+	}
+}
+
+func TestAgentThinkingIsCollapsedUntilAsked(t *testing.T) {
+	_, fa, w, tt := agentTestWindow(t)
+	fa.messages["s1"] = []storage.AgentMessage{
+		{ID: "m1", SessionID: "s1", Role: "user", Content: `{"text":"question"}`},
+		{ID: "m2", SessionID: "s1", Role: "assistant", Content: `{"text":"answer","thinking":"hidden reasoning"}`},
+	}
+	w.LoadMessages()
+	tt.Frame()
+	if tt.HasText("hidden reasoning") {
+		t.Fatal("thinking is expanded by default")
+	}
+	if err := tt.Click(locales.AgentThoughts()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("hidden reasoning") {
+		t.Fatalf("clicking the thinking label did not reveal it: %q", tt.Texts())
+	}
+	if err := tt.Click(locales.AgentThoughts()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("hidden reasoning") || !tt.HasText("answer") {
+		t.Fatal("collapsing reasoning should leave the answer visible")
+	}
+}
+
+func TestAgentHistoryReplacesTheChatInsideTheDrawer(t *testing.T) {
+	_, _, w, tt := agentTestWindow(t)
+	w.HistoryOpen.Set(true)
+	tt.Frame()
+	if !tt.HasText(locales.AgentBack()) || !tt.HasText(locales.AgentSearchSessions()) {
+		t.Fatalf("in-drawer history controls missing: %q", tt.Texts())
+	}
+	if err := tt.Click(locales.AgentBack()); err != nil {
+		t.Fatal(err)
+	}
+	if w.HistoryOpen.Peek() {
+		t.Fatal("Back did not close the history view")
+	}
+	tt.Frame()
+	if !tt.HasText(locales.AgentMessageInput()) {
+		t.Fatalf("the chat did not come back: %q", tt.Texts())
+	}
+}
+
+type delayedAgentMetadata struct {
+	*fakeMetadata
+	databases atomic.Int32
+	tables    atomic.Int32
+	started   chan context.Context
+	release   chan struct{}
+}
+
+func (m *delayedAgentMetadata) ListDatabases(context.Context, string) ([]string, error) {
+	m.databases.Add(1)
+	return []string{"analytics"}, nil
+}
+func (m *delayedAgentMetadata) ListTables(ctx context.Context, _, db, _ string) ([]dbdriver.TableInfo, error) {
+	if m.tables.Add(1) == 1 {
+		m.started <- ctx
+		<-m.release
+		return []dbdriver.TableInfo{{Name: "old_table"}}, nil
+	}
+	return []dbdriver.TableInfo{{Name: db + "_table"}}, nil
+}
+
+func TestAgentLoadsMetadataOnDemandAndDiscardsOldScope(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{conns: []storage.ConnectionProfile{testConn("1", "Offline", "")}})
+	meta := &delayedAgentMetadata{fakeMetadata: &fakeMetadata{}, started: make(chan context.Context, 1), release: make(chan struct{})}
+	a.Deps.Metadata = meta
+	w := agent.NewAgentPanel(a, "1", "Offline")
+	t.Cleanup(w.Unsubscribe)
+	tt := ui.NewTester(w.View, 380, 660)
+	w.HistoryOpen.Set(true)
+	tt.Frame()
+	w.HistoryOpen.Set(false)
+	tt.Frame()
+	if meta.databases.Load() != 0 || meta.tables.Load() != 0 {
+		t.Fatal("history opened a disconnected database")
+	}
+	if err := tt.Click(locales.AgentMention()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case ctx := <-meta.started:
+		w.SetScope("analytics", "")
+		if ctx.Err() == nil {
+			t.Fatal("old table request still active")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("mention picker did not load tables: %v", tt.Texts())
+	}
+	close(meta.release)
+	w.Composer.Set("")
+	tt.Frame()
+	if err := tt.Focus(locales.AgentMessageInput()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("@ana")
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
+		tt.Advance(2 * time.Millisecond)
+		if tt.HasText("analytics_table") {
+			break
+		}
+	}
+	if !tt.HasText("analytics_table") || tt.HasText("old_table") {
+		t.Fatalf("wrong table picker: %v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	if w.Composer.Peek() != "@analytics_table " {
+		t.Fatalf("completion: %q", w.Composer.Peek())
+	}
+	w.Composer.Set("edited")
+	tt.Frame()
+	if len(w.Mentions.Peek()) != 0 {
+		t.Fatal("removed token is still pinned")
+	}
+}
+
+func TestAgentKeepsPendingSessionAndArchivesDeletedConnection(t *testing.T) {
+	a, fa, w, tt := agentTestWindow(t)
+	w.TxStmts.Set([]agent.AgentTxStmt{{SQL: "UPDATE t SET x=1"}})
+	w.NewSession()
+	if w.CurrentID.Peek() != "s1" || len(w.TxStmts.Peek()) != 1 {
+		t.Fatal("new chat hid an uncommitted transaction")
+	}
+	w.TxStmts.Set(nil)
+	a.M.Set(nil, nil, nil)
+	w.Ready.Set(true)
+	w.Composer.Set("stay local")
+	tt.Frame()
+	w.Send()
+	if w.Running.Peek() || !tt.HasText(locales.AgentMissingConnection()) || !tt.HasText("hello") || len(fa.sent) != 0 {
+		t.Fatal("deleted connection must leave a read-only transcript")
+	}
+}
+
+func TestAgentDraftModelDoesNotReplaceDefault(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{conns: []storage.ConnectionProfile{testConn("1", "Local", "")}})
+	f := a.Deps.AgentSettings.(*fakeAgentSettings)
+	f.providers = []llmconfig.ProviderConfig{{ID: "p1", Name: "Local", Type: llmconfig.TypeOpenAICompat, DefaultModel: "primary", Models: []llm.ModelInfo{{ID: "other"}}}}
+	w := agent.NewAgentPanel(a, "1", "Local")
+	t.Cleanup(w.Unsubscribe)
+	tt := ui.NewTester(w.View, 380, 660)
+	if !tt.HasText("primary") || !w.Ready.Peek() {
+		t.Fatal("keyless provider not available")
+	}
+	if err := tt.Click(locales.AgentModel()); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("other"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("other") {
+		t.Fatal("draft override missing")
+	}
+	w.NewSession()
+	tt.Frame()
+	if !tt.HasText("primary") {
+		t.Fatal("draft override leaked into next conversation")
+	}
+}
+
+func TestAgentStarterFillsAnEditableDraft(t *testing.T) {
+	_, fa, w, tt := agentTestWindow(t)
+	tt.Resize(300, 540)
+	w.NewSession()
+	tt.Frame()
+	if err := tt.Click(locales.AgentExploreTables()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if w.Composer.Peek() != locales.AgentExplorePrompt() || len(fa.sent) != 0 || len(fa.sessions) != 1 || !tt.Focused(locales.AgentMessageInput()) {
+		t.Fatalf("unexpected draft %q, sent %v, focus %v", w.Composer.Peek(), fa.sent, tt.Focused(locales.AgentMessageInput()))
+	}
+	tt.Type("!")
+	if w.Composer.Peek() != locales.AgentExplorePrompt()+"!" || tt.HasText(locales.AgentWriteQuery()) {
+		t.Fatal("starter did not leave an editable draft")
+	}
+	if len(tt.Untracked()) > 0 || len(tt.StaticEffects()) > 0 {
+		t.Fatalf("reactive issues: %v %v", tt.Untracked(), tt.StaticEffects())
+	}
+}
+
+func TestAgentCopyAndEscapeRestoreDraft(t *testing.T) {
+	_, _, w, tt := agentTestWindow(t)
+	tt.Resize(380, 640)
+	if err := tt.Click(locales.AgentCopyReply()); err != nil || tt.Clipboard() != "hi" {
+		t.Fatalf("copy reply: %v, %q", err, tt.Clipboard())
+	}
+	w.Composer.Set("draft @orders")
+	w.Mentions.Set([]string{"orders"})
+	tt.Frame()
+	if err := tt.Click(locales.AgentEditMessage()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.Focused(locales.AgentMessageInput()) || w.Composer.Peek() != "hello @users" {
+		t.Fatal("edit did not focus the message")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if w.Composer.Peek() != "draft @orders" || !slices.Equal(w.Mentions.Peek(), []string{"orders"}) || w.EditMsg.Peek() != nil {
+		t.Fatalf("draft=%q mentions=%v", w.Composer.Peek(), w.Mentions.Peek())
+	}
+}
+
+func TestAgentPickerSearchAndAttachment(t *testing.T) {
+	a, fa, w, tt := agentTestWindow(t)
+	a.Deps.Metadata = &fakeMetadata{dbs: []string{"sales", "analytics"}, tables: map[string][]dbdriver.TableInfo{"analytics": {{Name: "users"}, {Name: "orders"}, {Name: "products"}}}}
+	tt.Resize(300, 540)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err, tt.Texts())
+		}
+		tt.Frame()
+	}
+	wait := func(label string) {
+		t.Helper()
+		for deadline := time.Now().Add(time.Second); !tt.HasText(label) && time.Now().Before(deadline); {
+			tt.Advance(time.Millisecond)
+		}
+		if !tt.HasText(label) {
+			t.Fatal(label, tt.Texts())
+		}
+	}
+	if err := tt.Focus(locales.AgentMessageInput()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("draft")
+	tt.Frame()
+	click(locales.AgentScope())
+	wait("analytics")
+	tt.Type("ana")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if w.ScopeLabel.Peek() != "analytics" || len(fa.scopes) != 1 {
+		t.Fatal("scope not selected", tt.Texts())
+	}
+	click(locales.AgentMention())
+	wait("orders")
+	tt.Type("ord")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if !w.HasMention("orders") || tt.HasText("products") {
+		t.Fatal("table search failed", tt.Texts())
+	}
+	click(locales.AgentDone())
+	click(locales.AgentMention())
+	click("users")
+	click("products")
+	click("products")
+	click(locales.AgentDone())
+	if !slices.Equal(w.Mentions.Peek(), []string{"orders", "users"}) || w.Composer.Peek() != "draft @orders @users " || !tt.Focused(locales.AgentMessageInput()) {
+		t.Fatalf("attachments=%v draft=%q focus=%v", w.Mentions.Peek(), w.Composer.Peek(), tt.Focused(locales.AgentMessageInput()))
+	}
+	click(locales.AgentModeAgent())
+	if !tt.HasText(locales.AgentGrants()) || w.Mode.Peek() != 1 {
+		t.Fatal("missing permissions")
+	}
+	click(locales.AgentModeAsk())
+	if tt.HasText(locales.AgentGrants()) || !slices.Equal(fa.modes, []string{"agent", "ask"}) || w.Composer.Peek() != "draft @orders @users " || len(w.Mentions.Peek()) != 2 {
+		t.Fatal("mode switch changed draft", fa.modes)
+	}
+	w.SetScope("sales", "")
+	if len(w.Mentions.Peek()) != 0 || len(w.MenuTables.Peek()) != 0 || w.Composer.Peek() != "draft orders users " {
+		t.Fatal("old context retained or draft lost")
+	}
+	if len(tt.Untracked()) > 0 || len(tt.StaticEffects()) > 0 {
+		t.Fatal(tt.Untracked(), tt.StaticEffects())
+	}
+}
+
+func TestAgentAttachmentRemovalKeepsText(t *testing.T) {
+	_, _, w, tt := agentTestWindow(t)
+	w.MenuTables.Set([]string{"users", "users_log"})
+	w.Composer.Set("compare @users with @users_log ")
+	tt.Frame()
+	if err := tt.Click(locales.AgentMention()); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("users"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click(locales.AgentDone()); err != nil {
+		t.Fatal(err)
+	}
+	if got := agent.ExtractMentions(w.Composer.Peek(), w.MenuTables.Peek(), w.Mentions.Peek()); !slices.Equal(got, []string{"users_log"}) || w.Composer.Peek() != "compare with @users_log " {
+		t.Fatal(got, w.Composer.Peek())
+	}
+	w.SetScope("sales", "")
+	if w.Composer.Peek() != "compare with users_log " {
+		t.Fatal("stale marker", w.Composer.Peek())
+	}
+}
+
+func TestAgentInlineMentionsAfterText(t *testing.T) {
+	for _, prefix := range []string{"请查询@", "查询，＠", "join@", "select from @", "📊近七天@"} {
+		t.Run(prefix, func(t *testing.T) {
+			_, _, w, tt := agentTestWindow(t)
+			w.NewSession()
+			w.MenuTables.Set([]string{"orders", "users"})
+			tt.Frame()
+			if err := tt.Focus(locales.AgentMessageInput()); err != nil {
+				t.Fatal(err)
+			}
+			tt.Type(prefix)
+			if !tt.HasText("orders") {
+				t.Fatalf("missing completion after %q: %v", prefix, tt.Texts())
+			}
+			tt.Type("us")
+			tt.Key(0, ui.KeyEnter)
+			want := strings.TrimRight(prefix, "@＠") + "@users "
+			if w.Composer.Peek() != want || !w.HasMention("users") {
+				t.Fatalf("draft %q mentions %v", w.Composer.Peek(), w.Mentions.Peek())
+			}
+			tt.Type("和@or")
+			tt.Key(0, ui.KeyTab)
+			if w.Composer.Peek() != want+"和@orders " || len(w.Mentions.Peek()) != 2 {
+				t.Fatal(w.Composer.Peek(), w.Mentions.Peek())
+			}
+		})
+	}
+}
+
+func TestAgentMentionAtCaretWithSuffix(t *testing.T) {
+	_, _, w, tt := agentTestWindow(t)
+	w.MenuTables.Set([]string{"users", "users_log"})
+	tt.Frame()
+	if err := tt.Focus(locales.AgentMessageInput()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("查一下的结构")
+	for range 3 {
+		tt.Key(0, ui.KeyLeft)
+	}
+	tt.Type("@us")
+	if err := tt.Click("users"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if w.Composer.Peek() != "查一下@users 的结构" || !w.HasMention("users") {
+		t.Fatal(w.Composer.Peek(), w.Mentions.Peek())
+	}
+	tt.Key(0, ui.KeyBackspace)
+	tt.Key(0, ui.KeyBackspace)
+	if w.HasMention("users") {
+		t.Fatal("edited token kept a stale reference")
+	}
+}
+
+func TestAgentOneHeaderBeforeEachReply(t *testing.T) {
+	_, fa, w, tt := agentTestWindow(t)
+	fa.messages["s1"] = []storage.AgentMessage{
+		{ID: "u1", Role: "user", Content: `{"text":"first question"}`},
+		{ID: "a1", Role: "assistant", Content: `{"thinking":"notes","toolCalls":[{"id":"c","name":"lookup","args":{}}]}`},
+		{ID: "t", Role: "tool", Content: `{"result":{"callId":"c","content":"found"}}`},
+		{ID: "a2", Role: "assistant", Content: `{"text":"first answer"}`},
+		{ID: "u2", Role: "user", Content: `{"text":"second question"}`},
+	}
+	w.LoadMessages()
+	w.Running.Set(true)
+	w.ToolSteps.Set([]agent.AgentToolStep{{Id: "live", Name: "live_tool", Summary: "ok"}})
+	tt.Frame()
+	texts := tt.Texts()
+	// The drawer's title icon also has the assistant's accessible label.
+	start := slices.Index(texts, "first question")
+	if start < 0 {
+		t.Fatal(texts)
+	}
+	var order []string
+	for _, text := range texts[start:] {
+		switch text {
+		case "first question", "first answer", "second question", "live_tool", locales.AgentTitle():
+			order = append(order, text)
+		}
+	}
+	if !slices.Equal(order, []string{"first question", locales.AgentTitle(), "first answer", "second question", locales.AgentTitle(), "live_tool"}) {
+		t.Fatalf("reply order %q", texts)
+	}
+	if err := tt.Click(locales.AgentCopyReply()); err != nil || tt.Clipboard() != "first answer" {
+		t.Fatalf("copy reply: %v %q", err, tt.Clipboard())
+	}
+}
+
+func TestAgentFollowUpAfterApproval(t *testing.T) {
+	for _, commit := range []bool{true, false} {
+		action := locales.AgentRollback()
+		if commit {
+			action = locales.AgentCommit()
+		}
+		t.Run(action, func(t *testing.T) {
+			_, fa, w, tt := agentTestWindow(t)
+			w.Mode.Set(1)
+			card := agent.AgentCard{Id: "a", Kind: "approval", Sql: "DELETE FROM t WHERE id=7", Verb: "delete"}
+			w.Cards.Set([]agent.AgentCard{card})
+			tt.Frame()
+			if err := tt.Click(locales.AgentApproveOnce()); err != nil {
+				t.Fatal(err)
+			}
+			// The send path must recover a transaction even without a UI notification.
+			fa.pending = []agent.AgentTxStmt{{SQL: card.Sql, Rows: 1}}
+			w.Composer.Set("follow-up")
+			w.Send()
+			tt.Frame()
+			if len(fa.sent) != 0 || w.Composer.Peek() != "follow-up" || !tt.HasText(locales.AgentTxPending("1", "1")) {
+				t.Fatalf("missing transaction or draft: %v", tt.Texts())
+			}
+			if err := tt.Click(action); err != nil {
+				t.Fatal(err)
+			}
+			deadline := time.Now().Add(2 * time.Second)
+			for w.TxStmts.Peek() != nil && time.Now().Before(deadline) {
+				tt.Advance(2 * time.Millisecond)
+			}
+			if w.TxStmts.Peek() != nil || w.ErrBar.Peek() != "" {
+				t.Fatalf("transaction not resolved: %q", w.ErrBar.Peek())
+			}
+			w.Send()
+			for w.Running.Peek() && time.Now().Before(deadline) {
+				tt.Advance(2 * time.Millisecond)
+			}
+			if w.Running.Peek() || !slices.Equal(fa.sent, []string{"follow-up"}) || !tt.HasText("follow-up") || !tt.HasText("ok") {
+				t.Fatalf("lost follow-up: %q", tt.Texts())
+			}
+		})
+	}
+}
+
+func TestAgentTimelineNotices(t *testing.T) {
+	_, fa, w, tt := agentTestWindow(t)
+	tt.Resize(380, 680)
+	fa.messages["s1"] = append(fa.messages["s1"],
+		storage.AgentMessage{ID: "summary", Role: "summary", Content: `{"text":"Earlier facts","count":6}`},
+		storage.AgentMessage{ID: "switch", Role: "notice", Content: `{"notice":"model-switched","text":"second"}`},
+		storage.AgentMessage{ID: "next", Role: "user", Content: `{"text":"Next question"}`},
+		storage.AgentMessage{ID: "limit", Role: "notice", Content: `{"notice":"max_iterations"}`})
+	for range 2 {
+		w.LoadMessages()
+		tt.Frame()
+		lines := strings.Join(tt.Texts(), "\n")
+		if strings.Count(lines, locales.AgentCompactDone()) != 1 || strings.Contains(lines, "Earlier facts") {
+			t.Fatalf("unexpected summary: %s", lines)
+		}
+		for _, want := range []string{"hi", locales.AgentCompactDone(), locales.AgentCompactCount("6"), locales.AgentModelSwitched("second"), "Next question", locales.AgentHintMaxIterations()} {
+			_, tail, found := strings.Cut(lines, want)
+			if !found {
+				t.Fatalf("missing or misplaced %q: %q", want, tt.Texts())
+			}
+			lines = tail
+		}
+	}
+	if err := tt.Click(locales.AgentCompactSummary()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Earlier facts") {
+		t.Fatalf("missing expanded summary: %q", tt.Texts())
 	}
 }

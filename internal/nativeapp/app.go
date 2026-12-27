@@ -15,7 +15,6 @@ import (
 
 	"catdb/bridge"
 	"catdb/internal/dbdriver"
-	"catdb/internal/nativeapp/agent"
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/query"
 	wtab "catdb/internal/nativeapp/tab"
@@ -122,6 +121,9 @@ func openMainWindow(a *core.App) *mygo.Window {
 	// installed: only the current window ends the app.
 	w.OnClosed(func() {
 		if a.Win == w {
+			if a.Agent != nil {
+				a.Agent.Unsubscribe()
+			}
 			bridge.ClearMainWindow()
 			mygo.App.Quit()
 		}
@@ -190,9 +192,6 @@ func refresh(a *core.App) {
 
 // selectConn makes a connection the active one without connecting it.
 func selectConn(a *core.App, id string) {
-	if a.AgentOpen.Peek() && a.Agent != nil && a.Agent.ConnID() != id {
-		agent.CloseAgent(a)
-	}
 	a.M.Sel.Set(id)
 	a.M.ConnErr.Set("")
 	a.M.Server.Set(nil)

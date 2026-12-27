@@ -1014,7 +1014,11 @@ func loadNamespaceSchemas(a *core.App, t *wtab.WorkspaceTab) {
 		if err != nil {
 			return
 		}
-		core.Post(a, func() { t.NsSchemas.Set(schemas) })
+		core.Post(a, func() {
+			if t.Db == db {
+				t.NsSchemas.Set(schemas)
+			}
+		})
 	}()
 }
 
@@ -1038,7 +1042,7 @@ func LoadTabMetadata(a *core.App, connID string) {
 // SchemaOptions is the schema picker's list, "default" first.
 func SchemaOptions(a *core.App, t *wtab.WorkspaceTab) []string {
 	out := []string{locales.WorkspaceDefaultSchema()}
-	return append(out, t.NsSchemas.Peek()...)
+	return append(out, t.NsSchemas.Get()...)
 }
 
 // PickNamespace applies the database the user picked and loads its schemas
@@ -1049,6 +1053,7 @@ func PickNamespace(a *core.App, t *wtab.WorkspaceTab) {
 		return
 	}
 	t.Db, t.Schema = label, ""
+	t.NsSchemas.Set(nil)
 	t.NsSchemaPick.Set(locales.WorkspaceDefaultSchema())
 	loadNamespaceSchemas(a, t)
 	loadCompletionTables(a, t)
@@ -1288,6 +1293,9 @@ func newQueryTab(a *core.App, connID, sql, savedSQL, title, db, schema, savedID,
 	tab.NsOptions = ui.NewSignalFunc[[]string](nil, func(a, b []string) bool { return reflect.DeepEqual(a, b) })
 	tab.NsSchemas = ui.NewSignalFunc[[]string](nil, func(a, b []string) bool { return reflect.DeepEqual(a, b) })
 	tab.NsSchemaPick = ui.NewSignal(locales.WorkspaceDefaultSchema())
+	if tab.Schema != "" {
+		tab.NsSchemaPick.Set(tab.Schema)
+	}
 	pickDefaultNamespace(a, tab)
 	installCompletion(a, tab)
 	loadNamespaceOptions(a, tab)

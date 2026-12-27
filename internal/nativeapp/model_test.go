@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"catdb/internal/dbdriver"
@@ -384,6 +385,7 @@ type fakeAgent struct {
 	rejected   []string
 	modes      []string
 	tx         []string
+	pending    []services.AgentTxStmt
 	compacted  []string
 	clearedAll bool
 }
@@ -442,12 +444,16 @@ func (f *fakeAgent) Reject(_ context.Context, id, _ string) error {
 	return nil
 }
 
+func (f *fakeAgent) PendingTx(string) []services.AgentTxStmt { return f.pending }
+
 func (f *fakeAgent) CommitTx(_ context.Context, id string) error {
+	f.pending = nil
 	f.tx = append(f.tx, "commit:"+id)
 	return nil
 }
 
 func (f *fakeAgent) RollbackTx(_ context.Context, id string) error {
+	f.pending = nil
 	f.tx = append(f.tx, "rollback:"+id)
 	return nil
 }
@@ -511,7 +517,7 @@ func (f *fakeAgent) SetSessionModel(_ context.Context, id, providerID, model str
 type fakeAgentSettings struct {
 	providers    []llmconfig.ProviderConfig
 	defaults     services.AgentDefaults
-	hasKey       bool
+	hasKey       atomic.Bool
 	saved        []llmconfig.ProviderConfig
 	keys         []string
 	tested       int
@@ -529,26 +535,32 @@ type fakeAgentSettings struct {
 }
 
 func (f *fakeAgentSettings) ListProviders(context.Context) ([]llmconfig.ProviderConfig, error) {
-	return f.providers, nil
+	return append([]llmconfig.ProviderConfig(nil), f.providers...), nil
 }
 
 func (f *fakeAgentSettings) SaveProvider(_ context.Context, p llmconfig.ProviderConfig) (llmconfig.ProviderConfig, error) {
 	if p.ID == "" {
-		p.ID = "p1"
+		p.ID = "p" + strconv.Itoa(len(f.providers)+1)
 	}
 	f.saved = append(f.saved, p)
-	f.hasKey = true
+	for i, prev := range f.providers {
+		if prev.ID == p.ID {
+			f.providers[i] = p
+			return p, nil
+		}
+	}
+	f.providers = append(f.providers, p)
 	return p, nil
 }
 
 func (f *fakeAgentSettings) SetProviderKey(_ context.Context, id, key string) error {
 	f.keys = append(f.keys, id+":"+key)
-	f.hasKey = true
+	f.hasKey.Store(true)
 	return nil
 }
 
 func (f *fakeAgentSettings) HasProviderKey(context.Context, string) (bool, error) {
-	return f.hasKey, nil
+	return f.hasKey.Load(), nil
 }
 
 func (f *fakeAgentSettings) GetDefaults(context.Context) (services.AgentDefaults, error) {

@@ -205,7 +205,7 @@ func (e *Engine) Resend(ctx context.Context, sessID, msgID, text string, mention
 	return err
 }
 
-func (e *Engine) run(ctx context.Context, sessID, text string, mentions []string) error {
+func (e *Engine) run(ctx context.Context, sessID, text string, mentions []string) (runErr error) {
 	sess, err := e.store.GetAgentSession(ctx, sessID)
 	if err != nil {
 		return fmt.Errorf("agent: load session: %w", err)
@@ -257,7 +257,6 @@ func (e *Engine) run(ctx context.Context, sessID, text string, mentions []string
 			conn: conn, dialect: drv.Dialect(), caps: drv.Capabilities(),
 			rules: drv.Dialect().ScriptRules(), override: override,
 			em: em, e: e,
-			autoVerbs: map[dbdriver.StatementVerb]bool{},
 		}
 		var granted []string
 		for _, g := range sess.Grants {
@@ -299,6 +298,18 @@ func (e *Engine) run(ctx context.Context, sessID, text string, mentions []string
 	}); err != nil {
 		return fmt.Errorf("agent: persist user message: %w", err)
 	}
+	// A stopped reply belongs to this user turn, but its unfinished text
+	// must not become part of the next model request.
+	var partial string
+	defer func() {
+		if errors.Is(runErr, context.Canceled) {
+			saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			defer cancel()
+			if _, err := e.store.AppendAgentMessage(saveCtx, storage.AgentMessage{SessionID: sessID, Role: "notice", Content: mustContent(msgContent{Notice: "canceled", Text: partial})}); err != nil {
+				runErr = errors.Join(runErr, err)
+			}
+		}
+	}()
 	e.trace.Rec(sessID, "user", map[string]any{
 		"text": text, "mentions": mentions, "connId": sess.ConnID, "mode": sess.Mode,
 		"providerId": sess.ProviderID, "model": sess.Model,
@@ -332,6 +343,9 @@ func (e *Engine) run(ctx context.Context, sessID, text string, mentions []string
 		// exceeded — the user raises the budget or compacts, then replies to
 		// continue.
 		if tokenBudget > 0 && sessionTokens >= tokenBudget {
+			if err := e.appendTurnNotice(ctx, sessID, "token_budget"); err != nil {
+				return err
+			}
 			e.emitTxPending(em, sessID)
 			em.send("agent:done", map[string]any{"sessId": sessID, "stopReason": "token_budget"})
 			e.trace.Rec(sessID, "done", map[string]any{"stopReason": "token_budget"})
@@ -362,6 +376,7 @@ func (e *Engine) run(ctx context.Context, sessID, text string, mentions []string
 					}
 				}
 			}
+			partial = turn.text
 			return fmt.Errorf("agent: llm stream: %w", err)
 		}
 
@@ -408,6 +423,9 @@ func (e *Engine) run(ctx context.Context, sessID, text string, mentions []string
 				messages = append(messages, llm.Message{Role: llm.RoleUser, Text: repairMessage(v.Missing)})
 				continue
 			} else if !v.OK {
+				if err := e.appendTurnNotice(ctx, sessID, "delivery-warning"); err != nil {
+					return err
+				}
 				e.emitTxPending(em, sessID)
 				em.send("agent:done", map[string]any{"sessId": sessID, "stopReason": string(turn.stop), "deliveryWarning": true})
 				e.trace.Rec(sessID, "done", map[string]any{"stopReason": string(turn.stop), "deliveryWarning": true})
@@ -439,10 +457,21 @@ func (e *Engine) run(ctx context.Context, sessID, text string, mentions []string
 
 	// Iteration cap: not a failure — keep what was produced, the UI
 	// renders the "reply 继续 to keep going" hint off this stop reason (§4.1).
+	if err := e.appendTurnNotice(ctx, sessID, "max_iterations"); err != nil {
+		return err
+	}
 	e.emitTxPending(em, sessID)
 	em.send("agent:done", map[string]any{"sessId": sessID, "stopReason": "max_iterations"})
 	e.trace.Rec(sessID, "done", map[string]any{"stopReason": "max_iterations"})
 	return nil
+}
+
+// Keep turn hints in sequence with the reply, outside the model's context.
+func (e *Engine) appendTurnNotice(ctx context.Context, sessID, kind string) error {
+	_, err := e.store.AppendAgentMessage(ctx, storage.AgentMessage{
+		SessionID: sessID, Role: "notice", Content: mustContent(msgContent{Notice: kind}),
+	})
+	return err
 }
 
 // fetchMentions resolves @table mentions against the session's current
@@ -526,7 +555,7 @@ func (e *Engine) streamTurn(ctx context.Context, em *emitter, p llm.Provider, re
 				"error": err.Error(), "partialText": t.text,
 				"durationMs": time.Since(start).Milliseconds(),
 			})
-			return turnData{}, err
+			return t, err
 		}
 		switch v := ev.(type) {
 		case llm.TextDelta:

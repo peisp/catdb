@@ -135,6 +135,11 @@ func TestSelectConnectionShowsWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The click starts loadServerInfo, which posts the version on a later frame.
+	deadline := time.Now().Add(2 * time.Second)
+	for a.M.Server.Peek() == nil && time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+	}
 	for _, want := range []string{locales.TablesTitle(), locales.TablesNewTable(), locales.TablesEmpty(), "New Query", "Connected", "8.0.36"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q after selecting: %q", want, tt.Texts())

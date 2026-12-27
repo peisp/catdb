@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -20,7 +19,6 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"catdb/bridge"
-	"catdb/internal/llm"
 	"catdb/internal/llmconfig"
 	"catdb/internal/nativeapp/core"
 	wtab "catdb/internal/nativeapp/tab"
@@ -31,22 +29,33 @@ import (
 )
 
 var (
-	agentHeader = s.Of(s.Height(48), s.NoShrink(true), widgets.Pad(0, 12), widgets.Gap(6), s.Align(s.Center),
-		s.Background(widgets.ColorChrome), s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
-	agentBar = s.Of(s.Height(36), s.NoShrink(true), widgets.Pad(0, 12), widgets.Gap(6), s.Align(s.Center),
+	agentHeader = s.Of(s.Height(core.WorkspaceTabHeight), s.NoShrink(true), widgets.Pad(0, 8), widgets.Gap(6), s.Align(s.Center),
 		s.Background(widgets.ColorContent), s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
-	agentBody      = s.Of(s.Grow(1), s.MinHeight(0), widgets.Pad(12), widgets.Gap(10), s.Background(widgets.ColorContent))
-	agentRole      = s.Of(widgets.Fs(10), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextSecondary))
+	agentScrollStyle = ui.ScrollbarStyle{
+		ThumbWidth: 4, TrackWidth: 12, MaxLengthRatio: .8,
+		Thumb:  widgets.ColorTextSecondary.Alpha(.36),
+		Hover:  widgets.ColorTextSecondary.Alpha(.58),
+		Active: widgets.ColorTextSecondary.Alpha(.8),
+	}
+	agentBody      = s.Of(s.Grow(1), s.MinHeight(0), widgets.Pad(16), widgets.Gap(20), s.Background(widgets.ColorContent))
 	agentText      = s.Of(widgets.Fs(13), s.TextColor(widgets.ColorTextPrimary), s.LineHeight(1.45))
 	agentMono      = s.Of(widgets.Fs(11), s.Font("monospace"), s.TextColor(widgets.ColorTextSecondary), s.LineHeight(1.4))
 	agentCardStyle = s.Of(widgets.Gap(8), widgets.Pad(12), s.Radius(8), s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator),
 		s.Background(widgets.ColorChrome))
 	agentCardTitle = s.Of(widgets.Fs(12), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
-	agentComposer  = s.Of(s.NoShrink(true), widgets.Pad(10, 12), widgets.Gap(8), s.Align(s.End),
+	agentDock      = s.Of(s.NoShrink(true), widgets.Pad(10), widgets.Gap(9),
 		s.Background(widgets.ColorChrome), s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator))
-	agentStatusBar = s.Of(s.Height(24), s.NoShrink(true), widgets.Pad(0, 12), widgets.Gap(8), s.Align(s.Center),
-		s.Background(widgets.ColorChrome), s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator))
-	agentMsgBody = s.Of(widgets.Gap(4), widgets.Pad(10, 12), s.Radius(8), s.Width(s.Fill))
+	agentTitleMenu = s.Of(s.Height(28), s.Direction(s.Horizontal), s.MaxWidth(220), s.MinWidth(42),
+		widgets.Gap(3), s.Align(s.Center), s.Radius(4), s.Padding(0, 2),
+		s.Hover(s.Background(widgets.ColorHoverFill)))
+	agentUserBubble = s.Of(widgets.Pad(10, 13), s.Radius(14, 14, 4, 14), s.Background(widgets.ColorAccent.Alpha(.10)))
+	agentAssistant  = s.Of(widgets.Gap(8), s.Width(s.Fill), s.MinWidth(0))
+	agentNoticeLine = s.Of(widgets.Fs(10.5), s.TextColor(widgets.ColorTextTertiary), s.LineHeight(1.35), s.TextAlign(s.Center))
+	agentInputWrap  = s.Of(s.Width(s.Fill), s.MinHeight(0))
+	agentSendButton = s.Of(s.NoShrink(true), s.Width(28), s.Height(28), s.Radius(14),
+		s.Align(s.Center), s.Justify(s.Center), s.Background(widgets.ColorAccent), s.TextColor(widgets.ColorTextOnAccent),
+		s.Hover(s.Background(widgets.ColorAccent.Alpha(0.88))), s.Pressed(s.Background(widgets.ColorPressedFill)),
+		s.Disabled(s.Opacity(0.35)))
 )
 
 // AgentMsgView is one message parsed from storage.AgentMessage.Content.
@@ -76,37 +85,33 @@ type AgentToolStep struct {
 	Result  string
 	isError bool
 	running bool
-	table   *AgentResult
+	tables  []AgentResult
 }
 
 // agentEdit is the user message being rewritten; sending runs EditResend.
 type agentEdit struct {
-	msgID    string
-	text     string
-	mentions []string
+	msgID         string
+	draft         string
+	draftMentions []string
 }
 
 type AgentCard struct {
-	Id          string
-	Kind        string // approval | plan
-	Sql         string
-	Class       string
-	Verb        string
-	Warning     string
-	explain     string
-	goal        string
-	statements  []string
-	impact      string
-	AutoOffered bool
-	Status      string // "" pending, approved, rejected
-	Reason      string
+	Id         string
+	Kind       string // approval | plan
+	Sql        string
+	Class      string
+	Verb       string
+	Warning    string
+	explain    string
+	goal       string
+	statements []string
+	impact     string
+	Status     string // "" pending, approved, rejected
+	Reason     string
 }
 
 // AgentTxStmt is one statement awaiting commit, with the rows it touched.
-type AgentTxStmt struct {
-	SQL  string `json:"sql"`
-	Rows int64  `json:"rows"`
-}
+type AgentTxStmt = services.AgentTxStmt
 
 type AgentResult struct {
 	Id        string
@@ -149,99 +154,110 @@ type agentContent struct {
 type AgentPanel struct {
 	App      *core.App
 	ctx      *ui.Context
-	connID   string
-	connName string
+	connID   *ui.Signal[string]
+	markdown markdown.Options
 
-	Sessions      *ui.Signal[[]storage.AgentSession]
-	names         *ui.Signal[[]string]
-	sessionName   *ui.Signal[string]
-	CurrentID     *ui.Signal[string]
-	Draft         *ui.Signal[bool]
-	Mode          *ui.Signal[int]
-	Messages      *ui.Signal[[]AgentMsgView]
-	Cards         *ui.Signal[[]AgentCard]
-	cardReasons   map[string]*ui.Signal[string]
-	ToolSteps     *ui.Signal[[]AgentToolStep]
-	toolOpen      map[string]*ui.Signal[bool]
-	TxStmts       *ui.Signal[[]AgentTxStmt]
-	txOpen        *ui.Signal[bool]
-	txBusy        *ui.Signal[bool]
-	Results       *ui.Signal[[]AgentResult]
-	live          *ui.Signal[string]
-	thinking      *ui.Signal[string]
-	Composer      *ui.Signal[string]
-	Mentions      *ui.Signal[[]string]
-	EditMsg       *ui.Signal[*agentEdit]
-	MenuTables    *ui.Signal[[]string]
-	atOpen        *ui.Signal[bool]
-	atOptions     *ui.Signal[[]string]
-	atIndex       *ui.Signal[int]
-	atStart       int
-	atEnd         int
-	composerInput *ui.TextAreaElement
-	dbNames       *ui.Signal[[]string]
-	SchemaNames   *ui.Signal[[]string]
-	schemaDB      string
-	ScopeLabel    *ui.Signal[string]
-	choicesOnce   bool
-	Running       *ui.Signal[bool]
-	Status        *ui.Signal[string]
-	Tokens        *ui.Signal[string]
-	watermark     *ui.Signal[float64]
-	watermarkOK   *ui.Signal[bool]
-	turnHint      *ui.Signal[string]
-	Pricing       map[string]llmconfig.ModelPricing
-	BaseIn        int
-	BaseOut       int
-	TurnIn        int
-	TurnOut       int
-	TraceOn       bool
-	TraceOpen     *ui.Signal[bool]
-	TraceBody     *ui.Signal[string]
-	TraceBusy     *ui.Signal[bool]
-	ErrBar        *ui.Signal[string]
+	Sessions                 *ui.Signal[[]storage.AgentSession]
+	CurrentID                *ui.Signal[string]
+	Draft                    *ui.Signal[bool]
+	Mode                     *ui.Signal[int]
+	Messages                 *ui.Signal[[]AgentMsgView]
+	Cards                    *ui.Signal[[]AgentCard]
+	cardReasons              map[string]*ui.Signal[string]
+	ToolSteps                *ui.Signal[[]AgentToolStep]
+	toolOpen                 map[string]*ui.Signal[bool]
+	thinkingOpen             map[string]*ui.Signal[bool]
+	grantSignals             map[string]*ui.Signal[bool]
+	draftGrants              []string
+	draftDB                  string
+	draftSchema              string
+	TxStmts                  *ui.Signal[[]AgentTxStmt]
+	txOpen                   *ui.Signal[bool]
+	txBusy                   *ui.Signal[bool]
+	Results                  *ui.Signal[[]AgentResult]
+	live                     *ui.Signal[string]
+	thinking                 *ui.Signal[string]
+	Composer                 *ui.Signal[string]
+	Mentions                 *ui.Signal[[]string]
+	EditMsg                  *ui.Signal[*agentEdit]
+	MenuTables               *ui.Signal[[]string]
+	atOpen                   *ui.Signal[bool]
+	atOptions                *ui.Signal[[]string]
+	atIndex                  *ui.Signal[int]
+	atStart                  int
+	atEnd                    int
+	composerInput            *ui.TextAreaElement
+	dbNames                  *ui.Signal[[]string]
+	SchemaNames              *ui.Signal[[]string]
+	schemaDB                 string
+	ScopeLabel               *ui.Signal[string]
+	scopeDB, scopeSchema     *ui.Signal[string]
+	tableOpen, schemaLoading *ui.Signal[bool]
+	tablesLoading            *ui.Signal[bool]
+	tablesLoaded             bool
+	cancelTables             context.CancelFunc
+	dbLoading                *ui.Signal[bool]
+	filterDBs                []string
+	cancelDBs                context.CancelFunc
+	cancelSchemas            context.CancelFunc
+	clearing                 *ui.Signal[bool]
+	compacting               *ui.Signal[bool]
+	Running                  *ui.Signal[bool]
+	Status                   *ui.Signal[string]
+	Tokens                   *ui.Signal[string]
+	watermark                *ui.Signal[float64]
+	watermarkOK              *ui.Signal[bool]
+	Pricing                  map[string]llmconfig.ModelPricing
+	BaseIn                   int
+	BaseOut                  int
+	TurnIn                   int
+	TurnOut                  int
+	TraceOn                  bool
+	TraceOpen                *ui.Signal[bool]
+	TraceBody                *ui.Signal[string]
+	TraceBusy                *ui.Signal[bool]
+	ErrBar                   *ui.Signal[string]
 
-	SetupOpen     *ui.Signal[bool]
-	Ready         *ui.Signal[bool]
-	Providers     []llmconfig.ProviderConfig
-	providerID    string
-	ProviderModel string
-	hasKey        bool
-	hasSaved      bool
-
-	provType  *ui.Signal[int]
-	ProvName  *ui.Signal[string]
-	ProvBase  *ui.Signal[string]
-	ProvModel *ui.Signal[string]
-	ProvKey   *ui.Signal[string]
+	hasModels                 *ui.Signal[bool]
+	Ready                     *ui.Signal[bool]
+	Providers                 []llmconfig.ProviderConfig
+	providerID                string
+	ProviderModel             string
+	draftProvider, draftModel string
 
 	HistoryOpen  *ui.Signal[bool]
 	HistoryQuery *ui.Signal[string]
 	Rename       *ui.Signal[*storage.AgentSession]
 	Remove       *ui.Signal[*storage.AgentSession]
 	ClearAll     *ui.Signal[bool]
-	ModelEdit    *ui.Signal[*storage.AgentSession]
 	modelName    *ui.Signal[string]
-	bottom       ui.Element
+	transcript   ui.Element
 
 	unsub []func()
 }
 
-// ToggleAgent shows or hides the right-side assistant panel. The panel is
-// bound to the selected connection; switching connections closes it.
+// ToggleAgent leaves the conversation attached to its own connection while
+// the workspace changes or the drawer is hidden.
 func ToggleAgent(a *core.App) {
 	if a.AgentOpen.Peek() {
 		CloseAgent(a)
 		return
 	}
-	conn, ok := a.M.Selected()
-	if !ok {
-		core.Toast(a, locales.AgentNeedConn())
-		return
-	}
-	if panel(a) == nil || panel(a).connID != conn.ID {
-		if panel(a) != nil {
-			panel(a).Unsubscribe()
+	if panel(a) == nil {
+		conn, ok := a.M.Selected()
+		if !ok {
+			conns := a.M.Conns.Peek()
+			if len(conns) == 0 {
+				core.Toast(a, locales.AgentNeedConn())
+				return
+			}
+			conn = conns[0]
+			for _, c := range conns {
+				if a.M.Live.PeekHas(c.ID) {
+					conn = c
+					break
+				}
+			}
 		}
 		a.Agent = NewAgentPanel(a, conn.ID, conn.Name)
 	}
@@ -251,9 +267,6 @@ func ToggleAgent(a *core.App) {
 
 func CloseAgent(a *core.App) {
 	a.AgentOpen.Set(false)
-	if panel(a) != nil {
-		panel(a).Unsubscribe()
-	}
 }
 
 // panel is the open Agent panel, or nil.
@@ -263,7 +276,7 @@ func panel(a *core.App) *AgentPanel {
 }
 
 // ConnID is the connection the panel is scoped to.
-func (p *AgentPanel) ConnID() string { return p.connID }
+func (p *AgentPanel) ConnID() string { return p.connID.Peek() }
 
 // AgentPane is the embedded right-hand panel: it shares the main window's
 // height and never opens a child window. The split's own 1px divider is
@@ -277,20 +290,21 @@ func AgentPane(a *core.App) {
 	})
 }
 
-func NewAgentPanel(a *core.App, connID, connName string) *AgentPanel {
+func NewAgentPanel(a *core.App, connID, _ string) *AgentPanel {
 	w := &AgentPanel{
-		App: a, connID: connID, connName: connName,
-		TraceOn: a.Deps.Traces != nil && a.Deps.Traces.TraceEnabled(context.Background()),
+		App:           a,
+		connID:        ui.NewSignal(connID),
+		clearing:      ui.NewSignal(false),
+		compacting:    ui.NewSignal(false),
+		tablesLoading: ui.NewSignal(false),
+		dbLoading:     ui.NewSignal(false),
+		TraceOn:       a.Deps.Traces != nil && a.Deps.Traces.TraceEnabled(context.Background()),
 		Sessions: ui.NewSignalFunc[[]storage.AgentSession](nil, func(a, b []storage.AgentSession) bool {
 			return reflect.DeepEqual(a, b)
 		}),
-		names: ui.NewSignalFunc[[]string](nil, func(a, b []string) bool {
-			return reflect.DeepEqual(a, b)
-		}),
-		sessionName: ui.NewSignal(""),
-		CurrentID:   ui.NewSignal(""),
-		Draft:       ui.NewSignal(false),
-		Mode:        ui.NewSignal(0),
+		CurrentID: ui.NewSignal(""),
+		Draft:     ui.NewSignal(false),
+		Mode:      ui.NewSignal(0),
 		Messages: ui.NewSignalFunc[[]AgentMsgView](nil, func(a, b []AgentMsgView) bool {
 			return reflect.DeepEqual(a, b)
 		}),
@@ -327,41 +341,31 @@ func NewAgentPanel(a *core.App, connID, connName string) *AgentPanel {
 		SchemaNames: ui.NewSignalFunc[[]string](nil, func(a, b []string) bool {
 			return reflect.DeepEqual(a, b)
 		}),
-		ScopeLabel:   ui.NewSignal(locales.AgentScopeDefault()),
-		Running:      ui.NewSignal(false),
-		Status:       ui.NewSignal(""),
-		Tokens:       ui.NewSignal(""),
-		watermark:    ui.NewSignal(0.0),
-		watermarkOK:  ui.NewSignal(false),
-		turnHint:     ui.NewSignal(""),
-		TraceOpen:    ui.NewSignal(false),
-		TraceBody:    ui.NewSignal(""),
-		TraceBusy:    ui.NewSignal(false),
-		ErrBar:       ui.NewSignal(""),
-		SetupOpen:    ui.NewSignal(false),
-		Ready:        ui.NewSignal(false),
-		provType:     ui.NewSignal(0),
-		ProvName:     ui.NewSignal(""),
-		ProvBase:     ui.NewSignal(""),
-		ProvModel:    ui.NewSignal(""),
-		ProvKey:      ui.NewSignal(""),
-		HistoryOpen:  ui.NewSignal(false),
-		HistoryQuery: ui.NewSignal(""),
-		Rename:       ui.NewSignal[*storage.AgentSession](nil),
-		Remove:       ui.NewSignal[*storage.AgentSession](nil),
-		ClearAll:     ui.NewSignal(false),
-		ModelEdit:    ui.NewSignal[*storage.AgentSession](nil),
-		modelName:    ui.NewSignal(""),
+		ScopeLabel:    ui.NewSignal(""),
+		scopeDB:       ui.NewSignal(""),
+		scopeSchema:   ui.NewSignal(""),
+		tableOpen:     ui.NewSignal(false),
+		schemaLoading: ui.NewSignal(false),
+		Running:       ui.NewSignal(false),
+		Status:        ui.NewSignal(""),
+		Tokens:        ui.NewSignal(""),
+		watermark:     ui.NewSignal(0.0),
+		watermarkOK:   ui.NewSignal(false),
+		TraceOpen:     ui.NewSignal(false),
+		TraceBody:     ui.NewSignal(""),
+		TraceBusy:     ui.NewSignal(false),
+		ErrBar:        ui.NewSignal(""),
+		hasModels:     ui.NewSignal(false),
+		Ready:         ui.NewSignal(false),
+		HistoryOpen:   ui.NewSignal(false),
+		HistoryQuery:  ui.NewSignal(""),
+		Rename:        ui.NewSignal[*storage.AgentSession](nil),
+		Remove:        ui.NewSignal[*storage.AgentSession](nil),
+		ClearAll:      ui.NewSignal(false),
+		modelName:     ui.NewSignal(""),
 	}
-	// The app's markdown options are shared; the SQL block hook resolves the
-	// panel showing now, so a closed panel is not kept alive by it.
-	agentMarkdown.Code = map[string]func(*markdown.CodeBlockView){"sql": func(b *markdown.CodeBlockView) {
-		if p := panel(a); p != nil {
-			p.sqlBlock(b)
-			return
-		}
-		markdown.DefaultCodeBlock(b)
-	}}
+	w.markdown.WrapCode = true
+	w.markdown.Code = map[string]func(*markdown.CodeBlockView){"sql": w.sqlBlock}
 	w.loadProviders()
 	w.loadSessions("")
 	w.LoadMessages()
@@ -369,305 +373,398 @@ func NewAgentPanel(a *core.App, connID, connName string) *AgentPanel {
 }
 
 func (w *AgentPanel) View() {
-	w.ctx = ui.Current()
-	w.ensureSubscribed()
-	if !w.choicesOnce {
-		w.choicesOnce = true
-		w.loadAgentChoices()
+	if w.ctx == nil {
+		w.ctx = ui.Current()
 	}
-
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical)).Children(func() {
-		w.header()
-		w.setupCard()
-		w.sessionBar()
-		w.readOnlyBanner()
-		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Background(widgets.ColorContent)).Children(func() {
-			ui.Column().Style(agentBody).Children(func() {
-				ui.For(w.Messages, func(m AgentMsgView) string { return m.Id }, w.messageRow)
-				ui.For(w.ToolSteps, func(st AgentToolStep) string { return st.Id }, w.toolStepRow)
-				ui.For(w.Results, func(r AgentResult) string { return r.Id }, w.resultRow)
-				w.liveRow()
-				w.bottom = ui.Box()
-				ui.Show(func() bool {
-					return len(w.Messages.Get()) == 0 && !w.Running.Get()
-				}, func() {
-					ui.Text(locales.AgentNoMessages()).Style(widgets.WelcomeHint)
-				}, func() {})
-			})
-		})
-		w.cardsArea()
-		w.turnHintBar()
-		w.errorBar()
-		w.txBar()
-		w.composerBar()
-		w.statusBar()
-	})
+	w.ensureSubscribed()
+	ui.Show(func() bool { return w.HistoryOpen.Get() }, w.historyView, w.chatView)
 	w.sessionDialogs()
 	w.traceDialog()
 }
 
-var agentMarkdown markdown.Options
+func (w *AgentPanel) chatView() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical)).Children(func() {
+		scroll := ui.NewScrollState()
+		w.header(scroll)
+		w.contextRow()
+		w.readOnlyBanner()
+		ui.ScrollView().ScrollbarStyle(agentScrollStyle).FollowEnd().TrackScroll(scroll).
+			Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Background(widgets.ColorContent)).Children(func() {
+			w.transcript = ui.Column().Style(agentBody).Children(func() {
+				ui.For(w.messageGroups, func(group messageGroup) string { return group.messages[0].Id }, w.renderGroup)
+				w.liveReply()
+				ui.Show(func() bool {
+					return len(w.Messages.Get()) == 0 && !w.Running.Get() && len(w.Cards.Get()) == 0 && w.TxStmts.Get() == nil && w.connection().ID != ""
+				}, w.welcome, func() {})
+				w.cardsArea()
+				w.txBar()
+				w.statusNotice()
+			})
+		})
+		w.errorBar()
+		w.composerBar()
+	})
+}
 
-func (w *AgentPanel) header() {
-	ui.Row().Style(agentHeader).Children(func() {
-		ui.Column().Style(widgets.Gap(1), s.MinWidth(0), s.MaxWidth(150)).Children(func() {
-			ui.Text(locales.AgentTitle()).Style(widgets.Fs(14), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true))
-			ui.Row().Style(widgets.Gap(4), s.Align(s.Center)).Children(func() {
-				driver := ""
-				if conn, ok := w.App.M.Lookup(w.connID); ok {
-					driver = conn.Driver
-				}
-				ui.Icon(widgets.DriverIcon(driver)).Style(s.Width(12), s.Height(12),
-					s.TextColor(widgets.ColorTextSecondary))
-				ui.Text(w.connName).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
-				ui.Text(func() string { return core.EnvLabel(w.connEnv()) }).Style(widgets.Fs(10),
-					s.TextColor(func() s.Color {
-						if w.Prod() {
-							return widgets.ColorDanger
-						}
-						return widgets.ColorTextTertiary
-					}), s.NoWrap(true)).Tooltip(func() string {
-					if w.Prod() {
-						return locales.AgentEnvProdTooltip()
-					}
-					return locales.AgentEnvUnmarkedTooltip()
+// historyView replaces the chat inside the drawer, as the legacy panel did.
+// The history is a list, not a window-sized sheet that spills over the
+// workspace and hides the drawer it belongs to.
+func (w *AgentPanel) historyView() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical), s.Background(widgets.ColorContent)).
+		Children(func() {
+			ui.Row().Style(agentHeader).Children(func() {
+				w.headerButton(widgets.Icons.ArrowLeft, locales.AgentBack(), func() { w.HistoryOpen.Set(false) })
+				ui.Text(locales.AgentHistoryTitle()).Style(widgets.Fs(13), s.FontWeight(s.Semibold),
+					s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true))
+				ui.Box().Style(s.Grow(1))
+				ui.Button(locales.AgentClearAll()).Style(s.Height(24), widgets.Fs(11)).
+					Disabled(func() bool { return len(w.Sessions.Get()) == 0 }).
+					OnClick(func() {
+						w.HistoryOpen.Set(false)
+						w.ClearAll.Set(true)
+					})
+			})
+			ui.Column().Style(widgets.Pad(8), widgets.Gap(8), s.Grow(1), s.MinHeight(0)).Children(func() {
+				input := ui.TextInput(w.HistoryQuery).Search().
+					Placeholder(locales.AgentSearchSessions()).Label(locales.AgentSearchSessions())
+				input.Style(s.Width(s.Fill)).Focus()
+				ui.ScrollView().ScrollbarStyle(agentScrollStyle).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+					ui.Column().Style(widgets.Gap(2)).Children(func() {
+						ui.For(func() []storage.AgentSession { return w.FilteredSessions() },
+							func(sess storage.AgentSession) string { return sess.ID }, w.historyRow)
+						ui.Show(func() bool { return len(w.FilteredSessions()) == 0 }, func() {
+							ui.Text(func() string {
+								if strings.TrimSpace(w.HistoryQuery.Get()) != "" {
+									return locales.AgentNoMatches()
+								}
+								return locales.AgentNoSessions()
+							}).Style(widgets.WelcomeHint)
+						}, func() {})
+					})
 				})
 			})
+		})
+}
+
+func (w *AgentPanel) header(scroll *ui.ScrollState) {
+	ui.Row().Style(agentHeader).Children(func() {
+		ui.Icon(widgets.Icons.Agent).Style(s.Width(15), s.Height(15), s.TextColor(widgets.ColorAccent)).
+			Label(locales.AgentTitle()).Tooltip(locales.AgentTitle())
+		ui.Box().Style(agentTitleMenu).Role(ui.RoleButton).Focusable().
+			Label(w.sessionTitle).Menu(w.sessionMenu).Children(func() {
+			ui.Text(w.sessionTitle).Style(widgets.Fs(13), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary),
+				s.SingleLine(true), s.MinWidth(0)).TooltipTruncated()
+			ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(10), s.Height(10), s.TextColor(widgets.ColorTextTertiary))
 		})
 		ui.Box().Style(s.Grow(1))
-		ui.Tabs(w.Mode, locales.AgentModeAsk(), locales.AgentModeAgent()).
-			Style(widgets.TabRow).
-			OnChange(func() {
-				id := w.CurrentID.Peek()
-				if id == "" || w.App.Deps.Agent == nil {
-					return
-				}
-				mode := "ask"
-				if w.Mode.Peek() == 1 {
-					mode = "agent"
-				}
-				if err := w.App.Deps.Agent.SetMode(context.Background(), id, mode); err != nil {
-					w.Status.Set(err.Error())
-				}
-			})
-		ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().Label(locales.AgentProvider()).
-			Tooltip(locales.AgentProvider()).OnClick(func() { w.SetupOpen.Set(!w.SetupOpen.Peek()) }).Children(func() {
-			ui.Icon(widgets.Icons.Settings).Style(s.Width(14), s.Height(14))
-		})
-		ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().Label(locales.CommonClose()).
-			Tooltip(locales.CommonClose()).OnClick(func() { CloseAgent(w.App) }).Children(func() {
-			ui.Icon(widgets.Icons.Close).Style(s.Width(13), s.Height(13))
-		})
+		ui.Show(func() bool { return w.watermarkOK.Get() }, func() {
+			w.watermarkBar()
+		}, func() {})
+		ui.Show(func() bool { return w.Tokens.Get() != "" }, func() {
+			ui.Text(func() string { return w.Tokens.Get() }).Style(widgets.Fs(10.5), s.TextColor(widgets.ColorTextTertiary),
+				s.SingleLine(true), s.MaxWidth(82)).TooltipTruncated()
+		}, func() {})
+		ui.Show(func() bool { return scroll.MaxY()-scroll.Y() > 32 }, func() {
+			w.headerButton(widgets.Icons.ChevronDown, locales.AgentJumpLatest(), w.scrollBottom)
+		}, func() {})
+		w.historyButton()
+		w.headerButton(widgets.Icons.Plus, locales.AgentNewChat(), w.NewSession).Disabled(w.busy)
+		w.headerButton(widgets.Icons.Close, locales.CommonClose(), func() { CloseAgent(w.App) })
 	})
 }
 
-func (w *AgentPanel) setupCard() {
-	ui.Show(func() bool { return w.SetupOpen.Get() }, func() {
-		ui.Column().Style(widgets.Pad(10, 12), widgets.Gap(6), s.Background(widgets.ColorChrome),
-			s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator)).Children(func() {
-			ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.Text(locales.AgentProvider()).Style(agentCardTitle)
-				ui.Box().Style(s.Grow(1))
-				ui.Show(func() bool { return w.hasSaved }, func() {
-					ui.Text(locales.AgentProviderSavedKey()).Style(AgentKeyHint)
-				}, func() {})
-			})
-			field := func(label string, build func() *ui.TextInputElement) {
-				ui.Column().Style(widgets.Gap(2)).Children(func() {
-					ui.Text(label).Style(s.NoWrap(true), widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary))
-					build().Style(s.Width(s.Fill), s.Height(24), widgets.Fs(12))
-				})
+// headerButton is the icon-only action shared by the drawer header.
+func (w *AgentPanel) headerButton(icon *ui.SVG, label string, fn func()) ui.Element {
+	return ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().Label(label).
+		Tooltip(label).OnClick(fn).Children(func() {
+		ui.Icon(icon).Style(s.Width(14), s.Height(14))
+	})
+}
+
+// sessionTitle is the title of the conversation open in the drawer. A
+// conversation that is not stored yet is a draft and already has its name.
+func (w *AgentPanel) sessionTitle() string {
+	if w.Draft.Get() {
+		return locales.AgentNewChat()
+	}
+	id := w.CurrentID.Get()
+	if id != "" {
+		for _, sess := range w.Sessions.Get() {
+			if sess.ID == id {
+				return displayTitle(sess.Title)
 			}
-			ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.Text(locales.AgentProviderType()).Style(s.Width(58), s.NoWrap(true), widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary))
-				ui.Tabs(w.provType, "Anthropic", "OpenAI-compatible").Style(widgets.TabRow)
-			})
-			field(locales.AgentProviderName(), func() *ui.TextInputElement {
-				return ui.TextInput(w.ProvName)
-			})
-			field(locales.AgentProviderBase(), func() *ui.TextInputElement {
-				return ui.TextInput(w.ProvBase).Placeholder("https://api.openai.com/v1")
-			})
-			field(locales.AgentProviderModel(), func() *ui.TextInputElement {
-				return ui.TextInput(w.ProvModel).Placeholder("gpt-4o-mini")
-			})
-			field(locales.AgentProviderKey(), func() *ui.TextInputElement {
-				return ui.TextInput(w.ProvKey).Password(true).Placeholder(locales.AgentProviderKeyHint())
-			})
-			ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.Text(locales.AgentProviderHint()).Style(AgentKeyHint)
-				ui.Box().Style(s.Grow(1))
-				ui.Button(locales.AgentTest()).Style(s.Height(24), widgets.Fs(11)).OnClick(w.testProvider)
-				ui.PrimaryButton(locales.AgentSave()).Style(s.Height(24), widgets.Fs(11)).OnClick(w.SaveProvider)
-			})
-			ui.Row().Style(s.Justify(s.End)).Children(func() {
-				ui.Button(locales.AgentOpenSettings()).Style(s.Height(22), widgets.Fs(11)).
-					OnClick(func() { w.App.Actions.OpenSettingsAt(1) })
-			})
-		})
-	}, func() {})
+		}
+	}
+	return locales.AgentTitle()
 }
 
-func (w *AgentPanel) sessionBar() {
-	ui.Row().Style(agentBar).Children(func() {
-		ui.Show(func() bool { return w.Draft.Get() }, func() {
-			ui.Text(locales.AgentNewChat()).Style(widgets.Fs(12), s.TextColor(widgets.ColorTextPrimary), s.Grow(1))
-			w.historyButton()
-			ui.Button(locales.AgentNewChat()).Style(s.Height(24), widgets.Fs(11)).OnClick(w.NewSession)
-		}, func() {})
-		ui.Show(func() bool { return !w.Draft.Get() && len(w.Sessions.Get()) == 0 }, func() {
-			ui.Text(locales.AgentNoSessions()).Style(widgets.WelcomeHint)
-			ui.Box().Style(s.Grow(1))
-			ui.Button(locales.AgentNewChat()).Style(s.Height(24), widgets.Fs(11)).OnClick(w.NewSession)
-		}, func() {})
-		ui.Show(func() bool { return !w.Draft.Get() && len(w.Sessions.Get()) > 0 }, func() {
-			ui.Select(w.sessionName, w.names).Style(s.Grow(1), s.MinWidth(80)).OnChange(w.selectSession)
-			w.historyButton()
-			ui.MenuButton("⋯", func(m *ui.Menu) {
-				sess := w.currentSession()
-				if sess == nil {
-					return
-				}
-				m.Item(locales.AgentRename()).OnClick(func() { w.Rename.Set(sess) })
-				m.Item(locales.AgentModel()).Subtitle(sess.Model).OnClick(func() { w.ModelEdit.Set(sess) })
-				m.Item(locales.AgentCompact()).Disabled(w.Running.Peek()).OnClick(func() { w.compactSession(sess) })
-				m.Submenu(locales.AgentGrants(), func(sm *ui.Menu) {
-					prod := w.Prod()
-					for _, g := range agentGrantKeys {
-						g := g
-						item := sm.Item(locales.Say("agent.grant."+g, nil)).Checked(w.HasGrant(g)).Disabled(prod)
-						if prod {
-							item.Tooltip(locales.AgentEnvProdTooltip())
-						}
-						item.OnClick(func() { w.ToggleGrant(g) })
-					}
-				})
-				if w.TraceOn {
-					m.Item(locales.AgentTrace()).OnClick(w.OpenTrace)
-				}
-				m.Separator()
-				m.Item(locales.AgentDeleteSession()).Danger().OnClick(func() { w.Remove.Set(sess) })
-				m.Item(locales.AgentClearAll()).Danger().OnClick(func() { w.ClearAll.Set(true) })
-			}).Style(s.Width(26), s.Height(24), widgets.Fs(14))
-			ui.Button(locales.AgentNewChat()).Style(s.Height(24), widgets.Fs(11)).OnClick(w.NewSession)
-		}, func() {})
+// sessionMenu holds the conversation-level actions. The title itself is the
+// menu button, so the header keeps its width for the conversation title and
+// the token meter instead of adding another toolbar row.
+func (w *AgentPanel) sessionMenu(m *ui.Menu) {
+	sess := w.currentSession()
+	m.Item(locales.AgentNewChat()).OnClick(w.NewSession).Disabled(w.busy())
+	m.Submenu(locales.AgentSwitchConnection(), w.connectionMenu).Disabled(w.busy())
+	if sess != nil {
+		m.Item(locales.AgentRename()).OnClick(func() { w.Rename.Set(sess) })
+		m.Separator()
+		m.Item(locales.AgentCompact()).Disabled(w.busy() || w.connection().ID == "").OnClick(func() { w.compactSession(sess) })
+		if w.TraceOn {
+			m.Item(locales.AgentTrace()).OnClick(w.OpenTrace)
+		}
+		m.Separator()
+		m.Item(locales.AgentDeleteSession()).Disabled(w.busy()).Danger().OnClick(func() { w.Remove.Set(sess) })
+	}
+	if w.TraceOn && sess == nil {
+		m.Item(locales.AgentTrace()).Disabled(true)
+	}
+	m.Separator()
+	m.Item(locales.AgentOpenSettings()).OnClick(w.openSettings)
+	if len(w.Sessions.Peek()) > 0 {
+		m.Item(locales.AgentClearAll()).Disabled(w.busy()).Danger().OnClick(func() { w.ClearAll.Set(true) })
+	}
+}
+
+// watermarkBar is the thin context-usage meter in the header.
+func (w *AgentPanel) watermarkBar() {
+	ui.Box().Style(s.Width(44), s.Height(5), s.Radius(2.5), s.Background(widgets.ColorHoverFill),
+		s.Overflow(s.Clip)).Tooltip(func() string {
+		return locales.AgentWatermarkTooltip(fmt.Sprint(int(w.watermark.Get() * 100)))
+	}).Children(func() {
+		ui.Box().Style(s.Height(5), s.Background(func() s.Color {
+			if w.watermark.Get() > 0.7 {
+				return widgets.ColorDanger
+			}
+			return widgets.ColorAccent
+		}), s.Width(func() float32 {
+			v := w.watermark.Get()
+			if v > 1 {
+				v = 1
+			}
+			return float32(44 * v)
+		}))
 	})
 }
 
-// historyButton opens the chat history sheet.
+// refreshHistory updates titles and timestamps without changing the selection.
+func (w *AgentPanel) refreshHistory() {
+	if svc := w.App.Deps.Agent; svc != nil {
+		sessions, err := svc.ListSessions(context.Background(), w.ConnID())
+		if err != nil {
+			w.ErrBar.Set(err.Error())
+			return
+		}
+		w.Sessions.Set(sessions)
+	}
+}
+
 func (w *AgentPanel) historyButton() {
-	ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
-		Label(locales.AgentHistoryTitle()).Tooltip(locales.AgentHistoryTitle()).
-		OnClick(func() {
-			w.HistoryQuery.Set("")
-			w.HistoryOpen.Set(true)
-		}).Children(func() {
-		ui.Icon(widgets.Icons.History).Style(s.Width(13), s.Height(13))
-	})
+	w.headerButton(widgets.Icons.History, locales.AgentHistoryTitle(), func() {
+		w.refreshHistory()
+		w.HistoryQuery.Set("")
+		w.HistoryOpen.Set(true)
+	}).Disabled(w.busy)
 }
 
 // compactSession replaces the earlier turns with a summary so the context
 // fits the model window (the engine posts agent:compacted when done).
 func (w *AgentPanel) compactSession(sess *storage.AgentSession) {
-	if w.App.Deps.Agent == nil || w.Running.Peek() || sess == nil {
+	if w.App.Deps.Agent == nil || w.busy() || sess == nil {
 		return
 	}
+	before := len(w.Messages.Peek())
+	w.compacting.Set(true)
 	w.Status.Set(locales.AgentCompacting())
+	w.scrollBottom()
 	agent := w.App.Deps.Agent
 	go func() {
 		err := agent.Compact(context.Background(), sess.ID)
 		w.post(func() {
+			w.compacting.Set(false)
+			if w.CurrentID.Peek() != sess.ID || w.Running.Peek() {
+				return
+			}
 			if err != nil {
 				w.Status.Set(err.Error())
 				return
 			}
-			w.Status.Set(locales.AgentCompactDone())
+			w.Status.Set("")
 			w.LoadMessages()
+			if msgs := w.Messages.Peek(); w.Status.Peek() == "" && (len(msgs) <= before || msgs[len(msgs)-1].Role != "summary") {
+				w.Status.Set(locales.AgentCompactSkipped())
+			}
+			w.scrollBottom()
 		})
 	}()
 }
 
 func (w *AgentPanel) messageRow(m AgentMsgView) {
-	bg := widgets.ColorChrome
-	role := locales.AgentRole()
 	switch m.Role {
 	case "user":
-		bg, role = widgets.ColorAccentSoft, locales.AgentYou()
+		w.userMessage(m)
 	case "assistant":
-		role = locales.AgentAssistant()
+		w.assistantMessage(m)
 	case "tool":
-		role = locales.AgentTool()
+		w.toolMessage(m)
+	case "summary":
+		w.compactionMessage(m)
 	case "notice":
-		role = locales.AgentNotice()
+		if m.notice == "canceled" && m.Text != "" {
+			w.assistantMessage(AgentMsgView{Id: m.Id, Role: "assistant", Text: m.Text})
+		}
+		w.noticeMessage(m)
+	default:
+		if m.notice != "" {
+			w.noticeMessage(m)
+			return
+		}
+		w.assistantMessage(m)
 	}
-	ui.Column().Style(agentMsgBody, s.Background(bg)).Children(func() {
-		ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Children(func() {
-			ui.Text(role).Style(agentRole)
-			if m.Role == "user" && !strings.HasPrefix(m.Id, "local-") && m.Id != "" {
-				ui.Box().Style(widgets.IconButton, s.Width(16), s.Height(16), s.Radius(3)).Role(ui.RoleButton).Focusable().
-					Label(locales.AgentEditMessage()).Tooltip(locales.AgentEditMessage()).
-					Disabled(func() bool { return w.Running.Get() }).
-					OnClick(func() { w.BeginEdit(m) }).Children(func() {
-					ui.Icon(widgets.Icons.Pencil).Style(s.Width(10), s.Height(10))
-				})
-			}
+}
+
+// Message actions stay beside their text, including on narrow panels.
+func (w *AgentPanel) userMessage(m AgentMsgView) {
+	text := withTableRefs(m.Text, m.Mentions)
+	ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Align(s.Center), widgets.Gap(6)).Children(func() {
+		if !strings.HasPrefix(m.Id, "local-") && m.Id != "" {
+			w.headerButton(widgets.Icons.Pencil, locales.AgentEditMessage(), func() { w.BeginEdit(m) }).
+				Disabled(func() bool { return w.busy() || w.connection().ID == "" })
+		}
+		ui.Column().Style(agentUserBubble, s.MaxWidth(s.Percent(86)), s.MinWidth(0)).Children(func() {
+			ui.Spans(messageSpans(text, m.Mentions)).Style(agentText).Selectable()
 		})
+	})
+}
+
+func (w *AgentPanel) assistantMessage(m AgentMsgView) {
+	ui.Column().Style(agentAssistant).Children(func() {
 		if m.thinking != "" {
-			ui.Text(m.thinking).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextTertiary), s.LineHeight(1.4))
+			w.thinkingBlock(m.Id, func() string { return m.thinking }, false)
 		}
 		if m.Text != "" {
-			if m.Role == "assistant" {
-				markdown.View(AgentMarkdownText(m.Text), &agentMarkdown)
-			} else {
-				ui.Text(m.Text).Style(agentText).Selectable()
-			}
+			markdown.View(AgentMarkdownText(m.Text), &w.markdown)
 		}
-		if m.Role == "tool" && (m.result != "" || len(m.tools) > 0) {
-			name := ""
-			if len(m.tools) > 0 {
-				name = m.tools[0]
-			}
-			w.toolCard("hist-"+m.Id, name, wtab.FirstLine(m.result), m.args, m.result, m.isError, false, m.Table)
-		} else {
-			for _, name := range m.tools {
-				ui.Text("→ " + name).Style(agentMono)
-			}
-			if m.result != "" {
-				ui.Text(truncateText(m.result, 6000)).Style(agentMono).Selectable()
-			}
-			if m.Table != nil {
-				w.resultTable(*m.Table)
-			}
+		for _, name := range m.tools {
+			ui.Text("→ " + name).Style(agentMono)
 		}
-		if len(m.Mentions) > 0 {
-			ui.Row().Style(widgets.Gap(4), s.Wrap(true)).Children(func() {
-				for _, name := range m.Mentions {
-					ui.Text("@" + name).Style(agentMentionTag)
-				}
-			})
+		if m.result != "" {
+			ui.Text(truncateText(m.result, 6000)).Style(agentMono).Selectable()
+		}
+		if m.Table != nil {
+			w.resultTable(*m.Table)
 		}
 		if m.notice != "" {
-			ui.Text(locales.Say(m.notice, map[string]any{"n": fmt.Sprint(m.count)})).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary))
+			w.noticeText(m)
 		}
 	})
 }
 
-func (w *AgentPanel) liveRow() {
-	ui.Show(func() bool { return w.Running.Get() || w.live.Get() != "" }, func() {
-		ui.Column().Style(agentMsgBody, s.Background(widgets.ColorChrome)).Children(func() {
-			ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.Text(locales.AgentAssistant()).Style(agentRole)
-				ui.Show(func() bool { return w.Running.Get() }, func() {
-					ui.Spinner().Style(s.Width(10), s.Height(10))
-				}, func() {})
+func (w *AgentPanel) toolMessage(m AgentMsgView) {
+	if m.result == "" && len(m.tools) == 0 && m.Table == nil {
+		if m.Text != "" {
+			ui.Text(m.Text).Style(agentMono).Selectable()
+		}
+		return
+	}
+	name := locales.AgentTool()
+	if len(m.tools) > 0 && m.tools[0] != "" {
+		name = m.tools[0]
+	}
+	var tables []AgentResult
+	if m.Table != nil {
+		tables = []AgentResult{*m.Table}
+	}
+	w.toolCard("hist-"+m.Id, name, wtab.FirstLine(m.result), m.args, m.result, m.isError, false, tables)
+}
+
+func (w *AgentPanel) compactionMessage(m AgentMsgView) {
+	open := ui.NewSignal(false)
+	ui.Column().Style(s.Width(s.Fill), widgets.Gap(4)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
+			disclosure(open, locales.AgentCompactSummary(), func() {
+				ui.Text(locales.AgentCompactDone()).Style(agentNoticeLine)
+				if m.count > 0 {
+					ui.Text(locales.AgentCompactCount(fmt.Sprint(m.count))).Style(agentNoticeLine)
+				}
 			})
+		})
+		activityBody(open, func() {
+			ui.Text(m.Text).Style(widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.LineHeight(1.5)).Selectable()
+		})
+	})
+}
+
+func (w *AgentPanel) noticeMessage(m AgentMsgView) {
+	text := w.noticeText(m)
+	if text == "" {
+		return
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), widgets.Pad(2, 8)).Children(func() {
+		ui.Text(text).Style(agentNoticeLine).Selectable()
+	})
+}
+
+func (w *AgentPanel) noticeText(m AgentMsgView) string {
+	switch m.notice {
+	case "canceled":
+		return locales.AgentCanceled()
+	case "max_iterations", "token_budget":
+		return DoneHint(m.notice, false)
+	case "delivery-warning":
+		return DoneHint("", true)
+	case "model-switched":
+		return locales.AgentModelSwitched(m.Text)
+	case "tx-committed":
+		return locales.AgentTxCommitted(fmt.Sprint(m.count))
+	case "tx-rolledback":
+		return locales.AgentTxRolledBack()
+	}
+	if m.notice == "" {
+		return m.Text
+	}
+	return locales.Say(m.notice, map[string]any{"n": fmt.Sprint(m.count)})
+}
+
+func (w *AgentPanel) thinkingOpenFor(id string) *ui.Signal[bool] {
+	if w.thinkingOpen == nil {
+		w.thinkingOpen = map[string]*ui.Signal[bool]{}
+	}
+	if sig, ok := w.thinkingOpen[id]; ok {
+		return sig
+	}
+	sig := ui.NewSignal(false)
+	w.thinkingOpen[id] = sig
+	return sig
+}
+
+func (w *AgentPanel) awaitingDecision() bool {
+	for _, card := range w.Cards.Get() {
+		if card.Status == "" {
+			return true
+		}
+	}
+	return false
+}
+
+func (w *AgentPanel) liveRow() {
+	ui.Show(func() bool {
+		return w.live.Get() != "" || w.thinking.Get() != "" || (w.Running.Get() && !w.awaitingDecision() && !w.toolRunning())
+	}, func() {
+		ui.Column().Style(agentAssistant).Children(func() {
 			ui.Show(func() bool { return w.thinking.Get() != "" }, func() {
-				ui.Text(func() string { return w.thinking.Get() }).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextTertiary))
+				w.thinkingBlock("live", w.thinking.Get, true)
 			}, func() {})
-			ui.Show(func() bool { return w.live.Get() == "" }, func() {
-				ui.Text(locales.AgentThinking()).Style(agentText)
+			ui.Show(func() bool { return w.live.Get() != "" }, func() {
+				markdown.Stream(func() string { return AgentMarkdownText(w.live.Get()) }, func() bool { return !w.Running.Get() }, &w.markdown)
 			}, func() {
-				markdown.Stream(func() string { return AgentMarkdownText(w.live.Get()) }, func() bool { return !w.Running.Get() }, &agentMarkdown)
+				ui.Show(func() bool { return w.thinking.Get() == "" }, func() {
+					ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Children(func() {
+						ui.Show(func() bool { return w.Running.Get() }, func() {
+							ui.Spinner().Style(s.Width(10), s.Height(10))
+						}, func() {})
+						ui.Text(locales.AgentThinking()).Style(agentText)
+					})
+				}, func() {})
 			})
 		})
 	}, func() {})
@@ -675,70 +772,12 @@ func (w *AgentPanel) liveRow() {
 
 func (w *AgentPanel) cardsArea() {
 	ui.Show(func() bool { return len(w.Cards.Get()) > 0 }, func() {
-		ui.ScrollView().Style(s.MaxHeight(240), s.NoShrink(true), widgets.Pad(8, 16), s.Background(widgets.ColorContent)).Children(func() {
-			ui.Column().Style(widgets.Gap(8)).Children(func() {
-				ui.For(w.Cards, func(c AgentCard) string { return c.Id }, w.cardRow)
-			})
+		// Use the transcript's scroll view so long or multiple approvals cannot
+		// squeeze the composer or create a competing vertical scroll region.
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), widgets.Gap(8)).Children(func() {
+			ui.For(w.Cards, func(c AgentCard) string { return c.Id }, w.cardRow)
 		})
 	}, func() {})
-}
-
-func (w *AgentPanel) cardRow(c AgentCard) {
-	cardStyle := agentCardStyle
-	if c.Warning != "" && c.Status == "" {
-		cardStyle = s.Of(agentCardStyle, s.BorderColor(widgets.ColorDanger))
-	}
-	ui.Column().Style(cardStyle).Children(func() {
-		if c.Kind == "plan" {
-			ui.Text(locales.AgentPlan()).Style(agentCardTitle)
-			ui.Text(c.goal).Style(agentText).Selectable()
-			for _, stmt := range c.statements {
-				ui.Text(stmt).Style(agentMono).Selectable()
-			}
-			if c.impact != "" {
-				ui.Text(c.impact).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary))
-			}
-			if c.Status != "" {
-				w.cardStatusLine(c)
-				return
-			}
-			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(locales.AgentReject()).OnClick(func() { w.Decide(c, false, "", "") })
-				ui.PrimaryButton(locales.AgentApprovePlan()).OnClick(func() { w.Decide(c, true, "once", "") })
-			})
-			return
-		}
-		ui.Text(locales.AgentApproval()).Style(agentCardTitle)
-		ui.Text(c.Sql).Style(agentMono, s.TextColor(widgets.ColorTextPrimary)).Selectable()
-		ui.Text(c.Class+" · "+c.Verb).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary))
-		if c.Warning != "" {
-			text := c.Warning
-			if c.Warning == "no-where-clause" {
-				text = locales.AgentWarnNoWhere()
-			}
-			ui.Text(text).Style(widgets.Fs(11), s.TextColor(widgets.ColorDanger), s.LineHeight(1.35))
-		}
-		if c.explain != "" {
-			ui.Text(c.explain).Style(agentMono).Selectable()
-		}
-		if c.Status != "" {
-			w.cardStatusLine(c)
-			return
-		}
-		reason := w.reasonFor(c.Id)
-		ui.TextInput(reason).Placeholder(locales.AgentReasonPlaceholder()).
-			Label(locales.AgentReasonPlaceholder()).
-			Style(s.Width(s.Fill), s.Height(24), widgets.Fs(11))
-		ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button(locales.AgentReject()).OnClick(func() {
-				w.Decide(c, false, "", strings.TrimSpace(reason.Peek()))
-			})
-			if c.Verb != "" && c.AutoOffered {
-				ui.Button(locales.AgentApproveVerb(c.Verb)).OnClick(func() { w.Decide(c, true, "task-verb", "") })
-			}
-			ui.PrimaryButton(locales.AgentApproveOnce()).OnClick(func() { w.Decide(c, true, "once", "") })
-		})
-	})
 }
 
 // cardStatusLine is the frozen result of a decision, kept in the timeline.
@@ -750,22 +789,17 @@ func (w *AgentPanel) cardStatusLine(c AgentCard) {
 			text = locales.AgentRejectedReason(c.Reason)
 		}
 	}
-	ui.Text(text).Style(widgets.Fs(11), s.TextColor(func() s.Color {
-		if c.Status == "rejected" {
-			return widgets.ColorDanger
-		}
-		return widgets.ColorTextSecondary
-	}))
+	color := widgets.ColorSuccess
+	if c.Status == "rejected" {
+		color = widgets.ColorDanger
+	}
+	ui.Text(text).Style(agentCardTitle, s.TextColor(color), s.MinWidth(0), s.Grow(1))
 }
 
 func (w *AgentPanel) txBar() {
-	ui.Show(func() bool { return len(w.TxStmts.Get()) > 0 }, func() {
-		ui.Column().Style(s.Background(widgets.ColorAccentSoft), s.BorderWidth(1, 0, 1, 0),
+	ui.Show(func() bool { return w.TxStmts.Get() != nil }, func() {
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Background(widgets.ColorAccentSoft), s.Radius(8), s.BorderWidth(1),
 			s.BorderColor(widgets.ColorSeparator)).Children(func() {
-			var rows int64
-			for _, st := range w.TxStmts.Peek() {
-				rows += st.Rows
-			}
 			ui.Row().Style(widgets.Pad(8, 16), widgets.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Box().Style(widgets.IconButton, s.Width(18), s.Height(18), s.Radius(4)).Role(ui.RoleButton).Focusable().
 					Label(locales.AgentTxDetails()).OnClick(func() { w.txOpen.Set(!w.txOpen.Peek()) }).
@@ -778,189 +812,352 @@ func (w *AgentPanel) txBar() {
 						}))
 					})
 				ui.Text(func() string {
-					return locales.AgentTxPending(fmt.Sprint(len(w.TxStmts.Get())), fmt.Sprint(rows))
-				}).Style(agentText)
-				ui.Box().Style(s.Grow(1))
-				ui.Show(func() bool { return w.txBusy.Get() }, func() {
-					ui.Spinner().Style(s.Width(12), s.Height(12))
-				}, func() {})
-				ui.Button(locales.AgentRollback()).Disabled(func() bool { return w.txBusy.Get() }).
-					OnClick(func() { w.Tx(false) })
-				ui.PrimaryButton(locales.AgentCommit()).Disabled(func() bool { return w.txBusy.Get() }).
-					OnClick(func() { w.Tx(true) })
+					statements := w.TxStmts.Get()
+					var rows int64
+					for _, st := range statements {
+						rows += st.Rows
+					}
+					return locales.AgentTxPending(fmt.Sprint(len(statements)), fmt.Sprint(rows))
+				}).Style(agentText, s.Grow(1), s.MinWidth(0))
 			})
 			ui.Text(locales.AgentTxBlockHint()).Style(widgets.Fs(10), s.TextColor(widgets.ColorTextSecondary), widgets.Pad(0, 16, 6, 16))
 			ui.Show(func() bool { return w.txOpen.Get() }, func() {
-				ui.ScrollView().Style(s.MaxHeight(150), widgets.Pad(0, 16, 8, 16)).Children(func() {
-					ui.Column().Style(widgets.Gap(4)).Children(func() {
-						ui.For(w.TxStmts, func(st AgentTxStmt) string { return st.SQL },
-							func(st AgentTxStmt) {
-								ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
-									ui.Text(st.SQL).Style(agentMono, s.Grow(1), s.MaxLines(2))
-									ui.Text(locales.AgentTxRows(fmt.Sprint(st.Rows))).Style(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary))
-								})
+				ui.Column().Style(widgets.Pad(0, 16, 8, 16), widgets.Gap(4)).Children(func() {
+					ui.Dynamic(func() {
+						for _, st := range w.TxStmts.Get() {
+							ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
+								ui.Text(st.SQL).Style(agentMono, s.Grow(1), s.MinWidth(0)).Selectable()
+								ui.Text(locales.AgentTxRows(fmt.Sprint(st.Rows))).Style(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary))
 							})
+						}
 					})
 				})
 			}, func() {})
+			ui.Row().Style(widgets.Pad(0, 12, 8, 12), widgets.Gap(6), s.Align(s.Center), s.Justify(s.End), s.Wrap(true)).Children(func() {
+				ui.Show(func() bool { return w.txBusy.Get() }, func() {
+					ui.Spinner().Style(s.Width(12), s.Height(12))
+				}, func() {})
+				ui.Button(locales.AgentRollback()).Disabled(func() bool { return w.txBusy.Get() || w.Running.Get() }).
+					OnClick(func() { w.Tx(false) })
+				ui.PrimaryButton(locales.AgentCommit()).Disabled(func() bool { return w.txBusy.Get() || w.Running.Get() }).
+					OnClick(func() { w.Tx(true) })
+			})
 		})
 	}, func() {})
 }
 
 func (w *AgentPanel) composerBar() {
-	ui.Column().Style(widgets.Gap(6)).Children(func() {
+	ui.Column().Style(agentDock).Children(func() {
 		ui.Show(func() bool { return w.EditMsg.Get() != nil }, func() {
 			ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.Text(locales.AgentEditing()).Style(AgentKeyHint)
+				ui.Text(locales.AgentEditing()).Style(agentHint)
 				ui.Box().Style(s.Grow(1))
 				ui.Button(locales.AgentEditCancel()).Style(s.Height(22), widgets.Fs(11)).OnClick(w.CancelEdit)
 			})
 		}, func() {})
-		ui.Row().Style(widgets.Gap(4), s.Align(s.Center), s.Wrap(true)).Children(func() {
-			ui.Box().Style(agentChip).Role(ui.RoleButton).Focusable().
-				Label(locales.AgentScope()).Tooltip(locales.AgentScope()).
-				Menu(w.scopeMenu).Children(func() {
-				ui.Text(w.ScopeLabel).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary),
-					s.NoWrap(true), s.MaxLines(1), s.MaxWidth(150))
-			})
-			ui.Box().Style(agentChip).Role(ui.RoleButton).Focusable().
-				Label(locales.AgentMention()).Tooltip(locales.AgentMentionHint()).
-				Menu(w.mentionMenu).Children(func() {
-				ui.Text("@ "+locales.AgentMention()).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
-			})
-			ui.For(w.Mentions, func(name string) string { return name }, w.mentionTag)
+		w.grantsRow()
+		ui.Column().Style(s.Background(widgets.ColorContent), s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator), s.Radius(12), widgets.Pad(5, 7, 7), widgets.Gap(4),
+			s.FocusWithin(s.BorderColor(widgets.ColorAccent.Alpha(.65)))).Children(func() {
+			w.inputArea()
+			w.modeRow()
 		})
-		ui.Row().Style(agentComposer).Children(func() {
-			input := ui.TextArea(w.Composer).Lines(2, 5).
-				Placeholder(locales.AgentInputPlaceholder()).OnSubmit(w.Send)
-			input.OnTextKey(func(k ui.TextKey) bool {
-				if w.atOpen.Peek() {
-					switch k.Key {
-					case ui.KeyDown:
-						w.atIndex.Set((w.atIndex.Peek() + 1) % max(1, len(w.atOptions.Peek())))
-						return true
-					case ui.KeyUp:
-						n := max(1, len(w.atOptions.Peek()))
-						w.atIndex.Set((w.atIndex.Peek() - 1 + n) % n)
-						return true
-					case ui.KeyEnter, ui.KeyTab:
-						w.chooseMention(input)
-						return true
-					case ui.KeyEscape:
-						w.atOpen.Set(false)
-						return true
-					}
+	})
+}
+
+// grantsRow is the session's statement authorization, always visible in
+// Agent mode. SELECT is the baseline; the write verbs can be switched on and
+// off here instead of hiding behind the session menu.
+func (w *AgentPanel) grantsRow() {
+	ui.Show(func() bool { return w.Mode.Get() == 1 }, func() {
+		ui.Row().Style(widgets.Gap(10), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			ui.Text(locales.AgentGrants()).Style(widgets.Fs(10.5), s.TextColor(widgets.ColorTextSecondary), s.NoShrink(true))
+			ui.Checkbox(ui.NewSignal(true), locales.AgentGrantSelect()).
+				Style(widgets.Fs(11)).Disabled(true)
+			for _, name := range agentGrantKeys {
+				name := name
+				box := ui.Checkbox(w.grantSignal(name), locales.Say("agent.grant."+name, nil)).
+					Style(widgets.Fs(11)).OnChange(func() { w.ToggleGrant(name) })
+				box.Tooltip(locales.AgentGrantHint())
+				box.Disabled(func() bool { return w.Prod() || w.busy() || w.connection().ID == "" })
+			}
+		})
+	}, func() {})
+}
+
+// The connection and namespace apply to the whole conversation.
+func (w *AgentPanel) contextRow() {
+	ui.Row().Style(widgets.QueryBar, widgets.Pad(0, 10), widgets.Gap(4)).Children(func() {
+		ui.DynamicOn(w.connection, func(conn panelConnection) {
+			ui.Row().Style(scopeButton, s.MaxWidth(s.Percent(46))).Role(ui.RoleButton).Focusable().
+				Label(locales.AgentSwitchConnection()).Tooltip(func() string {
+				if conn.ID != "" && conn.Environment == "" {
+					return locales.AgentSwitchConnection() + " · " + core.EnvLabel("")
 				}
-				if k.Key == ui.KeyEscape && w.EditMsg.Peek() != nil {
-					w.CancelEdit()
+				return locales.AgentSwitchConnection()
+			}).Menu(w.connectionMenu).Disabled(w.busy).Children(func() {
+				if conn.ID == "" {
+					ui.Text(locales.AgentMissingConnection()).Style(widgets.Fs(11), s.SingleLine(true), s.TextColor(widgets.ColorDanger)).TooltipTruncated()
+					return
+				}
+				ui.Icon(widgets.DriverIcon(conn.Driver)).Style(s.Width(13), s.Height(13), s.TextColor(widgets.ColorTextSecondary))
+				ui.Text(conn.Name).Style(widgets.Fs(12), s.MinWidth(0), s.TextColor(widgets.ColorTextSecondary), s.SingleLine(true), s.MaxWidth(108)).TooltipTruncated()
+				ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(9), s.Height(9))
+				if conn.Environment == "" {
+					return
+				}
+				if conn.Environment == "prod" {
+					ui.Icon(widgets.Icons.Lock).Style(s.Width(10), s.Height(10), s.TextColor(widgets.ColorDanger))
+				}
+				ui.Text(func() string { return core.EnvLabel(w.connEnv()) }).Style(widgets.Fs(10),
+					s.FontWeight(s.Semibold), s.TextColor(func() s.Color {
+						if w.Prod() {
+							return widgets.ColorDanger
+						}
+						return widgets.ColorTextTertiary
+					}), s.NoWrap(true)).Tooltip(func() string {
+					if w.Prod() {
+						return locales.AgentEnvProdTooltip()
+					}
+					return ""
+				})
+			})
+		})
+		ui.Show(func() bool { return w.connection().ID != "" }, w.scopePicker, func() {})
+	})
+}
+
+// inputArea keeps the full line width available for queries.
+func (w *AgentPanel) inputArea() {
+	ui.Column().Style(agentInputWrap).Children(func() {
+		input := ui.TextArea(w.Composer).Lines(2, 5).
+			Placeholder(locales.AgentInputPlaceholder()).OnSubmit(w.Send)
+		input.ScrollbarStyle(agentScrollStyle)
+		input.OnTextKey(func(k ui.TextKey) bool {
+			if input.Composing() {
+				return false
+			}
+			if w.atOpen.Peek() {
+				switch k.Key {
+				case ui.KeyDown:
+					w.atIndex.Set((w.atIndex.Peek() + 1) % max(1, len(w.atOptions.Peek())))
+					return true
+				case ui.KeyUp:
+					n := max(1, len(w.atOptions.Peek()))
+					w.atIndex.Set((w.atIndex.Peek() - 1 + n) % n)
+					return true
+				case ui.KeyEnter, ui.KeyTab:
+					w.chooseMention(input)
+					return true
+				case ui.KeyLeft, ui.KeyRight, ui.KeyHome, ui.KeyEnd:
+					w.atOpen.Set(false)
+					return false
+				case ui.KeyEscape:
+					w.atOpen.Set(false)
 					return true
 				}
-				if k.Key != ui.KeyEnter || k.Mods != 0 || input.Composing() {
-					return false
-				}
-				if w.Running.Peek() || !w.Ready.Peek() || strings.TrimSpace(w.Composer.Peek()) == "" {
-					return false
-				}
-				w.Send()
+			}
+			if k.Key == ui.KeyEscape && w.EditMsg.Peek() != nil {
+				w.CancelEdit()
 				return true
-			})
-			input.ReadOnly(func() bool { return len(w.TxStmts.Get()) > 0 })
-			input.Label(locales.AgentMessageInput())
-			input.Style(s.Grow(1), s.MinHeight(56))
-			w.composerInput = input
-			ui.Watch(w.Composer.Get, func(_, _ string) { w.updateMentionSuggest(input) })
-			ui.Popover(input.Element, w.atOpen, func(panel ui.Element) {
-				panel.Style(s.Width(240), s.MaxHeight(220))
-				w.mentionSuggestPanel(input, panel)
-			}, ui.Placement{Side: ui.SideTop, Align: s.Start, Offset: 6})
-			ui.Column().Style(widgets.Gap(6), s.Justify(s.End)).Children(func() {
-				ui.PrimaryButton(func() string {
-					if w.EditMsg.Get() != nil {
-						return locales.AgentResend()
-					}
-					return locales.AgentSend()
-				}).Disabled(func() bool {
-					return w.Running.Get() || len(w.TxStmts.Get()) > 0 ||
-						strings.TrimSpace(w.Composer.Get()) == "" || !w.Ready.Get()
-				}).OnClick(w.Send)
-				ui.Show(func() bool { return w.Running.Get() }, func() {
-					ui.Button(locales.AgentCancel()).OnClick(w.cancel)
-				}, func() {})
-			})
+			}
+			if k.Key != ui.KeyEnter || k.Mods != 0 || input.Composing() {
+				return false
+			}
+			if w.Running.Peek() || !w.Ready.Peek() || strings.TrimSpace(w.Composer.Peek()) == "" {
+				return false
+			}
+			w.Send()
+			return true
+		})
+		input.ReadOnly(func() bool { return w.connection().ID == "" || w.TxStmts.Get() != nil })
+		input.Label(locales.AgentMessageInput())
+		input.Style(s.Width(s.Fill), s.MinHeight(54), widgets.Pad(6), widgets.Fs(13), s.BorderWidth(0), s.Background(s.Transparent))
+		w.composerInput = input
+		ui.OnCleanup(func() { w.composerInput = nil })
+		input.TextRanges(func() []ui.TextRange { return inlineRanges(w.Composer.Get(), w.Mentions.Get()) })
+		ui.Watch(w.Composer.Get, func(string, string) {
+			w.syncMentions()
+			if !w.tableOpen.Peek() && input.Focused() {
+				w.updateMentionSuggest(input)
+			}
+		})
+		ui.Popover(input.Element, w.atOpen, func(panel ui.Element) {
+			panel.Style(s.Width(240), s.MaxHeight(240))
+			w.mentionSuggestPanel(input, panel)
+		}, ui.Placement{Side: ui.SideTop, Align: s.Start, Offset: 6})
+	})
+}
+
+// sendButton turns into Stop while a turn is running; one control replaces
+// the separate rectangular Send and Stop buttons.
+func (w *AgentPanel) sendButton() ui.Element {
+	return ui.Box().Style(agentSendButton).Role(ui.RoleButton).Focusable().
+		Label(func() string {
+			if w.Running.Get() {
+				return locales.AgentCancel()
+			}
+			if w.EditMsg.Get() != nil {
+				return locales.AgentResend()
+			}
+			return locales.AgentSend()
+		}).Tooltip(func() string {
+		if w.Running.Get() {
+			return locales.AgentCancel()
+		}
+		if w.EditMsg.Get() != nil {
+			return locales.AgentResend()
+		}
+		return locales.AgentInputKeys()
+	}).Disabled(func() bool {
+		if w.Running.Get() {
+			return false
+		}
+		return w.connection().ID == "" || w.clearing.Get() || w.compacting.Get() || (w.tablesLoading.Get() && strings.ContainsAny(w.Composer.Get(), "@＠")) || w.TxStmts.Get() != nil || strings.TrimSpace(w.Composer.Get()) == "" || !w.Ready.Get()
+	}).OnClick(func() {
+		if w.Running.Peek() {
+			w.cancel()
+			return
+		}
+		w.Send()
+	}).Children(func() {
+		ui.Show(func() bool { return w.Running.Get() }, func() {
+			ui.Icon(widgets.Icons.CircleStop).Style(s.Width(15), s.Height(15))
+		}, func() {
+			ui.Icon(widgets.Icons.ArrowUp).Style(s.Width(15), s.Height(15))
 		})
 	})
 }
 
-func (w *AgentPanel) mentionTag(name string) {
-	ui.Row().Style(agentTag).Children(func() {
-		ui.Text("@"+name).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true), s.MaxLines(1))
-		ui.Box().Style(widgets.IconButton, s.Width(14), s.Height(14), s.Radius(3)).Role(ui.RoleButton).Focusable().
-			Label(locales.AgentMentionRemove(name)).OnClick(func() { w.removeMention(name) }).Children(func() {
-			ui.Icon(widgets.Icons.Close).Style(s.Width(8), s.Height(8))
+// modeRow is the bottom switch between Ask and Agent plus the session model
+// picker.
+func (w *AgentPanel) modeRow() {
+	ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Children(func() {
+		w.tablePicker()
+		w.modePicker()
+		ui.Show(w.hasModels.Get, w.modelPicker, func() {
+			ui.Show(func() bool { return len(w.Messages.Get()) > 0 || w.connection().ID == "" }, func() {
+				w.headerButton(widgets.Icons.Settings, locales.AgentOpenSettings(), w.openSettings)
+			}, func() {})
 		})
-	})
-}
-
-func (w *AgentPanel) statusBar() {
-	ui.Row().Style(agentStatusBar).Children(func() {
-		ui.Text(func() string { return w.Status.Get() }).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
 		ui.Box().Style(s.Grow(1))
-		ui.Show(func() bool { return w.watermarkOK.Get() }, func() {
-			ui.Box().Style(s.Width(44), s.Height(5), s.Radius(2.5), s.Background(widgets.ColorHoverFill),
-				s.Overflow(s.Clip)).Tooltip(func() string {
-				return locales.AgentWatermarkTooltip(fmt.Sprint(int(w.watermark.Get() * 100)))
-			}).Children(func() {
-				ui.Box().Style(s.Height(5), s.Background(func() s.Color {
-					if w.watermark.Get() > 0.7 {
-						return widgets.ColorDanger
-					}
-					return widgets.ColorAccent
-				}), s.Width(func() float32 {
-					v := w.watermark.Get()
-					if v > 1 {
-						v = 1
-					}
-					return float32(44 * v)
-				}))
-			})
-		}, func() {})
-		ui.Show(func() bool { return w.Tokens.Get() != "" }, func() {
-			ui.Text(func() string { return w.Tokens.Get() }).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
-		}, func() {})
+		w.sendButton()
 	})
 }
 
-var (
-	AgentKeyHint = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
-	agentChip    = s.Of(s.Height(20), widgets.Pad(0, 7), s.Radius(4), s.Background(widgets.ColorHoverFill),
-		widgets.Gap(4), s.Align(s.Center), s.NoShrink(true))
-	agentTag = s.Of(s.Height(20), widgets.Pad(0, 6), s.Radius(4), widgets.Gap(4), s.Align(s.Center),
-		s.Background(widgets.ColorContent), s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator), s.NoShrink(true))
-	agentMentionTag = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary), widgets.Pad(0, 5),
-		s.Radius(3), s.Background(widgets.ColorHoverFill), s.NoWrap(true))
-)
+// modeChanged persists the Ask/Agent switch after the segmented control has
+// already moved the Mode signal. A draft keeps it locally until its first
+// message creates the session.
+func (w *AgentPanel) modeChanged() {
+	id := w.CurrentID.Peek()
+	if id == "" || w.App.Deps.Agent == nil {
+		return
+	}
+	mode := "ask"
+	if w.Mode.Peek() == 1 {
+		mode = "agent"
+	}
+	if err := w.App.Deps.Agent.SetMode(context.Background(), id, mode); err != nil {
+		w.Status.Set(err.Error())
+		w.Mode.Set(1 - w.Mode.Peek())
+		return
+	}
+	w.patchSession(id, func(s *storage.AgentSession) { s.Mode = mode })
+}
 
-// --- data -------------------------------------------------------------------
+// modelPicker is the inline session-model menu in the composer dock.
+func (w *AgentPanel) modelPicker() {
+	ui.Box().Style(agentChip, s.MaxWidth(190), s.MinWidth(0), s.NoShrink(false)).Disabled(w.busy).Role(ui.RoleButton).Focusable().
+		Label(locales.AgentModel()).Tooltip(func() string {
+		if w.Ready.Get() {
+			return w.modelName.Get()
+		}
+		return locales.AgentModel()
+	}).Menu(w.modelMenu).Children(func() {
+		ui.Text(func() string {
+			if name := w.modelName.Get(); w.Ready.Get() && name != "" {
+				return name
+			}
+			return locales.AgentModel()
+		}).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary), s.SingleLine(true))
+		ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(9), s.Height(9), s.TextColor(widgets.ColorTextTertiary))
+	})
+}
 
-// turnHintBar explains a turn that stopped at the iteration or token cap, or
-// whose answer failed the delivery check.
-func (w *AgentPanel) turnHintBar() {
-	ui.Show(func() bool { return w.turnHint.Get() != "" }, func() {
-		ui.Row().Style(widgets.Pad(6, 12), widgets.Gap(8), s.Align(s.Center), s.Background(widgets.ColorChrome),
-			s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator)).Children(func() {
-			ui.Text(func() string { return w.turnHint.Get() }).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary),
-				s.Grow(1), s.LineHeight(1.35), s.MaxLines(3))
-			ui.Box().Style(widgets.IconButton, s.Width(20), s.Height(20), s.Radius(4)).Role(ui.RoleButton).Focusable().
-				Label(locales.CommonClose()).OnClick(func() { w.turnHint.Set("") }).Children(func() {
+func (w *AgentPanel) modelMenu(m *ui.Menu) {
+	curProvider, curModel := w.selectedModel()
+	// Each item selects a model directly. The source distinguishes identical model IDs.
+	for _, p := range w.Providers {
+		for _, model := range w.ProviderModels(p.ID) {
+			item := m.Item(model).Radio(curProvider == p.ID && curModel == model)
+			if len(w.Providers) > 1 {
+				item.Subtitle(p.Name)
+			}
+			item.OnClick(func() { w.setModel(p.ID, model) })
+		}
+	}
+	m.Separator()
+	m.Item(locales.AgentOpenSettings()).OnClick(w.openSettings)
+}
+
+func (w *AgentPanel) openSettings() {
+	w.App.Actions.OpenSettingsAt(1)
+}
+
+func (w *AgentPanel) setModel(providerID, model string) {
+	if providerID == "" || model == "" {
+		return
+	}
+	sess := w.currentSession()
+	if sess == nil {
+		if w.Draft.Peek() {
+			w.draftProvider, w.draftModel = providerID, model
+			w.updateModelName()
+		}
+		return
+	}
+	if sess.ProviderID == providerID && sess.Model == model {
+		return
+	}
+	if w.App.Deps.Agent == nil {
+		return
+	}
+	if err := w.App.Deps.Agent.SetSessionModel(context.Background(), sess.ID, providerID, model); err != nil {
+		w.Status.Set(err.Error())
+		return
+	}
+	w.patchSession(sess.ID, func(s *storage.AgentSession) {
+		s.ProviderID, s.Model = providerID, model
+	})
+	w.updateModelName()
+	w.Status.Set("")
+	w.LoadMessages()
+	w.scrollBottom()
+}
+
+func (w *AgentPanel) statusNotice() {
+	ui.Show(func() bool {
+		status := w.Status.Get()
+		return status != "" && status != locales.AgentReady()
+	}, func() {
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), widgets.Gap(4), widgets.Pad(2, 8)).Children(func() {
+			ui.Text(w.Status).Style(agentNoticeLine, s.MinWidth(0)).Selectable()
+			ui.Box().Style(widgets.IconButton, s.Width(18), s.Height(18)).Role(ui.RoleButton).Focusable().Label(locales.CommonClose()).OnClick(func() { w.Status.Set("") }).Children(func() {
 				ui.Icon(widgets.Icons.Close).Style(s.Width(10), s.Height(10))
 			})
 		})
 	}, func() {})
 }
 
+var (
+	agentHint = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
+	agentChip = s.Of(s.Height(20), s.Direction(s.Horizontal), widgets.Pad(0, 7), s.Radius(4), s.Background(widgets.ColorHoverFill), s.Hover(s.Background(widgets.ColorPressedFill)),
+		widgets.Gap(4), s.Align(s.Center), s.NoShrink(true))
+)
+
+// --- data -------------------------------------------------------------------
+
 func (w *AgentPanel) loadProviders() {
 	if w.App.Deps.AgentSettings == nil {
-		w.SetupOpen.Set(true)
 		return
 	}
 	ctx := context.Background()
@@ -970,48 +1167,55 @@ func (w *AgentPanel) loadProviders() {
 	providers, err := w.App.Deps.AgentSettings.ListProviders(ctx)
 	if err != nil {
 		w.Status.Set(err.Error())
+		return
 	}
+	def, err := w.App.Deps.AgentSettings.GetDefaults(ctx)
+	if err != nil {
+		w.ErrBar.Set(err.Error())
+		return
+	}
+	w.applyProviders(providers, def)
+}
+
+func (w *AgentPanel) applyProviders(providers []llmconfig.ProviderConfig, def services.AgentDefaults) {
 	w.Providers = providers
-	def, _ := w.App.Deps.AgentSettings.GetDefaults(ctx)
-	w.providerID, w.ProviderModel = def.ProviderID, def.Model
-	if w.providerID == "" && len(providers) > 0 {
-		w.providerID, w.ProviderModel = providers[0].ID, providers[0].DefaultModel
+	index := slices.IndexFunc(providers, func(p llmconfig.ProviderConfig) bool { return p.ID == def.ProviderID })
+	if index < 0 && len(providers) > 0 {
+		index = 0
+		def.Model = ""
 	}
-	var cur *llmconfig.ProviderConfig
-	for i := range w.Providers {
-		if w.Providers[i].ID == w.providerID {
-			cur = &w.Providers[i]
-			break
-		}
+	var cur llmconfig.ProviderConfig
+	if index >= 0 {
+		cur = providers[index]
 	}
-	if cur != nil {
-		w.hasSaved = true
-		w.ProvName.Set(cur.Name)
-		w.ProvBase.Set(cur.BaseURL)
-		w.ProvModel.Set(w.ProviderModel)
-		if cur.Type == llmconfig.TypeOpenAICompat {
-			w.provType.Set(1)
-		}
-		if key, err := w.App.Deps.AgentSettings.HasProviderKey(ctx, cur.ID); err == nil {
-			w.hasKey = key
-		}
+	if def.Model == "" || cur.ID == "" {
+		def.Model = cur.DefaultModel
 	}
-	w.Ready.Set(w.providerID != "" && w.ProviderModel != "" && w.hasKey)
-	w.SetupOpen.Set(!w.Ready.Peek())
+	w.providerID, w.ProviderModel = cur.ID, def.Model
+	w.hasModels.Set(slices.ContainsFunc(providers, func(p llmconfig.ProviderConfig) bool {
+		if p.DefaultModel != "" || (p.ID == cur.ID && def.Model != "") {
+			return true
+		}
+		for _, model := range p.Models {
+			if model.ID != "" {
+				return true
+			}
+		}
+		return false
+	}))
+	w.updateModelName()
 }
 
 func (w *AgentPanel) loadSessions(selectID string) {
 	if w.App.Deps.Agent == nil {
 		return
 	}
-	sessions, err := w.App.Deps.Agent.ListSessions(context.Background(), w.connID)
+	sessions, err := w.App.Deps.Agent.ListSessions(context.Background(), w.ConnID())
 	if err != nil {
 		w.Status.Set(err.Error())
 		return
 	}
 	w.Sessions.Set(sessions)
-	labels := w.buildLabels(sessions)
-	w.names.Set(labels)
 	target := selectID
 	if target == "" && len(sessions) > 0 {
 		target = sessions[0].ID
@@ -1019,7 +1223,7 @@ func (w *AgentPanel) loadSessions(selectID string) {
 	w.CurrentID.Set(target)
 	if target != "" {
 		w.Draft.Set(false)
-		w.sessionName.Set(w.labelOf(target))
+		w.draftGrants, w.draftDB, w.draftSchema = nil, "", ""
 		for _, sess := range sessions {
 			if sess.ID == target {
 				if sess.Mode == "agent" {
@@ -1031,14 +1235,12 @@ func (w *AgentPanel) loadSessions(selectID string) {
 			}
 		}
 	} else {
-		w.sessionName.Set("")
+		w.resetDraft()
+		return
 	}
 	w.updateModelName()
-	w.initScope()
 	w.updateScopeLabel()
-	if db, _ := w.scope(); db != "" {
-		w.LoadAgentSchemas(db)
-	}
+	w.syncGrantSignals()
 }
 
 // scope returns the session's current database/schema.
@@ -1046,28 +1248,10 @@ func (w *AgentPanel) scope() (string, string) {
 	if sess := w.currentSession(); sess != nil {
 		return sess.CurrentDB, sess.CurrentSchema
 	}
+	if w.Draft.Peek() {
+		return w.draftDB, w.draftSchema
+	}
 	return "", ""
-}
-
-// initScope binds a fresh session to the tree's selected namespace, so tools
-// and @table mentions resolve against the database the user is looking at.
-func (w *AgentPanel) initScope() {
-	sess := w.currentSession()
-	if sess == nil || w.App.Deps.Agent == nil {
-		return
-	}
-	if sess.CurrentDB != "" || sess.CurrentSchema != "" {
-		return
-	}
-	db, schema := core.TreeScope(w.App)
-	if db == "" && schema == "" {
-		return
-	}
-	if err := w.App.Deps.Agent.SetNamespace(context.Background(), sess.ID, db, schema); err != nil {
-		return
-	}
-	w.patchSession(sess.ID, func(s *storage.AgentSession) { s.CurrentDB, s.CurrentSchema = db, schema })
-	w.loadMentionTables()
 }
 
 func (w *AgentPanel) patchSession(id string, fn func(*storage.AgentSession)) {
@@ -1081,127 +1265,63 @@ func (w *AgentPanel) patchSession(id string, fn func(*storage.AgentSession)) {
 }
 
 func (w *AgentPanel) updateScopeLabel() {
-	sess := w.currentSession()
-	label := locales.AgentScopeDefault()
-	if sess != nil {
+	db, schema := w.scope()
+	w.scopeDB.Set(db)
+	w.scopeSchema.Set(schema)
+	label := ""
+	if db != "" || schema != "" {
 		switch {
-		case sess.CurrentDB != "" && sess.CurrentSchema != "":
-			label = sess.CurrentDB + "." + sess.CurrentSchema
-		case sess.CurrentDB != "":
-			label = sess.CurrentDB
-		case sess.CurrentSchema != "":
-			label = sess.CurrentSchema
+		case db != "" && schema != "":
+			label = db + "." + schema
+		case db != "":
+			label = db
+		case schema != "":
+			label = schema
 		}
 	}
 	w.ScopeLabel.Set(label)
 }
 
 func (w *AgentPanel) SetScope(db, schema string) {
+	if w.busy() {
+		return
+	}
 	sess := w.currentSession()
-	if sess == nil || w.App.Deps.Agent == nil {
+	if sess == nil && !w.Draft.Peek() {
 		return
 	}
-	if sess.CurrentDB == db && sess.CurrentSchema == schema {
+	curDB, curSchema := w.scope()
+	if curDB == db && curSchema == schema {
 		return
 	}
-	if err := w.App.Deps.Agent.SetNamespace(context.Background(), sess.ID, db, schema); err != nil {
-		w.Status.Set(err.Error())
-		return
+	if sess == nil {
+		w.draftDB, w.draftSchema = db, schema
+	} else {
+		if w.App.Deps.Agent == nil {
+			return
+		}
+		if err := w.App.Deps.Agent.SetNamespace(context.Background(), sess.ID, db, schema); err != nil {
+			w.Status.Set(err.Error())
+			return
+		}
+		w.patchSession(sess.ID, func(s *storage.AgentSession) { s.CurrentDB, s.CurrentSchema = db, schema })
 	}
-	w.patchSession(sess.ID, func(s *storage.AgentSession) { s.CurrentDB, s.CurrentSchema = db, schema })
-	w.Mentions.Set(nil)
+	w.clearAttachments()
+	if edit := w.EditMsg.Peek(); edit != nil {
+		saved := *edit
+		saved.draft = unmarkTables(saved.draft, saved.draftMentions)
+		saved.draftMentions = nil
+		w.EditMsg.Set(&saved)
+	}
+	w.resetTables()
 	w.updateScopeLabel()
-	w.loadMentionTables()
-	if db != "" {
-		w.LoadAgentSchemas(db)
-	}
-}
-
-// loadAgentChoices loads the database list once per panel; the scope menu is
-// built synchronously from this cache because menus cannot fetch.
-func (w *AgentPanel) loadAgentChoices() {
-	if w.App.Deps.Metadata == nil {
-		return
-	}
-	connID := w.connID
-	go func() {
-		dbs, err := w.App.Deps.Metadata.ListDatabases(context.Background(), connID)
-		if err != nil {
-			return
-		}
-		w.post(func() {
-			w.dbNames.Set(dbs)
-			w.loadMentionTables()
-		})
-	}()
-}
-
-func (w *AgentPanel) loadMentionTables() {
-	if w.App.Deps.Metadata == nil {
-		return
-	}
-	db, schema := w.scope()
-	connID := w.connID
-	go func() {
-		tables, err := w.App.Deps.Metadata.ListTables(context.Background(), connID, db, schema)
-		if err != nil {
-			return
-		}
-		names := make([]string, 0, len(tables))
-		for _, t := range tables {
-			names = append(names, t.Name)
-		}
-		w.post(func() { w.MenuTables.Set(names) })
-	}()
-}
-
-func (w *AgentPanel) scopeMenu(m *ui.Menu) {
-	db, schema := w.scope()
-	m.Item(locales.AgentScopeDefault()).Radio(db == "" && schema == "").
-		OnClick(func() { w.SetScope("", "") })
-	m.Separator()
-	for _, name := range w.dbNames.Peek() {
-		name := name
-		m.Item(name).Radio(db == name).OnClick(func() { w.SetScope(name, "") })
-	}
-	if db == "" || !core.DriverCaps(w.App, w.connID).Schemas {
-		return
-	}
-	m.Separator()
-	m.Submenu(locales.AgentSchema(), func(sm *ui.Menu) {
-		sm.Item(locales.WorkspaceDefaultSchema()).Radio(schema == "").
-			OnClick(func() { w.SetScope(db, "") })
-		if w.schemaDB != db {
-			sm.Item(locales.ObjectTreeLoading()).Disabled(true)
-			return
-		}
-		for _, name := range w.SchemaNames.Peek() {
-			name := name
-			sm.Item(name).Radio(schema == name).OnClick(func() { w.SetScope(db, name) })
-		}
-	})
-}
-
-func (w *AgentPanel) mentionMenu(m *ui.Menu) {
-	tables := w.MenuTables.Peek()
-	if len(tables) == 0 {
-		m.Item(locales.AgentMentionEmpty()).Disabled(true)
-		return
-	}
-	for _, name := range tables {
-		name := name
-		m.Item(name).Checked(w.HasMention(name)).OnClick(func() { w.AddMention(name) })
-	}
 }
 
 var agentGrantKeys = []string{"insert", "update", "delete", "ddl"}
 
 // connEnv is the selected connection's environment label, "" when unmarked.
 func (w *AgentPanel) connEnv() string {
-	if conn, ok := w.App.M.Lookup(w.connID); ok {
-		return conn.Environment
-	}
-	return ""
+	return w.connection().Environment
 }
 
 // Prod reports whether the panel's connection is marked Production: the
@@ -1223,10 +1343,18 @@ func (w *AgentPanel) readOnlyBanner() {
 
 func (w *AgentPanel) HasGrant(name string) bool {
 	sess := w.currentSession()
-	if sess == nil {
+	if sess != nil {
+		for _, g := range sess.Grants {
+			if g == name {
+				return true
+			}
+		}
 		return false
 	}
-	for _, g := range sess.Grants {
+	if !w.Draft.Peek() {
+		return false
+	}
+	for _, g := range w.draftGrants {
 		if g == name {
 			return true
 		}
@@ -1234,16 +1362,55 @@ func (w *AgentPanel) HasGrant(name string) bool {
 	return false
 }
 
-// ToggleGrant flips one write verb in the session's grant set (gate 3); each
-// statement still needs approval.
+// grantSignal is the checkbox state of one write verb. It mirrors the
+// session (or the draft's) grants, kept as a signal so the check box can
+// react to the toggle.
+func (w *AgentPanel) grantSignal(name string) *ui.Signal[bool] {
+	if w.grantSignals == nil {
+		w.grantSignals = map[string]*ui.Signal[bool]{}
+	}
+	if sig, ok := w.grantSignals[name]; ok {
+		return sig
+	}
+	sig := ui.NewSignal(w.HasGrant(name))
+	w.grantSignals[name] = sig
+	return sig
+}
+
+func (w *AgentPanel) syncGrantSignals() {
+	for _, name := range agentGrantKeys {
+		w.grantSignal(name).Set(w.HasGrant(name))
+	}
+}
+
+// ToggleGrant grants or revokes a verb for this conversation only.
 func (w *AgentPanel) ToggleGrant(name string) {
 	sess := w.currentSession()
-	if sess == nil || w.App.Deps.Agent == nil || w.Prod() {
+	if w.App.Deps.Agent == nil || w.Prod() || w.connection().ID == "" || w.busy() {
 		return
 	}
-	out := make([]string, 0, len(sess.Grants)+1)
+	if sess == nil {
+		if !w.Draft.Peek() {
+			return
+		}
+		w.draftGrants = toggleGrant(w.draftGrants, name)
+		w.syncGrantSignals()
+		return
+	}
+	out := toggleGrant(sess.Grants, name)
+	if err := w.App.Deps.Agent.SetGrants(context.Background(), sess.ID, out); err != nil {
+		w.Status.Set(err.Error())
+		w.syncGrantSignals()
+		return
+	}
+	w.patchSession(sess.ID, func(s *storage.AgentSession) { s.Grants = out })
+	w.syncGrantSignals()
+}
+
+func toggleGrant(grants []string, name string) []string {
+	out := make([]string, 0, len(grants)+1)
 	found := false
-	for _, g := range sess.Grants {
+	for _, g := range grants {
 		if g == name {
 			found = true
 			continue
@@ -1253,11 +1420,7 @@ func (w *AgentPanel) ToggleGrant(name string) {
 	if !found {
 		out = append(out, name)
 	}
-	if err := w.App.Deps.Agent.SetGrants(context.Background(), sess.ID, out); err != nil {
-		w.Status.Set(err.Error())
-		return
-	}
-	w.patchSession(sess.ID, func(s *storage.AgentSession) { s.Grants = out })
+	return out
 }
 
 func (w *AgentPanel) HasMention(name string) bool {
@@ -1270,106 +1433,50 @@ func (w *AgentPanel) HasMention(name string) bool {
 }
 
 func (w *AgentPanel) AddMention(name string) {
-	if w.HasMention(name) {
+	if w.HasMention(name) || w.composerInput == nil {
 		return
 	}
-	if len(w.Mentions.Peek()) >= 8 {
-		w.Status.Set(locales.AgentMentionLimit())
-		return
-	}
-	w.Mentions.Set(append(append([]string(nil), w.Mentions.Peek()...), name))
+	start, end := w.composerInput.TextSelection()
+	w.insertTable(name, start, end)
 }
 
-func (w *AgentPanel) removeMention(name string) {
-	out := make([]string, 0, len(w.Mentions.Peek()))
-	for _, m := range w.Mentions.Peek() {
-		if m != name {
-			out = append(out, m)
-		}
+func (w *AgentPanel) selectedModel() (string, string) {
+	if sess := w.currentSession(); sess != nil && sess.ProviderID != "" {
+		return sess.ProviderID, sess.Model
 	}
-	w.Mentions.Set(out)
+	if w.Draft.Peek() && w.draftProvider != "" {
+		return w.draftProvider, w.draftModel
+	}
+	return w.providerID, w.ProviderModel
 }
 
 func (w *AgentPanel) updateModelName() {
-	if sess := w.currentSession(); sess != nil {
-		w.modelName.Set(sess.Model)
-		return
-	}
-	w.modelName.Set("")
+	id, model := w.selectedModel()
+	w.modelName.Set(model)
+	// Local OpenAI-compatible servers can work without a key. Resolve and
+	// authentication belong to the adapter, never to the UI thread.
+	ready := model != "" && slices.ContainsFunc(w.Providers, func(p llmconfig.ProviderConfig) bool { return p.ID == id })
+	w.Ready.Set(ready)
+	w.UpdateUsage()
 }
 
-func (w *AgentPanel) buildLabels(sessions []storage.AgentSession) []string {
-	out := make([]string, 0, len(sessions))
-	seen := map[string]bool{}
-	for _, sess := range sessions {
-		title := sess.Title
-		if title == "" {
-			title = locales.AgentUntitled()
-		}
-		if sess.Mode == "agent" {
-			title += " · Agent"
-		}
-		label := title
-		if seen[label] {
-			label += " · " + shortID(sess.ID)
-		}
-		seen[label] = true
-		out = append(out, label)
-	}
-	return out
-}
-
-func shortID(id string) string {
-	if len(id) > 6 {
-		return id[:6]
-	}
-	return id
-}
-
-func (w *AgentPanel) labelOf(sessID string) string {
-	for i, sess := range w.Sessions.Peek() {
-		if sess.ID == sessID {
-			names := w.names.Peek()
-			if i < len(names) {
-				return names[i]
-			}
-		}
-	}
-	return ""
-}
-
-func (w *AgentPanel) selectSession() {
-	label := w.sessionName.Peek()
-	for i, sess := range w.Sessions.Peek() {
-		names := w.names.Peek()
-		if i < len(names) && names[i] == label {
-			w.Draft.Set(false)
-			w.CurrentID.Set(sess.ID)
-			w.EditMsg.Set(nil)
-			w.ErrBar.Set("")
-			w.turnHint.Set("")
-			w.watermarkOK.Set(false)
-			w.watermark.Set(0)
-			w.live.Set("")
-			w.thinking.Set("")
-			w.Cards.Set(nil)
-			w.TxStmts.Set(nil)
-			w.Results.Set(nil)
-			w.updateModelName()
-			w.LoadMessages()
-			if sess.Mode == "agent" {
-				w.Mode.Set(1)
-			} else {
-				w.Mode.Set(0)
-			}
-			w.updateScopeLabel()
-			w.loadMentionTables()
-			if db, _ := w.scope(); db != "" {
-				w.LoadAgentSchemas(db)
-			}
-			return
-		}
-	}
+func (w *AgentPanel) clearTurn() {
+	w.EditMsg.Set(nil)
+	w.clearAttachments()
+	w.ErrBar.Set("")
+	w.watermarkOK.Set(false)
+	w.watermark.Set(0)
+	w.live.Set("")
+	w.thinking.Set("")
+	w.Cards.Set(nil)
+	w.cardReasons = nil
+	delete(w.thinkingOpen, "live")
+	w.txOpen.Set(false)
+	w.TxStmts.Set(nil)
+	w.Results.Set(nil)
+	w.ToolSteps.Set(nil)
+	w.Status.Set("")
+	w.resetTables()
 }
 
 func (w *AgentPanel) LoadMessages() {
@@ -1378,16 +1485,21 @@ func (w *AgentPanel) LoadMessages() {
 		w.Messages.Set(nil)
 		return
 	}
+	w.TxStmts.Set(w.App.Deps.Agent.PendingTx(id))
 	msgs, err := w.App.Deps.Agent.GetMessages(context.Background(), id)
 	if err != nil {
 		w.Status.Set(err.Error())
 		return
 	}
 	calls := map[string]toolCallInfo{}
+	returned := map[string]bool{}
 	for _, m := range msgs {
 		var c agentContent
 		if json.Unmarshal([]byte(m.Content), &c) != nil {
 			continue
+		}
+		if c.Result != nil && m.Role == "tool" && c.Result.CallID != "" {
+			returned[c.Result.CallID] = true
 		}
 		for _, call := range c.ToolCalls {
 			calls[call.ID] = toolCallInfo{name: call.Name, args: string(call.Args)}
@@ -1405,12 +1517,17 @@ func (w *AgentPanel) LoadMessages() {
 	w.UpdateUsage()
 	views := make([]AgentMsgView, 0, len(msgs))
 	for _, m := range msgs {
-		v := ParseAgentMessage(m)
+		v := parseAgentMessage(m, returned)
 		if v.Role == "tool" {
 			if info, ok := calls[v.callID]; ok {
 				v.tools = []string{info.name}
 				v.args = info.args
 			}
+		}
+		// Paired calls already have a tool row. Avoid an empty assistant
+		// message and duplicate tool names above the result.
+		if v.Role == "assistant" && v.Text == "" && v.thinking == "" && v.notice == "" && len(v.tools) == 0 && v.result == "" && v.Table == nil {
+			continue
 		}
 		views = append(views, v)
 	}
@@ -1419,10 +1536,10 @@ func (w *AgentPanel) LoadMessages() {
 	// live-only copies so a finished run does not show them twice.
 	w.Results.Set(nil)
 	w.ToolSteps.Set(nil)
-	w.scrollBottom()
 }
 
-func ParseAgentMessage(m storage.AgentMessage) AgentMsgView {
+func ParseAgentMessage(m storage.AgentMessage) AgentMsgView { return parseAgentMessage(m, nil) }
+func parseAgentMessage(m storage.AgentMessage, returned map[string]bool) AgentMsgView {
 	v := AgentMsgView{Id: m.ID, Role: m.Role}
 	var c agentContent
 	if err := json.Unmarshal([]byte(m.Content), &c); err != nil {
@@ -1445,7 +1562,9 @@ func ParseAgentMessage(m storage.AgentMessage) AgentMsgView {
 		}
 	}
 	for _, call := range c.ToolCalls {
-		v.tools = append(v.tools, call.Name)
+		if !returned[call.ID] {
+			v.tools = append(v.tools, call.Name)
+		}
 	}
 	if c.Result != nil {
 		v.result = c.Result.Content
@@ -1530,7 +1649,7 @@ func (w *AgentPanel) traceDialog() {
 				ui.Spinner().Style(s.Width(14), s.Height(14))
 			}, func() {})
 			ui.Show(func() bool { return !w.TraceBusy.Get() && w.TraceBody.Get() != "" }, func() {
-				ui.ScrollView().Style(s.MaxHeight(440), s.Width(s.Fill), s.Background(widgets.ColorChrome), widgets.Pad(8)).Children(func() {
+				ui.ScrollView().ScrollbarStyle(agentScrollStyle).Style(s.MaxHeight(440), s.Width(s.Fill), s.Background(widgets.ColorChrome), widgets.Pad(8)).Children(func() {
 					ui.Text(func() string { return traceText(w.TraceBody.Get()) }).
 						Style(s.Font("monospace"), widgets.Fs(11), s.TextColor(widgets.ColorTextPrimary)).Selectable()
 				})
@@ -1553,34 +1672,49 @@ func (w *AgentPanel) traceDialog() {
 }
 
 func (w *AgentPanel) BeginEdit(m AgentMsgView) {
-	if w.Running.Peek() || strings.HasPrefix(m.Id, "local-") {
+	if w.busy() || w.connection().ID == "" || strings.HasPrefix(m.Id, "local-") {
 		return
 	}
-	w.EditMsg.Set(&agentEdit{msgID: m.Id, text: m.Text, mentions: append([]string(nil), m.Mentions...)})
-	w.Composer.Set(m.Text)
-	w.Mentions.Set(append([]string(nil), m.Mentions...))
+	edit := &agentEdit{msgID: m.Id, draft: w.Composer.Peek(), draftMentions: slices.Clone(w.Mentions.Peek())}
+	if old := w.EditMsg.Peek(); old != nil {
+		edit.draft, edit.draftMentions = old.draft, old.draftMentions
+	}
+	w.EditMsg.Set(edit)
+	w.Composer.Set(withTableRefs(m.Text, m.Mentions))
+	w.Mentions.Set(slices.Clone(m.Mentions))
+	w.focusComposer()
 }
 
 func (w *AgentPanel) CancelEdit() {
+	edit := w.EditMsg.Peek()
+	if edit == nil {
+		return
+	}
 	w.EditMsg.Set(nil)
-	w.Composer.Set("")
-	w.Mentions.Set(nil)
+	w.Composer.Set(edit.draft)
+	w.Mentions.Set(edit.draftMentions)
+	w.focusComposer()
 }
 
 func (w *AgentPanel) Send() {
-	if w.Running.Peek() || w.App.Deps.Agent == nil {
+	if w.Running.Peek() || w.clearing.Peek() || w.compacting.Peek() || (w.tablesLoading.Peek() && strings.ContainsAny(w.Composer.Peek(), "@＠")) || w.App.Deps.Agent == nil || w.connection().ID == "" {
 		return
 	}
-	if len(w.TxStmts.Peek()) > 0 {
+	// Check before clearing the draft, including when a native event was missed.
+	if id := w.CurrentID.Peek(); id != "" && w.TxStmts.Peek() == nil {
+		w.TxStmts.Set(w.App.Deps.Agent.PendingTx(id))
+	}
+	if w.TxStmts.Peek() != nil || w.txBusy.Peek() {
 		w.ErrBar.Set(locales.AgentErrTxPending())
+		w.scrollBottom()
 		return
 	}
-	text := strings.TrimSpace(w.Composer.Peek())
+	draft := w.Composer.Peek()
+	text := strings.TrimSpace(draft)
 	if text == "" {
 		return
 	}
 	if !w.Ready.Peek() {
-		w.SetupOpen.Set(true)
 		w.Status.Set(locales.AgentNeedProvider())
 		return
 	}
@@ -1590,37 +1724,67 @@ func (w *AgentPanel) Send() {
 		if w.Mode.Peek() == 1 {
 			mode = "agent"
 		}
-		created, err := w.App.Deps.Agent.CreateSession(context.Background(), w.connID, mode)
+		svc := w.App.Deps.Agent
+		ctx := context.Background()
+		created, err := svc.CreateSession(ctx, w.ConnID(), mode)
 		if err != nil {
 			w.ErrBar.Set(err.Error())
 			return
 		}
+		provider, model := w.selectedModel()
+		if hasWriteGrant(w.draftGrants) {
+			err = svc.SetGrants(ctx, created.ID, w.draftGrants)
+		}
+		if err == nil && (w.draftDB != "" || w.draftSchema != "") {
+			err = svc.SetNamespace(ctx, created.ID, w.draftDB, w.draftSchema)
+		}
+		if err == nil && provider != "" && (created.ProviderID != provider || created.Model != model) {
+			err = svc.SetSessionModel(ctx, created.ID, provider, model)
+		}
+		if err != nil {
+			_ = svc.DeleteSession(ctx, created.ID)
+			w.ErrBar.Set(err.Error())
+			return
+		}
 		sess = created.ID
-		w.Draft.Set(false)
 		w.loadSessions(sess)
-		w.sessionName.Set(w.labelOf(sess))
+		if w.CurrentID.Peek() != sess {
+			return
+		}
+	} else if current := w.currentSession(); current != nil && current.ProviderID == "" && w.providerID != "" {
+		// Sessions created before a default provider was configured have no binding.
+		w.setModel(w.providerID, w.ProviderModel)
+		if w.currentSession().ProviderID == "" {
+			return
+		}
 	}
 	mentions := ExtractMentions(text, w.MenuTables.Peek(), w.Mentions.Peek())
 	edit := w.EditMsg.Peek()
 	// A new turn starts with a clean card area: decided approvals stay
 	// readable during their turn, then go.
-	if decided := w.decidedCards(); len(decided) > 0 {
-		w.Cards.Set(decided)
-	}
+	w.Cards.Set(nil)
+	w.cardReasons = nil
+	delete(w.thinkingOpen, "live")
 	w.Composer.Set("")
 	w.EditMsg.Set(nil)
 	w.Mentions.Set(nil)
 	w.ErrBar.Set("")
-	w.turnHint.Set("")
 	w.ToolSteps.Set(nil)
+	w.Results.Set(nil)
+	// Providers can reuse a tool call ID on the next turn.
+	for id := range w.toolOpen {
+		if strings.HasPrefix(id, "live-") || strings.HasPrefix(id, "result-") {
+			delete(w.toolOpen, id)
+		}
+	}
 	w.TurnIn, w.TurnOut = 0, 0
 	w.UpdateUsage()
 	w.watermarkOK.Set(false)
 	w.Running.Set(true)
 	w.live.Set("")
 	w.thinking.Set("")
-	w.Status.Set(locales.AgentThinking())
-	w.Messages.Set(append(w.Messages.Peek(), AgentMsgView{
+	w.Status.Set("")
+	w.Messages.Set(append(slices.Clone(w.Messages.Peek()), AgentMsgView{
 		Id: fmt.Sprintf("local-%d", time.Now().UnixNano()), Role: "user", Text: text, Mentions: mentions,
 	}))
 	w.scrollBottom()
@@ -1633,23 +1797,46 @@ func (w *AgentPanel) Send() {
 			err = agent.SendMessage(context.Background(), sess, text, mentions)
 		}
 		w.post(func() {
+			if w.CurrentID.Peek() != sess {
+				return
+			}
 			canceled := err != nil && strings.Contains(strings.ToLower(err.Error()), "cancel")
 			partial := strings.TrimSpace(w.live.Peek())
 			w.Running.Set(false)
 			w.live.Set("")
 			w.thinking.Set("")
+			if err != nil {
+				w.TxStmts.Set(agent.PendingTx(sess))
+			}
+			// A transaction can become pending between the preflight and
+			// the engine's Send guard. The engine did not store this message.
+			if err != nil && strings.Contains(err.Error(), "agent.tx-pending-block") {
+				if w.Composer.Peek() == "" {
+					w.Composer.Set(draft)
+					w.Mentions.Set(mentions)
+					w.EditMsg.Set(edit)
+				}
+				w.LoadMessages()
+				w.ErrBar.Set(locales.AgentErrTxPending())
+				w.scrollBottom()
+				return
+			}
 			if canceled {
+				w.Status.Set("")
+				w.LoadMessages()
+				if msgs := w.Messages.Peek(); len(msgs) > 0 && msgs[len(msgs)-1].notice == "canceled" {
+					return
+				}
 				w.Status.Set(locales.AgentCanceled())
 				// Keep what had streamed before the stop rather than
 				// discarding a nearly finished answer.
 				if partial != "" {
-					w.Messages.Set(append(w.Messages.Peek(), AgentMsgView{
+					w.Messages.Set(append(slices.Clone(w.Messages.Peek()), AgentMsgView{
 						Id:   fmt.Sprintf("local-cancel-%d", time.Now().UnixNano()),
 						Role: "assistant", Text: partial,
 					}))
 					return
 				}
-				w.LoadMessages()
 				return
 			}
 			if err != nil {
@@ -1657,9 +1844,19 @@ func (w *AgentPanel) Send() {
 			} else {
 				w.Status.Set(locales.AgentReady())
 			}
+			w.refreshHistory()
 			w.LoadMessages()
 		})
 	}()
+}
+
+func hasWriteGrant(grants []string) bool {
+	for _, g := range grants {
+		if slices.Contains(agentGrantKeys, g) {
+			return true
+		}
+	}
+	return false
 }
 
 func (w *AgentPanel) cancel() {
@@ -1706,21 +1903,6 @@ func (w *AgentPanel) finishCard(id, status, reason string) {
 	delete(w.cardReasons, id)
 }
 
-// decidedCards removes the cards already approved or rejected.
-func (w *AgentPanel) decidedCards() []AgentCard {
-	cards := w.Cards.Peek()
-	out := make([]AgentCard, 0, len(cards))
-	for _, c := range cards {
-		if c.Status == "" {
-			out = append(out, c)
-		}
-	}
-	if len(out) == len(cards) {
-		return cards
-	}
-	return out
-}
-
 // reasonFor is the rejection reason box of one card, kept across renders.
 func (w *AgentPanel) reasonFor(id string) *ui.Signal[string] {
 	if w.cardReasons == nil {
@@ -1734,48 +1916,39 @@ func (w *AgentPanel) reasonFor(id string) *ui.Signal[string] {
 	return sig
 }
 
-func (w *AgentPanel) removeCard(id string) {
-	cards := w.Cards.Peek()
-	out := make([]AgentCard, 0, len(cards))
-	for _, c := range cards {
-		if c.Id != id {
-			out = append(out, c)
-		}
+func (w *AgentPanel) NewSession() {
+	if w.busy() {
+		return
 	}
-	w.Cards.Set(out)
+	w.resetDraft()
+	w.focusComposer()
 }
 
-func (w *AgentPanel) NewSession() {
+// resetDraft starts a new, unpublished conversation. Its mode, grants,
+// namespace and model choice stay local until the first Send persists it.
+func (w *AgentPanel) resetDraft() {
 	// A new chat is a draft: nothing is stored until the first message, so
 	// history does not fill with empty sessions.
 	w.Draft.Set(true)
 	w.CurrentID.Set("")
-	w.sessionName.Set(locales.AgentNewChat())
-	w.EditMsg.Set(nil)
+	w.Mode.Set(0)
+	w.draftGrants = []string{"select"}
+	w.draftDB, w.draftSchema = "", ""
+	if tree := w.App.Tree; tree != nil && tree.ConnID == w.ConnID() {
+		w.draftDB, w.draftSchema = core.TreeScope(w.App)
+	}
+	w.draftProvider, w.draftModel = "", ""
+	w.clearTurn()
 	w.Messages.Set(nil)
-	w.live.Set("")
-	w.thinking.Set("")
-	w.turnHint.Set("")
-	w.ErrBar.Set("")
-	w.ToolSteps.Set(nil)
-	w.watermarkOK.Set(false)
-	w.watermark.Set(0)
 	w.Tokens.Set("")
 	w.BaseIn, w.BaseOut, w.TurnIn, w.TurnOut = 0, 0, 0, 0
-	w.Cards.Set(nil)
-	w.cardReasons = nil
-	w.TxStmts.Set(nil)
-	w.Results.Set(nil)
 	w.updateModelName()
 	w.updateScopeLabel()
-	w.loadMentionTables()
-	if db, _ := w.scope(); db != "" {
-		w.LoadAgentSchemas(db)
-	}
+	w.syncGrantSignals()
 }
 
 func (w *AgentPanel) Tx(commit bool) {
-	if w.App.Deps.Agent == nil || w.CurrentID.Peek() == "" || w.txBusy.Peek() {
+	if w.App.Deps.Agent == nil || w.CurrentID.Peek() == "" || w.txBusy.Peek() || w.Running.Peek() {
 		return
 	}
 	sess := w.CurrentID.Peek()
@@ -1790,11 +1963,17 @@ func (w *AgentPanel) Tx(commit bool) {
 		}
 		w.post(func() {
 			w.txBusy.Set(false)
+			if w.CurrentID.Peek() != sess {
+				return
+			}
+			w.TxStmts.Set(agent.PendingTx(sess))
 			if err != nil {
 				w.ErrBar.Set(err.Error())
 				return
 			}
-			w.TxStmts.Set(nil)
+			if w.ErrBar.Peek() == locales.AgentErrTxPending() {
+				w.ErrBar.Set("")
+			}
 			w.txOpen.Set(false)
 			w.Status.Set(locales.AgentReady())
 			w.LoadMessages()
@@ -1802,76 +1981,18 @@ func (w *AgentPanel) Tx(commit bool) {
 	}()
 }
 
-func (w *AgentPanel) SaveProvider() {
-	if w.App.Deps.AgentSettings == nil {
-		return
-	}
-	model := strings.TrimSpace(w.ProvModel.Peek())
-	if model == "" {
-		w.Status.Set(locales.AgentNeedModel())
-		return
-	}
-	typ := llmconfig.TypeAnthropic
-	if w.provType.Peek() == 1 {
-		typ = llmconfig.TypeOpenAICompat
-	}
-	name := strings.TrimSpace(w.ProvName.Peek())
-	if name == "" {
-		name = typ
-	}
-	p := llmconfig.ProviderConfig{
-		ID: w.providerID, Name: name, Type: typ,
-		BaseURL: strings.TrimSpace(w.ProvBase.Peek()), DefaultModel: model,
-		Models: []llm.ModelInfo{{ID: model, ContextWindow: 128000, SupportsTools: true}},
-	}
-	saved, err := w.App.Deps.AgentSettings.SaveProvider(context.Background(), p)
-	if err != nil {
-		w.Status.Set(err.Error())
-		return
-	}
-	key := strings.TrimSpace(w.ProvKey.Peek())
-	if key != "" {
-		if err := w.App.Deps.AgentSettings.SetProviderKey(context.Background(), saved.ID, key); err != nil {
-			w.Status.Set(err.Error())
-			return
-		}
-		w.hasKey = true
-	}
-	if err := w.App.Deps.AgentSettings.SetDefaults(context.Background(), saved.ID, model); err != nil {
-		w.Status.Set(err.Error())
-		return
-	}
-	w.providerID, w.ProviderModel = saved.ID, model
-	w.hasSaved = true
-	w.ProvKey.Set("")
-	w.Ready.Set(w.hasKey)
-	w.SetupOpen.Set(!w.hasKey)
-	w.Status.Set(locales.AgentProviderSaved())
-}
-
-func (w *AgentPanel) testProvider() {
-	if w.App.Deps.AgentSettings == nil || w.providerID == "" {
-		w.Status.Set(locales.AgentSaveFirst())
-		return
-	}
-	model := strings.TrimSpace(w.ProvModel.Peek())
-	settings := w.App.Deps.AgentSettings
-	w.Status.Set(locales.AgentTesting())
-	go func() {
-		err := settings.TestProvider(context.Background(), w.providerID, model)
-		w.post(func() {
-			if err != nil {
-				w.Status.Set(locales.AgentTestFailed(err.Error()))
-			} else {
-				w.Status.Set(locales.AgentTestOK())
-			}
-		})
-	}()
-}
-
 // --- events -----------------------------------------------------------------
 
 func (w *AgentPanel) subscribe() {
+	w.unsub = append(w.unsub, bridge.Subscribe("agent:providers-changed", func(any) {
+		w.loadProviders()
+	}),
+		bridge.Subscribe("agent:pricing-changed", func(data any) {
+			if prices, ok := data.(map[string]llmconfig.ModelPricing); ok {
+				w.Pricing = prices
+				w.UpdateUsage()
+			}
+		}))
 	on := func(name string, fn func(map[string]any)) {
 		w.unsub = append(w.unsub, bridge.Subscribe(name, func(data any) {
 			m, ok := data.(map[string]any)
@@ -1897,11 +2018,10 @@ func (w *AgentPanel) subscribe() {
 	on("agent:tool", func(m map[string]any) {
 		call := StrOf(m["callId"])
 		if StrOf(m["phase"]) == "start" {
-			w.Status.Set(locales.AgentRunningTool(StrOf(m["name"])))
+			w.Status.Set("")
 			w.ToolSteps.Set(append(w.ToolSteps.Peek(), AgentToolStep{
 				Id: call, Name: StrOf(m["name"]), running: true,
 			}))
-			w.scrollBottom()
 			return
 		}
 		errFlag, _ := m["isError"].(bool)
@@ -1925,23 +2045,23 @@ func (w *AgentPanel) subscribe() {
 			})
 		}
 		w.ToolSteps.Set(steps)
-		w.scrollBottom()
 	})
 	on("agent:approval", func(m map[string]any) {
-		offered, _ := m["autoOffered"].(bool)
 		w.Cards.Set(append(w.Cards.Peek(), AgentCard{
 			Id: StrOf(m["approvalID"]), Kind: "approval",
 			Sql: StrOf(m["sql"]), Class: StrOf(m["class"]), Verb: StrOf(m["verb"]),
-			Warning: StrOf(m["warning"]), explain: StrOf(m["explain"]), AutoOffered: offered,
+			Warning: StrOf(m["warning"]), explain: StrOf(m["explain"]),
 		}))
-		w.Status.Set(locales.AgentApproval())
+		w.Status.Set("")
+		w.scrollBottom()
 	})
 	on("agent:plan", func(m map[string]any) {
 		w.Cards.Set(append(w.Cards.Peek(), AgentCard{
 			Id: StrOf(m["planID"]), Kind: "plan", goal: StrOf(m["goal"]),
 			statements: stringsOf(m["statements"]), impact: StrOf(m["impact"]),
 		}))
-		w.Status.Set(locales.AgentPlan())
+		w.Status.Set("")
+		w.scrollBottom()
 	})
 	on("agent:usage", func(m map[string]any) {
 		w.TurnIn += int(Int64Of(m["tokensIn"]))
@@ -1952,16 +2072,12 @@ func (w *AgentPanel) subscribe() {
 		}
 		w.UpdateUsage()
 	})
-	on("agent:done", func(m map[string]any) {
-		w.Running.Set(false)
-		w.live.Set("")
-		w.thinking.Set("")
-		w.Status.Set(locales.AgentReady())
-		w.turnHint.Set(DoneHint(StrOf(m["stopReason"]), m["deliveryWarning"] == true))
-		w.LoadMessages()
-	})
 	on("agent:error", func(m map[string]any) {
-		w.Running.Set(false)
+		if StrOf(m["slug"]) == "agent.tx-timeout" {
+			w.TxStmts.Set(nil)
+			w.txOpen.Set(false)
+			w.LoadMessages()
+		}
 		w.ErrBar.Set(agentErrorText(StrOf(m["slug"]), StrOf(m["detail"])))
 		w.Status.Set(locales.AgentReady())
 	})
@@ -1971,17 +2087,36 @@ func (w *AgentPanel) subscribe() {
 			call = fmt.Sprint(time.Now().UnixNano())
 		}
 		truncated, _ := m["truncated"].(bool)
+		id := "r-" + call
+		results := w.Results.Peek()
+		for n := 2; ; n++ {
+			duplicate := false
+			for _, r := range results {
+				if r.Id == id {
+					duplicate = true
+					break
+				}
+			}
+			if !duplicate {
+				break
+			}
+			id = fmt.Sprintf("r-%s-%d", call, n)
+		}
 		w.Results.Set(append(w.Results.Peek(), AgentResult{
-			Id: "r-" + call, CallID: call,
+			Id: id, CallID: call,
 			Columns: stringsOf(m["columns"]), Rows: resultRowsOf(m["rows"]), Truncated: truncated,
 		}))
-		w.scrollBottom()
 	})
 	on("agent:tx-pending", func(m map[string]any) {
-		w.TxStmts.Set(txStmtsOf(m["statements"]))
+		// Native events carry the engine's typed slice without JSON conversion.
+		// Read the current snapshot so a delayed event cannot revive a closed tx.
+		w.TxStmts.Set(w.App.Deps.Agent.PendingTx(w.CurrentID.Peek()))
+		w.scrollBottom()
 	})
 	on("agent:compacted", func(m map[string]any) {
-		w.Status.Set(locales.AgentCompacted())
+		if w.Running.Peek() {
+			w.Status.Set(locales.AgentCompacted())
+		}
 	})
 }
 
@@ -2000,6 +2135,7 @@ func (w *AgentPanel) ensureSubscribed() {
 }
 
 func (w *AgentPanel) Unsubscribe() {
+	w.stopMetadata()
 	for _, off := range w.unsub {
 		off()
 	}
@@ -2044,26 +2180,6 @@ func stringsOf(v any) []string {
 	return out
 }
 
-// txStmtsOf reads the pending transaction's statements from an event.
-func txStmtsOf(v any) []AgentTxStmt {
-	switch items := v.(type) {
-	case []AgentTxStmt:
-		return items
-	case []any:
-		out := make([]AgentTxStmt, 0, len(items))
-		for _, item := range items {
-			switch x := item.(type) {
-			case AgentTxStmt:
-				out = append(out, x)
-			case map[string]any:
-				out = append(out, AgentTxStmt{SQL: StrOf(x["sql"]), Rows: Int64Of(x["rows"])})
-			}
-		}
-		return out
-	}
-	return nil
-}
-
 func Int64Of(v any) int64 {
 	switch n := v.(type) {
 	case int:
@@ -2095,18 +2211,16 @@ func (w *AgentPanel) currentSession() *storage.AgentSession {
 }
 
 func (w *AgentPanel) scrollBottom() {
-	w.bottom.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.End, Animation: &ui.Smooth})
+	w.transcript.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true, Align: s.End, Animation: &ui.Smooth})
 }
-
-func (w *AgentPanel) resultRow(r AgentResult) { w.resultTable(r) }
 
 // resultTable renders one inline result grid, shared by live events and the
 // tables restored from message history.
 func (w *AgentPanel) resultTable(r AgentResult) {
 	cols := make([]ui.TableColumn, 0, len(r.Columns)+1)
-	cols = append(cols, ui.TableColumn{Title: "#", Width: 44, RowHeader: true, Align: s.End})
+	cols = append(cols, ui.TableColumn{Title: "#", Width: 36, Frozen: true, Fixed: true, RowHeader: true, Align: s.End})
 	for i, name := range r.Columns {
-		cols = append(cols, ui.TableColumn{Title: name, ID: "c" + fmt.Sprint(i), Width: 140, MinWidth: 70, Sortable: true})
+		cols = append(cols, ui.TableColumn{Title: name, ID: "c" + fmt.Sprint(i), MinWidth: 70, Sortable: true})
 	}
 	order := ui.NewSignal(ui.SortOrder{})
 	rows := ui.NewMemoFunc(func() []AgentRow {
@@ -2131,22 +2245,7 @@ func (w *AgentPanel) resultTable(r AgentResult) {
 		})
 		return out
 	}, nil)
-	ui.Column().Style(agentCardStyle).Children(func() {
-		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(locales.AgentResultRows(fmt.Sprint(len(r.Rows)))).Style(agentCardTitle)
-			if r.Truncated {
-				ui.Text(locales.AgentTruncated()).Style(AgentKeyHint)
-			}
-			ui.Box().Style(s.Grow(1))
-			ui.Box().Style(widgets.IconButton, s.Width(20), s.Height(20), s.Radius(4)).Role(ui.RoleButton).Focusable().
-				Label(locales.AgentToolCopyResult()).Tooltip(locales.AgentToolCopyResult()).
-				OnClick(func() {
-					ui.Current().Clipboard().SetText(AgentRowsTSV(r.Columns, rows.Peek()))
-					core.Toast(w.App, locales.CommonCopied())
-				}).Children(func() {
-				ui.Icon(widgets.Icons.Copy).Style(s.Width(11), s.Height(11))
-			})
-		})
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Background(widgets.ColorContent), s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator), s.Radius(6)).Children(func() {
 		ui.Table(rows, func(x AgentRow) int { return x.Index }, cols, func(x AgentRow, col int) {
 			if col == 0 {
 				ui.Text(fmt.Sprint(x.Index + 1)).Style(widgets.GridRowNum)
@@ -2157,7 +2256,18 @@ func (w *AgentPanel) resultTable(r AgentResult) {
 				return
 			}
 			ui.Text(wtab.GridText(x.Cells[idx])).Style(widgets.GridCell)
-		}).Sort(order).RowHeight(22).Style(s.Width(s.Fill), s.MaxHeight(260))
+		}).Sort(order).RowHeight(24).ScrollbarStyle(agentScrollStyle).Style(s.Width(s.Fill), s.MaxHeight(222))
+		ui.Row().Style(widgets.Pad(2, 6), widgets.Gap(5), s.Align(s.Center)).Children(func() {
+			ui.Text(locales.AgentGridSize(fmt.Sprint(len(r.Rows)), fmt.Sprint(len(r.Columns)))).Style(widgets.Fs(10.5), s.TextColor(widgets.ColorTextSecondary), s.SingleLine(true), s.MinWidth(0))
+			if r.Truncated {
+				ui.Text(locales.AgentTruncated()).Style(agentHint)
+			}
+			ui.Box().Style(s.Grow(1))
+			w.headerButton(widgets.Icons.Copy, locales.AgentToolCopyResult(), func() {
+				ui.Current().Clipboard().SetText(AgentRowsTSV(r.Columns, rows.Peek()))
+				core.Toast(w.App, locales.CommonCopied())
+			}).Style(s.Width(20), s.Height(20))
+		})
 	})
 }
 
@@ -2228,7 +2338,7 @@ func (w *AgentPanel) FilteredSessions() []storage.AgentSession {
 	return out
 }
 
-// historyRow is one chat in the history dialog: title, mode tag, and when it
+// historyRow is one chat in the history view: title, mode tag, and when it
 // was last used.
 func (w *AgentPanel) historyRow(sess storage.AgentSession) {
 	active := func() bool { return w.CurrentID.Get() == sess.ID }
@@ -2236,39 +2346,70 @@ func (w *AgentPanel) historyRow(sess storage.AgentSession) {
 	if title == "" {
 		title = locales.AgentUntitled()
 	}
-	row := ui.Row().Style(widgets.Pad(6, 8), widgets.Gap(6), s.Align(s.Center), s.Radius(5),
-		s.When(active, s.Background(widgets.ColorAccentSoft))).
-		Role(ui.RoleButton).Focusable().Label(title).
-		OnClick(func() { w.chooseSession(sess.ID) }).
-		ContextMenu(func(m *ui.Menu) {
-			s := sess
-			m.Item(locales.AgentRename()).OnClick(func() { w.Rename.Set(&s) })
-			m.Item(locales.AgentDeleteSession()).Danger().OnClick(func() { w.Remove.Set(&s) })
-		})
-	row.Children(func() {
-		ui.Column().Style(widgets.Gap(1), s.Grow(1), s.MinWidth(0)).Children(func() {
-			ui.Text(title).Style(widgets.Fs(12), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true), s.MaxLines(1))
-			if sess.Mode == "agent" {
-				ui.Text(locales.AgentModeAgent()).Style(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary))
+	item := sess
+	ui.Row().Style(widgets.Pad(8, 6), widgets.Gap(5), s.Align(s.Center), s.Radius(8),
+		s.When(active, s.Background(widgets.ColorAccentSoft))).Children(func() {
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), widgets.Gap(6), s.Align(s.Center), widgets.Pad(2, 4), s.Radius(4),
+			s.Hover(s.Background(widgets.ColorHoverFill))).Role(ui.RoleButton).Focusable().Label(title).
+			OnClick(func() { w.chooseSession(item.ID) }).
+			ContextMenu(func(m *ui.Menu) {
+				m.Item(locales.AgentRename()).OnClick(func() { w.Rename.Set(&item) })
+				m.Item(locales.AgentDeleteSession()).Disabled(w.busy()).Danger().OnClick(func() { w.Remove.Set(&item) })
+			}).Children(func() {
+			ui.Column().Style(widgets.Gap(1), s.Grow(1), s.MinWidth(0)).Children(func() {
+				ui.Text(title).Style(widgets.Fs(12), s.TextColor(widgets.ColorTextPrimary), s.SingleLine(true)).TooltipTruncated()
+				mode := locales.AgentModeAsk()
+				if item.Mode == "agent" {
+					mode = locales.AgentModeAgent()
+				}
+				if item.Model != "" {
+					mode += " · " + item.Model
+				}
+				ui.Text(mode).Style(widgets.Fs(11), s.SingleLine(true), s.TextColor(widgets.ColorTextSecondary)).TooltipTruncated()
+			})
+			if stamp := formatSessionTime(item.UpdatedAt); stamp != "" {
+				ui.Text(stamp).Style(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
 			}
 		})
-		if stamp := formatSessionTime(sess.UpdatedAt); stamp != "" {
-			ui.Text(stamp).Style(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
-		}
+		ui.Box().Style(widgets.IconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
+			Label(locales.AgentRename()).Tooltip(locales.AgentRename()).
+			OnClick(func() { w.Rename.Set(&item) }).Children(func() {
+			ui.Icon(widgets.Icons.Pencil).Style(s.Width(11), s.Height(11))
+		})
+		ui.Box().Style(widgets.IconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
+			Label(locales.AgentDeleteSession()).Tooltip(locales.AgentDeleteSession()).
+			OnClick(func() { w.Remove.Set(&item) }).Children(func() {
+			ui.Icon(widgets.Icons.Trash).Style(s.Width(11), s.Height(11))
+		})
 	})
 }
 
-// chooseSession switches to a chat from the history dialog.
+// Select by persistent ID. Titles can be duplicated or renamed.
 func (w *AgentPanel) chooseSession(id string) {
-	for i, sess := range w.Sessions.Peek() {
+	if w.busy() {
+		return
+	}
+	for _, sess := range w.Sessions.Peek() {
 		if sess.ID != id {
 			continue
 		}
-		if names := w.names.Peek(); i < len(names) {
-			w.sessionName.Set(names[i])
-		}
-		w.selectSession()
 		w.HistoryOpen.Set(false)
+		if id == w.CurrentID.Peek() {
+			return
+		}
+		w.clearTurn()
+		w.Draft.Set(false)
+		w.draftGrants, w.draftDB, w.draftSchema = nil, "", ""
+		w.CurrentID.Set(id)
+		w.Mode.Set(0)
+		if sess.Mode == "agent" {
+			w.Mode.Set(1)
+		}
+		w.updateModelName()
+		w.updateScopeLabel()
+		w.syncGrantSignals()
+		w.LoadMessages()
+		w.scrollBottom()
 		return
 	}
 }
@@ -2297,10 +2438,15 @@ func (w *AgentPanel) ClearSessions() {
 	if w.App.Deps.Agent == nil {
 		return
 	}
+	if w.busy() {
+		return
+	}
 	w.ClearAll.Set(false)
+	w.clearing.Set(true)
+	connID := w.ConnID()
 	agent := w.App.Deps.Agent
 	go func() {
-		sessions, err := agent.ListSessions(context.Background(), w.connID)
+		sessions, err := agent.ListSessions(context.Background(), connID)
 		if err == nil {
 			for _, sess := range sessions {
 				if err = agent.DeleteSession(context.Background(), sess.ID); err != nil {
@@ -2309,6 +2455,7 @@ func (w *AgentPanel) ClearSessions() {
 			}
 		}
 		w.post(func() {
+			w.clearing.Set(false)
 			if err != nil {
 				w.Status.Set(err.Error())
 				return
@@ -2316,51 +2463,13 @@ func (w *AgentPanel) ClearSessions() {
 			w.CurrentID.Set("")
 			w.Messages.Set(nil)
 			w.Results.Set(nil)
-			w.Status.Set(locales.AgentClearedAll())
 			w.loadSessions("")
+			w.Status.Set(locales.AgentClearedAll())
 		})
 	}()
 }
 
 func (w *AgentPanel) sessionDialogs() {
-	ui.DialogFor(w.HistoryOpen, func(_ bool, panel ui.Element) {
-		panel.Style(s.Width(460))
-		ui.Column().Style(widgets.Gap(10), s.Height(430)).Children(func() {
-			ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text(locales.AgentHistoryTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold),
-					s.TextColor(widgets.ColorTextPrimary))
-				ui.Box().Style(s.Grow(1))
-				ui.Button(locales.AgentClearAll()).Style(s.Height(22), widgets.Fs(11)).
-					Disabled(func() bool { return len(w.Sessions.Get()) == 0 }).
-					OnClick(func() {
-						w.HistoryOpen.Set(false)
-						w.ClearAll.Set(true)
-					})
-			})
-			input := ui.TextInput(w.HistoryQuery).Search().
-				Placeholder(locales.AgentSearchSessions()).
-				Label(locales.AgentSearchSessions())
-			input.Style(s.Width(s.Fill)).Focus()
-			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-				ui.Column().Style(widgets.Gap(2)).Children(func() {
-					ui.For(func() []storage.AgentSession { return w.FilteredSessions() },
-						func(sess storage.AgentSession) string { return sess.ID }, w.historyRow)
-					ui.Show(func() bool { return len(w.FilteredSessions()) == 0 }, func() {
-						ui.Text(func() string {
-							if strings.TrimSpace(w.HistoryQuery.Get()) != "" {
-								return locales.AgentNoMatches()
-							}
-							return locales.AgentNoSessions()
-						}).Style(widgets.WelcomeHint)
-					}, func() {})
-				})
-			})
-			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(locales.CommonClose()).OnClick(func() { w.HistoryOpen.Set(false) })
-			})
-		})
-	})
-
 	ui.DialogFor(w.ClearAll, func(bool, ui.Element) {
 		ui.Column().Style(s.Width(420), widgets.Gap(10)).Children(func() {
 			ui.Text(locales.AgentClearAllTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold),
@@ -2387,8 +2496,7 @@ func (w *AgentPanel) sessionDialogs() {
 				return
 			}
 			close()
-			w.loadSessions(sess.ID)
-			w.sessionName.Set(w.labelOf(sess.ID))
+			w.refreshHistory()
 		}
 		ui.Column().Style(widgets.Gap(10)).Children(func() {
 			ui.Text(locales.AgentRenameTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
@@ -2412,12 +2520,13 @@ func (w *AgentPanel) sessionDialogs() {
 				return
 			}
 			close()
-			if w.CurrentID.Peek() == sess.ID {
-				w.CurrentID.Set("")
-				w.Messages.Set(nil)
-				w.Results.Set(nil)
-				w.modelName.Set("")
+			if w.CurrentID.Peek() != sess.ID {
+				w.refreshHistory()
+				return
 			}
+			w.clearTurn()
+			w.CurrentID.Set("")
+			w.Messages.Set(nil)
 			w.loadSessions("")
 			w.LoadMessages()
 		}
@@ -2431,42 +2540,6 @@ func (w *AgentPanel) sessionDialogs() {
 		})
 	})
 
-	ui.DialogFor(w.ModelEdit, func(sess *storage.AgentSession, panel ui.Element) {
-		panel.Style(s.Width(460))
-		model := ui.NewSignal(sess.Model)
-		close := func() { w.ModelEdit.Set(nil) }
-		save := func() {
-			name := strings.TrimSpace(model.Peek())
-			if name == "" || w.App.Deps.Agent == nil {
-				return
-			}
-			provider := sess.ProviderID
-			if provider == "" {
-				provider = w.providerID
-			}
-			if err := w.App.Deps.Agent.SetSessionModel(context.Background(), sess.ID, provider, name); err != nil {
-				w.Status.Set(err.Error())
-				return
-			}
-			close()
-			w.loadSessions(sess.ID)
-			w.sessionName.Set(w.labelOf(sess.ID))
-		}
-		ui.Column().Style(widgets.Gap(10)).Children(func() {
-			ui.Text(locales.AgentModelTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
-			ui.Text(locales.AgentModelHint()).Style(widgets.WelcomeHint)
-			provider := sess.ProviderID
-			if provider == "" {
-				provider = w.providerID
-			}
-			ui.Combobox(model, func() []string { return w.ProviderModels(provider) }).
-				Placeholder(locales.AgentModel()).Style(s.Width(s.Fill))
-			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(locales.CommonCancel()).OnClick(close)
-				ui.PrimaryButton(locales.AgentSave()).OnClick(save)
-			})
-		})
-	})
 }
 
 func displayTitle(title string) string {
@@ -2498,6 +2571,8 @@ func agentErrorText(slug, detail string) string {
 	switch slug {
 	case "agent.env-readonly":
 		return locales.AgentErrEnvReadonly()
+	case "agent.tx-timeout":
+		return locales.AgentErrTxTimeout()
 	case "agent.tx-pending-block":
 		return locales.AgentErrTxPending()
 	}
@@ -2530,15 +2605,16 @@ func (w *AgentPanel) errorBar() {
 // sqlBlock shows a ```sql block with the default copy header plus the two
 // ways into the editor: insert at the cursor, or a new query tab.
 func (w *AgentPanel) sqlBlock(b *markdown.CodeBlockView) {
-	ui.Column().Style(widgets.Gap(4)).Children(func() {
-		markdown.DefaultCodeBlock(b)
-		ui.Row().Style(widgets.Gap(6), s.Justify(s.End)).Children(func() {
-			ui.Button(locales.AgentSqlInsert()).Style(s.Height(20), widgets.Fs(10)).
-				Disabled(func() bool { return b.Open() }).
-				OnClick(func() { w.insertAgentSQL(b.Code()) })
-			ui.Button(locales.AgentSqlNewTab()).Style(s.Height(20), widgets.Fs(10)).
-				Disabled(func() bool { return b.Open() }).
-				OnClick(func() { w.openAgentSQL(b.Code()) })
+	ui.Column().Style(s.Radius(9), s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator), s.Background(widgets.ColorChrome), s.Overflow(s.Clip)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), widgets.Pad(4, 8), widgets.Gap(5), s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator)).Children(func() {
+			ui.Icon(widgets.Icons.Code).Style(s.Width(14), s.Height(14), s.TextColor(widgets.ColorAccent))
+			ui.Text("SQL").Style(agentCardTitle, s.Grow(1))
+			b.CopyButton()
+		})
+		b.Body()
+		ui.Row().Style(widgets.Pad(6, 8), widgets.Gap(6), s.Justify(s.End), s.Wrap(true), s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator)).Children(func() {
+			ui.Button(locales.AgentSqlInsert()).Style(widgets.Fs(11)).Disabled(b.Open).OnClick(func() { w.insertAgentSQL(b.Code()) })
+			ui.Button(locales.AgentSqlNewTab()).Style(widgets.Fs(11)).Disabled(b.Open).OnClick(func() { w.openAgentSQL(b.Code()) })
 		})
 	})
 }
@@ -2546,7 +2622,7 @@ func (w *AgentPanel) sqlBlock(b *markdown.CodeBlockView) {
 // insertAgentSQL puts the block at the active query editor's cursor.
 func (w *AgentPanel) insertAgentSQL(sql string) {
 	tab := core.ActiveTab(w.App)
-	if tab == nil || tab.Kind != wtab.TabQuery || tab.Buffer == nil {
+	if tab == nil || tab.ConnID != w.ConnID() || tab.Kind != wtab.TabQuery || tab.Buffer == nil {
 		core.Toast(w.App, locales.AgentSqlNoEditor())
 		return
 	}
@@ -2557,8 +2633,14 @@ func (w *AgentPanel) insertAgentSQL(sql string) {
 
 // openAgentSQL opens the block in a new query tab in the session's scope.
 func (w *AgentPanel) openAgentSQL(sql string) {
+	if w.connection().ID == "" {
+		return
+	}
+	if w.App.M.Sel.Peek() != w.ConnID() {
+		w.App.Actions.SelectConn(w.ConnID())
+	}
 	db, schema := w.scope()
-	w.App.Actions.NewQueryTab(w.connID, sql, locales.AgentSqlTabTitle(), db, schema, "", "")
+	w.App.Actions.NewQueryTab(w.ConnID(), sql, locales.AgentSqlTabTitle(), db, schema, "", "")
 }
 
 // AgentMarkdownText keeps the single line breaks an assistant writes: a bare
@@ -2591,75 +2673,40 @@ type toolCallInfo struct {
 	args string
 }
 
-// toolStepRow draws a tool call made during this turn.
+// liveTools joins tables to the tool disclosure even when result events
+// arrive before the tool finishes. Unmatched tables get their own disclosure.
+func (w *AgentPanel) liveTools() []AgentToolStep {
+	steps := slices.Clone(w.ToolSteps.Get())
+	byCall := make(map[string]int, len(steps))
+	for i := range steps {
+		byCall[steps[i].Id] = i
+		steps[i].Id = "live-" + steps[i].Id
+	}
+	for _, r := range w.Results.Get() {
+		if i, ok := byCall[r.CallID]; ok && r.CallID != "" {
+			steps[i].tables = append(steps[i].tables, r)
+		} else {
+			steps = append(steps, AgentToolStep{Id: "result-" + r.Id, Name: "run_sql", tables: []AgentResult{r}})
+		}
+	}
+	return steps
+}
+
 func (w *AgentPanel) toolStepRow(st AgentToolStep) {
-	w.toolCard(st.Id, st.Name, st.Summary, st.Args, st.Result, st.isError, st.running, st.table)
+	w.toolCard(st.Id, st.Name, st.Summary, st.Args, st.Result, st.isError, st.running, st.tables)
 }
 
 // toolOpenFor is a tool card's expanded state, kept across renders.
-func (w *AgentPanel) toolOpenFor(id string) *ui.Signal[bool] {
+func (w *AgentPanel) toolOpenFor(id string, expanded bool) *ui.Signal[bool] {
 	if w.toolOpen == nil {
 		w.toolOpen = map[string]*ui.Signal[bool]{}
 	}
 	if sig, ok := w.toolOpen[id]; ok {
 		return sig
 	}
-	sig := ui.NewSignal(false)
+	sig := ui.NewSignal(expanded)
 	w.toolOpen[id] = sig
 	return sig
-}
-
-// toolCard is one tool call: its name and summary while it runs, and its
-// arguments, result and result table when expanded. An error tints it.
-func (w *AgentPanel) toolCard(id, name, summary, args, result string, isError, running bool, table *AgentResult) {
-	open := w.toolOpenFor(id)
-	style := agentCardStyle
-	if isError {
-		style = s.Of(agentCardStyle, s.BorderColor(widgets.ColorDanger))
-	}
-	ui.Column().Style(style).Children(func() {
-		ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Role(ui.RoleButton).Focusable().
-			Label(name).OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
-			if running {
-				ui.Spinner().Style(s.Width(10), s.Height(10))
-			} else {
-				ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(10), s.Height(10), s.Rotate(func() float32 {
-					if open.Get() {
-						return 0
-					}
-					return -90
-				}))
-			}
-			ui.Text(name).Style(agentCardTitle)
-			if summary != "" {
-				ui.Text(summary).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true), s.MaxLines(1))
-			}
-			ui.Box().Style(s.Grow(1))
-			if name == "run_sql" {
-				if sql := toolSQL(args); sql != "" {
-					ui.Box().Style(widgets.IconButton, s.Width(20), s.Height(20), s.Radius(4)).Role(ui.RoleButton).Focusable().
-						Label(locales.AgentToolCopySql()).Tooltip(locales.AgentToolCopySql()).
-						OnClick(func() {
-							ui.Current().Clipboard().SetText(sql)
-							core.Toast(w.App, locales.CommonCopied())
-						}).Children(func() {
-						ui.Icon(widgets.Icons.Copy).Style(s.Width(11), s.Height(11))
-					})
-				}
-			}
-		})
-		ui.Show(func() bool { return open.Get() }, func() {
-			if args != "" {
-				ui.Text(prettyJSON(args)).Style(agentMono).Selectable()
-			}
-			if result != "" {
-				ui.Text(truncateText(result, 6000)).Style(agentMono).Selectable()
-			}
-			if table != nil {
-				w.resultTable(*table)
-			}
-		}, func() {})
-	})
 }
 
 // toolSQL reads the sql argument of a run_sql call.
@@ -2753,53 +2800,32 @@ func DoneHint(stopReason string, deliveryWarning bool) string {
 	return ""
 }
 
-// LoadAgentSchemas caches the schemas of db for the scope menu, which cannot
-// fetch while it is open.
-func (w *AgentPanel) LoadAgentSchemas(db string) {
-	if db == "" || w.App.Deps.Metadata == nil || !core.DriverCaps(w.App, w.connID).Schemas {
-		return
-	}
-	if w.schemaDB == db {
-		return
-	}
-	w.schemaDB = db
-	w.SchemaNames.Set(nil)
-	meta, connID := w.App.Deps.Metadata, w.connID
-	go func() {
-		schemas, err := meta.ListSchemas(context.Background(), connID, db)
-		if err != nil {
-			return
-		}
-		w.post(func() {
-			if w.schemaDB == db {
-				w.SchemaNames.Set(schemas)
-			}
-		})
-	}()
-}
-
 // updateMentionSuggest shows the tables matching the @token the caret is in.
 func (w *AgentPanel) updateMentionSuggest(input *ui.TextAreaElement) {
-	if w.atOpen == nil {
-		return
-	}
 	text := []rune(w.Composer.Peek())
 	_, end := input.TextSelection()
 	if end <= 0 || end > len(text) {
-		end = len(text)
+		w.atOpen.Set(false)
+		return
 	}
 	start := end
-	for start > 0 && !unicode.IsSpace(text[start-1]) && text[start-1] != '@' {
+	for start > 0 && (unicode.IsLetter(text[start-1]) || unicode.IsDigit(text[start-1]) || strings.ContainsRune("_$.-", text[start-1])) {
 		start--
 	}
-	if start == 0 || text[start-1] != '@' || (start > 1 && !unicode.IsSpace(text[start-2])) {
+	if start == 0 || (text[start-1] != '@' && text[start-1] != '＠') {
 		w.atOpen.Set(false)
+		if w.tablesLoading.Peek() && !strings.ContainsAny(string(text), "@＠") {
+			w.resetTables()
+		}
 		return
 	}
 	token := strings.ToLower(string(text[start:end]))
-	if len([]rune(token)) > 40 {
+	if end-start > 128 {
 		w.atOpen.Set(false)
 		return
+	}
+	if !w.tablesLoaded && len(w.MenuTables.Peek()) == 0 {
+		w.loadMentionTables()
 	}
 	options := make([]string, 0, 8)
 	for _, name := range w.MenuTables.Peek() {
@@ -2813,31 +2839,38 @@ func (w *AgentPanel) updateMentionSuggest(input *ui.TextAreaElement) {
 	w.atStart, w.atEnd = start-1, end
 	w.atIndex.Set(0)
 	w.atOptions.Set(options)
-	w.atOpen.Set(len(options) > 0)
+	w.atOpen.Set(len(options) > 0 || w.tablesLoading.Peek() || token == "")
 }
 
 // mentionSuggestPanel lists the matching tables under the composer.
 func (w *AgentPanel) mentionSuggestPanel(input *ui.TextAreaElement, panel ui.Element) {
 	ui.Column().Style(widgets.Gap(1)).Children(func() {
+		ui.Show(func() bool { return len(w.atOptions.Get()) == 0 }, func() {
+			ui.Text(func() string {
+				if w.tablesLoading.Get() {
+					return locales.AgentLoadingTables()
+				}
+				return locales.AgentMentionEmpty()
+			}).Style(agentHint)
+		}, func() {})
 		ui.For(func() []string { return w.atOptions.Get() }, func(name string) string { return name },
 			func(name string) {
-				idx := slices.Index(w.atOptions.Peek(), name)
-				ui.Row().Style(widgets.Pad(3, 6), widgets.Gap(4), s.Align(s.Center), s.Radius(4),
-					s.When(func() bool { return idx == w.atIndex.Get() }, s.Background(widgets.ColorAccentSoft)),
+				ui.Row().Style(widgets.Pad(5, 8), widgets.Gap(7), s.Align(s.Center), s.Radius(5),
+					s.When(func() bool { return slices.Index(w.atOptions.Get(), name) == w.atIndex.Get() }, s.Background(widgets.ColorAccentSoft)),
 					s.Hover(s.Background(widgets.ColorHoverFill))).
 					Role(ui.RoleButton).Focusable().Label(name).
 					OnClick(func() {
-						w.atIndex.Set(idx)
+						w.atIndex.Set(slices.Index(w.atOptions.Peek(), name))
 						w.chooseMention(input)
 					}).Children(func() {
-					ui.Text("@"+name).Style(widgets.Fs(12), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true))
+					ui.Icon(widgets.Icons.TableProperties).Style(s.Width(13), s.Height(13), s.TextColor(widgets.ColorAccent))
+					ui.Text(name).Style(widgets.Fs(12), s.TextColor(widgets.ColorTextPrimary), s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
 				})
 			})
 	})
 }
 
-// chooseMention replaces the @token with the highlighted table and keeps it
-// as a mention chip too.
+// chooseMention replaces only the active token, preserving the surrounding draft.
 func (w *AgentPanel) chooseMention(input *ui.TextAreaElement) {
 	options := w.atOptions.Peek()
 	idx := w.atIndex.Peek()
@@ -2845,42 +2878,10 @@ func (w *AgentPanel) chooseMention(input *ui.TextAreaElement) {
 		w.atOpen.Set(false)
 		return
 	}
-	name := options[idx]
-	input.ReplaceText(w.atStart, w.atEnd, "@"+name+" ")
-	w.AddMention(name)
+	w.insertTable(options[idx], w.atStart, w.atEnd)
 	w.atOpen.Set(false)
 	input.Focus()
 }
-
-// ExtractMentions finds @table tokens in text that name a known table, adds
-// the chips, and keeps at most eight.
-func ExtractMentions(text string, tables, chips []string) []string {
-	known := map[string]string{}
-	for _, name := range tables {
-		known[strings.ToLower(name)] = name
-	}
-	out := make([]string, 0, len(chips)+4)
-	seen := map[string]bool{}
-	add := func(name string) {
-		key := strings.ToLower(name)
-		if name == "" || seen[key] || len(out) >= 8 {
-			return
-		}
-		seen[key] = true
-		out = append(out, name)
-	}
-	for _, name := range chips {
-		add(name)
-	}
-	for _, m := range mentionRe.FindAllStringSubmatch(text, -1) {
-		if name, ok := known[strings.ToLower(m[1])]; ok {
-			add(name)
-		}
-	}
-	return out
-}
-
-var mentionRe = regexp.MustCompile(`@([A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*)?)`)
 
 // ProviderModels lists the saved models of a provider, for the session's
 // model picker.
@@ -2894,6 +2895,12 @@ func (w *AgentPanel) ProviderModels(providerID string) []string {
 			if m.ID != "" {
 				out = append(out, m.ID)
 			}
+		}
+		if p.DefaultModel != "" && !slices.Contains(out, p.DefaultModel) {
+			out = append(out, p.DefaultModel)
+		}
+		if w.providerID == providerID && w.ProviderModel != "" && !slices.Contains(out, w.ProviderModel) {
+			out = append(out, w.ProviderModel)
 		}
 		return out
 	}

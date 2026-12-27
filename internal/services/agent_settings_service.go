@@ -180,7 +180,11 @@ func (s *AgentSettingsService) GetDefaults(ctx context.Context) (AgentDefaults, 
 
 // SetDefaults persists the default Provider instance + model.
 func (s *AgentSettingsService) SetDefaults(ctx context.Context, providerID, model string) error {
-	return llmconfig.SetDefaults(ctx, s.store, providerID, model)
+	if err := llmconfig.SetDefaults(ctx, s.store, providerID, model); err != nil {
+		return err
+	}
+	bridge.Emit("agent:providers-changed", nil)
+	return nil
 }
 
 // TestProvider probes connectivity by resolving the Provider and firing one
@@ -227,6 +231,7 @@ func (s *AgentSettingsService) SetAgentSettings(ctx context.Context, settings ll
 		return err
 	}
 	s.AutoCleanAudit(ctx)
+	bridge.Emit("agent:pricing-changed", settings.Pricing)
 	return nil
 }
 

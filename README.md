@@ -37,7 +37,8 @@
 - **Data tools**: transfer, structure sync and data sync between connections / databases, with
   destructive actions off by default.
 - **AI assistant**: right-side agent panel in the main window, with sessions, streaming Markdown
-  answers, tool result tables, approvals / plans, task transaction commit / rollback and a provider setup.
+  answers, tool result tables, approvals / plans, task transaction commit / rollback and model selection.
+  Manage providers, API keys and the default model in Settings.
 - **Desktop integration**: light / dark / system theme, language switch, native menus and dialogs,
   single instance, `-con` / DBeaver-style command line, auto-update support via MyGo's updater.
 

@@ -78,6 +78,7 @@ type agentService interface {
 	ClearSessions(ctx context.Context) error
 	Approve(ctx context.Context, approvalID, scope string) error
 	Reject(ctx context.Context, approvalID, reason string) error
+	PendingTx(sessID string) []services.AgentTxStmt
 	CommitTx(ctx context.Context, sessID string) error
 	RollbackTx(ctx context.Context, sessID string) error
 	SetMode(ctx context.Context, sessID, mode string) error
@@ -95,7 +96,7 @@ type traceService interface {
 	ClearTraces(ctx context.Context) error
 }
 
-// agentSettingsService configures the LLM provider from the agent panel.
+// agentSettingsService manages saved providers and runtime preferences.
 type agentSettingsService interface {
 	ListProviders(ctx context.Context) ([]llmconfig.ProviderConfig, error)
 	SaveProvider(ctx context.Context, p llmconfig.ProviderConfig) (llmconfig.ProviderConfig, error)

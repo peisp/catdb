@@ -15,7 +15,7 @@
 | R1 多轮自主工具循环 | Go 侧 loop 引擎：迭代/预算/超时护栏，全链路 ctx 可取消，流式事件推原生面板 |
 | R2 数据库工具集 | 工具只调 `dbdriver` 接口，按 `Capabilities()` 动态注册 |
 | R3 Ask/Agent 双模式 | Ask 只读元数据 + 产出 SQL 文本；Agent 按任务契约执行 |
-| R4 SQL 安全防护 | 五道闸：环境标签 → 语句分类 → 会话授权 → 逐条审批 → 语句护栏；默认只读，prod 硬只读 |
+| R4 SQL 安全防护 | 五道闸：环境标签 → 语句分类 → 会话授权 → 风险确认 → 语句护栏；默认只读，prod 硬只读 |
 | R5 输出质量 | 先查再写、EXPLAIN 预验证、错误自修复、结果截断告知、注入防御 |
 | R6 长对话 | token 记账 + 两级压缩（自动/手动），会话持久化可恢复 |
 | R7 多 LLM Provider | `internal/llm` 统一抽象；首批 Anthropic + OpenAI 兼容（自定义 base_url） |
@@ -27,7 +27,7 @@
 **已拍板的决策**：
 
 1. 首批 Provider：**Anthropic Messages API** + **OpenAI Chat Completions 兼容**（配 base_url 覆盖 OpenAI / DeepSeek / Qwen / Kimi / Ollama / vLLM 等）。
-2. 未标记环境的连接：**按非生产处理，但写操作永远逐条审批，不允许开自动批准**。
+2. 未标记环境的连接：**按非生产处理，使用本会话勾选的权限**。
 3. Ask 模式：**允许元数据工具**（否则 SQL 质量无保障）。
 4. 隐私：「允许发送行数据给 LLM」**默认开**，设置里可一键关。
 5. **所有配置项集中在 catdb 设置窗口**（新增「AI」页），持久化走 `app_settings`，密钥走 keyring。
@@ -39,7 +39,7 @@
 
 ```
 ┌─ 原生面板（internal/nativeapp/agent）───────────────────────┐
-│ agent.go   聊天流 · 审批卡 · 授权开关 · 上下文水位 · 历史 sheet │
+│ agent.go   聊天流 · 审批卡 · 授权开关 · 上下文水位 · 历史页     │
 │ 设置窗口 internal/nativeapp/settings/ai.go（Provider/模型/…）  │
 │ 订阅 agent:* 事件；调用 Deps.Agent（AgentService）             │
 └──────────────┬─────────────────────────────────────────────┘
@@ -178,7 +178,7 @@ type Stream interface {
 - 工具参数用 JSON Schema 描述，`db`/`schema`/`table` 全部显式参数化，不依赖模型记忆「当前库」。**`run_sql` 同样带显式 `db`（/`schema`）参数**，由引擎设定执行上下文——不依赖池化连接的默认库（那是连接配置里的 database，不是会话头选中的库，见 §10.2）。表名等标识符进 SQL 一律经 `Dialect.QuoteIdentifier`，不做字符串拼接过滤。
 - **`explain` 的 SQL 参数同样过闸 2 分类器、仅放行 READ 类**：MySQL 8 的 `EXPLAIN ANALYZE` 会真实执行语句——若驱动的 Explain 实现用了 ANALYZE，不闸就等于 Ask 模式能执行写语句。
 - 工具结果统一裁剪：元数据列表超 200 项截断并告知；查询结果见 §7。
-- **工具描述反映当前权限边界**：`run_sql` 的 description 按会话授权动态生成（如只读会话写明「仅允许 SELECT/SHOW/EXPLAIN，写语句会被拒绝」）——模型提前知道边界，少走一轮被拒的往返。
+- **工具描述反映当前权限边界**：`run_sql` 的 description 按会话授权动态生成（列出已授权类型，说明无 WHERE 的更新和删除须逐条确认）——模型提前知道边界，少走一轮被拒的往返。
 - **并行度元数据**：每个工具声明 `ParallelOK`；模型一轮内发起多个工具调用时，元数据类并行执行，`run_sql` 串行（写语句顺序有语义；部分驱动连接池小，并发元数据查询也可能耗尽连接）。
 
 ### 4.3 系统提示词组装（prompt.go）
@@ -202,7 +202,7 @@ type Stream interface {
 - 连接配置新增 `environment` 字段：`dev / test / staging / prod / 未标记`，在连接表单编辑，存 SQLite 连接表（非敏感，不进 keyring）。
 - **`prod` 对 Agent 硬只读**：任何会话授权都无法覆盖，写类语句直接拒绝（slug `agent.env-readonly`）。
 - **DB 级只读兜底**（纵深防御）：词法分类挡不住 `SELECT 带写副作用的存储函数()` 这类语句。新增驱动可选扩展 `ReadOnlySession`（类型断言探测，同 `StatementClassifier`）：具备时，`prod` 连接的 Agent 查询走专用连接并在数据库层置只读（MySQL：`SET SESSION transaction_read_only=1`）。词法闸之上再兜一层；不具备该能力的驱动仍只有词法闸。
-- **未标记**：按非生产处理，但写操作**永远逐条审批**，且**不允许启用自动批准**。
+- **未标记**：与其他非生产环境相同，按会话授权执行。
 
 ### 闸 2 语句分类器（classify.go）
 
@@ -216,7 +216,7 @@ ADMIN      GRANT / REVOKE / SET / KILL / SHUTDOWN / LOAD DATA / USE / CALL ...
 UNKNOWN    无法识别 → 按最高风险（ADMIN）处理
 ```
 
-- **分类结果 = 类别 + 动词**（WRITE_DML 细分 INSERT/UPDATE/DELETE/…）：授权（闸 3）与「同类自动批准」（闸 4）都按**动词**匹配——粗粒度的 WRITE_DML 会让一次 INSERT 的批准放行后续 DELETE。
+- **分类结果 = 类别 + 动词**（WRITE_DML 细分 INSERT/UPDATE/DELETE/…）：会话授权（闸 3）按**动词**匹配——粗粒度的 WRITE_DML 会让一次 INSERT 的批准放行后续 DELETE。
 - **`USE` 与会话态 `SET` 归 ADMIN**：在池化连接上执行会污染连接状态（影响共享该连接的表浏览器等功能）；拒因提示模型改用工具的 `db` 参数（§4.2）。**`CALL` 归 ADMIN**：存储过程可执行任意语句，词法无从判定。
 
 - 通用分类器：词法级实现——跳过注释与字符串字面量、剥 CTE 前缀（`WITH ... SELECT` 归 READ、`WITH ... DELETE` 归 WRITE_DML）、取首个有效关键字判类。**不做全量 SQL 解析**（跨方言完整 parser 成本过高且脆），词法歧义一律落 UNKNOWN 兜底。
@@ -235,14 +235,13 @@ type StatementClassifier interface {
 
 ### 闸 3 会话授权
 
-Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`UPDATE`、`DELETE`、`DDL`。语句**动词**超出授权 → 拒绝（slug `agent.not-granted`）——匹配用闸 2 输出的动词子类。授权是**会话级**状态，不持久化为全局默认（每个新会话回到只读起点）；每条语句过闸时读**当前**授权状态（用户中途撤销勾选即刻生效）。
+Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`UPDATE`、`DELETE`、`DDL`。除 UPDATE / DELETE 可走单次确认外，语句**动词**超出授权 → 拒绝（slug `agent.not-granted`）——匹配用闸 2 输出的动词子类。授权是**会话级**状态，不持久化为全局默认（每个新会话回到只读起点）；每条语句过闸时读**当前**授权状态（用户中途撤销勾选即刻生效）。
 
-### 闸 4 逐条审批
+### 闸 4 风险确认
 
-- 已授权的写语句默认仍弹**审批卡**：语句全文（语法高亮）+ 分类徽标 + 目标表 + EXPLAIN 预估（有能力时）。
-- 选项：**批准这条 / 本次任务内同动词自动批准（如仅 INSERT） / 拒绝（可填拒因）**。拒因回喂模型。
+- 任务计划记录后，本会话勾选的写入类型从第一条语句起生效，不再重复请求同类权限。带 WHERE 的更新和删除未勾选对应权限时，逐条弹出单次授权卡，批准不会改变会话权限。
+- 非生产环境下，无 WHERE 的 UPDATE / DELETE 无论是否勾选都须逐条确认。批准只对当前语句有效，不改变会话权限。卡片提供 SQL 摘要、风险警告和可展开的完整语句及执行计划，用户可以批准一次或拒绝（可填原因）。
 - 审批经事件 `agent:approval` 挂起 loop，面板调 `Approve/Reject` 恢复；审批等待不占数据库连接。
-- 未标记环境连接：无「自动批准」选项（决策 2）。
 
 ### 闸 5 语句护栏
 
@@ -253,7 +252,7 @@ Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`
   - **持锁超时**：待提交状态挂起超过 `agent.limits.txIdleTimeoutSec`（默认 600s）自动回滚并通知——未提交事务持有行锁，用户走开会阻塞库上其他操作；
   - **待提交期间禁止该会话新的 `SendMessage`**，先提交/回滚才能继续对话；
   - 应用退出/崩溃/窗口关闭：连接断开即隐式回滚，恢复会话时消息流标注「事务已因中断回滚」。
-- DDL 不进事务（多数库 DDL 隐式提交），逐条审批执行。
+- DDL 不进事务（多数库 DDL 隐式提交），须勾选 DDL 并确认任务计划后执行。
 
 ### 审计
 
@@ -272,8 +271,8 @@ Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`
 ### Agent 模式
 
 - 完整工具循环 + 按授权执行。
-- **任务契约**：涉写任务，Agent 必须先产出计划——目标、拟执行语句清单、预估影响范围——用户批准计划后进入执行；执行完回报「实际执行语句 + 各自影响行数 + 与计划的偏差」。纯读任务无需契约，直接循环。
-- 契约在 loop 内实现为一个内置的 `submit_plan` 工具：模型调用它提交计划 → Emit 审批事件 → 用户批准后 loop 才放行后续 `run_sql`。契约内容钉在上下文里不被压缩（§9）。
+- **任务契约**：涉写任务，Agent 必须先产出计划——目标、拟执行语句清单、预估影响范围——普通 CRUD 计划自动记录，涉及 DDL 时须用户批准计划；执行完回报「实际执行语句 + 各自影响行数 + 与计划的偏差」。纯读任务无需契约，直接循环。
+- 契约在 loop 内实现为一个内置的 `submit_plan` 工具：模型提交计划后，只有包含 DDL 的计划触发审批事件。每条实际执行的 `run_sql` 仍独立检查权限，普通计划不能用于执行 DDL。契约内容钉在上下文里不被压缩（§9）。
 - **交付物契约与收尾校验**：除写任务的执行契约外，每轮请求都携带轻量交付契约 `{mode, 原始用户请求}` 注入系统提示词，声明该模式的交付物形态（Ask：最终 SQL 必须在 ```sql 代码块中；Agent 数据问答：必须基于 `run_sql` 的真实结果作答，不许只输出 SQL 文本就停）。模型停止调用工具、给出最终回答时，**loop 做程序化校验**（见 §8「交付校验」），不合格自动修复重试。
 - 模式随时可切，会话内记住；Ask→Agent 切换时授权面板从只读起点开始。
 
@@ -340,7 +339,7 @@ Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`
 │ 用户消息 / 流式 Markdown(+可折叠思考过程)               │
 │ 工具步骤卡（折叠，start/end 合并为一张，可展开看参数/结果）│
 │ 契约计划卡 / 审批卡 / 事务提交-回滚条                   │
-│ 结果表格（紧凑内嵌，可弹出完整视图）                     │
+│ 结果表格（run_sql 实时和历史结果默认展开，可收起）                     │
 │ ── 上下文已压缩提示线 ──                               │
 ├ 输入区（dock）──────────────────────────────────────┤
 │ [授权开关: SELECT ✓ INSERT □ …]（仅 Agent 模式）        │
@@ -354,9 +353,9 @@ Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`
 
 ### 10.2 连接与库/schema 选择语义
 
-- **连接在会话创建时选定**：环境标签（闸 1）、方言提示词、会话授权、审计记录都锚定连接，中途换连接会让历史上下文误导模型且安全语义混乱。只有**还没有消息**的会话可以重绑（`SetConnection`）；有历史后固定。会话头提供「切换连接」快捷动作 = **新建会话**并带走当前输入草稿。
+- **连接在会话创建时选定**：环境标签（闸 1）、方言提示词、会话授权、审计记录都锚定连接，中途换连接会让历史上下文误导模型且安全语义混乱。只有**还没有消息**的会话可以重绑（`SetConnection`）；有历史后固定。会话头和输入区可「切换连接」，切换后创建新草稿，保留输入文本并重置表提及和写入授权。运行中或有待处理事务时，先完成当前任务再切换。
 - **会话列表按当前连接过滤**：面板一次只显示一个连接，列表按 `updated_at` 倒序，每项显示标题与最后使用时间；打开面板默认恢复最近一个会话。主界面切换连接不重置面板。
-- **历史 sheet**：会话头的历史按钮打开原生 sheet——搜索框按标题过滤，列表每项显示标题、模式与**最后更新时间**；右键重命名（对话框）/删除（确认）；「清空历史」二次确认后只删除**当前连接**的会话（`ClearSessions` 级联删消息、取消运行中的 loop、审计保留）。
+- **历史页**：会话头的历史按钮在抽屉内切到历史页——搜索框按标题过滤，列表每项显示标题、模式与**最后更新时间**；右键重命名（对话框）/删除（确认）；「清空历史」二次确认后只删除**当前连接**的会话（`ClearSessions` 级联删消息、取消运行中的 loop、审计保留）。
 - **面板持有独立的连接上下文**，由**当前会话**的 `conn_id` 决定，与主界面选中连接（对象树/tab 区）解耦：切换会话只切换面板自身的连接上下文与环境徽标，不改动主界面。
 - **懒连接**：消息历史存本地 SQLite，查看/切换会话**不建立数据库连接**；发送消息（引擎侧自行 connect）、展开库选择器、或输入 `@` 唤起表补全时才按需连接（补全菜单在加载期间显示「正在加载表清单」）。库列表在连接建立后加载；新会话 `current_db` 为空，命名空间加载成功后若仍未选库则默认取第一个库。
 - **冷启动**（无任何会话时自动新建）的默认连接回退链：主界面当前连接 → 已打开的连接 → 列表第一个连接；一个连接都没有才显示空态。**新建会话**默认继承面板当前会话的连接，无当前会话时走同一回退链。
@@ -426,7 +425,9 @@ CREATE TABLE agent_audit (
 
 ---
 
-## 12. 设置（全部进 catdb 设置窗口，新增「AI」页）
+## 12. 设置
+
+设置窗口的「AI 助手」侧栏分为模型服务（含默认模型）、隐私与限额、模型定价和 Agent 审计。服务配置、密钥和连接测试统一在设置中管理。Agent 面板可切换已保存的模型，也可直接跳转到模型服务页。切换页面时保留表单草稿，进入审计页时按需加载记录。
 
 持久化沿用 `app_settings` 键值表（键名风格对齐 `ui.locale`）；密钥经 `storage.Secrets` 入 keyring，**绝不落 SQLite**。
 
@@ -474,7 +475,7 @@ Cancel(ctx, sessID string) error
 Compact(ctx, sessID string) error
 
 // 审批
-Approve(ctx, approvalID string, scope string) error  // scope: once | task-verb（本任务内同动词自动批准，闸 4）
+Approve(ctx, approvalID string, scope string) error  // scope: once（兼容旧 task-verb，不扩大授权）
 Reject(ctx, approvalID, reason string) error
 CommitTx(ctx, sessID string) error            // 事务模式收尾
 RollbackTx(ctx, sessID string) error
@@ -491,12 +492,14 @@ RollbackTx(ctx, sessID string) error
 
 | 事件 | 载荷 | 说明 |
 |---|---|---|
+| `agent:providers-changed` | 无 | 刷新服务和默认模型，保留会话已选模型 |
+| `agent:pricing-changed` | 按模型 ID 索引的单价表 | 刷新当前会话的估算费用 |
 | `agent:delta` | `{sessId, text}` | 正文增量 |
 | `agent:thinking` | `{sessId, text}` | 思考过程增量（§3.1 ThinkingDelta，UI 可折叠区渲染） |
 | `agent:tool` | `{sessId, callId, name, phase: start\|end, summary, args, result, isError}` | 工具调用状态（UI 渲染折叠的工具轨迹） |
 | `agent:result` | `{sessId, callId, columns, rows, truncated, done}` | 查询结果（用户通路，§7） |
 | `agent:approval` | `{sessId, approvalID, sql, class, verb, warning, autoOffered, explain}` | 审批请求 |
-| `agent:plan` | `{sessId, planID, goal, statements[], impact}` | 任务契约待批准 |
+| `agent:plan` | `{sessId, planID, goal, statements[], impact}` | DDL 计划待批准 |
 | `agent:tx-pending` | `{sessId, statements[]}` | 事务待提交/回滚 |
 | `agent:usage` | `{sessId, tokensIn, tokensOut, watermark}` | 用量与水位 |
 | `agent:compacted` | `{sessId, before, after, foldedCount}` | 上下文已压缩（§9），UI 轻量提示 |

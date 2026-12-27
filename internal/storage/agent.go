@@ -272,6 +272,17 @@ func (s *Store) AppendAgentMessage(ctx context.Context, msg AgentMessage) (Agent
 	}
 	defer tx.Rollback()
 
+	msg, err = appendAgentMessageTx(ctx, tx, msg)
+	if err != nil {
+		return AgentMessage{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return AgentMessage{}, fmt.Errorf("storage: append agent message: %w", err)
+	}
+	return msg, nil
+}
+
+func appendAgentMessageTx(ctx context.Context, tx *sql.Tx, msg AgentMessage) (AgentMessage, error) {
 	var maxSeq sql.NullInt64
 	if err := tx.QueryRowContext(ctx,
 		`SELECT MAX(seq) FROM agent_messages WHERE session_id=?`, msg.SessionID,
@@ -300,10 +311,42 @@ func (s *Store) AppendAgentMessage(ctx context.Context, msg AgentMessage) (Agent
 		return AgentMessage{}, fmt.Errorf("storage: append agent message: %w", err)
 	}
 
-	if err := tx.Commit(); err != nil {
-		return AgentMessage{}, fmt.Errorf("storage: append agent message: %w", err)
-	}
 	return msg, nil
+}
+
+// SetAgentSessionModel records a switch atomically with the model change.
+// Selecting the initial model for an empty conversation needs no timeline entry.
+func (s *Store) SetAgentSessionModel(ctx context.Context, id, providerID, model string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var changed, hasHistory bool
+	err = tx.QueryRowContext(ctx, `SELECT provider_id<>? OR model<>?,
+ EXISTS(SELECT 1 FROM agent_messages WHERE session_id=?)
+ FROM agent_sessions WHERE id=?`, providerID, model, id, id).Scan(&changed, &hasHistory)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil || !changed {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE agent_sessions SET provider_id=?, model=?, updated_at=? WHERE id=?`, providerID, model, time.Now().Unix(), id); err != nil {
+		return err
+	}
+	if hasHistory {
+		content, err := json.Marshal(map[string]string{"notice": "model-switched", "text": model})
+		if err != nil {
+			return err
+		}
+		if _, err = appendAgentMessageTx(ctx, tx, AgentMessage{SessionID: id, Role: "notice", Content: string(content)}); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // GetAgentMessage returns one message by ID.

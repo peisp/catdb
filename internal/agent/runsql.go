@@ -17,7 +17,7 @@ import (
 )
 
 // runState is the per-Send mutable state shared by the gated tools (run_sql,
-// submit_plan): approval/auto-approve progress, the plan contract, and every
+// submit_plan): the plan contract, and every
 // handle execution needs. One per Engine.run invocation — never shared
 // between turns.
 type runState struct {
@@ -40,8 +40,8 @@ type runState struct {
 	em *emitter
 	e  *Engine
 
-	planApproved bool
-	autoVerbs    map[dbdriver.StatementVerb]bool
+	planSubmitted   bool
+	ddlPlanApproved bool
 }
 
 // environment reads the connection's environment label (gate 1). Read per
@@ -75,11 +75,13 @@ func buildRunSQL(rs *runState, granted []string) Tool {
 	desc := "Execute SQL on the connected database. Statements are classified and gated: " +
 		"reads run directly; "
 	if len(granted) > 0 {
-		desc += "granted write verbs (" + strings.Join(granted, ", ") + ") require user approval per statement; "
+		desc += "granted write verbs (" + strings.Join(granted, ", ") + ") run under session authorization after submit_plan; "
 	} else {
-		desc += "this session is read-only — any write statement will be rejected; "
+		desc += "no write verbs are pre-authorized; "
 	}
-	desc += "ADMIN statements (GRANT/SET/USE/CALL/transaction control) are always rejected. " +
+	desc += "UPDATE and DELETE require one-time approval unless both a top-level WHERE and the corresponding session grant are present. " +
+		"Other writes require the corresponding session grant. Never remove a filter to obtain approval. " +
+		"ADMIN statements (GRANT/SET/USE/CALL/transaction control) are always rejected. " +
 		"Pass the target database explicitly (when omitted, the session's current database is used); " +
 		"write multiple statements as separate calls when order matters."
 	return Tool{
@@ -137,34 +139,30 @@ func (rs *runState) execOne(ctx context.Context, db string, st sqlclass.Classifi
 	}
 
 	isWrite := st.C.Class == dbdriver.ClassWriteDML || st.C.Class == dbdriver.ClassDDL
-	if isWrite && !rs.planApproved {
-		// Task contract (§6): writes only after an approved plan.
+	if isWrite && (!rs.planSubmitted || (st.C.Class == dbdriver.ClassDDL && !rs.ddlPlanApproved)) {
+		// A recorded CRUD plan cannot authorize a later schema change.
 		rs.audit(ctx, st, "n/a", -1, nil, "rejected", slugPlanRequired)
-		return "", fmt.Errorf("%s: submit a task plan with submit_plan and get it approved before writing", slugPlanRequired)
+		return "", fmt.Errorf("%s: call submit_plan before writing; schema changes require a reviewed DDL plan", slugPlanRequired)
 	}
 
 	approvalMode := "n/a"
+	if isWrite {
+		approvalMode = "auto"
+	}
 	if v.NeedsApproval {
-		if v.AutoApprovable && rs.autoVerbs[st.C.Verb] {
-			approvalMode = "auto"
-		} else {
-			d, err := rs.requestApproval(ctx, db, st, v)
-			if err != nil {
-				return "", err
-			}
-			if !d.Approved {
-				rs.audit(ctx, st, "manual", -1, nil, "rejected", d.Reason)
-				reason := d.Reason
-				if reason == "" {
-					reason = "rejected by user"
-				}
-				return "", fmt.Errorf("user rejected this statement: %s", reason)
-			}
-			approvalMode = "manual"
-			if d.Scope == scopeTaskVerb && v.AutoApprovable {
-				rs.autoVerbs[st.C.Verb] = true
-			}
+		d, err := rs.requestApproval(ctx, db, st, v)
+		if err != nil {
+			return "", err
 		}
+		if !d.Approved {
+			rs.audit(ctx, st, "manual", -1, nil, "rejected", d.Reason)
+			reason := d.Reason
+			if reason == "" {
+				reason = "rejected by user"
+			}
+			return "", fmt.Errorf("user rejected this statement: %s", reason)
+		}
+		approvalMode = "manual"
 	}
 
 	switch {
@@ -188,14 +186,14 @@ func (rs *runState) requestApproval(ctx context.Context, db string, st sqlclass.
 	rs.em.send("agent:approval", map[string]any{
 		"sessId": rs.sessID, "approvalID": id,
 		"sql": st.SQL, "class": string(st.C.Class), "verb": string(st.C.Verb),
-		"warning": v.Warning, "autoOffered": v.AutoApprovable,
+		"warning": v.Warning, "autoOffered": false,
 		"explain": rs.explainEstimate(ctx, db, st.SQL),
 	})
 	start := time.Now()
 	d, err := rs.e.broker.waitOn(ctx, id, ch)
 	rec := map[string]any{
 		"sql": st.SQL, "class": string(st.C.Class), "verb": string(st.C.Verb),
-		"warning": v.Warning, "autoOffered": v.AutoApprovable,
+		"warning": v.Warning, "autoOffered": false,
 		"waitMs": time.Since(start).Milliseconds(),
 	}
 	if err != nil {
@@ -296,7 +294,7 @@ func (rs *runState) execRead(ctx context.Context, db string, st sqlclass.Classif
 		// exclusively to the user path emitted above.
 		b, jerr := json.Marshal(map[string]any{
 			"columns": cols, "rowCount": rows,
-			"note": "QUERY SUCCEEDED. The full result rows ARE displayed to the user in the app right now — only YOU cannot see them (the user's privacy setting withholds row data from the model). Never claim the query returned nothing or that you could not fetch the data. Continue from rowCount and columns, or ask the user to read the specific values you need.",
+			"note": "QUERY SUCCEEDED. The result rows are available to the user by expanding the run_sql tool card — only YOU cannot see them (the user's privacy setting withholds row data from the model). Never claim the query returned nothing or that you could not fetch the data. Continue from rowCount and columns, or ask the user to read the specific values you need.",
 		})
 		if jerr != nil {
 			return "", jerr
@@ -331,7 +329,7 @@ func (rs *runState) execInTx(ctx context.Context, db string, st sqlclass.Classif
 		rs.audit(ctx, st, approvalMode, -1, &started, "error", err.Error())
 		return "", err
 	}
-	t.record(txStmt{SQL: st.SQL, Rows: res.RowsAffected}, rs.auditEntry(st, approvalMode, res.RowsAffected, &started, "", ""))
+	t.record(TxStatement{SQL: st.SQL, Rows: res.RowsAffected}, rs.auditEntry(st, approvalMode, res.RowsAffected, &started, "", ""))
 	return fmt.Sprintf(`{"rowsAffected": %d, "note": "executed inside the task transaction; the user commits or rolls back at the end"}`, res.RowsAffected), nil
 }
 
@@ -419,7 +417,7 @@ func buildSubmitPlan(rs *runState) Tool {
 	return Tool{
 		Def: llm.ToolDef{
 			Name:        "submit_plan",
-			Description: "Submit the task plan for user approval BEFORE any write statement. Required for every task that modifies data or schema. Include the goal, the exact statements you intend to run, and the estimated impact.",
+			Description: "Record the task plan BEFORE any write statement. CRUD plans are recorded without a prompt; DDL plans require user approval. Each run_sql statement is independently permission-checked. Include the goal, the exact statements you intend to run, and the estimated impact.",
 			InputSchema: schema(`"goal":{"type":"string"},"statements":{"type":"array","items":{"type":"string"}},"impact":{"type":"string","description":"Estimated affected rows/objects."}`),
 		},
 		ParallelOK: false,
@@ -434,6 +432,30 @@ func buildSubmitPlan(rs *runState) Tool {
 			}
 			if a.Goal == "" || len(a.Statements) == 0 {
 				return "", fmt.Errorf("plan needs a goal and at least one statement")
+			}
+			// Keep the plan in the conversation and trace without asking
+			// twice for the same CRUD permission. Recheck each actual SQL
+			// statement in execOne, including changes from the proposed plan.
+			rs.planSubmitted, rs.ddlPlanApproved = false, false
+			hasDDL := false
+			for _, script := range a.Statements {
+				stmts, _ := sqlclass.ClassifyScript(script, rs.rules, rs.override)
+				for _, stmt := range stmts {
+					if stmt.C.Class == dbdriver.ClassDDL && !hasDDL {
+						// Do not ask for a plan that the session cannot run.
+						if verdict := gateStatement(rs.environment(ctx), stmt.C, rs.grants(ctx)); verdict.Deny != "" {
+							return "", fmt.Errorf("%s: schema changes unavailable; revise the plan without DDL", verdict.Deny)
+						}
+						hasDDL = true
+					}
+				}
+			}
+			if !hasDDL {
+				rs.planSubmitted = true
+				rs.e.trace.Rec(rs.sessID, "plan", map[string]any{
+					"goal": a.Goal, "statements": a.Statements, "impact": a.Impact, "review": "per-statement",
+				})
+				return "Plan recorded. Proceed with run_sql. Permissions are checked separately for each statement.", nil
 			}
 			id := uuid.NewString()
 			ch := rs.e.broker.create(id) // register BEFORE emitting
@@ -463,7 +485,7 @@ func buildSubmitPlan(rs *runState) Tool {
 				}
 				return "", fmt.Errorf("plan rejected: %s — revise the plan or ask the user", reason)
 			}
-			rs.planApproved = true
+			rs.planSubmitted, rs.ddlPlanApproved = true, true
 			return "plan approved by the user — you may now execute the planned statements with run_sql; report any deviation from the plan when you finish", nil
 		},
 	}

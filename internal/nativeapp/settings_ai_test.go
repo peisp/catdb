@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"catdb/bridge"
 	"catdb/internal/llm"
 	"catdb/internal/llmconfig"
 	"catdb/internal/nativeapp/core"
@@ -35,13 +36,10 @@ func settingsAIAppWith(t *testing.T, f *fakeAgentSettings) (*core.App, *fakeAgen
 	})
 	a.Deps.AgentSettings = f
 	sw := settings.NewSettingsWindow(a)
-	// Render only the AI section: the full settings view touches the updater
-	// plugin, which unit tests do not start.
-	tt := ui.NewTester(func() {
-		sw.Ctx = ui.Current()
-		ui.Column().Children(sw.Ai.Section)
-		sw.LoadAI()
-	}, 560, 900)
+	tt := ui.NewTester(sw.View, 780, 640)
+	if err := tt.Click(locales.SettingsAiProviders()); err != nil {
+		t.Fatal(err)
+	}
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -59,13 +57,13 @@ func settingsAIAppWith(t *testing.T, f *fakeAgentSettings) (*core.App, *fakeAgen
 func TestSettingsAIListsProviders(t *testing.T) {
 	_, _, sw, tt := settingsAIApp(t)
 	for _, want := range []string{locales.SettingsAiProviders(), "DeepSeek · OpenAI",
-		locales.SettingsAiLimits(), locales.SettingsAiPrivacy()} {
+		locales.SettingsAiDefaults(), locales.SettingsAiFetchModels()} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in settings: %q", want, tt.Texts())
 		}
 	}
-	if sw.Ai.CurrentID != "p2" {
-		t.Fatalf("selected provider = %q, want the default p2", sw.Ai.CurrentID)
+	if sw.Ai.DefaultPick.Peek() != "p2" {
+		t.Fatalf("selected provider = %q, want the default p2", sw.Ai.DefaultPick.Peek())
 	}
 	if sw.Ai.Model.Peek() != "deepseek-chat" {
 		t.Fatalf("form model = %q", sw.Ai.Model.Peek())
@@ -85,7 +83,7 @@ func TestSettingsAISavesProviderAndDefaults(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(f.saved) == 1 {
+		if tt.HasText(locales.AgentProviderSaved()) {
 			break
 		}
 	}
@@ -95,17 +93,20 @@ func TestSettingsAISavesProviderAndDefaults(t *testing.T) {
 	if f.saved[0].Name != "Local" || f.saved[0].DefaultModel != "llama3" {
 		t.Fatalf("saved provider = %+v", f.saved[0])
 	}
-	if len(f.keys) != 1 || f.keys[0] != "p1:sk-test" {
+	if len(f.keys) != 1 || f.keys[0] != "p3:sk-test" {
 		t.Fatalf("keys = %+v", f.keys)
 	}
 
-	ai.DefaultPick.Set("Claude · Anthropic")
+	if ai.DefaultPick.Peek() != "p2" || ai.DefaultModel.Peek() != "deepseek-chat" || ai.Name.Peek() != "Local" {
+		t.Fatal("editing a new provider replaced the default selection")
+	}
+	ai.DefaultPick.Set("p1")
 	ai.DefaultModel.Set("claude-y")
 	ai.SaveDefaults()
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if f.defaults.ProviderID == "p1" {
+		if tt.HasText(locales.SettingsAiDefaultsSaved()) {
 			break
 		}
 	}
@@ -116,6 +117,10 @@ func TestSettingsAISavesProviderAndDefaults(t *testing.T) {
 
 func TestSettingsAISavesLimits(t *testing.T) {
 	_, f, sw, tt := settingsAIApp(t)
+	if err := tt.Click(locales.SettingsAiLimits()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	ai := sw.Ai
 	ai.Privacy.Set(false)
 	ai.MaxIter.Set("5")
@@ -125,11 +130,11 @@ func TestSettingsAISavesLimits(t *testing.T) {
 	ai.TokenBudget.Set("1000")
 	ai.CompactAuto.Set(false)
 	ai.CompactThreshold.Set("0.5")
-	ai.SaveLimits()
+	tt.Key(ui.Cmd, ui.KeyS)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if f.runtimeSaved {
+		if tt.HasText(locales.SettingsAiLimitsSaved()) {
 			break
 		}
 	}
@@ -151,7 +156,7 @@ func TestSettingsAIDeletesProvider(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(f.deleted) == 1 {
+		if tt.HasText(locales.SettingsAiDeleted()) {
 			break
 		}
 	}
@@ -178,6 +183,10 @@ func TestSettingsAuditListAndPaging(t *testing.T) {
 		}},
 	}
 	_, _, sw, tt := settingsAIAppWith(t, f)
+	if err := tt.Click(locales.AgentSettingsAuditTitle()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	ai := sw.Ai
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
@@ -197,17 +206,22 @@ func TestSettingsAuditListAndPaging(t *testing.T) {
 		t.Fatal("has more should be true")
 	}
 
-	ai.LoadAudit(1)
+	if err := tt.Click(locales.AgentSettingsAuditNext()); err != nil {
+		t.Fatal(err)
+	}
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if ai.AuditPage == 1 && !ai.AuditLoading.Peek() {
+		if ai.AuditPage.Peek() == 1 && !ai.AuditLoading.Peek() {
 			break
 		}
 	}
-	t.Logf("after load: page=%d entries=%d loading=%v queries=%+v", ai.AuditPage, len(ai.AuditEntries.Peek()), ai.AuditLoading.Peek(), f.auditQueries)
-	if ai.AuditPage != 1 || len(ai.AuditEntries.Peek()) != 1 || ai.AuditEntries.Peek()[0].ID != "a2" {
-		t.Fatalf("page 2 = %d %+v queries=%+v", ai.AuditPage, ai.AuditEntries.Peek(), f.auditQueries)
+	t.Logf("after load: page=%d entries=%d loading=%v queries=%+v", ai.AuditPage.Peek(), len(ai.AuditEntries.Peek()), ai.AuditLoading.Peek(), f.auditQueries)
+	if ai.AuditPage.Peek() != 1 || len(ai.AuditEntries.Peek()) != 1 || ai.AuditEntries.Peek()[0].ID != "a2" {
+		t.Fatalf("page 2 = %d %+v queries=%+v", ai.AuditPage.Peek(), ai.AuditEntries.Peek(), f.auditQueries)
+	}
+	if !tt.HasText(locales.AgentSettingsAuditPage("2")) {
+		t.Fatalf("page indicator: %v", tt.Texts())
 	}
 	lastQuery := f.auditQueries[len(f.auditQueries)-1]
 	if lastQuery.Offset != settings.AuditPageSize || lastQuery.Limit != settings.AuditPageSize {
@@ -222,6 +236,10 @@ func TestSettingsAuditFilterAndClear(t *testing.T) {
 		runtime:   llmconfig.DefaultSettings(),
 	}
 	_, _, sw, tt := settingsAIAppWith(t, f)
+	if err := tt.Click(locales.AgentSettingsAuditTitle()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	ai := sw.Ai
 
 	deadline := time.Now().Add(2 * time.Second)
@@ -232,17 +250,17 @@ func TestSettingsAuditFilterAndClear(t *testing.T) {
 		}
 	}
 	before := len(f.auditQueries)
-	ai.AuditPick.Set("Local MySQL")
+	ai.AuditPick.Set("1")
 	ai.PickAuditConn()
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(f.auditQueries) > before {
+		if !ai.AuditLoading.Peek() && len(f.auditQueries) > before {
 			break
 		}
 	}
-	if ai.AuditConnID != "1" {
-		t.Fatalf("audit conn = %q", ai.AuditConnID)
+	if ai.AuditPick.Peek() != "1" {
+		t.Fatalf("audit conn = %q", ai.AuditPick.Peek())
 	}
 	last := f.auditQueries[len(f.auditQueries)-1]
 	if last.ConnID != "1" {
@@ -274,6 +292,10 @@ func TestSettingsPricingRowsAndSave(t *testing.T) {
 		runtime:   runtime,
 	}
 	_, _, sw, tt := settingsAIAppWith(t, f)
+	if err := tt.Click(locales.AgentSettingsPricingTitle()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	ai := sw.Ai
 	if len(ai.Pricing.Peek()) != 1 {
 		t.Fatalf("pricing rows = %d", len(ai.Pricing.Peek()))
@@ -290,11 +312,13 @@ func TestSettingsPricingRowsAndSave(t *testing.T) {
 	next := ai.Pricing.Peek()[1]
 	next.Model.Set("local")
 	next.Input.Set("1.5")
-	ai.SavePricing()
+	if err := tt.Click(locales.CommonSave()); err != nil {
+		t.Fatal(err)
+	}
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if f.runtimeSaved {
+		if tt.HasText(locales.AgentSettingsPricingSaved()) {
 			break
 		}
 	}
@@ -325,7 +349,7 @@ func TestSettingsAISaveKeepsModels(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(f.saved) > 0 {
+		if tt.HasText(locales.AgentProviderSaved()) {
 			break
 		}
 	}
@@ -370,5 +394,98 @@ func TestSettingsAIFetchModels(t *testing.T) {
 	}
 	if summary := settings.ModelSummary(ai.Models.Peek(), "a"); summary == "" {
 		t.Fatal("model summary is empty")
+	}
+}
+
+func TestSettingsNavigationPreservesDraftAndRejectsInvalidInput(t *testing.T) {
+	_, f, sw, tt := settingsAIApp(t)
+	ai := sw.Ai
+	ai.Name.Set("draft provider")
+	tt.Resize(680, 460)
+	visit := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	visit(locales.SettingsAiLimits())
+	ai.CompactThreshold.Set("NaN")
+	ai.SaveLimits()
+	tt.Frame()
+	if !tt.HasText(locales.SettingsAiInvalidLimits()) {
+		t.Fatal("invalid compaction threshold accepted")
+	}
+	visit(locales.AgentSettingsPricingTitle())
+	ai.AddPricingRow()
+	row := ai.Pricing.Peek()[0]
+	row.Model.Set("m")
+	row.Input.Set("-1")
+	ai.SavePricing()
+	tt.Frame()
+	if !tt.HasText(locales.SettingsAiInvalidPrice()) {
+		t.Fatal("negative price accepted")
+	}
+	visit(locales.AgentSettingsAuditTitle())
+	ai.Retention.Set("0")
+	visit(locales.AgentSettingsAuditClear())
+	if !tt.HasText(locales.SettingsAiInvalidDays()) || tt.HasText(locales.AgentSettingsAuditClearConfirmTitle()) {
+		t.Fatal("invalid retention reached destructive confirmation")
+	}
+	visit(locales.SettingsAiProviders())
+	if ai.Name.Peek() != "draft provider" || f.runtimeSaved {
+		t.Fatal("navigation lost a draft or invalid settings were saved")
+	}
+	if len(tt.Untracked()) > 0 || len(tt.StaticEffects()) > 0 {
+		t.Fatalf("reactive issues: %v %v", tt.Untracked(), tt.StaticEffects())
+	}
+}
+
+func TestSettingsSystemLanguageAndLazyAI(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{})
+	prefs := a.Deps.Settings.(*fakeSettings)
+	prefs.locale = "zh-CN"
+	sw := settings.NewSettingsWindow(a)
+	tt := ui.NewTester(sw.View, 680, 460)
+	if err := tt.Click(locales.SettingsEnglish()); err != nil {
+		t.Fatal(err)
+	}
+	if prefs.locale != "en-US" {
+		t.Fatal("language selection not saved")
+	}
+	if err := tt.Click(locales.SettingsLanguageSystem()); err != nil {
+		t.Fatal(err)
+	}
+	if prefs.locale != "" || sw.Ai.Loaded.Peek() {
+		t.Fatalf("locale=%q, AI loaded=%v", prefs.locale, sw.Ai.Loaded.Peek())
+	}
+}
+
+func TestSettingsAppearanceAndSidebar(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{})
+	prefs := a.Deps.Settings.(*fakeSettings)
+	sw := settings.NewSettingsWindow(a)
+	tt := ui.NewTester(sw.View, 680, 460)
+	if tt.HasText(locales.SettingsTitle()) {
+		t.Fatal("window title repeated in sidebar")
+	}
+	if err := tt.Click(locales.SettingsThemeLight()); err != nil {
+		t.Fatal(err)
+	}
+	if prefs.theme != bridge.ThemeLight {
+		t.Fatalf("theme=%q after click", prefs.theme)
+	}
+	tt.Key(0, ui.KeyRight)
+	if prefs.theme != bridge.ThemeDark || !tt.Checked(locales.SettingsThemeDark()) {
+		t.Fatalf("theme=%q after arrow", prefs.theme)
+	}
+	if err := tt.Click(locales.SettingsTabAbout()); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click(locales.SettingsTabGeneral()); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.Checked(locales.SettingsThemeDark()) {
+		t.Fatal("theme selection lost during navigation")
 	}
 }

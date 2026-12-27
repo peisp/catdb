@@ -1298,3 +1298,51 @@ func TestQueryToolbarIconsKeepNames(t *testing.T) {
 		}
 	}
 }
+
+func TestQueryNamespaceSearchAndKeyboard(t *testing.T) {
+	a := liveApp(t)
+	a.Deps.Metadata.(*fakeMetadata).dbs = []string{"analytics", "demo", "warehouse", "sales"}
+	tt := tester(a)
+	tab := query.NewQueryTab(a, "1", "SELECT 1", "", "demo", "", "", "")
+	deadline := time.Now().Add(2 * time.Second)
+	for len(tab.NsOptions.Peek()) < 4 && time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+	}
+	open := func() {
+		t.Helper()
+		if err := tt.Click(locales.WorkspaceNamespace()); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.Focused(locales.AgentSearchDB()) {
+			t.Fatal("database filter not focused")
+		}
+	}
+	open()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if tab.Db != "demo" {
+		t.Fatalf("Enter changed current database to %q", tab.Db)
+	}
+	open()
+	tt.Type("Ware")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if tab.Db != "demo" || tt.Focused(locales.AgentSearchDB()) {
+		t.Fatal("Escape did not dismiss picker")
+	}
+	open()
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if tab.Db != "warehouse" {
+		t.Fatalf("down from selected database: %q", tab.Db)
+	}
+	open()
+	tt.Type("ANALY")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if tab.Db != "analytics" || tab.NsPick.Peek() != "analytics" {
+		t.Fatalf("filtered selection: %q", tab.Db)
+	}
+}

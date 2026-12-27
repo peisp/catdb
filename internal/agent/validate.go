@@ -52,7 +52,7 @@ func validateDelivery(mode, finalText string, ranSQL bool) deliveryVerdict {
 		}
 	case "agent":
 		if sqlFenceRe.MatchString(text) && !ranSQL {
-			return deliveryVerdict{Missing: "actual execution: run the statement with run_sql (after plan approval if it writes) and answer from its real result — do not stop at SQL text"}
+			return deliveryVerdict{Missing: "actual execution: run the statement with run_sql (after submit_plan if it writes) and answer from its real result — do not stop at SQL text"}
 		}
 	}
 	return deliveryVerdict{OK: true}
