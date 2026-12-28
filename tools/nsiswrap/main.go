@@ -33,8 +33,9 @@ func wrapScript(src []byte, pageInclude string) ([]byte, error) {
 		return nil, fmt.Errorf("installer script has %d %q lines, want 1", n, directoryPage)
 	}
 	i := strings.Index(s, directoryPage)
+	// Keep the native path separators for makensis on Windows.
 	insert := "; " + pageMarker + "\n" +
-		"!include \"" + filepath.ToSlash(pageInclude) + "\"\n"
+		"!include \"" + strings.ReplaceAll(pageInclude, "$", "$$") + "\"\n"
 	return []byte(s[:i] + insert + s[i:]), nil
 }
 

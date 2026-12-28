@@ -1,9 +1,23 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestWrapScriptKeepsNativeIncludePath(t *testing.T) {
+	dir := t.TempDir()
+	page := filepath.Join(dir, "$scope", "installer-page.nsh")
+	got, err := wrapScript([]byte(directoryPage+"\n"), page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `!include "` + filepath.Join(dir, "$$scope", "installer-page.nsh") + `"`
+	if !strings.Contains(string(got), want) {
+		t.Fatalf("wrapped script = %q, want include %q", got, want)
+	}
+}
 
 func TestWrapScriptInsertsPageBeforeDirectory(t *testing.T) {
 	src := []byte("\ufeffUnicode true\n" +
