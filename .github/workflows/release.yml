@@ -18,7 +18,9 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Install NSIS
-        run: command -v makensis || brew install nsis
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: command -v makensis || brew install makensis
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
