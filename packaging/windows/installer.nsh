@@ -16,8 +16,10 @@
 ; MyGo's installerInclude is included after its pages, so the page command
 ; itself comes from packaging/windows/installer-page.nsh, which scripts/
 ; build-windows.sh prepends before MUI_PAGE_DIRECTORY through a small
-; makensis wrapper. A direct `go tool mygo build` without the wrapper still
-; works: without CATDB_SCOPE_PAGE the init code falls back to a Yes/No prompt.
+; makensis wrapper. Never ship an installer missing the scope page.
+!ifndef CATDB_SCOPE_PAGE
+  !error "Missing catdb scope page. Use bash scripts/build-windows.sh -platform windows/amd64 or task build:windows."
+!endif
 
 !include "LogicLib.nsh"
 !include "StrFunc.nsh"
@@ -57,8 +59,6 @@ LangString CATDB_SCOPE_CURRENT ${LANG_ENGLISH} "Only the current user"
 LangString CATDB_SCOPE_CURRENT ${LANG_SIMPCHINESE} "仅当前用户"
 LangString CATDB_SCOPE_CURRENT_DESC ${LANG_ENGLISH} "Installs to %LOCALAPPDATA%\Programs\catdb for you only. Does not require administrator permission."
 LangString CATDB_SCOPE_CURRENT_DESC ${LANG_SIMPCHINESE} "仅安装到你的 %LOCALAPPDATA%\Programs\catdb。不需要管理员权限。"
-LangString CATDB_INSTALL_SCOPE ${LANG_ENGLISH} "Install catdb for all users of this computer?$\r$\n$\r$\nYes: all users (administrator permission required; installs to Program Files)$\r$\nNo: only the current user (installs to the user's AppData folder)"
-LangString CATDB_INSTALL_SCOPE ${LANG_SIMPCHINESE} "是否为这台电脑的所有用户安装 catdb？$\r$\n$\r$\n是：所有用户（需要管理员权限，安装到 Program Files）$\r$\n否：仅当前用户（安装到当前用户的 AppData 目录）"
 LangString CATDB_ALL_USERS_ADMIN ${LANG_ENGLISH} "Installing for all users needs administrator permission.$\r$\n$\r$\nRun the installer as an administrator, or choose to install for the current user only."
 LangString CATDB_ALL_USERS_ADMIN ${LANG_SIMPCHINESE} "为所有用户安装需要管理员权限。$\r$\n$\r$\n请以管理员身份运行安装程序，或选择仅给当前用户安装。"
 LangString CATDB_ELEVATION_FAILED ${LANG_ENGLISH} "Could not start the installer as administrator. The install was cancelled."
@@ -135,30 +135,12 @@ Function CatdbInitScope
   ; otherwise.
   IfSilent CatdbInitDone
 
-  !ifdef CATDB_SCOPE_PAGE
-    ; Pre-select the install this user already has; otherwise offer all users.
-    ReadRegStr $0 HKCU "${CATDB_UNINSTALL_KEY}" "InstallLocation"
-    ${If} $0 != ""
-      StrCpy $CatdbChoice 0
-    ${Else}
-      StrCpy $CatdbChoice 1
-    ${EndIf}
-    StrCpy $CatdbShowPage 1
-    Return
-  !else
-    ; A direct `go tool mygo build` does not load installer-page.nsh. Keep a
-    ; prompt for that path so a plain build still offers both scopes.
-    MessageBox MB_YESNOCANCEL|MB_ICONQUESTION "$(CATDB_INSTALL_SCOPE)" IDNO CatdbInitDone IDCANCEL CatdbInitCancel
-    ${If} $CatdbElevated == 1
-      Call CatdbUseAllUsers
-      Return
-    ${EndIf}
-    Call CatdbElevate
-    Quit
-
-  CatdbInitCancel:
-    Quit
-  !endif
+  ; Prefer the current user for an existing per-user installation.
+  ReadRegStr $0 HKCU "${CATDB_UNINSTALL_KEY}" "InstallLocation"
+  ${If} $0 == ""
+    StrCpy $CatdbChoice 1
+  ${EndIf}
+  StrCpy $CatdbShowPage 1
 
 CatdbInitDone:
 FunctionEnd

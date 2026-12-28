@@ -29,7 +29,14 @@ if ! ".task/nsiswrap/$wrapper" --find-makensis >/dev/null 2>&1; then
 case "$(uname -s)" in
 MINGW* | MSYS* | CYGWIN*)
   echo "NSIS not found yet; running once without the page wrapper so MyGo can download it..." >&2
-  go tool mygo build "$@"
+  # The unwrapped compiler stops at installer.nsh's scope-page guard.
+  # Never pass release/upload flags to this download-only invocation.
+  if ! go tool mygo build -platform windows/amd64 >.task/nsiswrap/bootstrap.log 2>&1; then
+    if ! ".task/nsiswrap/$wrapper" --find-makensis >/dev/null 2>&1; then
+      cat .task/nsiswrap/bootstrap.log >&2
+      exit 1
+    fi
+  fi
   ;;
 *)
   echo "makensis not found: install NSIS (brew install makensis on macOS)" >&2

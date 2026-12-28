@@ -85,7 +85,8 @@ so a normal-privilege app cannot update itself: run a newer installer as adminis
 
 Build the Windows installer with `bash scripts/build-windows.sh -platform windows/amd64`
 (or `task build:windows`); the release workflow uses the same script. It installs a small
-`makensis` wrapper that inserts the scope page before the destination page.
+`makensis` wrapper that inserts the scope page before the destination page. A direct
+`go tool mygo build` for Windows fails at packaging if that page is missing.
 
 ## Project layout
 

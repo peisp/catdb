@@ -77,7 +77,7 @@ Windows 安装向导第一页选择安装范围：**所有用户**会安装到 `
 
 请用 `task build:windows`（或 `bash scripts/build-windows.sh -platform windows/amd64`）构建
 Windows 安装包；发布 workflow 用的是同一个脚本。它会构建一个小型 `makensis` wrapper，把安装范围页
-插到目标目录页之前。
+插到目标目录页之前。直接运行 `go tool mygo build` 构建 Windows 安装包时，缺少该页会导致打包失败。
 
 ## 目录
 

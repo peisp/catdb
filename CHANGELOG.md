@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0-beta.2
+
+- Refined the native AI agent panel, SQL tool workflow, and settings navigation.
+- Added a Windows installer page for choosing a per-user or all-users install.
+- Restored compatibility with existing Windows launch and automation workflows.
+- Preserved the existing catdb data and keyring identity in packaged builds.
+- Hid the settings window title text on Windows and Linux.
+
 ## 0.3.0-beta.1
 
 - First beta of the MyGo native build, replacing the Wails web UI.

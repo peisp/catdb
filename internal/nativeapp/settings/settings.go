@@ -169,10 +169,8 @@ func (sw *SettingsWindow) open() {
 		StateKey: "settings-window",
 		Content:  ui.View(sw.View),
 	})
-	if runtime.GOOS == "darwin" {
-		// An empty WindowOptions.Title defaults to the app name.
-		sw.win.SetTitle("")
-	}
+	// An empty WindowOptions.Title defaults to the app name.
+	sw.win.SetTitle("")
 	sw.win.OnClosed(func() {
 		if sw.Ai.cancelAudit != nil {
 			sw.Ai.cancelAudit()
