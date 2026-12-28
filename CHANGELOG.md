@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0-beta.3
+## 0.3.0-beta.4
 
 - Refined the native AI agent panel, SQL tool workflow, and settings navigation.
 - Added a Windows installer page for choosing a per-user or all-users install.
