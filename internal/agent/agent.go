@@ -43,7 +43,7 @@ type Engine struct {
 
 	broker *approvalBroker
 	txm    *txManager
-	trace  *agenttrace.Recorder // dev-only full interaction trace (no-op in production)
+	trace  *agenttrace.Recorder // local model interaction trace
 
 	maxIterations int
 

@@ -212,11 +212,8 @@ type AgentPanel struct {
 	BaseOut                  int
 	TurnIn                   int
 	TurnOut                  int
-	TraceOn                  bool
-	TraceOpen                *ui.Signal[bool]
-	TraceBody                *ui.Signal[string]
-	TraceBusy                *ui.Signal[bool]
 	ErrBar                   *ui.Signal[string]
+	traceOpen                *ui.Signal[bool]
 
 	hasModels                 *ui.Signal[bool]
 	Ready                     *ui.Signal[bool]
@@ -298,7 +295,6 @@ func NewAgentPanel(a *core.App, connID, _ string) *AgentPanel {
 		compacting:    ui.NewSignal(false),
 		tablesLoading: ui.NewSignal(false),
 		dbLoading:     ui.NewSignal(false),
-		TraceOn:       a.Deps.Traces != nil && a.Deps.Traces.TraceEnabled(context.Background()),
 		Sessions: ui.NewSignalFunc[[]storage.AgentSession](nil, func(a, b []storage.AgentSession) bool {
 			return reflect.DeepEqual(a, b)
 		}),
@@ -351,10 +347,8 @@ func NewAgentPanel(a *core.App, connID, _ string) *AgentPanel {
 		Tokens:        ui.NewSignal(""),
 		watermark:     ui.NewSignal(0.0),
 		watermarkOK:   ui.NewSignal(false),
-		TraceOpen:     ui.NewSignal(false),
-		TraceBody:     ui.NewSignal(""),
-		TraceBusy:     ui.NewSignal(false),
 		ErrBar:        ui.NewSignal(""),
+		traceOpen:     ui.NewSignal(false),
 		hasModels:     ui.NewSignal(false),
 		Ready:         ui.NewSignal(false),
 		HistoryOpen:   ui.NewSignal(false),
@@ -509,16 +503,13 @@ func (w *AgentPanel) sessionMenu(m *ui.Menu) {
 		m.Item(locales.AgentRename()).OnClick(func() { w.Rename.Set(sess) })
 		m.Separator()
 		m.Item(locales.AgentCompact()).Disabled(w.busy() || w.connection().ID == "").OnClick(func() { w.compactSession(sess) })
-		if w.TraceOn {
-			m.Item(locales.AgentTrace()).OnClick(w.OpenTrace)
-		}
 		m.Separator()
 		m.Item(locales.AgentDeleteSession()).Disabled(w.busy()).Danger().OnClick(func() { w.Remove.Set(sess) })
 	}
-	if w.TraceOn && sess == nil {
-		m.Item(locales.AgentTrace()).Disabled(true)
-	}
 	m.Separator()
+	if w.App.Deps.Traces != nil {
+		m.Item(locales.AgentTrace()).OnClick(func() { w.traceOpen.Set(true) })
+	}
 	m.Item(locales.AgentOpenSettings()).OnClick(w.openSettings)
 	if len(w.Sessions.Peek()) > 0 {
 		m.Item(locales.AgentClearAll()).Disabled(w.busy()).Danger().OnClick(func() { w.ClearAll.Set(true) })
@@ -1591,85 +1582,6 @@ func truncateText(text string, max int) string {
 }
 
 // --- actions ----------------------------------------------------------------
-
-func (w *AgentPanel) OpenTrace() {
-	if !w.TraceOn || w.App.Deps.Traces == nil {
-		return
-	}
-	id := w.CurrentID.Peek()
-	if id == "" {
-		return
-	}
-	tr := w.App.Deps.Traces
-	w.TraceOpen.Set(true)
-	w.TraceBody.Set("")
-	w.TraceBusy.Set(true)
-	go func() {
-		text, err := tr.GetTrace(context.Background(), id)
-		w.post(func() {
-			w.TraceBusy.Set(false)
-			if err != nil {
-				w.TraceBody.Set(err.Error())
-				return
-			}
-			w.TraceBody.Set(text)
-		})
-	}()
-}
-
-func (w *AgentPanel) ClearTrace() {
-	if w.App.Deps.Traces == nil {
-		return
-	}
-	if err := w.App.Deps.Traces.ClearTraces(context.Background()); err != nil {
-		w.Status.Set(err.Error())
-		return
-	}
-	w.TraceBody.Set("")
-	w.Status.Set(locales.AgentTraceCleared())
-}
-
-// traceText caps what the dialog draws; Copy still gets the whole file.
-func traceText(raw string) string {
-	const max = 200_000
-	if len(raw) <= max {
-		return raw
-	}
-	return raw[:max] + fmt.Sprintf("\n\n… %d more bytes", len(raw)-max)
-}
-
-func (w *AgentPanel) traceDialog() {
-	ui.DialogFor(w.TraceOpen, func(_ bool, panel ui.Element) {
-		panel.Style(s.Width(760))
-		close := func() { w.TraceOpen.Set(false) }
-		ui.Column().Style(widgets.Gap(10)).Children(func() {
-			ui.Text(locales.AgentTraceTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
-			ui.Text(locales.AgentTraceHint()).Style(widgets.WelcomeHint)
-			ui.Show(func() bool { return w.TraceBusy.Get() }, func() {
-				ui.Spinner().Style(s.Width(14), s.Height(14))
-			}, func() {})
-			ui.Show(func() bool { return !w.TraceBusy.Get() && w.TraceBody.Get() != "" }, func() {
-				ui.ScrollView().ScrollbarStyle(agentScrollStyle).Style(s.MaxHeight(440), s.Width(s.Fill), s.Background(widgets.ColorChrome), widgets.Pad(8)).Children(func() {
-					ui.Text(func() string { return traceText(w.TraceBody.Get()) }).
-						Style(s.Font("monospace"), widgets.Fs(11), s.TextColor(widgets.ColorTextPrimary)).Selectable()
-				})
-			}, func() {})
-			ui.Show(func() bool { return !w.TraceBusy.Get() && w.TraceBody.Get() == "" }, func() {
-				ui.Text(locales.AgentTraceEmpty()).Style(widgets.WelcomeHint)
-			}, func() {})
-			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(locales.AgentTraceCopy()).Disabled(func() bool {
-					return w.TraceBody.Get() == ""
-				}).OnClick(func() {
-					ui.Current().Clipboard().SetText(w.TraceBody.Peek())
-					w.Status.Set(locales.AgentTraceCopied())
-				})
-				ui.Button(locales.AgentTraceClear()).OnClick(w.ClearTrace)
-				ui.PrimaryButton(locales.CommonClose()).OnClick(close)
-			})
-		})
-	})
-}
 
 func (w *AgentPanel) BeginEdit(m AgentMsgView) {
 	if w.busy() || w.connection().ID == "" || strings.HasPrefix(m.Id, "local-") {

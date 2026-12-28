@@ -2,16 +2,13 @@ package services
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"catdb/internal/agenttrace"
 	"catdb/internal/storage"
 )
 
-// AgentTraceService exposes the dev-only agent interaction traces (see
-// internal/agenttrace) to the Trace window. In production builds every method
-// reports the subsystem as disabled/empty — the UI hides the entry.
+// AgentTraceService exposes local agent interaction traces to the inspector.
 type AgentTraceService struct {
 	store *storage.Store
 }
@@ -19,9 +16,6 @@ type AgentTraceService struct {
 func NewAgentTraceService(store *storage.Store) *AgentTraceService {
 	return &AgentTraceService{store: store}
 }
-
-// TraceEnabled reports whether this build records traces (dev builds only).
-func (s *AgentTraceService) TraceEnabled(ctx context.Context) bool { return agenttrace.Enabled }
 
 // TraceSession is one traced session for the list pane, joined with the
 // stored session's title (the trace outlives a deleted session — Title falls
@@ -35,9 +29,6 @@ type TraceSession struct {
 
 // ListTraceSessions returns traced sessions, most recently updated first.
 func (s *AgentTraceService) ListTraceSessions(ctx context.Context) ([]TraceSession, error) {
-	if !agenttrace.Enabled {
-		return nil, nil
-	}
 	infos, err := agenttrace.ListSessions()
 	if err != nil {
 		return nil, err
@@ -55,16 +46,10 @@ func (s *AgentTraceService) ListTraceSessions(ctx context.Context) ([]TraceSessi
 
 // GetTrace returns the session's raw JSONL trace; the UI parses lines.
 func (s *AgentTraceService) GetTrace(ctx context.Context, sessID string) (string, error) {
-	if !agenttrace.Enabled {
-		return "", fmt.Errorf("agenttrace: disabled in this build")
-	}
 	return agenttrace.ReadSession(sessID)
 }
 
 // ClearTraces deletes all trace files.
 func (s *AgentTraceService) ClearTraces(ctx context.Context) error {
-	if !agenttrace.Enabled {
-		return nil
-	}
 	return agenttrace.Clear()
 }

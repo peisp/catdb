@@ -19,17 +19,28 @@ import (
 )
 
 type fakeTrace struct {
-	text    string
-	cleared int
+	traces map[string]string
 }
 
-func (f *fakeTrace) TraceEnabled(context.Context) bool { return true }
+func (f *fakeTrace) ListTraceSessions(context.Context) ([]services.TraceSession, error) {
+	var sessions []services.TraceSession
+	for _, session := range []services.TraceSession{
+		{SessionID: "old-session"},
+		{SessionID: "s1", Title: "Chat"},
+	} {
+		if _, ok := f.traces[session.SessionID]; ok {
+			sessions = append(sessions, session)
+		}
+	}
+	return sessions, nil
+}
 
-func (f *fakeTrace) GetTrace(context.Context, string) (string, error) { return f.text, nil }
+func (f *fakeTrace) GetTrace(_ context.Context, id string) (string, error) {
+	return f.traces[id], nil
+}
 
 func (f *fakeTrace) ClearTraces(context.Context) error {
-	f.cleared++
-	f.text = ""
+	clear(f.traces)
 	return nil
 }
 

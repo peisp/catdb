@@ -2206,6 +2206,18 @@ func (msgs Messages) AgentTraceClear() string {
 	return Catalog.Format(msgs.locale, "agent_traceClear", nil)
 }
 
+// AgentTraceClearConfirm says "Delete all locally recorded Agent traces?"
+// in the language the app shows.
+func AgentTraceClearConfirm() string {
+	return Catalog.Say("agent_traceClearConfirm", nil)
+}
+
+// AgentTraceClearConfirm says "Delete all locally recorded Agent traces?"
+// in the language of msgs.
+func (msgs Messages) AgentTraceClearConfirm() string {
+	return Catalog.Format(msgs.locale, "agent_traceClearConfirm", nil)
+}
+
 // AgentTraceCleared says "Traces cleared"
 // in the language the app shows.
 func AgentTraceCleared() string {
@@ -2230,16 +2242,40 @@ func (msgs Messages) AgentTraceCopied() string {
 	return Catalog.Format(msgs.locale, "agent_traceCopied", nil)
 }
 
-// AgentTraceCopy says "Copy"
+// AgentTraceCopy says "Copy session JSONL"
 // in the language the app shows.
 func AgentTraceCopy() string {
 	return Catalog.Say("agent_traceCopy", nil)
 }
 
-// AgentTraceCopy says "Copy"
+// AgentTraceCopy says "Copy session JSONL"
 // in the language of msgs.
 func (msgs Messages) AgentTraceCopy() string {
 	return Catalog.Format(msgs.locale, "agent_traceCopy", nil)
+}
+
+// AgentTraceCopyEvent says "Copy event"
+// in the language the app shows.
+func AgentTraceCopyEvent() string {
+	return Catalog.Say("agent_traceCopyEvent", nil)
+}
+
+// AgentTraceCopyEvent says "Copy event"
+// in the language of msgs.
+func (msgs Messages) AgentTraceCopyEvent() string {
+	return Catalog.Format(msgs.locale, "agent_traceCopyEvent", nil)
+}
+
+// AgentTraceCopyRequest says "Copy model request"
+// in the language the app shows.
+func AgentTraceCopyRequest() string {
+	return Catalog.Say("agent_traceCopyRequest", nil)
+}
+
+// AgentTraceCopyRequest says "Copy model request"
+// in the language of msgs.
+func (msgs Messages) AgentTraceCopyRequest() string {
+	return Catalog.Format(msgs.locale, "agent_traceCopyRequest", nil)
 }
 
 // AgentTraceEmpty says "No trace recorded for this session."
@@ -2254,16 +2290,340 @@ func (msgs Messages) AgentTraceEmpty() string {
 	return Catalog.Format(msgs.locale, "agent_traceEmpty", nil)
 }
 
-// AgentTraceHint says "Raw model-interaction records for this session (dev builds only)."
+// AgentTraceHint says "Stored on this device. Traces can contain prompts, SQL, and query results."
 // in the language the app shows.
 func AgentTraceHint() string {
 	return Catalog.Say("agent_traceHint", nil)
 }
 
-// AgentTraceHint says "Raw model-interaction records for this session (dev builds only)."
+// AgentTraceHint says "Stored on this device. Traces can contain prompts, SQL, and query results."
 // in the language of msgs.
 func (msgs Messages) AgentTraceHint() string {
 	return Catalog.Format(msgs.locale, "agent_traceHint", nil)
+}
+
+// AgentTraceNoSessions says "No recorded sessions"
+// in the language the app shows.
+func AgentTraceNoSessions() string {
+	return Catalog.Say("agent_traceNoSessions", nil)
+}
+
+// AgentTraceNoSessions says "No recorded sessions"
+// in the language of msgs.
+func (msgs Messages) AgentTraceNoSessions() string {
+	return Catalog.Format(msgs.locale, "agent_traceNoSessions", nil)
+}
+
+// AgentTracePickEvent says "Select an event to see details."
+// in the language the app shows.
+func AgentTracePickEvent() string {
+	return Catalog.Say("agent_tracePickEvent", nil)
+}
+
+// AgentTracePickEvent says "Select an event to see details."
+// in the language of msgs.
+func (msgs Messages) AgentTracePickEvent() string {
+	return Catalog.Format(msgs.locale, "agent_tracePickEvent", nil)
+}
+
+// AgentTraceRaw says "Raw JSON"
+// in the language the app shows.
+func AgentTraceRaw() string {
+	return Catalog.Say("agent_traceRaw", nil)
+}
+
+// AgentTraceRaw says "Raw JSON"
+// in the language of msgs.
+func (msgs Messages) AgentTraceRaw() string {
+	return Catalog.Format(msgs.locale, "agent_traceRaw", nil)
+}
+
+// AgentTraceRefresh says "Refresh"
+// in the language the app shows.
+func AgentTraceRefresh() string {
+	return Catalog.Say("agent_traceRefresh", nil)
+}
+
+// AgentTraceRefresh says "Refresh"
+// in the language of msgs.
+func (msgs Messages) AgentTraceRefresh() string {
+	return Catalog.Format(msgs.locale, "agent_traceRefresh", nil)
+}
+
+// AgentTraceSessions says "Trace sessions"
+// in the language the app shows.
+func AgentTraceSessions() string {
+	return Catalog.Say("agent_traceSessions", nil)
+}
+
+// AgentTraceSessions says "Trace sessions"
+// in the language of msgs.
+func (msgs Messages) AgentTraceSessions() string {
+	return Catalog.Format(msgs.locale, "agent_traceSessions", nil)
+}
+
+// AgentTraceTimeline says "Timeline"
+// in the language the app shows.
+func AgentTraceTimeline() string {
+	return Catalog.Say("agent_traceTimeline", nil)
+}
+
+// AgentTraceTimeline says "Timeline"
+// in the language of msgs.
+func (msgs Messages) AgentTraceTimeline() string {
+	return Catalog.Format(msgs.locale, "agent_traceTimeline", nil)
+}
+
+// AgentTraceUser says "User message"
+// in the language the app shows.
+func AgentTraceUser() string {
+	return Catalog.Say("agent_traceUser", nil)
+}
+
+// AgentTraceUser says "User message"
+// in the language of msgs.
+func (msgs Messages) AgentTraceUser() string {
+	return Catalog.Format(msgs.locale, "agent_traceUser", nil)
+}
+
+// AgentTraceRequest says "Model request"
+// in the language the app shows.
+func AgentTraceRequest() string {
+	return Catalog.Say("agent_traceRequest", nil)
+}
+
+// AgentTraceRequest says "Model request"
+// in the language of msgs.
+func (msgs Messages) AgentTraceRequest() string {
+	return Catalog.Format(msgs.locale, "agent_traceRequest", nil)
+}
+
+// AgentTraceResponse says "Model response"
+// in the language the app shows.
+func AgentTraceResponse() string {
+	return Catalog.Say("agent_traceResponse", nil)
+}
+
+// AgentTraceResponse says "Model response"
+// in the language of msgs.
+func (msgs Messages) AgentTraceResponse() string {
+	return Catalog.Format(msgs.locale, "agent_traceResponse", nil)
+}
+
+// AgentTraceApproval says "Approval"
+// in the language the app shows.
+func AgentTraceApproval() string {
+	return Catalog.Say("agent_traceApproval", nil)
+}
+
+// AgentTraceApproval says "Approval"
+// in the language of msgs.
+func (msgs Messages) AgentTraceApproval() string {
+	return Catalog.Format(msgs.locale, "agent_traceApproval", nil)
+}
+
+// AgentTraceRepair says "Retry"
+// in the language the app shows.
+func AgentTraceRepair() string {
+	return Catalog.Say("agent_traceRepair", nil)
+}
+
+// AgentTraceRepair says "Retry"
+// in the language of msgs.
+func (msgs Messages) AgentTraceRepair() string {
+	return Catalog.Format(msgs.locale, "agent_traceRepair", nil)
+}
+
+// AgentTraceEdit says "Message edit"
+// in the language the app shows.
+func AgentTraceEdit() string {
+	return Catalog.Say("agent_traceEdit", nil)
+}
+
+// AgentTraceEdit says "Message edit"
+// in the language of msgs.
+func (msgs Messages) AgentTraceEdit() string {
+	return Catalog.Format(msgs.locale, "agent_traceEdit", nil)
+}
+
+// AgentTraceError says "Error"
+// in the language the app shows.
+func AgentTraceError() string {
+	return Catalog.Say("agent_traceError", nil)
+}
+
+// AgentTraceError says "Error"
+// in the language of msgs.
+func (msgs Messages) AgentTraceError() string {
+	return Catalog.Format(msgs.locale, "agent_traceError", nil)
+}
+
+// AgentTraceIssues says "Next issue ({n})"
+// in the language the app shows.
+func AgentTraceIssues(n string) string {
+	return Catalog.Say("agent_traceIssues", map[string]any{"n": n})
+}
+
+// AgentTraceIssues says "Next issue ({n})"
+// in the language of msgs.
+func (msgs Messages) AgentTraceIssues(n string) string {
+	return Catalog.Format(msgs.locale, "agent_traceIssues", map[string]any{"n": n})
+}
+
+// AgentTraceSystem says "System prompt"
+// in the language the app shows.
+func AgentTraceSystem() string {
+	return Catalog.Say("agent_traceSystem", nil)
+}
+
+// AgentTraceSystem says "System prompt"
+// in the language of msgs.
+func (msgs Messages) AgentTraceSystem() string {
+	return Catalog.Format(msgs.locale, "agent_traceSystem", nil)
+}
+
+// AgentTraceTools says "Tool definitions"
+// in the language the app shows.
+func AgentTraceTools() string {
+	return Catalog.Say("agent_traceTools", nil)
+}
+
+// AgentTraceTools says "Tool definitions"
+// in the language of msgs.
+func (msgs Messages) AgentTraceTools() string {
+	return Catalog.Format(msgs.locale, "agent_traceTools", nil)
+}
+
+// AgentTraceCalls says "Tool calls"
+// in the language the app shows.
+func AgentTraceCalls() string {
+	return Catalog.Say("agent_traceCalls", nil)
+}
+
+// AgentTraceCalls says "Tool calls"
+// in the language of msgs.
+func (msgs Messages) AgentTraceCalls() string {
+	return Catalog.Format(msgs.locale, "agent_traceCalls", nil)
+}
+
+// AgentTraceArgs says "Arguments"
+// in the language the app shows.
+func AgentTraceArgs() string {
+	return Catalog.Say("agent_traceArgs", nil)
+}
+
+// AgentTraceArgs says "Arguments"
+// in the language of msgs.
+func (msgs Messages) AgentTraceArgs() string {
+	return Catalog.Format(msgs.locale, "agent_traceArgs", nil)
+}
+
+// AgentTraceResult says "Result"
+// in the language the app shows.
+func AgentTraceResult() string {
+	return Catalog.Say("agent_traceResult", nil)
+}
+
+// AgentTraceResult says "Result"
+// in the language of msgs.
+func (msgs Messages) AgentTraceResult() string {
+	return Catalog.Format(msgs.locale, "agent_traceResult", nil)
+}
+
+// AgentTraceMessages says "Messages · {n}"
+// in the language the app shows.
+func AgentTraceMessages(n string) string {
+	return Catalog.Say("agent_traceMessages", map[string]any{"n": n})
+}
+
+// AgentTraceMessages says "Messages · {n}"
+// in the language of msgs.
+func (msgs Messages) AgentTraceMessages(n string) string {
+	return Catalog.Format(msgs.locale, "agent_traceMessages", map[string]any{"n": n})
+}
+
+// AgentTraceMetadata says "Other fields"
+// in the language the app shows.
+func AgentTraceMetadata() string {
+	return Catalog.Say("agent_traceMetadata", nil)
+}
+
+// AgentTraceMetadata says "Other fields"
+// in the language of msgs.
+func (msgs Messages) AgentTraceMetadata() string {
+	return Catalog.Format(msgs.locale, "agent_traceMetadata", nil)
+}
+
+// AgentTraceReason says "Reason"
+// in the language the app shows.
+func AgentTraceReason() string {
+	return Catalog.Say("agent_traceReason", nil)
+}
+
+// AgentTraceReason says "Reason"
+// in the language of msgs.
+func (msgs Messages) AgentTraceReason() string {
+	return Catalog.Format(msgs.locale, "agent_traceReason", nil)
+}
+
+// AgentTraceWarning says "Warning"
+// in the language the app shows.
+func AgentTraceWarning() string {
+	return Catalog.Say("agent_traceWarning", nil)
+}
+
+// AgentTraceWarning says "Warning"
+// in the language of msgs.
+func (msgs Messages) AgentTraceWarning() string {
+	return Catalog.Format(msgs.locale, "agent_traceWarning", nil)
+}
+
+// AgentTraceGoal says "Goal"
+// in the language the app shows.
+func AgentTraceGoal() string {
+	return Catalog.Say("agent_traceGoal", nil)
+}
+
+// AgentTraceGoal says "Goal"
+// in the language of msgs.
+func (msgs Messages) AgentTraceGoal() string {
+	return Catalog.Format(msgs.locale, "agent_traceGoal", nil)
+}
+
+// AgentTraceSummary says "Summary"
+// in the language the app shows.
+func AgentTraceSummary() string {
+	return Catalog.Say("agent_traceSummary", nil)
+}
+
+// AgentTraceSummary says "Summary"
+// in the language of msgs.
+func (msgs Messages) AgentTraceSummary() string {
+	return Catalog.Format(msgs.locale, "agent_traceSummary", nil)
+}
+
+// AgentTraceUsage says "Token usage"
+// in the language the app shows.
+func AgentTraceUsage() string {
+	return Catalog.Say("agent_traceUsage", nil)
+}
+
+// AgentTraceUsage says "Token usage"
+// in the language of msgs.
+func (msgs Messages) AgentTraceUsage() string {
+	return Catalog.Format(msgs.locale, "agent_traceUsage", nil)
+}
+
+// AgentTraceText says "Content"
+// in the language the app shows.
+func AgentTraceText() string {
+	return Catalog.Say("agent_traceText", nil)
+}
+
+// AgentTraceText says "Content"
+// in the language of msgs.
+func (msgs Messages) AgentTraceText() string {
+	return Catalog.Format(msgs.locale, "agent_traceText", nil)
 }
 
 // AgentTraceTitle says "Agent trace"

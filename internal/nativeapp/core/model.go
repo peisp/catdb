@@ -89,9 +89,9 @@ type agentService interface {
 	SetGrants(ctx context.Context, sessID string, grants []string) error
 }
 
-// traceService exposes the dev-only agent traces to the panel's Trace dialog.
+// traceService exposes the local agent traces to the panel's Trace inspector.
 type traceService interface {
-	TraceEnabled(ctx context.Context) bool
+	ListTraceSessions(ctx context.Context) ([]services.TraceSession, error)
 	GetTrace(ctx context.Context, sessID string) (string, error)
 	ClearTraces(ctx context.Context) error
 }

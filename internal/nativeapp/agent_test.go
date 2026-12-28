@@ -355,33 +355,84 @@ func TestAgentCancelEdit(t *testing.T) {
 }
 
 func TestAgentTraceDialog(t *testing.T) {
-	a, _, w, tt := agentTestWindow(t)
-	ft := a.Deps.Traces.(*fakeTrace)
-	ft.text = `{"t":"2026-01-01","kind":"user","data":{"text":"hi"}}`
+	a, _, _, tt := agentTestWindow(t)
+	a.Deps.Traces.(*fakeTrace).traces = map[string]string{
+		"s1": `{"t":"2026-01-01T10:00:00Z","kind":"request","data":{"req":{"Model":"test-model","System":"inspect schema"}}}
+{"kind":"tool","data":{"name":"run_sql","isError":true,"result":"unknown table"}}`,
+		"old-session": `{"t":"2026-01-01T10:01:00Z","kind":"tool","data":{"name":"query","durationMs":5}}`,
+	}
 
-	w.OpenTrace()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		tt.Advance(2 * time.Millisecond)
-		if !w.TraceBusy.Peek() && w.TraceBody.Peek() != "" {
-			break
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
 		}
 	}
+	waitFor := func(label string) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			tt.Advance(2 * time.Millisecond)
+			if tt.HasText(label) {
+				return
+			}
+		}
+		t.Fatalf("missing %q in trace dialog: %q", label, tt.Texts())
+	}
+
+	click("Chat")
+	if err := tt.ChooseMenuItem(locales.AgentTrace()); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(locales.AgentTraceRequest())
+	waitFor("inspect schema")
+	click(locales.AgentTraceIssues("1"))
+	waitFor("unknown table")
+	click(locales.AgentTraceRequest() + " test-model")
+	waitFor(locales.AgentTraceCopyRequest())
+	waitFor("inspect schema")
+	click(locales.AgentTraceSystem())
 	tt.Frame()
-	if !w.TraceOpen.Peek() || !tt.HasText(`"kind":"user"`) {
-		t.Fatalf("trace dialog = %q", tt.Texts())
+	if tt.HasText("inspect schema") {
+		t.Fatal("system prompt did not collapse")
 	}
-	w.ClearTrace()
-	if ft.cleared != 1 || w.TraceBody.Peek() != "" {
-		t.Fatalf("cleared = %d body = %q", ft.cleared, w.TraceBody.Peek())
+	click(locales.AgentTraceSystem())
+	waitFor("inspect schema")
+	click(locales.AgentTraceRaw())
+	waitFor(`"System": "inspect schema"`)
+	click(locales.AgentTraceRefresh())
+	waitFor(locales.AgentTraceCopyRequest())
+	click(locales.AgentTraceCopyRequest())
+	if got := tt.Clipboard(); !strings.Contains(got, `"System": "inspect schema"`) || strings.Contains(got, `"kind"`) {
+		t.Fatalf("copied request = %q", got)
 	}
+
+	click(locales.AgentTraceSessions())
+	if err := tt.ChooseMenuItem("old-session"); err != nil {
+		t.Fatalf("%v, menu = %v", err, tt.Menu())
+	}
+	waitFor("query · 5 ms")
+
+	click(locales.AgentTraceClear())
+	waitFor(locales.AgentTraceClearConfirm())
+	click(locales.CommonCancel())
+	waitFor("query · 5 ms")
+	click(locales.AgentTraceClear())
+	click(locales.AgentTraceClear())
+	waitFor(locales.AgentTraceCleared())
+	waitFor(locales.AgentTraceNoSessions())
 }
 
 func TestAgentTraceHiddenWithoutService(t *testing.T) {
 	a, _, _, _ := agentTestWindow(t)
 	a.Deps.Traces = nil
 	w := agent.NewAgentPanel(a, "1", "One")
-	if w.TraceOn {
+	tt := ui.NewTester(w.View, 920, 740)
+	t.Cleanup(w.Unsubscribe)
+	if err := tt.Click("Chat"); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(tt.Menu(), locales.AgentTrace()) {
 		t.Fatal("trace enabled without a service")
 	}
 }
