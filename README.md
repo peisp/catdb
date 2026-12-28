@@ -80,8 +80,8 @@ The Windows installer's first wizard page asks the install scope: **All users** 
 and requests administrator rights; **Only the current user** keeps the per-user install in
 `%LOCALAPPDATA%\Programs\catdb`. An existing per-user install is preselected; otherwise All
 users is. Silent installs keep the per-user default unless `/ALLUSERS` is passed;
-`/CURRENTUSER` forces the per-user install. An all-users install lives under Program Files,
-so a normal-privilege app cannot update itself: run a newer installer as administrator instead.
+`/CURRENTUSER` forces the per-user install. An all-users install can check for updates
+with standard permissions. Choose **Install and Restart** to approve the update in Windows UAC.
 
 Build the Windows installer with `bash scripts/build-windows.sh -platform windows/amd64`
 (or `task build:windows`); the release workflow uses the same script. It installs a small

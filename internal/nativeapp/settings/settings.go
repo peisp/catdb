@@ -351,14 +351,14 @@ func (sw *SettingsWindow) updatesCards() {
 	settingsGroup(func() {
 		version := appVersion()
 		if sw.app.UpdatesReady {
-			if v := updater.AvailableVersion(); v != "" {
+			if v := sw.app.UpdateVersion.Peek(); v != "" {
 				version += " → " + v
 			}
 		}
 		settingRow(version, locales.SettingsUpdatesHint(), func() {
 			ui.Button(locales.SettingsCheckUpdates()).Disabled(!sw.app.UpdatesReady).OnClick(func() {
 				if sw.app.UpdatesReady {
-					updater.CheckForUpdates()
+					bridge.CheckForUpdates(sw.win, sw.app.UpdateVersion.Set)
 				}
 			})
 		})
@@ -366,7 +366,7 @@ func (sw *SettingsWindow) updatesCards() {
 			return
 		}
 		auto := ui.NewSignal(updater.AutomaticChecks())
-		ui.Watch(auto.Get, func(on, _ bool) { updater.SetAutomaticChecks(on) })
+		ui.Watch(auto.Get, func(on, _ bool) { bridge.SetAutomaticUpdateChecks(on, sw.app.UpdateVersion.Set) })
 		settingRow(locales.SettingsAutomaticChecks(), locales.SettingsAutomaticChecksHint(), func() {
 			ui.Switch(auto, "").Label(locales.SettingsAutomaticChecks())
 		})
@@ -383,7 +383,7 @@ func (sw *SettingsWindow) updatesCards() {
 					sw.status.Set(locales.CommonSaveFailed(err.Error()))
 					return
 				}
-				updater.CheckForUpdates()
+				bridge.CheckForUpdates(sw.win, sw.app.UpdateVersion.Set)
 			})
 		})
 	})

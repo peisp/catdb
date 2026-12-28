@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.3.0-beta.6
+## 0.3.0-beta.7
+
+- Windows all-users installations can check for updates without administrator
+  permissions. Windows requests approval when you choose Install and Restart.
+  After installation, catdb restarts as the original user.
+
+## 0.3.0-beta.4
 
 - Refined the native AI agent panel, SQL tool workflow, and settings navigation.
 - Added a Windows installer page for choosing a per-user or all-users install.

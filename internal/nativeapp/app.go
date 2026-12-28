@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 
 	"catdb/bridge"
@@ -53,7 +52,7 @@ func Start(a *core.App) {
 	loadDrivers(a)
 	subscribeConnectionEvents(a)
 	a.UpdatesReady = true
-	watchUpdates(a)
+	bridge.StartUpdateChecks(a.UpdateVersion.Set)
 
 	conns, groups, live, err := fetch(a, context.Background())
 	if err != nil {
@@ -526,17 +525,10 @@ func applyLaunch(a *core.App, out services.LaunchOutcome) {
 	bridge.FocusMainWindow()
 }
 
-// watchUpdates mirrors the updater's available version into a signal for the
-// status bar, and follows later checks.
-func watchUpdates(a *core.App) {
-	a.UpdateVersion.Set(updater.AvailableVersion())
-	updater.OnChange(func() { a.UpdateVersion.Set(updater.AvailableVersion()) })
-}
-
 // checkUpdates opens the updater's window, as the status bar's version does.
 func checkUpdates(a *core.App) {
 	if a.UpdatesReady {
-		updater.CheckForUpdates()
+		bridge.CheckForUpdates(bridge.MainWindow(), a.UpdateVersion.Set)
 	}
 }
 

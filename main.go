@@ -38,6 +38,12 @@ import (
 )
 
 func main() {
+	if handled, err := bridge.RunUpdateHelper(os.Args[1:]); handled {
+		if err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	mygo.Use(updater.Plugin)
 	if !mygo.App.RequestSingleInstanceLock() {
 		return // the running instance takes the command line

@@ -6058,6 +6058,78 @@ func (msgs Messages) SettingsUpdateChannelStable() string {
 	return Catalog.Format(msgs.locale, "settings_updateChannelStable", nil)
 }
 
+// SettingsUpdateAdminHint says "Windows asks for administrator permission to install this update for all users."
+// in the language the app shows.
+func SettingsUpdateAdminHint() string {
+	return Catalog.Say("settings_updateAdminHint", nil)
+}
+
+// SettingsUpdateAdminHint says "Windows asks for administrator permission to install this update for all users."
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateAdminHint() string {
+	return Catalog.Format(msgs.locale, "settings_updateAdminHint", nil)
+}
+
+// SettingsUpdateAvailable says "catdb {version} is available."
+// in the language the app shows.
+func SettingsUpdateAvailable(version string) string {
+	return Catalog.Say("settings_updateAvailable", map[string]any{"version": version})
+}
+
+// SettingsUpdateAvailable says "catdb {version} is available."
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateAvailable(version string) string {
+	return Catalog.Format(msgs.locale, "settings_updateAvailable", map[string]any{"version": version})
+}
+
+// SettingsUpdateCheckFailed says "Could not check for updates."
+// in the language the app shows.
+func SettingsUpdateCheckFailed() string {
+	return Catalog.Say("settings_updateCheckFailed", nil)
+}
+
+// SettingsUpdateCheckFailed says "Could not check for updates."
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateCheckFailed() string {
+	return Catalog.Format(msgs.locale, "settings_updateCheckFailed", nil)
+}
+
+// SettingsUpdateCurrent says "catdb is up to date."
+// in the language the app shows.
+func SettingsUpdateCurrent() string {
+	return Catalog.Say("settings_updateCurrent", nil)
+}
+
+// SettingsUpdateCurrent says "catdb is up to date."
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateCurrent() string {
+	return Catalog.Format(msgs.locale, "settings_updateCurrent", nil)
+}
+
+// SettingsUpdateInstallFailed says "Could not install the update. Check for updates and try again."
+// in the language the app shows.
+func SettingsUpdateInstallFailed() string {
+	return Catalog.Say("settings_updateInstallFailed", nil)
+}
+
+// SettingsUpdateInstallFailed says "Could not install the update. Check for updates and try again."
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateInstallFailed() string {
+	return Catalog.Format(msgs.locale, "settings_updateInstallFailed", nil)
+}
+
+// SettingsUpdateInstallRestart says "Install and Restart"
+// in the language the app shows.
+func SettingsUpdateInstallRestart() string {
+	return Catalog.Say("settings_updateInstallRestart", nil)
+}
+
+// SettingsUpdateInstallRestart says "Install and Restart"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateInstallRestart() string {
+	return Catalog.Format(msgs.locale, "settings_updateInstallRestart", nil)
+}
+
 // SettingsUpdatesHint says "Release builds use MyGo's signed updater and check in the background."
 // in the language the app shows.
 func SettingsUpdatesHint() string {

@@ -18,11 +18,13 @@ func buildMenu(a *core.App) {
 	click := func(fn func()) func(*mygo.MenuItem, *mygo.Window) {
 		return func(*mygo.MenuItem, *mygo.Window) { fn() }
 	}
+	checkUpdateItem := updater.MenuItem()
+	checkUpdateItem.Click = click(func() { checkUpdates(a) })
 
 	menu := mygo.NewMenu([]*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
 			{Role: mygo.RoleAbout},
-			updater.MenuItem(),
+			checkUpdateItem,
 			mygo.Separator(),
 			{Label: locales.MenuSettings(), Accelerator: "CmdOrCtrl+,", Click: click(func() { settings.OpenSettings(a) })},
 			mygo.Separator(),
