@@ -9,9 +9,16 @@ permissions:
   contents: write
 
 jobs:
-  draft-release:
-    runs-on: ubuntu-latest
+  build:
+    name: Build and upload all platforms
+    runs-on: macos-26-intel
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install NSIS
+        run: command -v makensis || brew install nsis
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -21,27 +28,6 @@ jobs:
               --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
           fi
 
-  build:
-    needs: draft-release
-    name: Build ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: macOS (universal), os: macos-26-intel, platform: "darwin/universal" }
-          - { name: Windows (amd64), os: windows-latest, platform: "windows/amd64" }
-          - { name: Windows (arm64), os: windows-latest, platform: "windows/arm64" }
-          - { name: Linux (amd64), os: ubuntu-latest, platform: "linux/amd64" }
-          - { name: Linux (arm64), os: ubuntu-latest, platform: "linux/arm64" }
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
       - name: Build, sign and upload
         env:
           GH_TOKEN: ${{ github.token }}
@@ -50,38 +36,27 @@ jobs:
           # packaged app silently uses the isolated catdb-dev identity.
           GOFLAGS: -tags=mygo_nowebview,production
         run: |
-          if [[ "${{ matrix.platform }}" == windows/* ]]; then
-            bash scripts/build-windows.sh -platform "${{ matrix.platform }}" -version "${{ github.ref_name }}" -upload
-          else
-            go tool mygo build -platform "${{ matrix.platform }}" -version "${{ github.ref_name }}" -upload
-          fi
+          # The wrapper makes the Windows install-scope page available to
+          # makensis. MyGo builds all targets and uploads a single SHA256SUMS.
+          bash scripts/build-windows.sh \
+            -platform darwin/universal,windows/amd64,windows/arm64,linux/amd64,linux/arm64 \
+            -version "$GITHUB_REF_NAME" -upload
 
       # Wails builds (<= v0.2.5) update through GitHub Releases by matching
       # asset names: darwin-*.dmg for macOS and windows-*-installer.exe for
       # Windows. Keep old-named copies of the MyGo artifacts so those installs
       # can move to this release.
       - name: Upload legacy Wails update assets
-        if: startsWith(matrix.platform, 'darwin/') || startsWith(matrix.platform, 'windows/')
         env:
           GH_TOKEN: ${{ github.token }}
-          TARGET: ${{ matrix.platform }}
         run: |
           version="${GITHUB_REF_NAME#v}"
-          case "$TARGET" in
-            darwin/*)
-              cp "build/darwin-universal/catdb-${version}.dmg" "catdb-${version}-darwin-amd64.dmg"
-              cp "build/darwin-universal/catdb-${version}.dmg" "catdb-${version}-darwin-arm64.dmg"
-              gh release upload "$GITHUB_REF_NAME" \
-                "catdb-${version}-darwin-amd64.dmg" \
-                "catdb-${version}-darwin-arm64.dmg" \
-                --repo "$GITHUB_REPOSITORY" --clobber
-              ;;
-            windows/*)
-              arch="${TARGET#windows/}"
-              cp "build/windows-${arch}/catdb-setup-${version}-${arch}.exe" \
-                "catdb-${version}-windows-${arch}-installer.exe"
-              gh release upload "$GITHUB_REF_NAME" \
-                "catdb-${version}-windows-${arch}-installer.exe" \
-                --repo "$GITHUB_REPOSITORY" --clobber
-              ;;
-          esac
+          for arch in amd64 arm64; do
+            cp "build/darwin-universal/catdb-${version}.dmg" "catdb-${version}-darwin-${arch}.dmg"
+            cp "build/windows-${arch}/catdb-setup-${version}-${arch}.exe" \
+              "catdb-${version}-windows-${arch}-installer.exe"
+          done
+          gh release upload "$GITHUB_REF_NAME" \
+            "catdb-${version}-darwin-amd64.dmg" "catdb-${version}-darwin-arm64.dmg" \
+            "catdb-${version}-windows-amd64-installer.exe" "catdb-${version}-windows-arm64-installer.exe" \
+            --repo "$GITHUB_REPOSITORY" --clobber
