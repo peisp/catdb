@@ -17,7 +17,7 @@ import (
 	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/services"
-	"catdb/internal/storage"
+
 	"catdb/locales"
 )
 
@@ -35,28 +35,27 @@ type transferRow struct {
 
 // DataToolState is the dialog's live state. It lives as long as the dialog.
 type DataToolState struct {
-	app   *core.App
-	req   *core.DataToolRequest
-	conns []storage.ConnectionProfile
-	Names []string
+	app           *core.App
+	sourceSchema  string
+	resultScope   comparisonScope
+	resultVersion int
+	connIDs       []string
+	labels        map[string]string
 
-	mode int
-
-	srcName, TgtName *ui.Signal[string]
-	srcDB, TgtDB     *ui.Signal[string]
-	SrcDBs, tgtDBs   *ui.Signal[[]string]
-	Tables           *ui.Signal[string]
-	TablePick        *ui.Signal[bool]
-	TableOpts        *ui.Signal[[]string]
-	TableChecks      map[string]*ui.Signal[bool]
-	tableSearch      *ui.Signal[string]
-	tableRequest     int
-	tableLoading     *ui.Signal[bool]
-	tableErr         *ui.Signal[string]
-	createTable      *ui.Signal[bool]
-	overwrite        *ui.Signal[bool]
-	allowDelete      *ui.Signal[bool]
-	Destructive      *ui.Signal[bool]
+	mode           int
+	Source, Target toolEndpoint
+	Tables         *ui.Signal[string]
+	TablePick      *ui.Signal[bool]
+	TableOpts      *ui.Signal[[]string]
+	TableChecks    map[string]*ui.Signal[bool]
+	tableSearch    *ui.Signal[string]
+	tableRequest   int
+	tableLoading   *ui.Signal[bool]
+	tableErr       *ui.Signal[string]
+	createTable    *ui.Signal[bool]
+	overwrite      *ui.Signal[bool]
+	allowDelete    *ui.Signal[bool]
+	Destructive    *ui.Signal[bool]
 
 	Busy   *ui.Signal[bool]
 	Status *ui.Signal[string]
@@ -81,51 +80,52 @@ func DataToolDialogs(a *core.App) {
 	})
 }
 
-func connNames(conns []storage.ConnectionProfile) []string {
-	names := make([]string, 0, len(conns))
-	for _, c := range conns {
-		name := c.Name
-		if name == "" {
-			name = c.ID
-		}
-		label := name
-		if c.Driver != "" {
-			label += " · " + c.Driver
-		}
-		names = append(names, label)
-	}
-	return names
+type toolEndpoint struct {
+	ConnID    *ui.Signal[string]
+	DB        *ui.Signal[string]
+	Databases *ui.Signal[[]string]
+	request   int
+}
+
+func newEndpoint(connID, db string) toolEndpoint {
+	return toolEndpoint{ConnID: ui.NewSignal(connID), DB: ui.NewSignal(db),
+		Databases: ui.NewSignalFunc[[]string](nil, core.EqualSlices[string])}
 }
 
 func NewDataToolState(a *core.App, req *core.DataToolRequest) *DataToolState {
 	conns := a.M.Conns.Peek()
-	names := connNames(conns)
-	pick := func(id string) string {
-		for i, c := range conns {
-			if c.ID == id {
-				return names[i]
-			}
+	ids := make([]string, 0, len(conns))
+	labels := make(map[string]string, len(conns))
+	counts := make(map[string]int)
+	for _, c := range conns {
+		ids = append(ids, c.ID)
+		label := c.Name
+		if label == "" {
+			label = c.ID
 		}
-		if len(names) > 0 {
-			return names[0]
+		if c.Driver != "" {
+			label += " · " + c.Driver
 		}
-		return ""
+		labels[c.ID] = label
+		counts[label]++
 	}
-	src := pick(req.SourceConnID)
-	tgt := src
+	for id, label := range labels {
+		if counts[label] > 1 {
+			labels[id] = label + " (" + id + ")"
+		}
+	}
+	src := req.SourceConnID
+	if _, ok := labels[src]; !ok && len(ids) > 0 {
+		src = ids[0]
+	}
 	tables := ""
 	if req.Mode == ToolTransfer {
 		tables = req.Table
 	}
 	st := &DataToolState{
-		app: a, req: req, conns: conns, Names: names, mode: req.Mode,
-		srcName:      ui.NewSignal(src),
-		TgtName:      ui.NewSignal(tgt),
-		srcDB:        ui.NewSignal(req.SourceDB),
-		TgtDB:        ui.NewSignal(req.SourceDB),
+		app: a, sourceSchema: req.SourceSchema, connIDs: ids, labels: labels, mode: req.Mode,
+		Source: newEndpoint(src, req.SourceDB), Target: newEndpoint(src, req.SourceDB),
 		Tables:       ui.NewSignal(tables),
-		SrcDBs:       ui.NewSignalFunc[[]string](nil, core.EqualSlices[string]),
-		tgtDBs:       ui.NewSignalFunc[[]string](nil, core.EqualSlices[string]),
 		TablePick:    ui.NewSignal(false),
 		TableOpts:    ui.NewSignalFunc[[]string](nil, core.EqualSlices[string]),
 		tableSearch:  ui.NewSignal(""),
@@ -154,7 +154,7 @@ func NewDataToolState(a *core.App, req *core.DataToolRequest) *DataToolState {
 func (st *DataToolState) view(panel ui.Element) {
 	ui.Column().Style(widgets.Gap(12)).Children(func() {
 		ui.Text(locales.ToolsTitle()).Style(widgets.DialogTitle)
-		if len(st.conns) == 0 {
+		if len(st.connIDs) == 0 {
 			ui.Text(locales.ToolsNoConn()).Style(widgets.WelcomeHint)
 			ui.Row().Style(s.Justify(s.End)).Children(func() {
 				ui.Button(locales.CommonClose()).Disabled(func() bool { return st.Busy.Get() }).
@@ -176,16 +176,16 @@ func (st *DataToolState) view(panel ui.Element) {
 
 		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(locales.ToolsSource()).Style(toolLabel)
-			ui.Select(st.srcName, st.Names).Style(s.Width(230))
+			ui.SelectNamed(st.Source.ConnID, st.connIDs, st.connLabel).Style(s.Width(230))
 			ui.Text(locales.ToolsDatabase()).Style(toolLabel)
-			ui.Combobox(st.srcDB, func() []string { return st.SrcDBs.Get() }).
+			ui.Combobox(st.Source.DB, func() []string { return st.Source.Databases.Get() }).
 				Placeholder(locales.ToolsDatabase()).Style(s.Grow(1))
 		})
 		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(locales.ToolsTarget()).Style(toolLabel)
-			ui.Select(st.TgtName, st.Names).Style(s.Width(230))
+			ui.SelectNamed(st.Target.ConnID, st.connIDs, st.connLabel).Style(s.Width(230))
 			ui.Text(locales.ToolsDatabase()).Style(toolLabel)
-			ui.Combobox(st.TgtDB, func() []string { return st.tgtDBs.Get() }).
+			ui.Combobox(st.Target.DB, func() []string { return st.Target.Databases.Get() }).
 				Placeholder(locales.ToolsDatabase()).Style(s.Grow(1))
 		})
 		ui.Show(func() bool { return st.SameEndpoint() }, func() {
@@ -359,27 +359,60 @@ func (st *DataToolState) view(panel ui.Element) {
 			})
 		})
 	})
-	ui.Watch(st.srcName.Get, func(_, _ string) { st.LoadDatabases(st.SrcDBs, st.srcName.Peek()) })
-	ui.Watch(st.TgtName.Get, func(_, _ string) { st.LoadDatabases(st.tgtDBs, st.TgtName.Peek()) })
-	st.LoadDatabases(st.SrcDBs, st.srcName.Peek())
-	st.LoadDatabases(st.tgtDBs, st.TgtName.Peek())
+	st.watchDatabases(&st.Source)
+	st.watchDatabases(&st.Target)
+	initial := true
+	ui.Watch(st.scope, func(current, previous comparisonScope) {
+		if initial {
+			initial = false
+			return
+		}
+		if current.source != previous.source || current.sourceDB != previous.sourceDB {
+			st.clearSourceTables()
+		}
+		st.resetResults()
+	})
 	st.tableDialog()
 }
 
-// LoadDatabases fills a database combo for the chosen connection.
-func (st *DataToolState) LoadDatabases(into *ui.Signal[[]string], connName string) {
-	connID := st.connID(connName)
-	if connID == "" || st.app.Deps.Metadata == nil {
-		into.Set(nil)
+func (st *DataToolState) connLabel(id string) string { return st.labels[id] }
+
+func (st *DataToolState) watchDatabases(endpoint *toolEndpoint) {
+	ui.Watch(endpoint.ConnID.Get, func(connID, previous string) {
+		if previous != "" {
+			endpoint.DB.Set("")
+		}
+		st.LoadDatabases(endpoint)
+	})
+}
+
+func (st *DataToolState) clearSourceTables() {
+	st.sourceSchema = ""
+	st.Tables.Set("")
+	st.tableRequest++
+	st.TablePick.Set(false)
+	st.TableOpts.Set(nil)
+	st.TableChecks = nil
+}
+
+func (st *DataToolState) LoadDatabases(endpoint *toolEndpoint) {
+	endpoint.request++
+	request := endpoint.request
+	endpoint.Databases.Set(nil)
+	connID := endpoint.ConnID.Peek()
+	meta := st.app.Deps.Metadata
+	if connID == "" || meta == nil {
 		return
 	}
-	meta := st.app.Deps.Metadata
 	go func() {
 		dbs, err := meta.ListDatabases(context.Background(), connID)
-		if err != nil {
-			return
+		if err == nil {
+			core.Post(st.app, func() {
+				if request == endpoint.request && connID == endpoint.ConnID.Peek() {
+					endpoint.Databases.Set(dbs)
+				}
+			})
 		}
-		core.Post(st.app, func() { into.Set(dbs) })
 	}()
 }
 
@@ -399,20 +432,20 @@ func (st *DataToolState) loadTableChoices() {
 	request := st.tableRequest
 	st.TableOpts.Set(nil)
 	st.tableLoading.Set(false)
-	connID, db := st.connID(st.srcName.Peek()), strings.TrimSpace(st.srcDB.Peek())
+	connID, db := st.Source.ConnID.Peek(), strings.TrimSpace(st.Source.DB.Peek())
 	if connID == "" || db == "" || st.app.Deps.Metadata == nil {
 		st.tableErr.Set(locales.ToolsNeedDB())
 		return
 	}
 	chosen := map[string]bool{}
-	for _, name := range st.tableNames("") {
+	for _, name := range st.tableNames() {
 		chosen[name] = true
 	}
 	st.tableLoading.Set(true)
 	st.tableErr.Set("")
-	meta := st.app.Deps.Metadata
+	meta, schema := st.app.Deps.Metadata, st.sourceSchema
 	go func() {
-		tables, err := meta.ListTables(context.Background(), connID, db, "")
+		tables, err := meta.ListTables(context.Background(), connID, db, schema)
 		core.Post(st.app, func() {
 			if request != st.tableRequest {
 				return
@@ -528,7 +561,16 @@ func (st *DataToolState) CheckAllTables(on bool) {
 
 var toolLabel = s.Of(s.Width(64), widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
 
+type comparisonScope struct {
+	source, sourceDB, target, targetDB, tables string
+}
+
+func (st *DataToolState) scope() comparisonScope {
+	return comparisonScope{st.Source.ConnID.Get(), st.Source.DB.Get(), st.Target.ConnID.Get(), st.Target.DB.Get(), st.Tables.Get()}
+}
+
 func (st *DataToolState) resetResults() {
+	st.resultVersion++
 	st.resetSelections()
 	st.TransferRows.Set(nil)
 	st.Objects.Set(nil)
@@ -547,39 +589,26 @@ func (st *DataToolState) hasResults(mode int) bool {
 	return false
 }
 
-func (st *DataToolState) connID(name string) string {
-	for i, n := range st.Names {
-		if n == name {
-			return st.conns[i].ID
-		}
-	}
-	return ""
-}
-
-func (st *DataToolState) tableNames(fallback string) []string {
-	raw := strings.FieldsFunc(st.Tables.Peek(), func(r rune) bool {
+func (st *DataToolState) tableNames() []string {
+	return strings.FieldsFunc(st.Tables.Peek(), func(r rune) bool {
 		return r == ',' || r == '\n' || r == '\t' || r == ' '
 	})
-	if len(raw) == 0 && fallback != "" {
-		return []string{fallback}
-	}
-	return raw
 }
 
 // SameEndpoint reports that the source and target name the same connection
 // and database: overwrite mode truncates the target first, so this would
 // erase the very table being copied.
 func (st *DataToolState) SameEndpoint() bool {
-	return st.srcName.Peek() == st.TgtName.Peek() &&
-		strings.TrimSpace(st.srcDB.Peek()) == strings.TrimSpace(st.TgtDB.Peek())
+	return st.Source.ConnID.Get() == st.Target.ConnID.Get() &&
+		strings.TrimSpace(st.Source.DB.Get()) == strings.TrimSpace(st.Target.DB.Get())
 }
 
 func (st *DataToolState) RunTransfer() {
 	if st.Busy.Peek() {
 		return
 	}
-	src, tgt := st.connID(st.srcName.Peek()), st.connID(st.TgtName.Peek())
-	srcDB, tgtDB := strings.TrimSpace(st.srcDB.Peek()), strings.TrimSpace(st.TgtDB.Peek())
+	src, tgt := st.Source.ConnID.Peek(), st.Target.ConnID.Peek()
+	srcDB, tgtDB := strings.TrimSpace(st.Source.DB.Peek()), strings.TrimSpace(st.Target.DB.Peek())
 	if src == "" || tgt == "" {
 		st.Status.Set(locales.ToolsNoConn())
 		return
@@ -588,7 +617,7 @@ func (st *DataToolState) RunTransfer() {
 		st.Status.Set(locales.ToolsNeedDB())
 		return
 	}
-	tables := st.tableNames(st.req.Table)
+	tables := st.tableNames()
 	if len(tables) == 0 {
 		st.Status.Set(locales.ToolsNeedTables())
 		return
@@ -598,7 +627,7 @@ func (st *DataToolState) RunTransfer() {
 		mode = "overwrite"
 	}
 	req := services.DataTransferRequest{
-		SourceConnID: src, SourceDB: srcDB, SourceSchema: st.req.SourceSchema,
+		SourceConnID: src, SourceDB: srcDB, SourceSchema: st.sourceSchema,
 		TargetConnID: tgt, TargetDB: tgtDB, Tables: tables,
 		CreateTable: st.createTable.Peek(), TransferMode: mode, BatchSize: 500,
 	}
@@ -640,8 +669,8 @@ func (st *DataToolState) Compare(mode int) {
 	if st.Busy.Peek() || st.app.Deps.Sync == nil {
 		return
 	}
-	src, tgt := st.connID(st.srcName.Peek()), st.connID(st.TgtName.Peek())
-	srcDB, tgtDB := strings.TrimSpace(st.srcDB.Peek()), strings.TrimSpace(st.TgtDB.Peek())
+	src, tgt := st.Source.ConnID.Peek(), st.Target.ConnID.Peek()
+	srcDB, tgtDB := strings.TrimSpace(st.Source.DB.Peek()), strings.TrimSpace(st.Target.DB.Peek())
 	if src == "" || tgt == "" {
 		st.Status.Set(locales.ToolsNoConn())
 		return
@@ -650,12 +679,14 @@ func (st *DataToolState) Compare(mode int) {
 		st.Status.Set(locales.ToolsNeedDB())
 		return
 	}
-	tables := st.tableNames("")
+	tables := st.tableNames()
+	st.resetResults()
+	version, scope := st.resultVersion, st.scope()
 	ctx := st.Begin()
 	sync := st.app.Deps.Sync
 	if mode == ToolStructureSync {
 		req := services.SchemaCompareRequest{
-			SourceConnID: src, SourceDB: srcDB, SourceSchema: st.req.SourceSchema,
+			SourceConnID: src, SourceDB: srcDB, SourceSchema: st.sourceSchema,
 			TargetConnID: tgt, TargetDB: tgtDB, Tables: tables,
 		}
 		go func() {
@@ -664,6 +695,9 @@ func (st *DataToolState) Compare(mode int) {
 			core.Post(st.app, func() {
 				st.Busy.Set(false)
 				st.cancel = nil
+				if version != st.resultVersion || scope != st.scope() {
+					return
+				}
 				if canceled {
 					st.Status.Set(locales.ToolsCanceled())
 					return
@@ -681,7 +715,7 @@ func (st *DataToolState) Compare(mode int) {
 		return
 	}
 	req := services.DataCompareRequest{
-		SourceConnID: src, SourceDB: srcDB, SourceSchema: st.req.SourceSchema,
+		SourceConnID: src, SourceDB: srcDB, SourceSchema: st.sourceSchema,
 		TargetConnID: tgt, TargetDB: tgtDB, Tables: tables, BatchSize: 500,
 	}
 	go func() {
@@ -690,6 +724,9 @@ func (st *DataToolState) Compare(mode int) {
 		core.Post(st.app, func() {
 			st.Busy.Set(false)
 			st.cancel = nil
+			if version != st.resultVersion || scope != st.scope() {
+				return
+			}
 			if canceled {
 				st.Status.Set(locales.ToolsCanceled())
 				return
@@ -720,8 +757,12 @@ func (st *DataToolState) Apply(mode int) {
 	if st.Busy.Peek() || st.app.Deps.Sync == nil {
 		return
 	}
-	tgt := st.connID(st.TgtName.Peek())
-	tgtDB := strings.TrimSpace(st.TgtDB.Peek())
+	if st.scope() != st.resultScope {
+		st.resetResults()
+		return
+	}
+	tgt := st.Target.ConnID.Peek()
+	tgtDB := strings.TrimSpace(st.Target.DB.Peek())
 	if tgt == "" || tgtDB == "" {
 		st.Status.Set(locales.ToolsNeedDB())
 		return
@@ -780,10 +821,10 @@ func (st *DataToolState) Apply(mode int) {
 		st.Status.Set(locales.ToolsNothing())
 		return
 	}
-	src := st.connID(st.srcName.Peek())
-	srcDB := strings.TrimSpace(st.srcDB.Peek())
+	src := st.Source.ConnID.Peek()
+	srcDB := strings.TrimSpace(st.Source.DB.Peek())
 	req := services.DataSyncExecRequest{
-		SourceConnID: src, SourceDB: srcDB, SourceSchema: st.req.SourceSchema,
+		SourceConnID: src, SourceDB: srcDB, SourceSchema: st.sourceSchema,
 		TargetConnID: tgt, TargetDB: tgtDB, Tables: tables,
 		AllowDelete: st.allowDelete.Peek(), BatchSize: 500,
 	}
@@ -906,6 +947,7 @@ func ObjectKey(o services.SchemaObjectDiff) string { return o.Kind + ":" + o.Nam
 // SetObjects replaces the structure diff list, preselecting every object
 // that can be applied without dropping anything.
 func (st *DataToolState) SetObjects(objs []services.SchemaObjectDiff) {
+	st.resultScope = st.scope()
 	checks := make(map[string]*ui.Signal[bool], len(objs))
 	for _, o := range objs {
 		on := o.Error == "" && o.Status != "same" && len(o.Statements) > 0 && !o.Destructive
@@ -924,6 +966,7 @@ func (st *DataToolState) ObjectChecked(o services.SchemaObjectDiff) bool {
 
 // SetDiffs replaces the data diff list, preselecting tables with changes.
 func (st *DataToolState) SetDiffs(diffs []services.DataTableDiff) {
+	st.resultScope = st.scope()
 	checks := make(map[string]*ui.Signal[bool], len(diffs))
 	for _, d := range diffs {
 		on := d.Skipped == "" && d.Error == "" && d.Inserts+d.Updates+d.Deletes > 0
@@ -965,19 +1008,21 @@ func (st *DataToolState) selectDiffs(on bool) {
 // CheckedCount counts the selected objects or tables.
 func (st *DataToolState) CheckedCount(mode int) (selected, total int) {
 	if mode == ToolStructureSync {
-		for _, sig := range st.ObjChecks {
-			if sig.Peek() {
+		objects := st.Objects.Get()
+		for _, o := range objects {
+			if st.ObjChecks[ObjectKey(o)].Get() {
 				selected++
 			}
 		}
-		return selected, len(st.ObjChecks)
+		return selected, len(objects)
 	}
-	for _, sig := range st.DiffChecks {
-		if sig.Peek() {
+	diffs := st.Diffs.Get()
+	for _, d := range diffs {
+		if st.DiffChecks[d.Table].Get() {
 			selected++
 		}
 	}
-	return selected, len(st.DiffChecks)
+	return selected, len(diffs)
 }
 
 // resetSelections clears the selection maps with the results.

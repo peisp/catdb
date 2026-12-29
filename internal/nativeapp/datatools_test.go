@@ -1,6 +1,7 @@
 package nativeapp
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -40,10 +41,49 @@ func TestDataToolDialogOpens(t *testing.T) {
 	}
 }
 
+type dataToolMetadata struct{ *fakeMetadata }
+
+func (dataToolMetadata) ListDatabases(_ context.Context, connID string) ([]string, error) {
+	return []string{"db-" + connID}, nil
+}
+
+func TestDataToolSwitchSameNamedConnections(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{conns: []storage.ConnectionProfile{
+		testConn("1", "Dev", ""), testConn("2", "Dev", ""),
+	}})
+	a.Deps.Metadata = dataToolMetadata{&fakeMetadata{}}
+	tt := tester(a)
+	a.DataTool.Set(&core.DataToolRequest{SourceConnID: "1", SourceDB: "db-1"})
+	tt.Frame()
+	if !tt.HasText(locales.ToolsSameSourceTarget()) {
+		t.Fatal("expected warning for the prefilled source and target")
+	}
+	for _, label := range []string{"Dev · mysql (1)", "Dev · mysql (2)"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	if tt.HasText(locales.ToolsSameSourceTarget()) {
+		t.Fatal("warning remained after switching connections")
+	}
+	// The changed database field is now empty and shows its placeholder.
+	if err := tt.Click(locales.ToolsDatabase()); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for !tt.HasText("db-2") && time.Now().Before(deadline) {
+		tt.Advance(time.Millisecond)
+	}
+	if !tt.HasText("db-2") {
+		t.Fatalf("missing database for connection 2: %v", tt.Texts())
+	}
+}
+
 func TestDataToolTransfer(t *testing.T) {
 	a, tt := dataToolApp(t)
 	st := datatools.NewDataToolState(a, &core.DataToolRequest{Mode: datatools.ToolTransfer, SourceConnID: "1", SourceDB: "db", Table: "t"})
-	st.TgtDB.Set("db2")
+	st.Target.DB.Set("db2")
 	ft := a.Deps.Transfer.(*fakeTransfer)
 	ft.transferRes = services.DataTransferResult{TableResults: map[string]*services.TableTransferResult{
 		"t": {Rows: 3},
@@ -165,15 +205,15 @@ func TestDataToolRejectsSameSourceAndTarget(t *testing.T) {
 	if !st.SameEndpoint() {
 		t.Fatal("the prefilled target names the source")
 	}
-	st.TgtDB.Set("db2")
+	st.Target.DB.Set("db2")
 	if st.SameEndpoint() {
 		t.Fatal("a different database is a different endpoint")
 	}
-	st.TgtDB.Set("db")
+	st.Target.DB.Set("db")
 	if !st.SameEndpoint() {
 		t.Fatal("the same connection and database must be refused")
 	}
-	st.TgtName.Set(a.M.Rows()[1].Label)
+	st.Target.ConnID.Set("2")
 	if st.SameEndpoint() {
 		t.Fatal("another connection is a different endpoint")
 	}
@@ -198,7 +238,7 @@ func TestDataToolCancel(t *testing.T) {
 func TestDataToolPerObjectSelection(t *testing.T) {
 	a, tt := dataToolApp(t)
 	st := datatools.NewDataToolState(a, &core.DataToolRequest{Mode: datatools.ToolStructureSync, SourceConnID: "1", SourceDB: "db"})
-	st.TgtDB.Set("db2")
+	st.Target.DB.Set("db2")
 	objs := []services.SchemaObjectDiff{
 		{Name: "t", Kind: "table", Status: "alter", Statements: []string{"ALTER TABLE t ADD c int"}},
 		{Name: "old", Kind: "table", Status: "drop", Destructive: true, Statements: []string{"DROP TABLE old"}},
@@ -246,15 +286,15 @@ func TestDataToolDatabaseAndTablePickers(t *testing.T) {
 	meta.tables = map[string][]dbdriver.TableInfo{"db": {{Name: "users"}, {Name: "orders"}}}
 	st := datatools.NewDataToolState(a, &core.DataToolRequest{Mode: datatools.ToolTransfer, SourceConnID: "1", SourceDB: "db", Table: "users"})
 
-	st.LoadDatabases(st.SrcDBs, st.Names[0])
+	st.LoadDatabases(&st.Source)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(st.SrcDBs.Peek()) == 2 {
+		if len(st.Source.Databases.Peek()) == 2 {
 			break
 		}
 	}
-	if got := st.SrcDBs.Peek(); len(got) != 2 || got[1] != "db2" {
+	if got := st.Source.Databases.Peek(); len(got) != 2 || got[1] != "db2" {
 		t.Fatalf("databases = %+v", got)
 	}
 
@@ -276,5 +316,38 @@ func TestDataToolDatabaseAndTablePickers(t *testing.T) {
 	}
 	if st.TablePick.Peek() {
 		t.Fatal("picker did not close")
+	}
+}
+
+func TestDataToolRejectsObsoleteComparison(t *testing.T) {
+	for _, mode := range []int{datatools.ToolStructureSync, datatools.ToolDataSync} {
+		a, tt := dataToolApp(t)
+		st := datatools.NewDataToolState(a, &core.DataToolRequest{Mode: mode, SourceConnID: "1", SourceDB: "src"})
+		st.Target.DB.Set("first")
+		fs := a.Deps.Sync.(*fakeSync)
+		fs.schemaRes.Objects = []services.SchemaObjectDiff{{Name: "t", Statements: []string{"ALTER TABLE t ADD c int"}}}
+		fs.dataRes.Tables = []services.DataTableDiff{{Table: "t", Inserts: 1}}
+		st.Compare(mode)
+		st.Target.DB.Set("second")
+		deadline := time.Now().Add(2 * time.Second)
+		for st.Busy.Peek() && time.Now().Before(deadline) {
+			tt.Advance(time.Millisecond)
+		}
+		if st.Busy.Peek() || len(st.Objects.Peek())+len(st.Diffs.Peek()) != 0 {
+			t.Fatalf("mode %d accepted obsolete comparison", mode)
+		}
+		st.Compare(mode)
+		deadline = time.Now().Add(2 * time.Second)
+		for st.Busy.Peek() && time.Now().Before(deadline) {
+			tt.Advance(time.Millisecond)
+		}
+		if st.Busy.Peek() || len(st.Objects.Peek())+len(st.Diffs.Peek()) != 1 {
+			t.Fatal("missing fresh comparison")
+		}
+		st.Target.DB.Set("third")
+		st.Apply(mode)
+		if st.Busy.Peek() || len(st.Objects.Peek())+len(st.Diffs.Peek()) != 0 {
+			t.Fatalf("mode %d allowed stale results at apply", mode)
+		}
 	}
 }
