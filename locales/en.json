@@ -458,6 +458,8 @@
   "objectTree_queries": "Queries",
   "objectTree_refreshTree": "Refresh Objects",
   "objectTree_selectAll": "Select All",
+  "objectTree_selectMatches": "Select Matches",
+  "objectTree_clearMatches": "Clear Matches",
   "objectTree_selectNone": "Select None",
   "objectTree_tables": "Tables",
   "objectTree_title": "Objects",

@@ -8,7 +8,6 @@ import (
 	sidepane "catdb/internal/nativeapp/sidebar"
 	"catdb/internal/nativeapp/structureview"
 	tbl "catdb/internal/nativeapp/table"
-	objtree "catdb/internal/nativeapp/tree"
 	wspace "catdb/internal/nativeapp/workspace"
 )
 
@@ -25,6 +24,5 @@ func dialogs(a *core.App) {
 	cellEditDialogs(a)
 	query.ConnectRunDialogs(a)
 	query.SavedQueryDialogs(a)
-	objtree.TreeDBFilterDialogs(a)
 	sidepane.Dialogs(a)
 }

@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
-	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -67,7 +67,7 @@ func RefreshTree(a *core.App) {
 		return
 	}
 	connID, driver := a.Tree.ConnID, a.Tree.Driver
-	only := append([]string(nil), a.Tree.OnlyDBs.Peek()...)
+	only := slices.Clone(a.Tree.OnlyDBs.Peek())
 	a.Tree.Reset(connID, driver)
 	a.Tree.OnlyDBs.Set(only)
 	LoadTreeRoots(a)
@@ -412,15 +412,10 @@ func ObjectTree(a *core.App) {
 	t := a.Tree
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical)).Children(func() {
 		ui.Row().Style(treeHeaderStyle).Children(func() {
-			ui.Text(locales.ObjectTreeTitle()).Style(widgets.SidebarTitle)
+			ui.Text(locales.ObjectTreeTitle()).Style(widgets.SidebarTitle, s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
 			ui.Box().Style(s.Grow(1))
 			ui.Show(func() bool { return len(t.Roots.Get()) > 0 }, func() {
-				ui.Box().Style(widgets.IconButton, s.Width(22), s.Height(22), s.Radius(4)).Role(ui.RoleButton).Focusable().
-					Label(locales.ObjectTreeFilterDatabases()).
-					Tooltip(locales.ObjectTreeFilterDatabases()).
-					OnClick(func() { t.DBFilterOpen.Set(true) }).Children(func() {
-					ui.Icon(widgets.Icons.Database).Style(s.Width(13), s.Height(13))
-				})
+				databaseFilter(a)
 			}, func() {})
 			ui.Show(func() bool {
 				return t.ConnID != "" && a.Drivers[t.Driver].Capabilities.DatabaseEditor
@@ -506,7 +501,7 @@ func ObjectTree(a *core.App) {
 						loadExpanded(a)
 					})
 					ui.Show(func() bool {
-						return t.Filter.Get() != "" && len(t.VisibleRoots()) == 0
+						return (t.Filter.Get() != "" || t.OnlyDBs.Get() != nil) && len(t.VisibleRoots()) == 0
 					}, func() {
 						ui.Text(locales.ObjectTreeNoMatches()).Style(widgets.Pad(8, 10), widgets.Fs(11),
 							s.TextColor(widgets.ColorTextTertiary))
@@ -582,7 +577,11 @@ func LoadTreeDatabases(a *core.App, connID string) {
 		return
 	}
 	settings := a.Deps.Settings
+	pending := a.Tree.DBFilterSaved
 	go func() {
+		if pending != nil {
+			<-pending
+		}
 		raw, err := settings.TreeDatabases(context.Background(), connID)
 		if err != nil || raw == "" {
 			return
@@ -592,20 +591,20 @@ func LoadTreeDatabases(a *core.App, connID string) {
 			return
 		}
 		core.Post(a, func() {
-			if a.Tree.ConnID == connID {
+			if a.Tree.ConnID == connID && a.Tree.DBFilterSaved == pending {
 				a.Tree.OnlyDBs.Set(dbs)
 			}
 		})
 	}()
 }
 
-// saveTreeDatabases stores which databases the tree shows; empty means all.
+// saveTreeDatabases stores which databases the tree shows; nil means all.
 func saveTreeDatabases(a *core.App, connID string, dbs []string) {
 	if a.Deps.Settings == nil || connID == "" {
 		return
 	}
 	raw := ""
-	if len(dbs) > 0 {
+	if dbs != nil {
 		encoded, err := json.Marshal(dbs)
 		if err != nil {
 			return
@@ -613,85 +612,118 @@ func saveTreeDatabases(a *core.App, connID string, dbs []string) {
 		raw = string(encoded)
 	}
 	settings := a.Deps.Settings
-	go func() { _ = settings.SetTreeDatabases(context.Background(), connID, raw) }()
+	// Rapid toggles must persist in click order without blocking the UI.
+	previous := a.Tree.DBFilterSaved
+	done := make(chan struct{})
+	a.Tree.DBFilterSaved = done
+	go func() {
+		defer close(done)
+		if previous != nil {
+			<-previous
+		}
+		_ = settings.SetTreeDatabases(context.Background(), connID, raw)
+	}()
 }
 
-// TreeDBFilterDialogs picks the databases the tree shows.
-func TreeDBFilterDialogs(a *core.App) {
-	ui.DialogFor(a.Tree.DBFilterOpen, func(_ bool, panel ui.Element) {
-		t := a.Tree
-		connID := t.ConnID
-		panel.Style(s.Width(420))
-		var dbs []string
+func databaseFilter(a *core.App) {
+	t := a.Tree
+	open := t.DBFilterOpen
+	checked := ui.NewMemoFunc(func() map[string]bool {
+		selected := make(map[string]bool, len(t.Roots.Get()))
+		for _, n := range t.DatabaseRoots() {
+			selected[n.Db] = true
+		}
+		return selected
+	}, maps.Equal[map[string]bool, map[string]bool])
+	count := func() int { return len(checked.Get()) }
+	compact := func(n int) string {
+		if n > 99 {
+			return "99+"
+		}
+		return fmt.Sprint(n)
+	}
+	anchor := ui.Row().Style(widgets.DropdownStyle, widgets.Pad(0, 5), widgets.Gap(3), s.Height(21),
+		s.TextColor(widgets.ColorTextSecondary), s.When(open.Get, s.BorderColor(widgets.ColorAccent)),
+		s.When(func() bool { return open.Get() || count() != len(t.Roots.Get()) },
+			s.Background(widgets.ColorAccentSoft), s.TextColor(widgets.ColorAccent))).
+		Role(ui.RoleButton).Focusable().Label(locales.ObjectTreeFilterDatabases()).Tooltip(locales.ObjectTreeFilterDatabases()).
+		OnClick(func() { open.Set(!open.Peek()) }).OnKey(func(e ui.KeyEvent) bool {
+		if e.Key == ui.KeyDown && e.Mods == 0 {
+			open.Set(true)
+			return true
+		}
+		return false
+	}).Children(func() {
+		ui.Text(func() string { return compact(count()) + "/" + compact(len(t.Roots.Get())) }).Style(widgets.Fs(11), s.NoWrap(true))
+		ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(11), s.Height(11), s.When(open.Get, s.Rotate(180)))
+	})
+	ui.Popover(anchor, open, func(panel ui.Element) {
+		// NativeGlass leaves the themed popover intact on unsupported surfaces.
+		if !ui.Current().Preferences().ReduceTransparency {
+			panel.NativeGlass(ui.NativeGlassSpec{})
+		}
+		dbs := make([]string, 0, len(t.Roots.Peek()))
 		for _, n := range t.Roots.Peek() {
-			if n.Kind == core.TreeDatabase {
-				dbs = append(dbs, n.Db)
+			dbs = append(dbs, n.Db)
+		}
+		setChecked := func(names []string, on bool) {
+			next := maps.Clone(checked.Get())
+			for _, name := range names {
+				next[name] = on
 			}
-		}
-		only := t.OnlyDBs.Peek()
-		all := len(only) == 0
-		selected := make(map[string]*ui.Signal[bool], len(dbs))
-		for _, db := range dbs {
-			selected[db] = ui.NewSignal(all || slices.Contains(only, db))
-		}
-		search := ui.NewSignal("")
-		close := func() { t.DBFilterOpen.Set(false) }
-		apply := func() {
 			chosen := make([]string, 0, len(dbs))
-			for _, db := range dbs {
-				if selected[db].Peek() {
-					chosen = append(chosen, db)
+			for _, name := range dbs {
+				if next[name] {
+					chosen = append(chosen, name)
 				}
 			}
 			if len(chosen) == len(dbs) {
 				chosen = nil
 			}
-			t.OnlyDBs.Set(chosen)
-			saveTreeDatabases(a, connID, chosen)
-			close()
-		}
-		visible := func() []string {
-			q := strings.ToLower(strings.TrimSpace(search.Get()))
-			if q == "" {
-				return dbs
+			if !core.EqualSlices(t.OnlyDBs.Peek(), chosen) {
+				t.OnlyDBs.Set(chosen)
+				saveTreeDatabases(a, t.ConnID, chosen)
 			}
-			out := make([]string, 0, len(dbs))
-			for _, db := range dbs {
-				if strings.Contains(strings.ToLower(db), q) {
-					out = append(out, db)
-				}
-			}
-			return out
 		}
-		ui.Column().Style(widgets.Gap(10)).Children(func() {
-			ui.Text(locales.ObjectTreeFilterDatabases()).Style(widgets.Fs(15), s.FontWeight(s.Semibold),
-				s.TextColor(widgets.ColorTextPrimary))
-			ui.TextInput(search).Placeholder(locales.ObjectTreeFilterPlaceholder()).
-				Label(locales.ObjectTreeFilterDatabases()).Style(s.Width(s.Fill))
-			ui.ScrollView().Style(s.MaxHeight(280)).Children(func() {
-				ui.Column().Style(widgets.Gap(2)).Children(func() {
-					ui.For(visible, func(db string) string { return db }, func(db string) {
-						ui.Row().Style(widgets.Pad(2, 4), widgets.Gap(6), s.Align(s.Center)).Children(func() {
-							ui.Checkbox(selected[db], db)
-						})
+		ui.Row().Style(s.Align(s.Center), widgets.Gap(6), widgets.Pad(0, 3)).Children(func() {
+			ui.Icon(widgets.Icons.Database).Style(s.Width(14), s.Height(14), s.TextColor(widgets.ColorTextSecondary))
+			ui.Text(locales.ToolsDatabase()).Style(widgets.SectionTitle, s.Grow(1))
+			ui.Text(func() string { return fmt.Sprintf("%d / %d", count(), len(dbs)) }).Style(
+				widgets.Fs(11), s.TextColor(widgets.ColorAccent), s.Background(widgets.ColorAccentSoft), widgets.Pad(2, 7), s.Radius(9))
+		})
+		widgets.SearchChoices(panel, widgets.ChoiceList{
+			Search: locales.AgentSearchDB(), Empty: locales.ObjectTreeEmpty(),
+			Names:   func() []string { return dbs },
+			Checked: func(db string) bool { return checked.Get()[db] },
+			Choose:  func(db string) { setChecked([]string{db}, !checked.Get()[db]) },
+			ChecklistFooter: func(matches func() []string, focus func()) {
+				ui.Row().Style(s.Align(s.Center), widgets.Gap(2), widgets.Pad(8, 0, 0, 0),
+					s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator)).Children(func() {
+					action := func(label string, on bool) {
+						widgets.ButtonWhen(label, func() bool {
+							current := checked.Get()
+							for _, db := range matches() {
+								if current[db] != on {
+									return false
+								}
+							}
+							return true
+						}, func() { setChecked(matches(), on); focus() })
+					}
+					ui.Show(func() bool { return len(matches()) < len(dbs) }, func() {
+						action(locales.ObjectTreeSelectMatches(), true)
+						action(locales.ObjectTreeClearMatches(), false)
+					}, func() {
+						action(locales.ObjectTreeSelectAll(), true)
+						action(locales.ObjectTreeSelectNone(), false)
+					})
+					ui.Box().Style(s.Grow(1))
+					ui.Button(locales.AgentDone()).Style(widgets.Fs(12), s.Height(24)).OnClick(func() {
+						open.Set(false)
+						anchor.Focus()
 					})
 				})
-			})
-			ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Button(locales.ObjectTreeSelectAll()).Style(s.Height(22), widgets.Fs(11)).OnClick(func() {
-					for _, sig := range selected {
-						sig.Set(true)
-					}
-				})
-				ui.Button(locales.ObjectTreeSelectNone()).Style(s.Height(22), widgets.Fs(11)).OnClick(func() {
-					for _, sig := range selected {
-						sig.Set(false)
-					}
-				})
-				ui.Box().Style(s.Grow(1))
-				ui.Button(locales.CommonCancel()).OnClick(close)
-				ui.PrimaryButton(locales.CommonApply()).OnClick(apply)
-			})
+			},
 		})
-	})
+	}, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4})
 }

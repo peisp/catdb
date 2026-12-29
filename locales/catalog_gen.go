@@ -5542,6 +5542,30 @@ func (msgs Messages) ObjectTreeSelectAll() string {
 	return Catalog.Format(msgs.locale, "objectTree_selectAll", nil)
 }
 
+// ObjectTreeSelectMatches says "Select Matches"
+// in the language the app shows.
+func ObjectTreeSelectMatches() string {
+	return Catalog.Say("objectTree_selectMatches", nil)
+}
+
+// ObjectTreeSelectMatches says "Select Matches"
+// in the language of msgs.
+func (msgs Messages) ObjectTreeSelectMatches() string {
+	return Catalog.Format(msgs.locale, "objectTree_selectMatches", nil)
+}
+
+// ObjectTreeClearMatches says "Clear Matches"
+// in the language the app shows.
+func ObjectTreeClearMatches() string {
+	return Catalog.Say("objectTree_clearMatches", nil)
+}
+
+// ObjectTreeClearMatches says "Clear Matches"
+// in the language of msgs.
+func (msgs Messages) ObjectTreeClearMatches() string {
+	return Catalog.Format(msgs.locale, "objectTree_clearMatches", nil)
+}
+
 // ObjectTreeSelectNone says "Select None"
 // in the language the app shows.
 func ObjectTreeSelectNone() string {

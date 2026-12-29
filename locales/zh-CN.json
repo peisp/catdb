@@ -458,6 +458,8 @@
   "objectTree_queries": "查询",
   "objectTree_refreshTree": "刷新对象",
   "objectTree_selectAll": "全选",
+  "objectTree_selectMatches": "全选匹配项",
+  "objectTree_clearMatches": "取消匹配项",
   "objectTree_selectNone": "全不选",
   "objectTree_tables": "表",
   "objectTree_title": "对象",

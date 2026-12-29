@@ -87,6 +87,9 @@ type ChoiceList struct {
 	Selected      *ui.Signal[string]
 	Checked       func(string) bool
 	Choose        func(string)
+	// Checklists render native checkboxes and expose the current search results
+	// to bulk actions. The callback runs once, below the virtualized list.
+	ChecklistFooter func(matches func() []string, focus func())
 }
 
 // SearchChoices keeps keyboard focus in the filter and virtualizes long catalogs.
@@ -101,6 +104,9 @@ func SearchChoices(panel ui.Element, choices ChoiceList) {
 	}
 	loading := func() bool { return choices.Loading != nil && choices.Loading.Get() }
 	panel.Style(s.Width(256), Pad(8), Gap(6))
+	if choices.ChecklistFooter != nil {
+		panel.Style(s.Width(304), Pad(10), Gap(8))
+	}
 	filter := ui.NewSignal("")
 	index := ui.NewSignal(0)
 	matches := func() []string {
@@ -120,8 +126,19 @@ func SearchChoices(panel ui.Element, choices ChoiceList) {
 		}
 		return out
 	}
-	input := ui.TextInput(filter).Search()
-	input.Placeholder(choices.Search).Label(choices.Search).Style(s.Width(s.Fill)).Focus()
+	var input *ui.TextInputElement
+	var listHeight float32
+	if choices.ChecklistFooter != nil {
+		// The list, empty state and both bulk actions share one search.
+		matches = ui.NewMemoFunc(matches, slices.Equal[[]string]).Get
+		input = SearchField(filter, choices.Search, choices.Search, s.Width(s.Fill), s.Height(28))
+		// Keep the footer in place as the user narrows the list.
+		listHeight = float32(min(7, len(choices.Names())) * 28)
+	} else {
+		input = ui.TextInput(filter).Search()
+		input.Placeholder(choices.Search).Label(choices.Search).Style(s.Width(s.Fill))
+	}
+	input.Focus()
 	ui.Show(loading, func() { ui.Spinner().Style(s.Width(16), s.Height(16)) }, func() {
 		ui.Show(func() bool { return len(matches()) == 0 }, func() {
 			ui.Text(func() string {
@@ -129,19 +146,32 @@ func SearchChoices(panel ui.Element, choices ChoiceList) {
 					return choices.Empty
 				}
 				return locales.AgentNoResults()
-			}).Style(Pad(8), Fs(12), s.TextColor(ColorTextSecondary))
+			}).Style(Pad(8), Fs(12), s.MinHeight(listHeight), s.TextColor(ColorTextSecondary))
 		}, func() {})
 	})
 	list := ui.List(matches, func(name string) string { return name }, func(name string, r ui.ListRow) {
-		ui.Row().Style(s.Width(s.Fill), s.Height(28), s.Align(s.Center), Pad(0, 8), Gap(6), s.Radius(5),
-			s.When(func() bool { return r.Index() == index.Get() }, s.Background(ColorAccentSoft)), s.Hover(s.Background(ColorHoverFill))).
-			Role(ui.RoleButton).Label(display(name)).OnClick(func() { index.Set(r.Index()); input.Focus(); choices.Choose(name) }).Children(func() {
+		row := s.Of(s.Width(s.Fill), s.Height(28), s.Align(s.Center), Pad(0, 8), Gap(6), s.Radius(5),
+			s.When(func() bool { return r.Index() == index.Get() }, s.Background(ColorAccentSoft)), s.Hover(s.Background(ColorHoverFill)))
+		choose := func() { index.Set(r.Index()); input.Focus(); choices.Choose(name) }
+		if choices.ChecklistFooter != nil {
+			on := ui.NewSignal(checked(name))
+			ui.Effect(func() { on.Set(checked(name)) })
+			ui.Checkbox(on, "").Style(row, Gap(8)).Label(display(name)).OnChange(choose).Children(func() {
+				ui.Text(display(name)).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), Fs(12)).TooltipTruncated()
+			})
+			return
+		}
+		ui.Row().Style(row).Role(ui.RoleButton).Label(display(name)).OnClick(choose).Children(func() {
 			ui.Text(display(name)).Style(s.Grow(1), s.SingleLine(true), Fs(12)).TooltipTruncated()
 			ui.Show(func() bool { return checked(name) }, func() {
 				ui.Icon(Icons.Check).Style(s.Width(14), s.Height(14), s.TextColor(ColorAccent))
 			}, func() {})
 		})
 	}).RowHeight(28).Style(s.Width(s.Fill), s.MaxHeight(196))
+	if choices.ChecklistFooter != nil {
+		list.Style(s.When(func() bool { return len(matches()) > 0 }, s.Height(listHeight)))
+		choices.ChecklistFooter(matches, func() { input.Focus() })
+	}
 	// Resolve the cursor again when an asynchronous catalog arrives.
 	type cursor struct {
 		query string

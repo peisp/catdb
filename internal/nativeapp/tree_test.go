@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/core"
 	wtab "catdb/internal/nativeapp/tab"
@@ -254,19 +256,111 @@ func TestTreeDatabaseFilterLoads(t *testing.T) {
 	}
 }
 
-func TestTreeDatabaseFilterDialogApplyLabel(t *testing.T) {
+func TestTreeDatabaseFilterDropdown(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{conns: []storage.ConnectionProfile{testConn("1", "Local", "")}, live: []string{"1"}})
 	selectConn(a, "1")
 	a.Tree.Reset("1", "mysql")
 	a.Tree.Roots.Set(objtree.BuildRoots(a, []string{"app", "zoo"}))
 	tt := tester(a)
-	a.Tree.DBFilterOpen.Set(true)
 	tt.Frame()
-	if !tt.HasText(locales.CommonApply()) || tt.HasText("common.apply") {
-		t.Fatalf("apply label missing: %q", tt.Texts())
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("%s: %v, %q", label, err, tt.Texts())
+		}
+		tt.Frame()
 	}
-	if tt.HasText(locales.ObjectTreeFilterDatabasesHint()) {
-		t.Fatalf("filter hint should be gone: %q", tt.Texts())
+	saved := func() string {
+		t.Helper()
+		select {
+		case <-a.Tree.DBFilterSaved:
+			return a.Deps.Settings.(*fakeSettings).treeDBs
+		case <-time.After(2 * time.Second):
+			t.Fatal("filter save timed out")
+			return ""
+		}
+	}
+	click("2/2")
+	if tt.HasText(locales.CommonApply()) || !tt.HasText(locales.ObjectTreeSelectNone()) {
+		t.Fatalf("expected immediate selection menu: %q", tt.Texts())
+	}
+	tt.Type("ZOO")
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if roots := a.Tree.VisibleRoots(); len(roots) != 1 || roots[0].Db != "app" || !tt.HasText("1/2") {
+		t.Fatalf("filtered roots = %v, %q", roots, tt.Texts())
+	}
+	click(locales.ObjectTreeSelectMatches())
+	if !tt.HasText("2/2") {
+		t.Fatalf("select matches: %q", tt.Texts())
+	}
+	click(locales.ObjectTreeClearMatches())
+	if raw := saved(); raw != `["app"]` {
+		t.Fatalf("clearing matches changed hidden choices: %q", raw)
+	}
+	click("zoo")
+	if !tt.HasText("2/2") {
+		t.Fatalf("clicking a database row did not toggle it: %q", tt.Texts())
+	}
+	click(locales.TableFilterClear())
+	click(locales.ObjectTreeSelectNone())
+	if len(a.Tree.VisibleRoots()) != 0 || !tt.HasText("0/2") {
+		t.Fatalf("select none: %q", tt.Texts())
+	}
+	if raw := saved(); raw != "[]" {
+		t.Fatalf("saved empty selection = %q", raw)
+	}
+	click(locales.ObjectTreeSelectAll())
+	if a.Tree.OnlyDBs.Peek() != nil || !tt.HasText("2/2") {
+		t.Fatalf("select all: %q", tt.Texts())
+	}
+	click(locales.AgentDone())
+	if a.Tree.DBFilterOpen.Peek() {
+		t.Fatal("done did not dismiss the dropdown")
+	}
+	click("2/2")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if a.Tree.DBFilterOpen.Peek() {
+		t.Fatal("escape did not dismiss the dropdown")
+	}
+	if raw := saved(); raw != "" {
+		t.Fatalf("saved filter = %q", raw)
+	}
+}
+
+func TestTreeDatabaseFilterGlass(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{conns: []storage.ConnectionProfile{testConn("1", "Local", "")}, live: []string{"1"}})
+	selectConn(a, "1")
+	a.Tree.Reset("1", "mysql")
+	a.Tree.Roots.Set(objtree.BuildRoots(a, []string{"app", "zoo"}))
+	tt := tester(a)
+	for _, tc := range []struct{ native, reduce bool }{{false, false}, {true, false}, {true, true}} {
+		tt.SetNativeGlass(tc.native)
+		tt.SetPreferences(ui.Preferences{ReduceTransparency: tc.reduce})
+		a.Tree.DBFilterOpen.Set(true)
+		tt.Frame()
+		tt.Frame()
+		r, ok := tt.Find(locales.ToolsDatabase())
+		if !ok {
+			t.Fatal("missing header")
+		}
+		img := tt.Image()
+		// The test surface leaves a transparent cutout for the system glass.
+		transparent := false
+		for y := int(r.Y); y < int(r.Y+r.H); y++ {
+			for x := int(r.X); x < int(r.X+r.W); x++ {
+				if img.RGBAAt(x, y).A == 0 {
+					transparent = true
+				}
+			}
+		}
+		if transparent != (tc.native && !tc.reduce) {
+			t.Errorf("%+v header %v transparent=%v", tc, r, transparent)
+		}
+		a.Tree.DBFilterOpen.Set(false)
+		tt.Frame()
 	}
 }
 

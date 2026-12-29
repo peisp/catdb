@@ -1,7 +1,6 @@
 package core
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -34,17 +33,18 @@ type TreeState struct {
 	ConnID string
 	Driver string
 
-	Open         *ui.Set[string]
-	Sel          *ui.Signal[string]
-	Roots        *ui.Signal[[]*TreeNode]
-	Version      *ui.Signal[int]
-	Loading      *ui.Signal[bool]
-	LoadedRoots  *ui.Signal[bool]
-	Err          *ui.Signal[string]
-	Filter       *ui.Signal[string]
-	FilterOpen   *ui.Signal[bool]
-	OnlyDBs      *ui.Signal[[]string]
-	DBFilterOpen *ui.Signal[bool]
+	Open          *ui.Set[string]
+	Sel           *ui.Signal[string]
+	Roots         *ui.Signal[[]*TreeNode]
+	Version       *ui.Signal[int]
+	Loading       *ui.Signal[bool]
+	LoadedRoots   *ui.Signal[bool]
+	Err           *ui.Signal[string]
+	Filter        *ui.Signal[string]
+	FilterOpen    *ui.Signal[bool]
+	OnlyDBs       *ui.Signal[[]string] // nil follows all databases, [] hides all
+	DBFilterSaved <-chan struct{}      // latest queued write, shared across connection switches
+	DBFilterOpen  *ui.Signal[bool]
 
 	LoadingKeys map[string]bool
 }
@@ -66,21 +66,31 @@ func (t *TreeState) Reset(connID, driver string) {
 	t.LoadingKeys = map[string]bool{}
 }
 
+// DatabaseRoots applies the database selection before object name search.
+func (t *TreeState) DatabaseRoots() []*TreeNode {
+	roots, only := t.Roots.Get(), t.OnlyDBs.Get()
+	if only == nil {
+		return roots
+	}
+	selected := make(map[string]bool, len(only))
+	for _, db := range only {
+		selected[db] = true
+	}
+	kept := make([]*TreeNode, 0, len(only))
+	for _, n := range roots {
+		if n.Kind != TreeDatabase || selected[n.Db] {
+			kept = append(kept, n)
+		}
+	}
+	return kept
+}
+
 // VisibleRoots filters the loaded tree by label, keeping ancestors of a match
 // (and the children of a matched row). Unloaded branches stay hidden until
 // they are expanded once.
 func (t *TreeState) VisibleRoots() []*TreeNode {
 	q := strings.ToLower(strings.TrimSpace(t.Filter.Get()))
-	roots := t.Roots.Get()
-	if only := t.OnlyDBs.Get(); len(only) > 0 {
-		kept := make([]*TreeNode, 0, len(roots))
-		for _, n := range roots {
-			if n.Kind != TreeDatabase || slices.Contains(only, n.Db) {
-				kept = append(kept, n)
-			}
-		}
-		roots = kept
-	}
+	roots := t.DatabaseRoots()
 	if q == "" {
 		return roots
 	}
