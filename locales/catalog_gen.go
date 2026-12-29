@@ -2950,6 +2950,18 @@ func (msgs Messages) CommonNo() string {
 	return Catalog.Format(msgs.locale, "common_no", nil)
 }
 
+// CommonNoMatches says "No matches"
+// in the language the app shows.
+func CommonNoMatches() string {
+	return Catalog.Say("common_noMatches", nil)
+}
+
+// CommonNoMatches says "No matches"
+// in the language of msgs.
+func (msgs Messages) CommonNoMatches() string {
+	return Catalog.Format(msgs.locale, "common_noMatches", nil)
+}
+
 // CommonSave says "Save"
 // in the language the app shows.
 func CommonSave() string {
@@ -6694,6 +6706,30 @@ func (msgs Messages) StatusNoConnection() string {
 	return Catalog.Format(msgs.locale, "status_noConnection", nil)
 }
 
+// StatusSearchConnections says "Search connections…"
+// in the language the app shows.
+func StatusSearchConnections() string {
+	return Catalog.Say("status_searchConnections", nil)
+}
+
+// StatusSearchConnections says "Search connections…"
+// in the language of msgs.
+func (msgs Messages) StatusSearchConnections() string {
+	return Catalog.Format(msgs.locale, "status_searchConnections", nil)
+}
+
+// StatusSwitchConnection says "Switch connection"
+// in the language the app shows.
+func StatusSwitchConnection() string {
+	return Catalog.Say("status_switchConnection", nil)
+}
+
+// StatusSwitchConnection says "Switch connection"
+// in the language of msgs.
+func (msgs Messages) StatusSwitchConnection() string {
+	return Catalog.Format(msgs.locale, "status_switchConnection", nil)
+}
+
 // StatusThemeDark says "Dark"
 // in the language the app shows.
 func StatusThemeDark() string {
@@ -9586,6 +9622,18 @@ func (msgs Messages) TableViewValue() string {
 	return Catalog.Format(msgs.locale, "table_viewValue", nil)
 }
 
+// TablesClearFilter says "Clear filter"
+// in the language the app shows.
+func TablesClearFilter() string {
+	return Catalog.Say("tables_clearFilter", nil)
+}
+
+// TablesClearFilter says "Clear filter"
+// in the language of msgs.
+func (msgs Messages) TablesClearFilter() string {
+	return Catalog.Format(msgs.locale, "tables_clearFilter", nil)
+}
+
 // TablesComment says "Comment"
 // in the language the app shows.
 func TablesComment() string {
@@ -9716,6 +9764,18 @@ func TablesRows() string {
 // in the language of msgs.
 func (msgs Messages) TablesRows() string {
 	return Catalog.Format(msgs.locale, "tables_rows", nil)
+}
+
+// TablesSelectDatabase says "Select a database in the object tree to browse its tables."
+// in the language the app shows.
+func TablesSelectDatabase() string {
+	return Catalog.Say("tables_selectDatabase", nil)
+}
+
+// TablesSelectDatabase says "Select a database in the object tree to browse its tables."
+// in the language of msgs.
+func (msgs Messages) TablesSelectDatabase() string {
+	return Catalog.Format(msgs.locale, "tables_selectDatabase", nil)
 }
 
 // TablesSize says "Data size"

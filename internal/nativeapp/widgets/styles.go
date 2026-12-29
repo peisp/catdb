@@ -4,9 +4,23 @@ import (
 	s "github.com/egoist/mygo/style"
 )
 
-var IconButton = s.Of(s.Width(24), s.Height(24), s.Radius(6), s.Align(s.Center), s.Justify(s.Center),
+var IconButton = s.Of(s.Width(24), s.Height(24), s.NoShrink(true), s.Radius(6), s.Align(s.Center), s.Justify(s.Center),
 	s.TextColor(ColorTextSecondary), s.Hover(s.Background(ColorHoverFill)),
 	s.Pressed(s.Background(ColorPressedFill)), s.Disabled(s.Opacity(0.4)))
+
+var PrimaryIconButton = s.Of(IconButton, s.Background(ColorAccent), s.TextColor(ColorTextOnAccent),
+	s.Hover(s.Background(s.Palette.AccentHover)), s.Pressed(s.Background(s.Palette.AccentPressed)))
+
+var ActiveTool = s.Of(s.Background(ColorAccentSoft), s.TextColor(ColorAccent),
+	s.Hover(s.Background(ColorAccent.Alpha(.22))), s.Pressed(s.Background(ColorAccent.Alpha(.30))))
+
+var StatusDot = s.Of(s.Width(7), s.Height(7), s.NoShrink(true), s.Radius(4))
+
+var GroupTitle = s.Of(Fs(11), s.FontWeight(s.Semibold), s.TextColor(ColorTextSecondary), s.NoWrap(true))
+var DialogTitle = s.Of(Fs(16), s.FontWeight(s.Semibold), s.TextColor(ColorTextPrimary), s.LineHeight(1.35))
+var DialogActions = s.Of(Gap(8), s.Align(s.Center), s.Justify(s.End), s.Wrap(true), s.PaddingTop(Space(4)))
+var DangerAction = s.Of(s.TextColor(ColorDanger), s.Hover(s.Background(ColorDanger.Alpha(.10))),
+	s.Pressed(s.Background(ColorDanger.Alpha(.18))))
 
 var WelcomeHint = s.Of(Fs(12), s.TextColor(ColorTextSecondary), s.LineHeight(1.5))
 
@@ -18,7 +32,7 @@ var FieldTypeStyle = s.Of(Fs(10), s.TextColor(ColorTextTertiary), s.NoWrap(true)
 
 var StatusSep = s.Of(s.Width(1), s.Height(12), s.Background(ColorSeparator), s.NoShrink(true))
 
-var QueryBar = s.Of(s.Height(36), s.NoShrink(true), Pad(0, 8), Gap(2), s.Align(s.Center),
+var QueryBar = s.Of(s.Height(36), s.NoShrink(true), Pad(0, 8), Gap(4), s.Align(s.Center),
 	s.Background(ColorChrome), s.BorderWidth(0, 0, 1, 0), s.BorderColor(ColorSeparator))
 
 var ViewStatus = s.Of(Fs(11), s.TextColor(ColorTextSecondary), s.NoWrap(true))
@@ -42,7 +56,7 @@ var (
 	FooterSQLBox   = s.Of(s.Grow(1), s.MinWidth(0), s.Align(s.Center), Gap(6))
 	FooterSQLLines = s.Of(s.Grow(1), s.MinWidth(0), s.Direction(s.Vertical), Gap(1))
 	FooterSQLLine  = s.Of(s.Align(s.Center), Gap(4), s.MinWidth(0))
-	FooterSQLTag   = s.Of(Fs(9), s.TextColor(ColorTextTertiary), s.NoWrap(true), s.NoShrink(true))
+	FooterSQLTag   = s.Of(Fs(10), s.TextColor(ColorTextSecondary), s.NoWrap(true), s.NoShrink(true))
 	FooterSQLText  = s.Of(Fs(10.5), s.Font("monospace"), s.TextColor(ColorTextSecondary),
 		s.LineHeight(1.1), s.SingleLine(true), s.MinWidth(0))
 	FooterSQLCopy = s.Of(ButtonStyle, s.Height(18), Pad(0, 6), s.NoShrink(true), Fs(10))
@@ -79,12 +93,12 @@ var GridEditInput = s.Of(Fs(12), s.Font("monospace"), s.TextColor(ColorTextPrima
 	s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
 	s.Padding(0), s.Radius(0), s.BorderWidth(0), s.Background(s.Transparent))
 
-var TreeBadge = s.Of(Fs(9), s.TextColor(ColorTextTertiary), s.NoWrap(true))
+var TreeBadge = s.Of(Fs(10), s.TextColor(ColorTextSecondary), s.NoWrap(true))
 
 var SectionTitle = s.Of(Fs(13), s.FontWeight(s.Semibold), s.TextColor(ColorTextPrimary))
 
-var StructEmpty = s.Of(Fs(12), s.TextColor(ColorTextTertiary))
+var StructEmpty = s.Of(Fs(12), s.TextColor(ColorTextSecondary))
 
-var SidebarTitle = s.Of(Fs(11), Tracking(0.5), s.TextColor(ColorTextSecondary), s.Opacity(0.75), s.NoWrap(true), s.Grow(1))
+var SidebarTitle = s.Of(GroupTitle, s.Grow(1))
 
 var GroupEmpty = s.Of(Fs(11), s.TextColor(ColorTextTertiary), s.PaddingLeft(Space(12)), s.NoWrap(true))

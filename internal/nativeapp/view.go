@@ -19,6 +19,7 @@ import (
 	"catdb/internal/nativeapp/widgets"
 	wspace "catdb/internal/nativeapp/workspace"
 	"catdb/locales"
+	"catdb/resources"
 )
 
 var (
@@ -31,19 +32,17 @@ var (
 		s.Background(widgets.ColorContent))
 	toolbarStyle = s.Of(s.Height(core.ToolbarHeight), s.NoShrink(true), s.Align(s.Center), widgets.Gap(2), s.Background(widgets.ColorChrome),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
-	toolbarBtn = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(24), widgets.Pad(0, 10), s.Radius(6), widgets.Gap(5),
-		s.Background(s.Transparent), s.Hover(s.Background(widgets.ColorHoverFill)), s.Pressed(s.Background(widgets.ColorPressedFill)),
-		s.Disabled(s.Opacity(0.4)), widgets.Fs(12), s.TextColor(widgets.ColorTextPrimary))
+	toolbarBtn   = s.Of(widgets.ButtonStyle, s.Height(28), widgets.Pad(0, 8))
 	toolbarIcon  = s.Of(s.Width(14), s.Height(14))
 	toolbarSpace = s.Grow(1)
 
-	welcomeBox  = s.Of(s.Grow(1), widgets.Pad(16, 20), widgets.Gap(10), s.MaxWidth(520), s.Align(s.Start))
-	detailTitle = s.Of(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
+	welcomeBox  = s.Of(s.Grow(1), s.MinWidth(0), widgets.Pad(20), widgets.Gap(12), s.Align(s.Center), s.Justify(s.Center))
+	detailTitle = s.Of(widgets.Fs(22), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
 
-	statusBarStyle = s.Of(s.Height(core.StatusHeight), s.NoShrink(true), widgets.Pad(0, 18), widgets.Gap(8), s.Align(s.Center),
+	statusBarStyle = s.Of(s.Height(core.StatusHeight), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(8), s.Align(s.Center),
 		s.Background(widgets.ColorChrome), s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator))
-	statusText = s.Of(widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
-	statusMono = s.Of(widgets.Fs(12), s.Font("monospace"), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
+	statusText = widgets.ViewStatus
+	statusMono = s.Of(widgets.ViewStatus, s.Font("monospace"), s.SingleLine(true), s.MinWidth(0))
 )
 
 // view makes the window's interface once, as the window opens.
@@ -143,21 +142,22 @@ func toolbar(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
 	ui.Row().Style(s.Dynamic(func() s.Attr {
 		left, right := toolbarInsets(bar.Get(), a.SidebarWidth.Get(), closed.Get())
 		return s.Of(toolbarStyle, s.PaddingLeft(left), s.PaddingRight(right))
-	})).DragWindow().Children(func() {
+	})).Role(ui.RoleToolbar).FocusGroup(ui.Horizontal).DragWindow().Children(func() {
 		sidepane.SidebarToggle(a)
 		toolbarButton(a, widgets.Icons.Unplug, locales.ToolbarNewConnection(), func() {
 			conneditor.Open(a, "", "")
-		})
-		toolbarButton(a, widgets.Icons.Transfer, locales.ToolbarDataTransfer(), func() { datatools.OpenDataTool(a, datatools.ToolTransfer) })
-		toolbarButton(a, widgets.Icons.StructureSync, locales.ToolbarStructureSync(), func() { datatools.OpenDataTool(a, datatools.ToolStructureSync) })
-		toolbarButton(a, widgets.Icons.DataSync, locales.ToolbarDataSync(), func() { datatools.OpenDataTool(a, datatools.ToolDataSync) })
+		}).Tooltip(locales.ToolbarNewConnection() + "  " + ui.ShortcutText(ui.Cmd, ui.KeyN))
 		toolbarButton(a, widgets.Icons.NewQuery, locales.ToolbarNewQuery(), func() { query.NewQueryForSelected(a) }).Disabled(func() bool {
 			_, ok := a.M.Selected()
 			return !ok
-		})
+		}).Tooltip(locales.ToolbarNewQuery() + "  " + ui.ShortcutText(ui.Cmd, ui.KeyT))
+		ui.Box().Style(widgets.StatusSep)
+		toolbarButton(a, widgets.Icons.Transfer, locales.ToolbarDataTransfer(), func() { datatools.OpenDataTool(a, datatools.ToolTransfer) })
+		toolbarButton(a, widgets.Icons.StructureSync, locales.ToolbarStructureSync(), func() { datatools.OpenDataTool(a, datatools.ToolStructureSync) })
+		toolbarButton(a, widgets.Icons.DataSync, locales.ToolbarDataSync(), func() { datatools.OpenDataTool(a, datatools.ToolDataSync) })
 		ui.Box().Style(toolbarSpace)
-		toolbarIconButton(a, widgets.Icons.Agent, locales.ToolbarAgent(), func() { agent.ToggleAgent(a) }).Style(s.When(a.AgentOpen.Get, s.Background(widgets.ColorAccentSoft), s.TextColor(widgets.ColorAccent)))
-		toolbarIconButton(a, widgets.Icons.Settings, locales.ToolbarSettings(), func() { settings.OpenSettings(a) })
+		toolbarIconButton(a, widgets.Icons.Agent, locales.ToolbarAgent(), func() { agent.ToggleAgent(a) }).Expanded(a.AgentOpen).Style(s.When(a.AgentOpen.Get, widgets.ActiveTool))
+		toolbarIconButton(a, widgets.Icons.Settings, locales.ToolbarSettings(), func() { settings.OpenSettings(a) }).Tooltip(locales.ToolbarSettings() + "  " + ui.ShortcutText(ui.Cmd, ui.KeyComma))
 	})
 }
 
@@ -188,12 +188,12 @@ func toolbarContentWidth(c toolbarMeasure, bar ui.TitleBar, sidebar, closed floa
 	return ui.Untrack(func() float32 {
 		theme := c.Theme()
 		font := s.Of(s.FontSize(theme.Rem(12.0 / 13.0)))
-		pad := theme.Space(10.0 / 4)
+		pad := theme.Space(8.0 / 4)
 		btnGap := theme.Space(5.0 / 4)
 		rowGap := theme.Space(2.0 / 4)
 		// The sidebar toggle and the two icons at the other end of the bar,
-		// and the gaps between its nine children.
-		w := float32(24+24+24) + 8*rowGap
+		// the separator and the gaps between the ten children.
+		w := float32(24+24+24+1) + 9*rowGap
 		for _, label := range labels {
 			// The icon, the gap to the label, the label and the button's
 			// horizontal padding.
@@ -263,40 +263,97 @@ func toolbarIconButton(a *core.App, icon *ui.SVG, label string, onClick func()) 
 func welcome(a *core.App) {
 	hasConnections := func() bool { return len(a.M.Conns.Get()) > 0 }
 	ui.Column().Style(welcomeBox).Children(func() {
+		ui.Image(resources.AppLogo()).Style(s.Width(76), s.Height(76))
 		ui.Text("catdb").Style(detailTitle)
 		ui.Text(func() string {
 			if hasConnections() {
 				return locales.WelcomeHintHasConnections()
 			}
 			return locales.WelcomeHintEmpty()
-		}).Style(widgets.WelcomeHint)
-		ui.PrimaryButton(locales.WelcomeNewConnection()).OnClick(func() {
-			conneditor.Open(a, "", "")
+		}).Style(widgets.WelcomeHint, s.MaxWidth(360), s.TextAlign(s.Center))
+		ui.Row().Style(widgets.Gap(8), s.Wrap(true), s.Justify(s.Center), widgets.Pad(6, 0)).Children(func() {
+			ui.Show(func() bool { return hasConnections() && a.Collapsed.Get() }, func() {
+				ui.Button(locales.SidebarExpand()).OnClick(a.Actions.ToggleSidebar)
+			})
+			ui.PrimaryButton(locales.WelcomeNewConnection()).OnClick(func() {
+				conneditor.Open(a, "", "")
+			}).Tooltip(ui.ShortcutText(ui.Cmd, ui.KeyN))
 		})
 	})
 }
 
+// connectionSwitcher changes the workspace just like a single sidebar click.
+// Profiles are keyed by ID so similarly named connections stay distinct.
+func connectionSwitcher(a *core.App) {
+	open := ui.NewSignal(false)
+	available := func() bool { return len(a.M.Conns.Get()) > 0 }
+	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
+		if available() {
+			open.Set(!open.Peek())
+		}
+	})
+	anchor := ui.Row().Style(widgets.ButtonStyle, widgets.Pad(0, 4), s.MinWidth(0), s.MaxWidth(s.Percent(30)),
+		s.When(open.Get, widgets.ActiveTool)).Role(ui.RoleButton).Focusable().Expanded(open).
+		Label(locales.StatusSwitchConnection()).Tooltip(locales.StatusSwitchConnection() + "  " + ui.ShortcutText(ui.Cmd, ui.KeyK)).
+		Disabled(func() bool { return !available() }).OnClick(func() { open.Set(!open.Peek()) }).
+		Children(func() {
+			ui.Show(func() bool { return a.M.Sel.Get() != "" }, func() {
+				ui.Box().Style(widgets.StatusDot, s.Background(func() s.Color {
+					if a.M.Live.Has(a.M.Sel.Get()) {
+						return widgets.ColorSuccess
+					}
+					return widgets.ColorTextTertiary
+				}))
+			})
+			ui.Text(func() string {
+				a.M.Conns.Get()
+				if conn, ok := a.M.Selected(); ok {
+					return conn.Name
+				}
+				return locales.StatusNoConnection()
+			}).Style(statusMono).TooltipTruncated()
+			ui.Show(available, func() { ui.Icon(widgets.Icons.ChevronDown).Style(s.Width(11), s.Height(11), s.NoShrink(true)) })
+		})
+	ui.Popover(anchor, open, func(panel ui.Element) {
+		labels := map[string]string{}
+		var ids []string
+		group := ""
+		for _, r := range ui.Untrack(a.M.Rows) {
+			if r.Kind == core.RowGroup {
+				group = r.Label
+				continue
+			}
+			conn := r.Conn
+			ids = append(ids, conn.ID)
+			labels[conn.ID] = conn.Name + " · " + conn.Driver + " · " + group
+		}
+		widgets.SearchChoices(panel, widgets.ChoiceList{
+			Search: locales.StatusSearchConnections(), Empty: locales.CommonNoMatches(), Selected: a.M.Sel,
+			Names: func() []string { return ids }, Display: func(id string) string { return labels[id] },
+			Choose: func(id string) {
+				open.Set(false)
+				if _, ok := a.M.Lookup(id); ok && id != a.M.Sel.Peek() {
+					a.Actions.SelectConn(id)
+				}
+			},
+		})
+	}, ui.Placement{Side: ui.SideTop, Align: s.Start, Offset: 4})
+}
+
 func statusBar(a *core.App) {
 	ui.Row().Style(statusBarStyle).Children(func() {
-		ui.Text(func() string {
-			if conn, ok := a.M.Selected(); ok {
-				return conn.Name
-			}
-			return locales.StatusNoConnection()
-		}).Style(statusMono)
-		ui.Box().Style(widgets.StatusSep)
-		ui.Text(func() string {
-			if conn, ok := a.M.Selected(); ok && a.M.Live.Has(conn.ID) {
-				return locales.StatusConnected()
-			}
-			if _, ok := a.M.Selected(); ok {
-				if a.M.Connecting.Get() {
+		connectionSwitcher(a)
+		ui.Show(func() bool { return a.M.Sel.Get() != "" }, func() {
+			ui.Text(func() string {
+				if conn, ok := a.M.Selected(); ok && a.M.Live.Has(conn.ID) {
+					return locales.StatusConnected()
+				}
+				if a.M.Connecting.Get() && a.M.ConnectingID.Get() == a.M.Sel.Get() {
 					return locales.DetailConnecting()
 				}
 				return locales.StatusDisconnected()
-			}
-			return "—"
-		}).Style(statusText)
+			}).Style(statusText, s.NoShrink(true))
+		})
 
 		ui.Show(func() bool {
 			info := a.M.Server.Get()
@@ -308,7 +365,7 @@ func statusBar(a *core.App) {
 					return info.Version
 				}
 				return ""
-			}).Style(statusMono)
+			}).Style(statusMono, s.MaxWidth(s.Percent(24))).TooltipTruncated()
 			ui.Show(func() bool {
 				info := a.M.Server.Get()
 				return info != nil && info.User != ""
@@ -319,7 +376,7 @@ func statusBar(a *core.App) {
 						return info.User
 					}
 					return ""
-				}).Style(statusMono)
+				}).Style(statusMono, s.MaxWidth(s.Percent(24))).TooltipTruncated()
 			}, func() {})
 		}, func() {})
 
@@ -335,7 +392,7 @@ func statusBar(a *core.App) {
 			}).Children(func() { ui.Icon(widgets.Icons.Github).Style(s.Width(13), s.Height(13)) })
 		ui.Box().Style(widgets.StatusSep)
 		ui.Box().Role(ui.RoleButton).Focusable().
-			Style(statusMono, s.Radius(4), widgets.Pad(0, 6), s.Hover(s.Background(widgets.ColorHoverFill))).
+			Style(widgets.ButtonStyle, s.NoShrink(true), widgets.Pad(0, 6)).
 			Label(locales.StatusCheckUpdates()).Tooltip(func() string {
 			if v := a.UpdateVersion.Get(); v != "" {
 				return locales.StatusUpdateAvailable(v)

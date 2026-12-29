@@ -13,23 +13,16 @@ import (
 	"catdb/locales"
 )
 
-var // Sidebar: 24px rows, 11px section labels. Over the window material it
+var // Sidebar: 28px rows, 11px section labels. Over the window material it
 // draws no background; the divider beside it is its right edge.
 sidebarColumn = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical))
 
-var groupHeader = s.Of(widgets.Pad(6, 10, 2, 10), widgets.Gap(2))
-
-var groupLabelStyle = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary), s.Opacity(0.75), s.NoWrap(true))
-
-var // No hover layer: a state style would replace the chosen row's accent fill
-// (Finder's source lists do not highlight rows on hover either).
-connRowStyle = s.Of(s.Height(24), widgets.Pad(0, 10, 0, 10), widgets.Gap(6), s.Radius(6), s.Align(s.Center))
+var groupHeader = s.Of(widgets.Pad(8, 10, 4, 10), widgets.Gap(2))
+var connRowStyle = s.Of(s.Height(28), widgets.Pad(0, 10), widgets.Gap(6), s.Radius(6), s.Align(s.Center))
 
 var connName = s.Of(widgets.Fs(13), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true), s.Grow(1))
 
 var connDriver = s.Of(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
-
-var liveDot = s.Of(s.Width(6), s.Height(6), s.Radius(3))
 
 var // sidebarMotion closes and opens the sidebar: quick, as macOS's sidebar
 // control, and in place where the desktop asks for less motion.
@@ -227,7 +220,7 @@ func connectionList(a *core.App, active ui.Reader[bool]) {
 	ui.ScrollView().Style(s.Grow(1)).ContextMenu(func(m *ui.Menu) { blankMenu(a, m) }).
 		OnDrop(func(id connDrag, _ ui.Point) { MoveConnection(a, string(id), "") }).
 		Children(func() {
-			ui.Column().Style(widgets.Pad(2, 4, 8, 4)).Children(func() {
+			ui.Column().Style(widgets.Pad(2, 6, 8, 6)).Role(ui.RoleList).Label(locales.SidebarTitle()).FocusGroup(ui.Vertical).Children(func() {
 				ui.For(func() []core.SidebarRow { return a.M.Rows() },
 					func(r core.SidebarRow) string { return r.Key },
 					func(r core.SidebarRow) {
@@ -256,7 +249,7 @@ func groupRow(a *core.App, r core.SidebarRow) {
 			hot.Set(false)
 			MoveConnection(a, string(id), groupID)
 		}).Children(func() {
-		ui.Text(r.Label).Style(groupLabelStyle)
+		ui.Text(r.Label).Style(widgets.GroupTitle, s.SingleLine(true)).TooltipTruncated()
 		if r.Count == 0 {
 			ui.Text(locales.SidebarEmpty()).Style(widgets.GroupEmpty)
 		}
@@ -274,7 +267,8 @@ func connRow(a *core.App, r core.SidebarRow, active ui.Reader[bool]) {
 	// keeps the focus and the window is active, neutral otherwise.
 	selected := func() bool { return a.M.Sel.Get() == id }
 	highlighted := func() bool { return selected() && row.Focused() && active.Get() }
-	row.Style(
+	row.Checked(selected).Style(
+		s.When(func() bool { return !selected() }, s.Hover(s.Background(widgets.ColorHoverFill))),
 		s.When(highlighted, s.Background(widgets.ColorSelectionFocused)),
 		s.When(func() bool { return selected() && !highlighted() }, s.Background(widgets.ColorSelectionUnfocused)),
 		s.When(func() bool { return dragging.Get() }, s.Opacity(0.5)),
@@ -299,14 +293,19 @@ func connRow(a *core.App, r core.SidebarRow, active ui.Reader[bool]) {
 			a.Actions.ConnectSelected()
 		}
 	}).OnKey(func(e ui.KeyEvent) bool {
-		// Enter opens the focused connection, as double-clicking does.
+		if e.Mods != 0 || (e.Key != ui.KeyEnter && e.Key != ui.KeySpace) {
+			return false
+		}
+		// Arrow navigation moves focus independently of the selected connection.
+		if a.M.Sel.Peek() != id {
+			a.Actions.SelectConn(id)
+		}
 		if e.Key == ui.KeyEnter && !a.M.Live.PeekHas(id) {
 			a.Actions.ConnectSelected()
-			return true
 		}
-		return false
+		return true
 	}).Children(func() {
-		ui.Box().Style(liveDot, s.Background(func() s.Color {
+		ui.Box().Style(widgets.StatusDot, s.Background(func() s.Color {
 			switch {
 			case highlighted():
 				if a.M.Live.Has(id) {
@@ -314,15 +313,15 @@ func connRow(a *core.App, r core.SidebarRow, active ui.Reader[bool]) {
 				}
 				return widgets.ColorTextOnAccentMuted
 			case a.M.Live.Has(id):
-				return widgets.ColorAccent
+				return widgets.ColorSuccess
 			default:
 				return widgets.ColorTextTertiary
 			}
 		}))
-		ui.Icon(widgets.DriverIcon(r.Conn.Driver)).Style(s.Width(14), s.Height(14),
+		ui.Icon(widgets.DriverIcon(r.Conn.Driver)).Style(s.Width(16), s.Height(16),
 			s.TextColor(label(widgets.ColorTextSecondary, widgets.ColorTextOnAccentMuted)))
 		ui.Text(r.Conn.Name).Style(connName, s.TextColor(label(widgets.ColorTextPrimary, widgets.ColorTextOnAccent)))
-		ui.Text(r.Conn.Driver).Style(connDriver, s.TextColor(label(widgets.ColorTextTertiary, widgets.ColorTextOnAccentMuted)))
+		ui.Text(r.Conn.Driver).Style(connDriver, s.TextColor(label(widgets.ColorTextSecondary, widgets.ColorTextOnAccentMuted)))
 		ui.Show(func() bool { return a.M.ConnectingID.Get() == id }, func() {
 			ui.Spinner().Style(s.Width(13), s.Height(13),
 				s.TextColor(label(widgets.ColorTextSecondary, widgets.ColorTextOnAccent)))

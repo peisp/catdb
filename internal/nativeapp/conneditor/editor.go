@@ -38,14 +38,13 @@ var (
 		s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator))
 	editorRail = s.Of(s.Width(152), s.NoShrink(true), widgets.Pad(0, 8, 16, 8), widgets.Gap(2),
 		s.Background(widgets.ColorSidebar), s.BorderWidth(0, 1, 0, 0), s.BorderColor(widgets.ColorSeparator))
-	railLabel = s.Of(widgets.Fs(11), widgets.Tracking(0.5), s.TextColor(widgets.ColorTextSecondary), s.Opacity(0.75),
-		s.NoWrap(true), widgets.Pad(0, 6, 6, 6))
-	railItem   = s.Of(s.Height(26), widgets.Pad(0, 6), s.Radius(6), widgets.Gap(8), s.Align(s.Center))
+	railLabel  = s.Of(widgets.GroupTitle, widgets.Pad(0, 6, 6, 6))
+	railItem   = s.Of(s.Height(28), widgets.Pad(0, 6), s.Radius(6), widgets.Gap(8), s.Align(s.Center))
 	railName   = s.Of(widgets.Fs(13), s.NoWrap(true), s.Grow(1))
 	editorHint = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary), s.LineHeight(1.35))
 	linkButton = s.Of(s.Height(18), widgets.Pad(0, 2), s.Background(s.Transparent), s.BorderWidth(0),
 		widgets.Fs(11), s.TextColor(widgets.ColorAccent), s.Hover(s.Opacity(0.8)))
-	statusDot     = s.Of(s.Width(6), s.Height(6), s.Radius(3))
+
 	editorStatus  = s.Of(s.NoShrink(true), widgets.Gap(8), s.Align(s.Center), widgets.Pad(0, 2, 4, 2))
 	actionButtons = s.Of(s.Direction(s.Horizontal), s.Width(s.Fill), widgets.Gap(8), s.Align(s.Center))
 )
@@ -716,7 +715,7 @@ func (ed *ConnectionEditor) driverRail(bar ui.Reader[ui.TitleBar]) {
 			return len(driverOrder)
 		}
 		sort.SliceStable(sorted, func(i, j int) bool { return rank(sorted[i].Name) < rank(sorted[j].Name) })
-		ui.Column().Style(widgets.Gap(2)).Role(ui.RoleRadioGroup).
+		ui.Column().Style(widgets.Gap(2)).Role(ui.RoleRadioGroup).FocusGroup(ui.Vertical).
 			Label(locales.ConnectionFormDriverType()).Children(func() {
 			for _, d := range sorted {
 				name := d.Name
@@ -906,7 +905,7 @@ func (ed *ConnectionEditor) testStatusRow() {
 		ui.Show(func() bool { return ed.TestState.Get() == testRunning }, func() {
 			ui.Spinner().Label(locales.ConnectionFormTesting()).Style(s.Width(12), s.Height(12))
 		}, func() {
-			ui.Box().Style(statusDot, s.Background(func() s.Color {
+			ui.Box().Style(widgets.StatusDot, s.Background(func() s.Color {
 				switch ed.TestState.Get() {
 				case TestOK:
 					return widgets.ColorSuccess
@@ -920,7 +919,7 @@ func (ed *ConnectionEditor) testStatusRow() {
 		// A failed test's message is copied into a search or a ticket: it
 		// can be selected and copied like any text.
 		ui.Text(func() string { return ed.TestMessage.Get() }).
-			Style(widgets.Fs(12), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true)).
+			Style(widgets.Fs(12), s.TextColor(widgets.ColorTextPrimary), s.MinWidth(0), s.SingleLine(true)).
 			Tooltip(func() string { return ed.TestMessage.Get() }).
 			Selectable()
 		ui.Show(func() bool {
@@ -931,11 +930,10 @@ func (ed *ConnectionEditor) testStatusRow() {
 		}, func() {})
 		ui.Box().Style(s.Grow(1))
 		ui.Show(func() bool { return ed.TestState.Get() != testRunning }, func() {
-			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().Label(locales.CommonClose()).
-				OnClick(func() {
-					ed.TestState.Set(TestIdle)
-					ed.TestMessage.Set("")
-				}).Children(func() { ui.Icon(widgets.Icons.Close).Style(s.Width(12), s.Height(12)) })
+			widgets.ToolButton(widgets.Icons.Close, locales.CommonClose(), func() {
+				ed.TestState.Set(TestIdle)
+				ed.TestMessage.Set("")
+			})
 		}, func() {})
 	})
 }

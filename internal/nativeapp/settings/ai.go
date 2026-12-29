@@ -661,13 +661,12 @@ func (ai *settingsAI) limitsSection() {
 
 func (ai *settingsAI) deleteDialog() {
 	ui.DialogFor(ai.deleteAt, func(bool, ui.Element) {
-		ui.Column().Style(s.Width(380), widgets.Gap(10)).Children(func() {
-			ui.Text(locales.SettingsAiDeleteTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold),
-				s.TextColor(widgets.ColorTextPrimary))
+		ui.Column().Style(s.Width(380), widgets.Gap(12)).Children(func() {
+			ui.Text(locales.SettingsAiDeleteTitle()).Style(widgets.DialogTitle)
 			ui.Text(locales.SettingsAiDeleteConfirm(ai.Deleting)).Style(widgets.WelcomeHint)
-			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.DialogActions).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(func() { ai.deleteAt.Set(false) })
-				ui.Button(locales.CommonDelete()).Style(s.TextColor(widgets.ColorDanger)).OnClick(ai.DeleteProvider)
+				ui.Button(locales.CommonDelete()).Style(widgets.DangerAction).OnClick(ai.DeleteProvider)
 			})
 		})
 	})

@@ -156,7 +156,7 @@ func ExportDialogs(a *core.App) {
 		}
 
 		ui.Column().Style(widgets.Gap(12)).Children(func() {
-			ui.Text(locales.ExportTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
+			ui.Text(locales.ExportTitle()).Style(widgets.DialogTitle)
 			ui.Text(func() string {
 				if req.Sql != "" {
 					return locales.ExportQueryHint()
@@ -164,7 +164,7 @@ func ExportDialogs(a *core.App) {
 				return locales.ExportTableHint(name)
 			}).Style(widgets.WelcomeHint)
 
-			ui.Text(locales.ExportFormat()).Style(widgets.FieldTypeStyle)
+			ui.Text(locales.ExportFormat()).Style(widgets.GroupTitle)
 			ui.Tabs(format, "CSV", "Excel", "JSON", "SQL").Style(widgets.TabRow)
 
 			ui.Show(func() bool { return format.Get() == 0 || format.Get() == 1 }, func() {
@@ -174,7 +174,7 @@ func ExportDialogs(a *core.App) {
 				ui.Checkbox(ddl, locales.ExportIncludeDDL())
 			}, func() {})
 
-			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.DialogActions).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.PrimaryButton(locales.ExportButton()).OnClick(run)
 			})
@@ -235,7 +235,7 @@ func ExportDialogs(a *core.App) {
 		}
 
 		ui.Column().Style(widgets.Gap(12)).Children(func() {
-			ui.Text(locales.ImportTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
+			ui.Text(locales.ImportTitle()).Style(widgets.DialogTitle)
 			ui.Text(func() string {
 				table := core.TableTitle(t.Db, t.Schema, t.Table)
 				switch format.Get() {
@@ -269,7 +269,7 @@ func ExportDialogs(a *core.App) {
 						return widgets.ColorTextTertiary
 					}
 					return widgets.ColorTextPrimary
-				}), s.NoWrap(true), s.MaxLines(1), s.Grow(1))
+				}), s.SingleLine(true), s.MinWidth(0), s.Grow(1)).TooltipTruncated()
 				ui.Button(locales.ImportChoose()).OnClick(pick)
 			})
 

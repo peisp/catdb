@@ -8,14 +8,14 @@ import (
 )
 
 // ButtonStyle is the look of the small labeled buttons the views share.
-var ButtonStyle = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(24), Pad(0, 8), s.Radius(4), Gap(5),
+var ButtonStyle = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(24), Pad(0, 8), s.Radius(6), Gap(5),
 	s.Background(s.Transparent), s.Hover(s.Background(ColorHoverFill)), s.Pressed(s.Background(ColorPressedFill)),
 	s.Disabled(s.Opacity(0.4)), Fs(12), s.TextColor(ColorTextPrimary))
 
 // DropdownStyle is the look of a bordered button that opens a menu, as the
 // table's Export does. Its corners are MyGo's own for a select (the theme's
 // radius), so every dropdown in the app rounds alike.
-var DropdownStyle = s.Of(ButtonStyle, s.Radius(6), s.BorderWidth(1), s.BorderColor(ColorSeparator))
+var DropdownStyle = s.Of(ButtonStyle, s.Background(ColorContent), s.BorderWidth(1), s.BorderColor(ColorSeparator))
 
 func Button(label string, onClick func()) {
 	ui.Box().Style(ButtonStyle).Role(ui.RoleButton).Focusable().Label(label).OnClick(onClick).Children(func() {
@@ -36,4 +36,15 @@ func YesNo(v bool) string {
 		return locales.CommonYes()
 	}
 	return locales.CommonNo()
+}
+
+// WorkspaceToolbar keeps actions reachable when a side panel narrows the editor.
+func WorkspaceToolbar(content func()) {
+	bar := ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Overflow(s.ScrollX), s.Background(ColorChrome)).
+		Role(ui.RoleToolbar).
+		ScrollbarStyle(ui.ScrollbarStyle{TrackWidth: 5, ThumbWidth: 3, Flush: true})
+	size := bar.Size()
+	bar.Children(func() {
+		ui.Row().Style(QueryBar, s.MinWidth(func() float32 { return size.Get().Width })).Children(content)
+	})
 }

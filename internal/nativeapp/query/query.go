@@ -102,7 +102,7 @@ func RunActiveQuery(a *core.App, selectionOnly bool) {
 }
 
 func RunQuery(a *core.App, t *wtab.WorkspaceTab, selectionOnly bool) {
-	if t == nil || a.Deps.Query == nil {
+	if t == nil || t.Kind != wtab.TabQuery || a.Deps.Query == nil {
 		return
 	}
 	if t.Status.Peek() == int(queryRunning) {
@@ -213,7 +213,7 @@ func RunQuery(a *core.App, t *wtab.WorkspaceTab, selectionOnly bool) {
 // ExplainQuery runs the driver's EXPLAIN for the selected text (or the whole
 // buffer) and shows the plan in the result grid.
 func ExplainQuery(a *core.App, t *wtab.WorkspaceTab) {
-	if t == nil || a.Deps.Query == nil || t.Status.Peek() == int(queryRunning) {
+	if t == nil || t.Kind != wtab.TabQuery || a.Deps.Query == nil || t.Status.Peek() == int(queryRunning) {
 		return
 	}
 	sql := t.Buffer.String()
@@ -1078,11 +1078,11 @@ func SavedQueryDialogs(a *core.App) {
 		close := func() { a.SavedRename.Set(nil) }
 		save := func() { renameSavedQuery(a, n, name.Peek()) }
 		ui.Column().Style(widgets.Gap(12)).Children(func() {
-			ui.Text(locales.SavedQueryRenameTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold))
+			ui.Text(locales.SavedQueryRenameTitle()).Style(widgets.DialogTitle)
 			input := ui.TextInput(name).Placeholder(locales.SavedQueryName()).OnSubmit(save).
 				Label(locales.SavedQueryName())
 			input.Focus()
-			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.DialogActions).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.PrimaryButton(locales.CommonSave()).Disabled(func() bool {
 					return strings.TrimSpace(name.Get()) == ""
@@ -1095,11 +1095,11 @@ func SavedQueryDialogs(a *core.App) {
 		panel.Style(s.Width(420))
 		close := func() { a.SavedDelete.Set(nil) }
 		ui.Column().Style(widgets.Gap(12)).Children(func() {
-			ui.Text(locales.SavedQueryDeleteTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold))
+			ui.Text(locales.SavedQueryDeleteTitle()).Style(widgets.DialogTitle)
 			ui.Text(locales.SavedQueryDeleteConfirm(n.Label)).Style(widgets.WelcomeHint)
-			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.DialogActions).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
-				ui.Button(locales.CommonDelete()).Style(s.TextColor(widgets.ColorDanger)).OnClick(func() {
+				ui.Button(locales.CommonDelete()).Style(widgets.DangerAction).OnClick(func() {
 					deleteSavedQuery(a, n)
 				})
 			})

@@ -135,10 +135,10 @@ func Dialogs(a *core.App) {
 			a.Actions.Refresh()
 		}
 		ui.Column().Style(widgets.Gap(12)).Children(func() {
-			ui.Text(title).Style(widgets.Fs(15), s.FontWeight(s.Semibold))
+			ui.Text(title).Style(widgets.DialogTitle)
 			input := ui.TextInput(name).Placeholder(locales.GroupNamePlaceholder()).OnSubmit(save).Label(locales.GroupNameLabel())
 			input.Focus()
-			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.DialogActions).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.PrimaryButton(locales.CommonSave()).Disabled(func() bool {
 					return strings.TrimSpace(name.Get()) == ""
@@ -165,18 +165,18 @@ func Dialogs(a *core.App) {
 			}
 		}
 		ui.Column().Style(widgets.Gap(12)).Children(func() {
-			ui.Text(locales.GroupDeleteTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold))
+			ui.Text(locales.GroupDeleteTitle()).Style(widgets.DialogTitle)
 			if count > 0 {
 				ui.Text(locales.GroupDeleteNotEmpty(strconv.Itoa(count))).Style(widgets.WelcomeHint)
-				ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
+				ui.Row().Style(widgets.DialogActions).Children(func() {
 					ui.PrimaryButton(locales.CommonClose()).OnClick(close)
 				})
 				return
 			}
 			ui.Text(locales.GroupDeleteConfirm(g.Name)).Style(widgets.WelcomeHint)
-			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.DialogActions).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
-				ui.Button(locales.CommonDelete()).Style(s.TextColor(widgets.ColorDanger)).OnClick(remove)
+				ui.Button(locales.CommonDelete()).Style(widgets.DangerAction).OnClick(remove)
 			})
 		})
 	})
@@ -199,11 +199,11 @@ func Dialogs(a *core.App) {
 			a.Actions.Refresh()
 		}
 		ui.Column().Style(widgets.Gap(12)).Children(func() {
-			ui.Text(locales.ConnectionMenuDeleteTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold))
+			ui.Text(locales.ConnectionMenuDeleteTitle()).Style(widgets.DialogTitle)
 			ui.Text(locales.ConnectionMenuDeleteConfirm(c.Name)).Style(widgets.WelcomeHint)
-			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.DialogActions).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
-				ui.Button(locales.CommonDelete()).Style(s.TextColor(widgets.ColorDanger)).OnClick(remove)
+				ui.Button(locales.CommonDelete()).Style(widgets.DangerAction).OnClick(remove)
 			})
 		})
 	})

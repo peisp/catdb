@@ -21,14 +21,11 @@ import (
 var (
 	// The WHERE / ORDER BY region lives in the view bar, between the row
 	// actions and the panel buttons, as the legacy table view had it.
-	FilterBar = s.Of(s.Grow(1), s.MinWidth(280), widgets.Gap(6), s.Align(s.Center))
+	FilterBar = s.Of(s.Grow(1), s.MinWidth(2*filterMinWidth+108), widgets.Gap(6), s.Align(s.Center))
 	// The side panels' title bar matches the grid's 32px header and the line
 	// under it, so their borders line up.
-	drawerHeader = s.Of(s.Height(33), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center),
-		s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
-	// Its footer matches the data grid's footer.
-	drawerFooter = s.Of(s.Height(26), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center),
-		s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator))
+	drawerHeader = s.Of(widgets.QueryBar, s.Height(33), widgets.Pad(0, 10), widgets.Gap(6))
+	drawerFooter = s.Of(widgets.ResultFooterBar, widgets.Pad(0, 10), widgets.Gap(6))
 	// The WHERE / ORDER BY fields are SQL, in the monospace the filter bar
 	// used before the native UI, as the cells they filter.
 	filterInput = s.Of(s.Grow(1), s.Height(24), s.MinWidth(0), widgets.Fs(12), s.Font("monospace"))
@@ -37,22 +34,19 @@ var (
 	filterRegion      = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), widgets.Gap(6), s.Align(s.Center))
 	filterRegionLeft  = s.Of(filterRegion, s.PaddingRight(widgets.Space(6)))
 	filterRegionRight = s.Of(filterRegion, s.PaddingLeft(widgets.Space(6)))
-	filterErrorBar    = s.Of(widgets.Pad(4, 8), widgets.Gap(6), s.NoShrink(true), s.Align(s.Center),
-		s.Background(widgets.ColorDanger.Alpha(0.10)))
-	filterErrorText = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorDanger))
 	// A rule between the filter's regions: each clause and the actions that
 	// run them read as their own group.
 	filterDivider = s.Of(s.Width(1), s.Height(18), s.Background(widgets.ColorSeparator), s.NoShrink(true))
-	readOnlyBar   = s.Of(s.Height(28), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center),
+	readOnlyBar   = s.Of(s.MinHeight(28), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center),
 		s.Background(widgets.ColorAccentSoft))
-	readOnlyText = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true))
+	readOnlyText = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextPrimary), s.MinWidth(0), s.Grow(1), s.LineHeight(1.4), widgets.Pad(4, 0))
 	readOnlyTag  = s.Of(s.Height(20), s.NoShrink(true), widgets.Pad(0, 6), s.Radius(4), s.Align(s.Center),
 		s.Background(widgets.ColorAccentSoft), widgets.Fs(10), s.TextColor(widgets.ColorAccent), s.NoWrap(true))
 	sectionBox = s.Of(widgets.Pad(10), s.Radius(6), s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator), s.Background(widgets.ColorChrome))
 )
 
 // filterMinWidth is the narrowest either clause's area may be dragged to.
-const filterMinWidth = 120
+const filterMinWidth = 136
 
 // TablePane is one table tab: its view bar, then the data or structure pane.
 func TablePane(a *core.App, tab *wtab.WorkspaceTab) {
@@ -88,7 +82,7 @@ func tableViewBar(a *core.App, t *wtab.TableState) {
 		createTableBar(a, t)
 		return
 	}
-	ui.Row().Style(widgets.QueryBar).Children(func() {
+	widgets.WorkspaceToolbar(func() {
 		ui.Show(func() bool { return t.Mode.Get() == 0 }, func() {
 			// Row edits lead the bar, then save/discard and refresh, then the
 			// filters, then the panel and file actions, as the legacy table
@@ -162,7 +156,7 @@ func tableViewBar(a *core.App, t *wtab.TableState) {
 }
 
 func createTableBar(a *core.App, t *wtab.TableState) {
-	ui.Row().Style(widgets.QueryBar).Children(func() {
+	widgets.WorkspaceToolbar(func() {
 		ui.Text(locales.StructureNewTable()).Style(widgets.SectionTitle)
 		ui.TextInput(t.Name).Placeholder(locales.StructureTableName()).
 			Label(locales.StructureTableName()).
@@ -181,17 +175,8 @@ func createTableBar(a *core.App, t *wtab.TableState) {
 func tableDataPane(a *core.App, t *wtab.TableState) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Show(func() bool { return t.FilterErr.Get() != "" }, func() {
-			ui.Row().Style(filterErrorBar).Children(func() {
-				ui.Text(func() string {
-					return locales.TableFilterFailed(t.FilterErr.Get())
-				}).Style(filterErrorText, s.Grow(1)).Selectable()
-				ui.Box().Style(widgets.IconButton, s.Width(18), s.Height(18), s.Radius(4)).
-					Role(ui.RoleButton).Focusable().
-					Label(locales.CommonClose()).Tooltip(locales.CommonClose()).
-					OnClick(func() { t.FilterErr.Set("") }).Children(func() {
-					ui.Icon(widgets.Icons.Close).Style(s.Width(9), s.Height(9), s.TextColor(widgets.ColorTextTertiary))
-				})
-			})
+			widgets.ErrorBar(func() string { return locales.TableFilterFailed(t.FilterErr.Get()) },
+				func() { t.FilterErr.Set("") })
 		})
 		ui.Show(func() bool {
 			br := t.Browse.Get()
@@ -204,16 +189,10 @@ func tableDataPane(a *core.App, t *wtab.TableState) {
 		}, func() {})
 		ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Show(func() bool { return t.Loading.Get() && t.Browse.Get() == nil }, func() {
-				ui.Column().Style(widgets.ResultHintBox).Children(func() {
-					ui.Spinner().Style(s.Width(16), s.Height(16))
-					ui.Text(locales.ObjectTreeLoading()).Style(widgets.ResultHint)
-				})
+				widgets.LoadingPane(locales.ObjectTreeLoading())
 			}, func() {})
 			ui.Show(func() bool { return !t.Loading.Get() && t.Err.Get() != "" }, func() {
-				ui.Column().Style(widgets.ResultHintBox).Children(func() {
-					ui.Text(func() string { return locales.TableBrowseFailed(t.Err.Get()) }).Style(widgets.ResultError).Selectable()
-					ui.Button(locales.SidebarRetry()).OnClick(func() { tbl.LoadTableData(a, t) })
-				})
+				widgets.ErrorPane(func() string { return locales.TableBrowseFailed(t.Err.Get()) }, func() { tbl.LoadTableData(a, t) })
 			}, func() {})
 			// The grid stays while a reload runs, so a sort keeps its place
 			// instead of starting again from the first column; a load with no
@@ -227,11 +206,7 @@ func tableDataPane(a *core.App, t *wtab.TableState) {
 				br := t.Browse.Get()
 				return !t.Loading.Get() && t.Err.Get() == "" && br != nil && len(br.Rows) == 0
 			}, func() {
-				ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
-					s.Align(s.Center), s.Justify(s.Center), widgets.Gap(8)).Children(func() {
-					ui.Text(locales.WorkspaceNoRows()).Style(widgets.ResultHint)
-					ui.Text(locales.TableEmptyHint()).Style(widgets.ViewStatus)
-				})
+				widgets.EmptyGrid(locales.TableEmptyHint())
 			}, func() {})
 		})
 		tableFooter(a, t)
@@ -295,54 +270,23 @@ func tableReadOnly(t *wtab.TableState) bool {
 
 // tableColumnsButton toggles the columns drawer from the view bar.
 func tableColumnsButton(a *core.App, t *wtab.TableState) {
-	ui.Box().Style(widgets.IconButton, s.Background(func() s.Color {
-		if t.ColumnsOpen.Get() {
-			return widgets.ColorAccentSoft
+	widgets.PanelToggle(widgets.Icons.PanelRight, locales.TableColumns(), t.ColumnsOpen, func() {
+		if !t.ColumnsOpen.Peek() {
+			t.DDLOpen.Set(false)
+			tbl.EnsureStructure(a, t)
 		}
-		return s.Transparent
-	})).Role(ui.RoleButton).Focusable().Expanded(t.ColumnsOpen).
-		Label(locales.TableColumns()).Tooltip(locales.TableColumns()).
-		Disabled(func() bool { return t.Browse.Get() == nil || t.Loading.Get() }).
-		OnClick(func() {
-			if !t.ColumnsOpen.Peek() {
-				t.DDLOpen.Set(false)
-				tbl.EnsureStructure(a, t)
-			}
-			t.ColumnsOpen.Set(!t.ColumnsOpen.Peek())
-		}).Children(func() {
-		ui.Icon(widgets.Icons.PanelRight).Style(s.Width(14), s.Height(14),
-			s.TextColor(func() s.Color {
-				if t.ColumnsOpen.Get() {
-					return widgets.ColorAccent
-				}
-				return widgets.ColorTextPrimary
-			}))
-	})
+		t.ColumnsOpen.Set(!t.ColumnsOpen.Peek())
+	}).Disabled(func() bool { return t.Browse.Get() == nil || t.Loading.Get() })
 }
 
 // tableDDLButton toggles the DDL panel from the view bar.
 func tableDDLButton(a *core.App, t *wtab.TableState) {
-	ui.Box().Style(widgets.IconButton, s.Background(func() s.Color {
-		if t.DDLOpen.Get() {
-			return widgets.ColorAccentSoft
+	widgets.PanelToggle(widgets.Icons.Code, locales.StructureDdl(), t.DDLOpen, func() {
+		if !t.DDLOpen.Peek() {
+			t.ColumnsOpen.Set(false)
+			tbl.EnsureStructure(a, t)
 		}
-		return s.Transparent
-	})).Role(ui.RoleButton).Focusable().
-		Label(locales.StructureDdl()).Tooltip(locales.StructureDdl()).
-		OnClick(func() {
-			if !t.DDLOpen.Peek() {
-				t.ColumnsOpen.Set(false)
-				tbl.EnsureStructure(a, t)
-			}
-			t.DDLOpen.Set(!t.DDLOpen.Peek())
-		}).Children(func() {
-		ui.Icon(widgets.Icons.Code).Style(s.Width(14), s.Height(14),
-			s.TextColor(func() s.Color {
-				if t.DDLOpen.Get() {
-					return widgets.ColorAccent
-				}
-				return widgets.ColorTextPrimary
-			}))
+		t.DDLOpen.Set(!t.DDLOpen.Peek())
 	})
 }
 
@@ -987,10 +931,7 @@ func DDLSidePanel(a *core.App, ddl *ui.Signal[string], loading *ui.Signal[bool],
 		ui.Show(func() bool {
 			return !loading.Get() && errText.Get() != ""
 		}, func() {
-			ui.Column().Style(widgets.Pad(10, 12)).Children(func() {
-				ui.Text(func() string { return locales.StructureDdlFailed(errText.Get()) }).
-					Style(widgets.ResultError).Selectable()
-			})
+			widgets.ErrorPane(func() string { return locales.StructureDdlFailed(errText.Get()) }, refresh)
 		}, func() {})
 		ui.Show(func() bool {
 			return !loading.Get() && errText.Get() == "" && ddl.Get() != ""
@@ -1008,16 +949,10 @@ func DDLSidePanel(a *core.App, ddl *ui.Signal[string], loading *ui.Signal[bool],
 func tableStructurePane(a *core.App, t *wtab.TableState) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Show(func() bool { return t.StructLoading.Get() }, func() {
-			ui.Column().Style(widgets.ResultHintBox).Children(func() {
-				ui.Spinner().Style(s.Width(16), s.Height(16))
-				ui.Text(locales.ObjectTreeLoading()).Style(widgets.ResultHint)
-			})
+			widgets.LoadingPane(locales.ObjectTreeLoading())
 		}, func() {})
 		ui.Show(func() bool { return !t.StructLoading.Get() && t.StructErr.Get() != "" }, func() {
-			ui.Column().Style(widgets.ResultHintBox).Children(func() {
-				ui.Text(func() string { return locales.StructureFailed(t.StructErr.Get()) }).Style(widgets.ResultError).Selectable()
-				ui.Button(locales.SidebarRetry()).OnClick(func() { tbl.ReloadStructure(a, t) })
-			})
+			widgets.ErrorPane(func() string { return locales.StructureFailed(t.StructErr.Get()) }, func() { tbl.ReloadStructure(a, t) })
 		}, func() {})
 		ui.Show(func() bool { return !t.StructLoading.Get() && t.StructErr.Get() == "" && t.StructLoaded.Get() }, func() {
 			structureview.StructureEditor(a, t)
@@ -1206,7 +1141,7 @@ func tableColumnsHeader(a *core.App, t *wtab.TableState) {
 			}
 		})
 		search.OnKey(func(e ui.KeyEvent) bool {
-			if e.Key == ui.KeyEscape && t.ColSearch.Peek() == "" {
+			if e.Key == ui.KeyEscape && e.Mods == 0 && !search.Composing() && t.ColSearch.Peek() == "" {
 				t.ColumnsOpen.Set(false)
 				return true
 			}

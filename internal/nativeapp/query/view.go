@@ -45,16 +45,18 @@ func editorPane(a *core.App, t *wtab.WorkspaceTab) {
 func queryToolbar(a *core.App, t *wtab.WorkspaceTab) {
 	running := func() bool { return t.Status.Get() == int(queryRunning) }
 	caps := core.DriverCaps(a, t.ConnID)
-	ui.Row().Style(widgets.QueryBar).Children(func() {
+	widgets.WorkspaceToolbar(func() {
 		queryToolButton(widgets.Icons.Play, locales.WorkspaceRun(), running,
-			func() { RunQuery(a, t, false) })
+			func() { RunQuery(a, t, false) }).Style(widgets.PrimaryIconButton).
+			Tooltip(locales.WorkspaceRun() + "  " + ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyEnter))
 		queryToolButton(widgets.Icons.TextSelect, locales.WorkspaceRunSelection(), func() bool {
 			return running() || t.State.SelectedText() == ""
-		}, func() { RunQuery(a, t, true) })
+		}, func() { RunQuery(a, t, true) }).Tooltip(locales.WorkspaceRunSelection() + "  " + ui.ShortcutText(ui.Cmd, ui.KeyEnter))
 		ui.Show(func() bool { return running() || t.Fetching.Get() }, func() {
 			queryToolButton(widgets.Icons.CircleStop, locales.WorkspaceCancel(), nil,
-				func() { cancelQueryWork(a, t) })
+				func() { cancelQueryWork(a, t) }).Style(widgets.DangerAction)
 		}, func() {})
+		ui.Box().Style(widgets.StatusSep)
 		if caps.ExplainPlan {
 			queryToolButton(widgets.Icons.ListTree, locales.MenuExplain(), running,
 				func() { ExplainQuery(a, t) })
@@ -83,32 +85,31 @@ func queryToolbar(a *core.App, t *wtab.WorkspaceTab) {
 				a.SaveSQL.Set(t)
 			})
 		if caps.Transactions {
+			ui.Box().Style(widgets.StatusSep)
+			txBusy := func() bool { return running() || t.TxBusy.Get() }
 			ui.Show(func() bool { return t.TxOn.Get() }, func() {
 				ui.Text(locales.WorkspaceTxActive()).Style(widgets.ViewStatus)
-				queryToolButton(widgets.Icons.Check, locales.WorkspaceCommit(), running,
+				queryToolButton(widgets.Icons.Check, locales.WorkspaceCommit(), txBusy,
 					func() { CommitTransaction(a, t) })
-				queryToolButton(widgets.Icons.Undo2, locales.WorkspaceRollback(), running,
+				queryToolButton(widgets.Icons.Undo2, locales.WorkspaceRollback(), txBusy,
 					func() { rollbackTransaction(a, t) })
 			}, func() {
-				queryToolButton(widgets.Icons.GitBranch, locales.WorkspaceManualTx(), running,
+				queryToolButton(widgets.Icons.GitBranch, locales.WorkspaceManualTx(), txBusy,
 					func() { BeginTransaction(a, t) })
 			})
 		}
 		ui.Box().Style(s.Grow(1))
-		ui.Show(running, func() {
+		ui.Show(func() bool { return running() || t.TxBusy.Get() || t.Fetching.Get() }, func() {
 			ui.Spinner().Style(s.Width(12), s.Height(12))
 		}, func() {})
-		ui.Text(func() string { return QueryStatusText(t) }).Style(widgets.ViewStatus, s.MaxWidth(420))
+		ui.Text(func() string { return QueryStatusText(t) }).Style(widgets.ViewStatus, s.MaxWidth(420), s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
 	})
 }
 
 // queryToolButton is a toolbar action drawn as an icon; its label stays the
 // accessible name and tooltip, as the text button it replaced had it.
 func queryToolButton(icon *ui.SVG, label string, disabled func() bool, onClick func()) ui.Element {
-	el := ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
-		Label(label).Tooltip(label).OnClick(onClick).Children(func() {
-		ui.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(widgets.ColorTextPrimary))
-	})
+	el := widgets.ToolButton(icon, label, onClick)
 	if disabled != nil {
 		el = el.Disabled(disabled)
 	}
@@ -185,10 +186,7 @@ func resultPane(a *core.App, t *wtab.WorkspaceTab) {
 		s.MinHeight(0)).Children(func() {
 		ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Show(func() bool { return status() == queryRunning }, func() {
-				ui.Column().Style(widgets.ResultHintBox).Children(func() {
-					ui.Spinner().Style(s.Width(16), s.Height(16))
-					ui.Text(locales.WorkspaceRunning()).Style(widgets.ResultHint)
-				})
+				widgets.LoadingPane(locales.WorkspaceRunning())
 			}, func() {})
 			ui.Show(func() bool { return status() == queryError }, func() {
 				ui.ScrollView().Style(s.Grow(1)).Children(func() {
@@ -199,6 +197,7 @@ func resultPane(a *core.App, t *wtab.WorkspaceTab) {
 			}, func() {})
 			ui.Show(func() bool { return status() == queryCanceled }, func() {
 				ui.Column().Style(widgets.ResultHintBox).Children(func() {
+					widgets.PaneIcon(widgets.Icons.CircleStop)
 					ui.Text(locales.WorkspaceCanceled()).Style(widgets.ResultHint)
 				})
 			}, func() {})
@@ -228,10 +227,16 @@ func resultPane(a *core.App, t *wtab.WorkspaceTab) {
 				return status() == QueryDone && t.IsResult.Get()
 			}, func() {
 				ui.DynamicOn(func() int { return t.Shape.Get() }, func(int) { resultGrid(a, t) })
+				ui.Show(func() bool { return t.Total.Get() == 0 && !t.Fetching.Get() && !t.More.Get() }, func() {
+					widgets.EmptyGrid("")
+				})
 			}, func() {})
 			ui.Show(func() bool { return status() == queryIdle }, func() {
 				ui.Column().Style(widgets.ResultHintBox).Children(func() {
+					widgets.PaneIcon(widgets.Icons.TableOfContents)
 					ui.Text(locales.WorkspaceRunHint()).Style(widgets.ResultHint)
+					ui.Text(ui.ShortcutText(ui.Cmd, ui.KeyEnter)).Style(widgets.ViewStatus, widgets.Pad(2, 6),
+						s.Radius(5), s.Background(widgets.ColorChrome), s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator))
 				})
 			}, func() {})
 		})

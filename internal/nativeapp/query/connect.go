@@ -46,9 +46,9 @@ func ConnectRunDialogs(a *core.App) {
 		}
 		close := func() { a.ConnectRun.Set(nil) }
 		ui.Column().Style(widgets.Gap(12)).Children(func() {
-			ui.Text(locales.WorkspaceConnectRunTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold))
+			ui.Text(locales.WorkspaceConnectRunTitle()).Style(widgets.DialogTitle)
 			ui.Text(locales.WorkspaceConnectRunMessage(name)).Style(widgets.WelcomeHint)
-			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.DialogActions).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.PrimaryButton(locales.WorkspaceConnectAndRun()).OnClick(func() {
 					close()

@@ -64,9 +64,8 @@ func resolveLaunchAuth(a *core.App, ok bool) {
 func launchAuthDialogs(a *core.App) {
 	ui.DialogFor(a.LaunchAuth, func(req *core.LaunchAuthRequest, panel ui.Element) {
 		panel.Style(s.Width(400))
-		ui.Column().Style(widgets.Gap(10)).Children(func() {
-			ui.Text(locales.LaunchAuthTitle(req.Name)).Style(widgets.Fs(15),
-				s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
+		ui.Column().Style(widgets.Gap(12)).Children(func() {
+			ui.Text(locales.LaunchAuthTitle(req.Name)).Style(widgets.DialogTitle)
 			ui.Text(locales.LaunchAuthHint()).Style(widgets.WelcomeHint)
 			ui.Row().Style(widgets.Gap(8)).Children(func() {
 				ui.Text(locales.LaunchAuthUser()).Style(s.Width(80), widgets.Fs(12),
@@ -77,7 +76,7 @@ func launchAuthDialogs(a *core.App) {
 				OnSubmit(func() { resolveLaunchAuth(a, true) }).
 				Label(locales.LaunchAuthPassword()).
 				Style(s.Width(s.Fill), s.Height(28), widgets.Fs(12))
-			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.DialogActions).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(func() { resolveLaunchAuth(a, false) })
 				ui.PrimaryButton(locales.LaunchAuthConnect()).OnClick(func() { resolveLaunchAuth(a, true) })
 			})

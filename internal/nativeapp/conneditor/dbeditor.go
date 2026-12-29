@@ -198,8 +198,8 @@ func DBDialogs(a *core.App) {
 		if req.Mode == "edit" {
 			okLabel = locales.CommonSave()
 		}
-		ui.Column().Style(widgets.Gap(10)).Children(func() {
-			ui.Text(title).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
+		ui.Column().Style(widgets.Gap(12)).Children(func() {
+			ui.Text(title).Style(widgets.DialogTitle)
 
 			ui.Row().Style(widgets.Gap(10), s.Align(s.Center)).Children(func() {
 				ui.Text(locales.DatabaseName()).Style(s.Width(90), widgets.Fs(12),

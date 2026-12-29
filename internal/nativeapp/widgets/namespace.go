@@ -45,9 +45,8 @@ func NamespaceSelect(p NamespacePicker) {
 			p.Load()
 		}
 	}
-	anchor := ui.Row().Style(s.Width(width), s.MinWidth(60), s.Height(22), Pad(0, 8), Gap(4), s.Align(s.Center),
-		s.Background(ColorChrome), s.BorderWidth(1), s.BorderColor(ColorSeparator), s.Radius(6),
-		s.Hover(s.Background(ColorHoverFill)), s.When(open.Get, s.BorderColor(ColorAccent)), s.Disabled(s.Opacity(.5))).
+	anchor := ui.Row().Style(DropdownStyle, s.Width(width), s.MinWidth(60), Gap(4),
+		s.When(open.Get, s.BorderColor(ColorAccent))).Expanded(open).
 		Role(ui.RoleButton).Focusable().Label(label).Tooltip(current).Disabled(p.Disabled).OnClick(toggle).
 		OnKey(func(e ui.KeyEvent) bool {
 			if e.Mods == 0 && (e.Key == ui.KeyUp || e.Key == ui.KeyDown) {
@@ -67,7 +66,7 @@ func NamespaceSelect(p NamespacePicker) {
 			return p.Names()
 		}
 		SearchChoices(panel, ChoiceList{
-			Search: search, Loading: p.Loading, Empty: locales.AgentNoResults(), Names: names, Display: display, Selected: p.Value,
+			Search: search, Loading: p.Loading, Empty: locales.CommonNoMatches(), Names: names, Display: display, Selected: p.Value,
 			Choose: func(name string) {
 				if !p.Disabled() && name != p.Value.Peek() {
 					p.Choose(name)
@@ -126,17 +125,13 @@ func SearchChoices(panel ui.Element, choices ChoiceList) {
 		}
 		return out
 	}
-	var input *ui.TextInputElement
+	input := searchField(filter, choices.Search, choices.Search, false, s.Width(s.Fill), s.Height(28))
 	var listHeight float32
 	if choices.ChecklistFooter != nil {
 		// The list, empty state and both bulk actions share one search.
 		matches = ui.NewMemoFunc(matches, slices.Equal[[]string]).Get
-		input = SearchField(filter, choices.Search, choices.Search, s.Width(s.Fill), s.Height(28))
 		// Keep the footer in place as the user narrows the list.
 		listHeight = float32(min(7, len(choices.Names())) * 28)
-	} else {
-		input = ui.TextInput(filter).Search()
-		input.Placeholder(choices.Search).Label(choices.Search).Style(s.Width(s.Fill))
 	}
 	input.Focus()
 	ui.Show(loading, func() { ui.Spinner().Style(s.Width(16), s.Height(16)) }, func() {
@@ -145,7 +140,7 @@ func SearchChoices(panel ui.Element, choices ChoiceList) {
 				if len(choices.Names()) == 0 {
 					return choices.Empty
 				}
-				return locales.AgentNoResults()
+				return locales.CommonNoMatches()
 			}).Style(Pad(8), Fs(12), s.MinHeight(listHeight), s.TextColor(ColorTextSecondary))
 		}, func() {})
 	})
@@ -154,8 +149,9 @@ func SearchChoices(panel ui.Element, choices ChoiceList) {
 			s.When(func() bool { return r.Index() == index.Get() }, s.Background(ColorAccentSoft)), s.Hover(s.Background(ColorHoverFill)))
 		choose := func() { index.Set(r.Index()); input.Focus(); choices.Choose(name) }
 		if choices.ChecklistFooter != nil {
-			on := ui.NewSignal(checked(name))
-			ui.Effect(func() { on.Set(checked(name)) })
+			isChecked := func() bool { return checked(name) }
+			on := ui.NewSignal(ui.Untrack(isChecked))
+			ui.Watch(isChecked, func(value, _ bool) { on.Set(value) })
 			ui.Checkbox(on, "").Style(row, Gap(8)).Label(display(name)).OnChange(choose).Children(func() {
 				ui.Text(display(name)).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), Fs(12)).TooltipTruncated()
 			})

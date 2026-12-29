@@ -245,13 +245,12 @@ func (ai *settingsAI) auditSection() {
 	})
 
 	ui.DialogFor(ai.clearAt, func(bool, ui.Element) {
-		ui.Column().Style(s.Width(420), widgets.Gap(10)).Children(func() {
-			ui.Text(locales.AgentSettingsAuditClearConfirmTitle()).Style(widgets.Fs(15),
-				s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
+		ui.Column().Style(s.Width(420), widgets.Gap(12)).Children(func() {
+			ui.Text(locales.AgentSettingsAuditClearConfirmTitle()).Style(widgets.DialogTitle)
 			ui.Text(locales.AgentSettingsAuditClearConfirm(ai.Retention.Peek())).Style(widgets.WelcomeHint)
-			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.DialogActions).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(func() { ai.clearAt.Set(false) })
-				ui.Button(locales.AgentSettingsAuditClear()).Style(s.TextColor(widgets.ColorDanger)).
+				ui.Button(locales.AgentSettingsAuditClear()).Style(widgets.DangerAction).
 					OnClick(ai.ClearAudit)
 			})
 		})

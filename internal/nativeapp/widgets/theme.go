@@ -21,7 +21,7 @@ var (
 	ColorTextSecondary = s.Palette.TextMuted
 	// The palette has two levels of text; placeholders, hints and NULL read
 	// in the muted one, faded.
-	ColorTextTertiary = s.Palette.TextMuted.Alpha(0.6)
+	ColorTextTertiary = s.Palette.TextMuted.Alpha(0.82)
 	ColorSeparator    = s.Palette.Border
 	ColorAccent       = s.Palette.Accent
 	ColorHoverFill    = s.Palette.SurfaceHover

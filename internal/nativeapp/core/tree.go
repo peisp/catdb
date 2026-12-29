@@ -46,10 +46,13 @@ type TreeState struct {
 	DBFilterSaved <-chan struct{}      // latest queued write, shared across connection switches
 	DBFilterOpen  *ui.Signal[bool]
 
+	// Generation invalidates earlier loads even when a refresh reuses the same connection.
+	Generation  uint64
 	LoadingKeys map[string]bool
 }
 
 func (t *TreeState) Reset(connID, driver string) {
+	t.Generation++
 	t.ConnID = connID
 	t.Driver = driver
 	t.Open.Clear()

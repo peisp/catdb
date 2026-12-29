@@ -7,17 +7,17 @@ import (
 	"catdb/internal/nativeapp/widgets"
 )
 
-var // Workspace tab strip: 36px, chrome, the active tab joins the content
-// surface (its bottom border covers the strip's hairline).
+var // Workspace tab strip: 36px, chrome, the selected tab has the same accent
+// underline as the section tabs.
 tabStrip = s.Of(s.Height(core.WorkspaceTabHeight), s.NoShrink(true), s.Align(s.Center), s.Background(widgets.ColorChrome),
 	s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
 
-var tabBase = s.Of(s.Height(core.WorkspaceTabHeight), s.MinWidth(90), s.MaxWidth(220), widgets.Pad(0, 10), widgets.Gap(5), s.Align(s.Center))
+var tabBase = s.Of(s.Height(core.WorkspaceTabHeight), s.MinWidth(100), s.MaxWidth(220), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center))
 
 var // Only what the chosen tab adds to tabBase: s.When takes constants alone.
-tabActive = s.Of(s.Background(widgets.ColorContent), s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorContent))
+tabActive = s.Of(s.Background(widgets.ColorContent), s.BorderWidth(0, 0, 2, 0), s.BorderColor(widgets.ColorAccent))
 
-var tabIcon = s.Of(s.Width(13), s.Height(13), s.TextColor(widgets.ColorTextSecondary))
+var tabIcon = s.Of(s.Width(14), s.Height(14), s.NoShrink(true), s.TextColor(widgets.ColorTextSecondary))
 
 // tabDivider is the hairline between neighbouring tabs, drawn at each tab's
 // right edge so it scrolls and moves with the tab.

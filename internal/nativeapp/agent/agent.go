@@ -29,8 +29,7 @@ import (
 )
 
 var (
-	agentHeader = s.Of(s.Height(core.WorkspaceTabHeight), s.NoShrink(true), widgets.Pad(0, 8), widgets.Gap(6), s.Align(s.Center),
-		s.Background(widgets.ColorContent), s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
+	agentHeader      = s.Of(widgets.QueryBar, s.Height(core.WorkspaceTabHeight), widgets.Gap(6))
 	agentScrollStyle = ui.ScrollbarStyle{
 		ThumbWidth: 4, TrackWidth: 12, MaxLengthRatio: .8,
 		Thumb:  widgets.ColorTextSecondary.Alpha(.36),
@@ -52,10 +51,7 @@ var (
 	agentAssistant  = s.Of(widgets.Gap(8), s.Width(s.Fill), s.MinWidth(0))
 	agentNoticeLine = s.Of(widgets.Fs(10.5), s.TextColor(widgets.ColorTextTertiary), s.LineHeight(1.35), s.TextAlign(s.Center))
 	agentInputWrap  = s.Of(s.Width(s.Fill), s.MinHeight(0))
-	agentSendButton = s.Of(s.NoShrink(true), s.Width(28), s.Height(28), s.Radius(14),
-		s.Align(s.Center), s.Justify(s.Center), s.Background(widgets.ColorAccent), s.TextColor(widgets.ColorTextOnAccent),
-		s.Hover(s.Background(widgets.ColorAccent.Alpha(0.88))), s.Pressed(s.Background(widgets.ColorPressedFill)),
-		s.Disabled(s.Opacity(0.35)))
+	agentSendButton = s.Of(widgets.PrimaryIconButton, s.Width(28), s.Height(28), s.Radius(14))
 )
 
 // AgentMsgView is one message parsed from storage.AgentMessage.Content.
@@ -419,9 +415,8 @@ func (w *AgentPanel) historyView() {
 					})
 			})
 			ui.Column().Style(widgets.Pad(8), widgets.Gap(8), s.Grow(1), s.MinHeight(0)).Children(func() {
-				input := ui.TextInput(w.HistoryQuery).Search().
-					Placeholder(locales.AgentSearchSessions()).Label(locales.AgentSearchSessions())
-				input.Style(s.Width(s.Fill)).Focus()
+				widgets.SearchField(w.HistoryQuery, locales.AgentSearchSessions(), locales.AgentSearchSessions(),
+					s.Width(s.Fill), s.Height(28)).Focus()
 				ui.ScrollView().ScrollbarStyle(agentScrollStyle).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 					ui.Column().Style(widgets.Gap(2)).Children(func() {
 						ui.For(func() []storage.AgentSession { return w.FilteredSessions() },
@@ -848,7 +843,7 @@ func (w *AgentPanel) composerBar() {
 		}, func() {})
 		w.grantsRow()
 		ui.Column().Style(s.Background(widgets.ColorContent), s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator), s.Radius(12), widgets.Pad(5, 7, 7), widgets.Gap(4),
-			s.FocusWithin(s.BorderColor(widgets.ColorAccent.Alpha(.65)))).Children(func() {
+			s.FocusWithin(s.BorderColor(widgets.ColorAccent))).Children(func() {
 			w.inputArea()
 			w.modeRow()
 		})
@@ -2383,13 +2378,12 @@ func (w *AgentPanel) ClearSessions() {
 
 func (w *AgentPanel) sessionDialogs() {
 	ui.DialogFor(w.ClearAll, func(bool, ui.Element) {
-		ui.Column().Style(s.Width(420), widgets.Gap(10)).Children(func() {
-			ui.Text(locales.AgentClearAllTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold),
-				s.TextColor(widgets.ColorTextPrimary))
+		ui.Column().Style(s.Width(420), widgets.Gap(12)).Children(func() {
+			ui.Text(locales.AgentClearAllTitle()).Style(widgets.DialogTitle)
 			ui.Text(locales.AgentClearAllConfirm()).Style(widgets.WelcomeHint)
-			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.DialogActions).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(func() { w.ClearAll.Set(false) })
-				ui.Button(locales.CommonDelete()).Style(s.TextColor(widgets.ColorDanger)).OnClick(w.ClearSessions)
+				ui.Button(locales.CommonDelete()).Style(widgets.DangerAction).OnClick(w.ClearSessions)
 			})
 		})
 	})
@@ -2410,12 +2404,12 @@ func (w *AgentPanel) sessionDialogs() {
 			close()
 			w.refreshHistory()
 		}
-		ui.Column().Style(widgets.Gap(10)).Children(func() {
-			ui.Text(locales.AgentRenameTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
-			ui.TextInput(name).Style(s.Width(s.Fill))
-			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
+		ui.Column().Style(widgets.Gap(12)).Children(func() {
+			ui.Text(locales.AgentRenameTitle()).Style(widgets.DialogTitle)
+			ui.TextInput(name).OnSubmit(save).Label(locales.AgentRenameTitle()).Style(s.Width(s.Fill)).Focus()
+			ui.Row().Style(widgets.DialogActions).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
-				ui.PrimaryButton(locales.AgentSave()).OnClick(save)
+				ui.PrimaryButton(locales.AgentSave()).Disabled(func() bool { return strings.TrimSpace(name.Get()) == "" }).OnClick(save)
 			})
 		})
 	})
@@ -2442,12 +2436,12 @@ func (w *AgentPanel) sessionDialogs() {
 			w.loadSessions("")
 			w.LoadMessages()
 		}
-		ui.Column().Style(widgets.Gap(10)).Children(func() {
-			ui.Text(locales.AgentDeleteTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
+		ui.Column().Style(widgets.Gap(12)).Children(func() {
+			ui.Text(locales.AgentDeleteTitle()).Style(widgets.DialogTitle)
 			ui.Text(locales.AgentDeleteMessage(displayTitle(sess.Title))).Style(widgets.WelcomeHint)
-			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.DialogActions).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
-				ui.Button(locales.AgentDelete()).Style(s.TextColor(widgets.ColorDanger)).OnClick(del)
+				ui.Button(locales.AgentDelete()).Style(widgets.DangerAction).OnClick(del)
 			})
 		})
 	})
@@ -2501,16 +2495,7 @@ func agentErrorText(slug, detail string) string {
 // instead of letting the status line overwrite it.
 func (w *AgentPanel) errorBar() {
 	ui.Show(func() bool { return w.ErrBar.Get() != "" }, func() {
-		ui.Row().Style(widgets.Pad(6, 12), widgets.Gap(8), s.Align(s.Center), s.Background(widgets.ColorChrome),
-			s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator)).Children(func() {
-			ui.Text(func() string { return w.ErrBar.Get() }).Style(widgets.Fs(11), s.TextColor(widgets.ColorDanger),
-				s.Grow(1), s.LineHeight(1.35), s.MaxLines(3)).Selectable()
-			ui.Box().Style(widgets.IconButton, s.Width(20), s.Height(20), s.Radius(4)).Role(ui.RoleButton).Focusable().
-				Label(locales.CommonClose()).Tooltip(locales.CommonClose()).
-				OnClick(func() { w.ErrBar.Set("") }).Children(func() {
-				ui.Icon(widgets.Icons.Close).Style(s.Width(10), s.Height(10))
-			})
-		})
+		widgets.ErrorBar(w.ErrBar.Get, func() { w.ErrBar.Set("") })
 	}, func() {})
 }
 

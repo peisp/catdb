@@ -169,7 +169,7 @@ func structureSQLPanel(a *core.App, t *wtab.TableState, tab int) {
 				ui.Icon(widgets.Icons.Copy).Style(s.Width(14), s.Height(14),
 					s.TextColor(widgets.ColorTextPrimary))
 			})
-			ui.Box().Style(structureApplyButton).Role(ui.RoleButton).Focusable().
+			ui.Box().Style(widgets.PrimaryIconButton).Role(ui.RoleButton).Focusable().
 				Label(locales.StructureApply()).Tooltip(locales.StructureApply()).
 				Disabled(func() bool {
 					return t.Planning.Get() || t.Altering.Get() || noSQL()
@@ -200,7 +200,7 @@ func structureDdlTab(a *core.App, t *wtab.TableState) {
 			ui.Text(locales.StructureDdl()).Style(widgets.SectionTitle)
 			ui.Box().Style(s.Grow(1))
 			widgets.ButtonWhen(locales.StructureCopyDdl(),
-				func() bool { return t.DDLErr.Get() != "" }, func() {
+				func() bool { return t.DDLErr.Get() != "" || t.Ddl.Get() == "" }, func() {
 					ui.Current().Clipboard().SetText(t.Ddl.Peek())
 					core.Toast(a, locales.StructureCopied())
 				})
@@ -325,21 +325,9 @@ var (
 		s.Padding(4, 8), s.MinHeight(24), s.Radius(5), widgets.Fs(12),
 		s.Hover(s.Background(widgets.ColorHoverFill)),
 		s.Focused(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText)))
-	structureSQLHeader = s.Of(s.Height(30), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(8),
-		s.Align(s.Center),
-		s.Background(widgets.ColorChrome))
-	// structureApplyButton is the SQL panel's primary action: the accent fill
-	// keeps Apply standing out now that it is an icon.
-	structureApplyButton = s.Of(widgets.IconButton,
-		s.Background(widgets.ColorAccent),
-		s.Hover(s.Background(s.Palette.AccentHover)),
-		s.Pressed(s.Background(s.Palette.AccentPressed)),
-		s.TextColor(widgets.ColorTextOnAccent))
-	structureFooter = s.Of(s.Height(34), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(8),
-		s.Align(s.Center), s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator),
-		s.Background(widgets.ColorChrome))
-	indexSideHead = s.Of(s.Height(34), s.NoShrink(true), widgets.Pad(0, 8), s.Gap(2), s.Align(s.Center),
-		s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator), s.Background(widgets.ColorChrome))
+	structureSQLHeader = s.Of(widgets.QueryBar, s.Height(34))
+	structureFooter    = s.Of(widgets.ResultFooterStyle, s.Height(34))
+	indexSideHead      = s.Of(widgets.QueryBar, s.Height(34))
 	indexListRowStyle  = s.Of(s.Width(s.Fill), s.Padding(0, 8), s.Gap(6), s.Align(s.Center))
 	indexDetailBody    = s.Of(widgets.Pad(10, 14), widgets.Gap(10))
 	indexFieldRowStyle = s.Of(s.Gap(8), s.Align(s.Center), s.MinHeight(24))
@@ -1350,8 +1338,8 @@ func StructureDialogs(a *core.App) {
 		if st.Create {
 			applyLabel = locales.StructureCreate()
 		}
-		ui.Column().Style(widgets.Gap(10)).Children(func() {
-			ui.Text(title).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
+		ui.Column().Style(widgets.Gap(12)).Children(func() {
+			ui.Text(title).Style(widgets.DialogTitle)
 			ui.Text(locales.StructureApplyConfirm(strconv.Itoa(len(st.Statements)))).
 				Style(widgets.WelcomeHint)
 			ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {

@@ -45,11 +45,6 @@ func NewSQLSuggestState() *wtab.SQLSuggestState {
 	}
 }
 
-// sqlFieldBox is the look of a SQL filter field: a surface with a hairline
-// and the clear button inside its end.
-var sqlFieldBox = s.Of(s.Height(24), s.Padding(0, 6, 0, 8), widgets.Gap(4), s.Align(s.Center),
-	s.MinWidth(0), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(6))
-
 // sqlFieldInput is the input inside the field: a box of its own no longer,
 // it fills the room the clear button leaves and clips its text there.
 var sqlFieldInput = s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill),
@@ -74,13 +69,7 @@ func SQLFragmentInput(a *core.App, t *wtab.TableState, value *ui.Signal[string],
 		keyword, label, hint, clearLabel = locales.TableFilterOrderKeyword(), locales.TableFilterOrder(),
 			locales.TableFilterOrderHint(), locales.TableClearOrder()
 	}
-	field := ui.Row().Style(sqlFieldBox)
-	field.Style(s.BorderColor(func() s.Color {
-		if field.FocusWithin() {
-			return s.Palette.Accent
-		}
-		return s.Palette.Border
-	}))
+	field := ui.Row().Style(widgets.FilterFieldBox, s.MinWidth(0))
 	var input *ui.TextInputElement
 	field.Children(func() {
 		ui.Text(keyword).Style(sqlFieldKeyword)

@@ -14,7 +14,6 @@ import (
 	"catdb/bridge"
 	"catdb/internal/nativeapp/agent"
 	"catdb/internal/nativeapp/core"
-	"catdb/internal/nativeapp/settings"
 	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/nativeapp/widgets"
 	"catdb/internal/services"
@@ -51,6 +50,7 @@ type DataToolState struct {
 	TableOpts        *ui.Signal[[]string]
 	TableChecks      map[string]*ui.Signal[bool]
 	tableSearch      *ui.Signal[string]
+	tableRequest     int
 	tableLoading     *ui.Signal[bool]
 	tableErr         *ui.Signal[string]
 	createTable      *ui.Signal[bool]
@@ -153,7 +153,7 @@ func NewDataToolState(a *core.App, req *core.DataToolRequest) *DataToolState {
 
 func (st *DataToolState) view(panel ui.Element) {
 	ui.Column().Style(widgets.Gap(12)).Children(func() {
-		ui.Text(locales.ToolsTitle()).Style(widgets.Fs(16), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
+		ui.Text(locales.ToolsTitle()).Style(widgets.DialogTitle)
 		if len(st.conns) == 0 {
 			ui.Text(locales.ToolsNoConn()).Style(widgets.WelcomeHint)
 			ui.Row().Style(s.Justify(s.End)).Children(func() {
@@ -248,7 +248,7 @@ func (st *DataToolState) view(panel ui.Element) {
 					return locales.ToolsSelectedOf(strconv.Itoa(selected), strconv.Itoa(total))
 				}).Style(toolLabel, s.Width(s.Auto))
 				ui.Box().Style(s.Grow(1))
-				ui.Button(locales.ObjectTreeSelectAll()).Style(s.Height(20), widgets.Fs(10)).
+				ui.Button(locales.ObjectTreeSelectAll()).Style(s.Height(24), widgets.Fs(11)).
 					OnClick(func() {
 						if mode.Get() == ToolStructureSync {
 							st.selectObjects(true)
@@ -256,7 +256,7 @@ func (st *DataToolState) view(panel ui.Element) {
 							st.selectDiffs(true)
 						}
 					})
-				ui.Button(locales.ObjectTreeSelectNone()).Style(s.Height(20), widgets.Fs(10)).
+				ui.Button(locales.ObjectTreeSelectNone()).Style(s.Height(24), widgets.Fs(11)).
 					OnClick(func() {
 						if mode.Get() == ToolStructureSync {
 							st.selectObjects(false)
@@ -319,7 +319,7 @@ func (st *DataToolState) view(panel ui.Element) {
 								ui.Text(o.Error).Style(widgets.GridCell, s.TextColor(widgets.ColorDanger))
 							}
 						}).RowHeight(22)
-					ui.Text(locales.ToolsSqlPreview()).Style(settings.SettingsTitle)
+					ui.Text(locales.ToolsSqlPreview()).Style(widgets.SectionTitle)
 					widgets.DDLCode(st.Preview, locales.ToolsSqlPreview()).
 						Style(s.Width(s.Fill), s.Height(140), s.Radius(6), s.BorderWidth(1),
 							s.BorderColor(widgets.ColorSeparator), s.Overflow(s.Clip))
@@ -395,6 +395,10 @@ func (st *DataToolState) OpenTablePicker() {
 }
 
 func (st *DataToolState) loadTableChoices() {
+	st.tableRequest++
+	request := st.tableRequest
+	st.TableOpts.Set(nil)
+	st.tableLoading.Set(false)
 	connID, db := st.connID(st.srcName.Peek()), strings.TrimSpace(st.srcDB.Peek())
 	if connID == "" || db == "" || st.app.Deps.Metadata == nil {
 		st.tableErr.Set(locales.ToolsNeedDB())
@@ -410,6 +414,9 @@ func (st *DataToolState) loadTableChoices() {
 	go func() {
 		tables, err := meta.ListTables(context.Background(), connID, db, "")
 		core.Post(st.app, func() {
+			if request != st.tableRequest {
+				return
+			}
 			st.tableLoading.Set(false)
 			if err != nil {
 				st.tableErr.Set(err.Error())
@@ -430,10 +437,21 @@ func (st *DataToolState) loadTableChoices() {
 func (st *DataToolState) tableDialog() {
 	ui.DialogFor(st.TablePick, func(_ bool, panel ui.Element) {
 		panel.Style(s.Width(440))
-		ui.Column().Style(widgets.Gap(10)).Children(func() {
-			ui.Text(locales.ToolsTablePicker()).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
-			ui.TextInput(st.tableSearch).Placeholder(locales.ToolsSearchTables()).
-				Label(locales.ToolsSearchTables()).Style(s.Width(s.Fill), s.Height(26))
+		ui.Column().Style(widgets.Gap(12)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), widgets.Gap(8)).Children(func() {
+				ui.Text(locales.ToolsTablePicker()).Style(widgets.DialogTitle, s.Grow(1))
+				ui.Text(func() string {
+					names := st.TableOpts.Get()
+					n := 0
+					for _, name := range names {
+						if st.TableChecks[name].Get() {
+							n++
+						}
+					}
+					return locales.ToolsSelectedOf(strconv.Itoa(n), strconv.Itoa(len(names)))
+				}).Style(widgets.ViewStatus)
+			})
+			widgets.SearchField(st.tableSearch, locales.ToolsSearchTables(), locales.ToolsSearchTables(), s.Width(s.Fill), s.Height(28)).Focus()
 			ui.Show(func() bool { return st.tableLoading.Get() }, func() {
 				ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
 					ui.Spinner().Style(s.Width(12), s.Height(12))
@@ -443,34 +461,41 @@ func (st *DataToolState) tableDialog() {
 			ui.Show(func() bool { return st.tableErr.Get() != "" }, func() {
 				ui.Text(func() string { return st.tableErr.Get() }).Style(widgets.Fs(11), s.TextColor(widgets.ColorDanger))
 			}, func() {})
-			ui.ScrollView().Style(s.MaxHeight(320)).Children(func() {
-				ui.Column().Style(widgets.Gap(1)).Children(func() {
-					ui.For(func() []string { return st.filteredTableChoices() }, func(name string) string { return name },
-						func(name string) {
-							sig := st.TableChecks[name]
-							if sig == nil {
-								return
-							}
-							ui.Row().Style(widgets.Pad(3, 4), widgets.Gap(6), s.Align(s.Center), s.Radius(4),
-								s.Hover(s.Background(widgets.ColorHoverFill))).Children(func() {
-								ui.Checkbox(sig, name)
-							})
-						})
-				})
-			})
+			matches := ui.NewMemoFunc(st.filteredTableChoices, core.EqualSlices[string])
+			ui.List(matches.Get, func(name string) string { return name }, func(name string, _ ui.ListRow) {
+				ui.Checkbox(st.TableChecks[name], name).Style(s.Width(s.Fill), s.Height(28), widgets.Pad(0, 6), s.Radius(6),
+					s.Hover(s.Background(widgets.ColorHoverFill))).Tooltip(name)
+			}).RowHeight(28).Style(s.Width(s.Fill), s.MaxHeight(308))
+			empty := func() bool { return len(matches.Get()) == 0 }
 			ui.Show(func() bool {
-				return !st.tableLoading.Get() && st.tableErr.Get() == "" && len(st.TableOpts.Get()) == 0
+				return !st.tableLoading.Get() && st.tableErr.Get() == "" && empty()
 			}, func() {
-				ui.Text(locales.ToolsNoTables()).Style(widgets.WelcomeHint)
-			}, func() {})
-			ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Button(locales.ObjectTreeSelectAll()).Style(s.Height(20), widgets.Fs(10)).
+				ui.Text(func() string {
+					if len(st.TableOpts.Get()) == 0 {
+						return locales.ToolsNoTables()
+					}
+					return locales.CommonNoMatches()
+				}).Style(widgets.WelcomeHint)
+			})
+			ui.Row().Style(widgets.DialogActions).Children(func() {
+				filtered := func() bool { return len(matches.Get()) < len(st.TableOpts.Get()) }
+				ui.Button(func() string {
+					if filtered() {
+						return locales.ObjectTreeSelectMatches()
+					}
+					return locales.ObjectTreeSelectAll()
+				}).Disabled(empty).
 					OnClick(func() { st.CheckAllTables(true) })
-				ui.Button(locales.ObjectTreeSelectNone()).Style(s.Height(20), widgets.Fs(10)).
+				ui.Button(func() string {
+					if filtered() {
+						return locales.ObjectTreeClearMatches()
+					}
+					return locales.ObjectTreeSelectNone()
+				}).Disabled(empty).
 					OnClick(func() { st.CheckAllTables(false) })
 				ui.Box().Style(s.Grow(1))
 				ui.Button(locales.CommonCancel()).OnClick(func() { st.TablePick.Set(false) })
-				ui.PrimaryButton(locales.CommonApply()).OnClick(st.ApplyTableChoices)
+				ui.PrimaryButton(locales.CommonApply()).Disabled(func() bool { return st.tableLoading.Get() || st.tableErr.Get() != "" || len(st.TableOpts.Get()) == 0 }).OnClick(st.ApplyTableChoices)
 			})
 		})
 	})
@@ -492,8 +517,9 @@ func (st *DataToolState) filteredTableChoices() []string {
 	return out
 }
 
+// CheckAllTables changes only the visible matches, preserving choices outside the filter.
 func (st *DataToolState) CheckAllTables(on bool) {
-	for _, name := range st.TableOpts.Peek() {
+	for _, name := range st.filteredTableChoices() {
 		if sig := st.TableChecks[name]; sig != nil {
 			sig.Set(on)
 		}

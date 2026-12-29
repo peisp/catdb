@@ -303,16 +303,16 @@ func (w *AgentPanel) traceDialog() {
 			}, func() {})
 			ui.Show(confirmClear.Get, func() {
 				ui.Text(locales.AgentTraceClearConfirm()).Style(widgets.WelcomeHint)
-				ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
+				ui.Row().Style(widgets.DialogActions).Children(func() {
 					ui.Button(locales.CommonCancel()).OnClick(func() { confirmClear.Set(false) })
-					ui.Button(locales.AgentTraceClear()).Style(s.TextColor(widgets.ColorDanger)).OnClick(func() {
+					ui.Button(locales.AgentTraceClear()).Style(widgets.DangerAction).OnClick(func() {
 						confirmClear.Set(false)
 						load("", true, true)
 					})
 				})
 			}, func() {
-				ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
-					ui.Button(locales.AgentTraceClear()).Style(s.TextColor(widgets.ColorDanger)).Disabled(func() bool { return busy.Get() || len(sessions.Get()) == 0 }).
+				ui.Row().Style(widgets.DialogActions).Children(func() {
+					ui.Button(locales.AgentTraceClear()).Style(widgets.DangerAction).Disabled(func() bool { return busy.Get() || len(sessions.Get()) == 0 }).
 						OnClick(func() { confirmClear.Set(true) })
 					ui.Box().Style(s.Grow(1))
 					ui.Button(locales.AgentTraceCopy()).Disabled(func() bool { return busy.Get() || raw.Get() == "" }).

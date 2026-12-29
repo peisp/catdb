@@ -21,9 +21,9 @@ import (
 var (
 	settingsPane  = s.LightDark(widgets.ColorChrome, widgets.ColorContent)
 	settingsRoot  = s.Of(s.Width(s.Fill), widgets.Pad(0, 22, 22), widgets.Gap(16))
-	SettingsTitle = s.Of(widgets.Fs(13), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary))
-	settingsHint  = s.Of(widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.LineHeight(1.3))
-	settingsCard  = s.Of(widgets.Gap(10), widgets.Pad(14), s.Radius(11), s.NoShrink(true),
+	SettingsTitle = widgets.SectionTitle
+	settingsHint  = widgets.WelcomeHint
+	settingsCard  = s.Of(widgets.Gap(10), widgets.Pad(14), s.Radius(10), s.NoShrink(true),
 		s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator.Alpha(.7)),
 		s.Background(s.LightDark(widgets.ColorContent, widgets.ColorChrome)))
 )
@@ -269,7 +269,7 @@ func (sw *SettingsWindow) View() {
 				}
 				ui.Show(func() bool { return status.Get() != "" }, func() {
 					ui.Text(status).Style(settingsHint, widgets.Pad(10, 20), s.NoShrink(true), s.MaxLines(3),
-						s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator)).Selectable()
+						s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator)).Tooltip(status).Selectable()
 				}, func() {})
 			})
 		})

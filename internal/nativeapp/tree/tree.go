@@ -82,12 +82,12 @@ func LoadTreeRoots(a *core.App) {
 	t.Loading.Set(true)
 	t.LoadedRoots.Set(false)
 	t.Err.Set("")
-	id := t.ConnID
+	id, generation := t.ConnID, t.Generation
 	meta := a.Deps.Metadata
 	go func() {
 		dbs, err := meta.ListDatabases(context.Background(), id)
 		core.Post(a, func() {
-			if a.Tree != t || t.ConnID != id {
+			if a.Tree != t || t.ConnID != id || t.Generation != generation {
 				return
 			}
 			t.Loading.Set(false)
@@ -161,10 +161,10 @@ func loadExpanded(a *core.App) {
 func LoadNode(a *core.App, n *core.TreeNode) {
 	t := a.Tree
 	t.LoadingKeys[n.Key] = true
-	id, driver := t.ConnID, t.Driver
+	id, driver, generation := t.ConnID, t.Driver, t.Generation
 	// Draw the branch's loading row before the read, which may be slow.
 	core.Post(a, func() {
-		if a.Tree == t && t.ConnID == id {
+		if a.Tree == t && t.ConnID == id && t.Generation == generation {
 			t.Version.Update(func(v int) int { return v + 1 })
 		}
 	})
@@ -238,7 +238,7 @@ func LoadNode(a *core.App, n *core.TreeNode) {
 			}
 		}
 		core.Post(a, func() {
-			if a.Tree != t || t.ConnID != id {
+			if a.Tree != t || t.ConnID != id || t.Generation != generation {
 				return
 			}
 			delete(t.LoadingKeys, n.Key)
@@ -426,18 +426,11 @@ func ObjectTree(a *core.App) {
 					ui.Icon(widgets.Icons.Plus).Style(s.Width(13), s.Height(13))
 				})
 			}, func() {})
-			ui.Box().Style(widgets.IconButton, s.When(func() bool { return t.FilterOpen.Get() },
-				s.Background(widgets.ColorHoverFill), s.TextColor(widgets.ColorTextPrimary))).
-				Role(ui.RoleButton).Focusable().
-				Label(locales.ObjectTreeFilter()).Tooltip(locales.ObjectTreeFilter()).
-				OnClick(func() {
-					open := t.FilterOpen.Peek()
-					if open {
-						t.Filter.Set("")
-					}
-					t.FilterOpen.Set(!open)
-				}).Children(func() {
-				ui.Icon(widgets.Icons.Search).Style(s.Width(13), s.Height(13))
+			widgets.PanelToggle(widgets.Icons.Search, locales.ObjectTreeFilter(), t.FilterOpen, func() {
+				if t.FilterOpen.Peek() {
+					t.Filter.Set("")
+				}
+				t.FilterOpen.Set(!t.FilterOpen.Peek())
 			})
 			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
 				Label(locales.ObjectTreeRefreshTree()).Tooltip(locales.ObjectTreeRefreshTree()).
@@ -449,10 +442,15 @@ func ObjectTree(a *core.App) {
 
 		ui.Show(func() bool { return t.FilterOpen.Get() }, func() {
 			ui.Row().Style(widgets.Pad(0, 10, 6, 10)).Children(func() {
-				ui.TextInput(t.Filter).
-					Placeholder(locales.ObjectTreeFilterPlaceholder()).
-					Label(locales.ObjectTreeFilterPlaceholder()).
-					Style(s.Grow(1), s.Height(22), widgets.Fs(11))
+				search := widgets.SearchField(t.Filter, locales.ObjectTreeFilterPlaceholder(), locales.ObjectTreeFilterPlaceholder(), s.Grow(1), s.MinWidth(0))
+				search.Focus()
+				search.OnKey(func(k ui.KeyEvent) bool {
+					if k.Key == ui.KeyEscape && k.Mods == 0 && t.Filter.Peek() == "" && !search.Composing() {
+						t.FilterOpen.Set(false)
+						return true
+					}
+					return false
+				})
 			})
 		}, func() {})
 
@@ -659,7 +657,7 @@ func databaseFilter(a *core.App) {
 	})
 	ui.Popover(anchor, open, func(panel ui.Element) {
 		// NativeGlass leaves the themed popover intact on unsupported surfaces.
-		if !ui.Current().Preferences().ReduceTransparency {
+		if !ui.Untrack(ui.Current().Preferences).ReduceTransparency {
 			panel.NativeGlass(ui.NativeGlassSpec{})
 		}
 		dbs := make([]string, 0, len(t.Roots.Peek()))

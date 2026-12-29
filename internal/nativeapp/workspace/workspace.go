@@ -26,8 +26,7 @@ var (
 	tabScopeText = s.Of(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true), s.MaxLines(1),
 		s.SingleLine(true), s.LineHeight(1.1))
 	tabTitles = s.Of(s.Direction(s.Vertical), s.Align(s.Start), s.Justify(s.Center), s.MinWidth(0))
-	tabClose  = s.Of(s.Width(16), s.Height(16), s.Radius(3), s.Align(s.Center), s.Justify(s.Center),
-		s.TextColor(widgets.ColorTextTertiary), s.Hover(s.Background(widgets.ColorHoverFill)))
+	tabClose  = s.Of(widgets.IconButton, s.Width(18), s.Height(18), s.Radius(4))
 	dirtyDot  = s.Of(s.Width(6), s.Height(6), s.Radius(3), s.Background(widgets.ColorAccent))
 	emptyWork = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), widgets.Gap(10), widgets.Pad(24))
 )
@@ -41,7 +40,7 @@ func Workspace(a *core.App) {
 			// edge, over the tabs: thin and flush, it keeps clear of their
 			// text.
 			ui.Row().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Grow(1),
-				s.Height(s.Fill), s.MinWidth(0), s.Align(s.Stretch)).
+				s.Height(s.Fill), s.MinWidth(0), s.Align(s.Stretch)).Role(ui.RoleTabList).FocusGroup(ui.Horizontal).
 				ScrollbarStyle(ui.ScrollbarStyle{TrackWidth: 6, ThumbWidth: 4, Flush: true}).Children(func() {
 				ui.For(func() []*wtab.WorkspaceTab { return query.VisibleTabs(a) }, func(t *wtab.WorkspaceTab) string { return t.Id }, func(t *wtab.WorkspaceTab) { tabItem(a, t) })
 			})
@@ -98,6 +97,7 @@ func connectingWorkspace(a *core.App) {
 
 func emptyWorkspace(a *core.App) {
 	ui.Column().Style(emptyWork).Children(func() {
+		widgets.PaneIcon(widgets.Icons.NewQuery)
 		ui.Text(locales.WorkspaceRunHint()).Style(widgets.ResultHint)
 		ui.PrimaryButton(locales.MenuNewQuery()).OnClick(func() { query.NewQueryForSelected(a) })
 	})
@@ -105,7 +105,8 @@ func emptyWorkspace(a *core.App) {
 
 func tabItem(a *core.App, t *wtab.WorkspaceTab) {
 	active := func() bool { return a.ActiveTabID.Get() == t.Id }
-	row := ui.Row().Style(tabBase, s.When(active, tabActive)).
+	row := ui.Row().Style(tabBase, s.When(active, tabActive),
+		s.When(func() bool { return !active() }, s.Hover(s.Background(widgets.ColorHoverFill)))).Checked(active).
 		Role(ui.RoleTab).Focusable().Label(func() string { return t.Title.Get() }).
 		Tooltip(func() string { return tabTooltip(a, t) })
 	if !t.Pinned {
@@ -140,7 +141,7 @@ func tabItem(a *core.App, t *wtab.WorkspaceTab) {
 		case wtab.TabTables:
 			icon = widgets.Icons.Database
 		}
-		ui.Icon(icon).Style(tabIcon)
+		ui.Icon(icon).Style(tabIcon, s.When(active, s.TextColor(widgets.ColorAccent)))
 		twoLines := (t.Kind == wtab.TabTable || t.Kind == wtab.TabStructure) && t.Table != nil ||
 			t.Kind == wtab.TabTables && t.Tables != nil
 		if twoLines {
@@ -161,7 +162,7 @@ func tabItem(a *core.App, t *wtab.WorkspaceTab) {
 				ui.Box().Style(dirtyDot)
 			}, func() {})
 			ui.Box().Style(tabClose).Role(ui.RoleButton).Focusable().
-				Label(locales.CommonClose()).Tooltip(locales.CommonClose()).
+				Label(locales.CommonClose()).Tooltip(func() string { return locales.CommonClose() + " · " + t.Title.Get() }).
 				OnClick(func() { query.RequestCloseTab(a, t) }).Children(func() {
 				ui.Icon(widgets.Icons.Close).Style(s.Width(11), s.Height(11))
 			})
@@ -263,11 +264,11 @@ func TabDialogs(a *core.App) {
 		panel.Style(s.Width(400))
 		close := func() { a.BulkClose.Set(nil) }
 		ui.Column().Style(widgets.Gap(12)).Children(func() {
-			ui.Text(locales.TabBulkCloseTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold))
+			ui.Text(locales.TabBulkCloseTitle()).Style(widgets.DialogTitle)
 			ui.Text(locales.TabBulkCloseBody(strconv.Itoa(r.Dirty))).Style(widgets.WelcomeHint)
-			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.DialogActions).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
-				ui.Button(locales.TabDiscardAndClose()).Style(s.TextColor(widgets.ColorDanger)).
+				ui.Button(locales.TabDiscardAndClose()).Style(widgets.DangerAction).
 					OnClick(func() { query.ConfirmBulkClose(a, r) })
 			})
 		})
@@ -277,11 +278,11 @@ func TabDialogs(a *core.App) {
 		panel.Style(s.Width(400))
 		close := func() { a.CloseTab.Set(nil) }
 		ui.Column().Style(widgets.Gap(12)).Children(func() {
-			ui.Text(locales.WorkspaceCloseTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold))
+			ui.Text(locales.WorkspaceCloseTitle()).Style(widgets.DialogTitle)
 			ui.Text(locales.WorkspaceCloseMessage(t.Title.Peek())).Style(widgets.WelcomeHint)
-			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.DialogActions).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
-				ui.Button(locales.WorkspaceDiscard()).Style(s.TextColor(widgets.ColorDanger)).OnClick(func() {
+				ui.Button(locales.WorkspaceDiscard()).Style(widgets.DangerAction).OnClick(func() {
 					close()
 					query.CloseTabNow(a, t)
 				})
@@ -311,10 +312,10 @@ func TabDialogs(a *core.App) {
 		}
 		save := func() { query.SaveQueryAs(a, t, name.Peek()) }
 		ui.Column().Style(widgets.Gap(12)).Children(func() {
-			ui.Text(locales.WorkspaceSaveTitle()).Style(widgets.Fs(15), s.FontWeight(s.Semibold))
+			ui.Text(locales.WorkspaceSaveTitle()).Style(widgets.DialogTitle)
 			input := ui.TextInput(name).Placeholder(locales.WorkspaceSaveName()).OnSubmit(save).Label(locales.WorkspaceSaveName())
 			input.Focus()
-			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.DialogActions).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.PrimaryButton(locales.CommonSave()).Disabled(func() bool {
 					return strings.TrimSpace(name.Get()) == ""

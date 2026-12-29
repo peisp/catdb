@@ -227,8 +227,13 @@ func TablesPane(a *core.App, tab *wtab.WorkspaceTab) {
 			loadTablesDDL(a, t)
 		}
 	})
+	// Scope notifies bindings when the pinned overview moves to another database.
+	noScope := func() bool {
+		t.Scope.Get()
+		return t.Db == "" && t.Schema == ""
+	}
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-		ui.Row().Style(widgets.QueryBar).Children(func() {
+		widgets.WorkspaceToolbar(func() {
 			// Scope and table count lead the bar, then the actions on the
 			// chosen table. Open, truncate and drop live in the grid's
 			// context menu, where a row is already the target.
@@ -245,86 +250,51 @@ func TablesPane(a *core.App, tab *wtab.WorkspaceTab) {
 			ui.Box().Style(s.Width(4))
 			ui.Box().Style(widgets.StatusSep)
 			ui.Box().Style(s.Width(4))
-			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
-				Label(locales.TablesNewTable()).Tooltip(locales.TablesNewTable()).
-				Disabled(func() bool { return t.Db == "" && t.Schema == "" }).
-				OnClick(func() {
-					tbl.NewCreateTableTab(a, t.ConnID, t.Db, t.Schema)
-				}).Children(func() {
-				ui.Icon(widgets.Icons.Plus).Style(s.Width(14), s.Height(14),
-					s.TextColor(widgets.ColorTextPrimary))
-			})
-			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
-				Label(locales.StructureEdit()).Tooltip(locales.StructureEdit()).
-				Disabled(func() bool { return t.Chosen.Get() == "" }).
-				OnClick(func() {
-					OpenTableStructure(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
-				}).Children(func() {
-				ui.Icon(widgets.Icons.TableProperties).Style(s.Width(14), s.Height(14),
-					s.TextColor(widgets.ColorTextPrimary))
-			})
-			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
-				Label(locales.TableRename()).Tooltip(locales.TableRename()).
-				Disabled(func() bool { return t.Chosen.Get() == "" }).
-				OnClick(func() {
-					tbl.AskRenameTableAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
-				}).Children(func() {
-				ui.Icon(widgets.Icons.PencilLine).Style(s.Width(14), s.Height(14),
-					s.TextColor(widgets.ColorTextPrimary))
-			})
-			ui.Box().Style(widgets.IconButton, s.Background(func() s.Color {
-				if t.DDLOpen.Get() {
-					return widgets.ColorAccentSoft
-				}
-				return s.Transparent
-			})).Role(ui.RoleButton).Focusable().
-				Label(locales.StructureDdl()).Tooltip(locales.StructureDdl()).
-				Disabled(func() bool { return t.Chosen.Get() == "" }).
-				OnClick(func() { toggleTablesDDL(a, t) }).Children(func() {
-				ui.Icon(widgets.Icons.Code).Style(s.Width(14), s.Height(14),
-					s.TextColor(func() s.Color {
-						if t.DDLOpen.Get() {
-							return widgets.ColorAccent
-						}
-						return widgets.ColorTextPrimary
-					}))
-			})
+			widgets.ToolButton(widgets.Icons.Plus, locales.TablesNewTable(), func() {
+				tbl.NewCreateTableTab(a, t.ConnID, t.Db, t.Schema)
+			}).Disabled(noScope)
+			noSelection := func() bool { return t.Chosen.Get() == "" }
+			widgets.ToolButton(widgets.Icons.TableProperties, locales.StructureEdit(), func() {
+				OpenTableStructure(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
+			}).Disabled(noSelection)
+			widgets.ToolButton(widgets.Icons.PencilLine, locales.TableRename(), func() {
+				tbl.AskRenameTableAt(a, t.ConnID, t.Db, t.Schema, t.Chosen.Peek())
+			}).Disabled(noSelection)
+			widgets.PanelToggle(widgets.Icons.Code, locales.StructureDdl(), t.DDLOpen,
+				func() { toggleTablesDDL(a, t) }).Disabled(noSelection)
 			ui.Box().Style(s.Grow(1))
-			search := widgets.SearchField(t.Filter, locales.TablesFilter(), locales.TablesFilter(), s.Width(180))
-			search.Style(widgets.Fs(12))
-			search.OnKey(func(e ui.KeyEvent) bool {
-				if e.Key == ui.KeyEscape && t.Filter.Peek() != "" {
-					t.Filter.Set("")
-					return true
-				}
-				return false
-			})
-			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
-				Label(locales.ObjectTreeRefreshTree()).Tooltip(locales.ObjectTreeRefreshTree()).
-				Disabled(func() bool { return t.Loading.Get() }).
-				OnClick(func() { loadTables(a, t) }).Children(func() {
-				ui.Icon(widgets.Icons.Refresh).Style(s.Width(14), s.Height(14))
-			})
+			widgets.SearchField(t.Filter, locales.TablesFilter(), locales.TablesFilter(), s.Width(180), s.MinWidth(96))
+			widgets.ToolButton(widgets.Icons.Refresh, locales.ObjectTreeRefreshTree(), func() { loadTables(a, t) }).
+				Disabled(t.Loading.Get)
 		})
 		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 			ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 				ui.Show(func() bool { return t.Loading.Get() }, func() {
-					ui.Column().Style(widgets.ResultHintBox).Children(func() {
-						ui.Spinner().Style(s.Width(16), s.Height(16))
-						ui.Text(locales.ObjectTreeLoading()).Style(widgets.ResultHint)
-					})
+					widgets.LoadingPane(locales.ObjectTreeLoading())
 				}, func() {})
 				ui.Show(func() bool { return !t.Loading.Get() && t.Err.Get() != "" }, func() {
-					ui.Column().Style(widgets.ResultHintBox).Children(func() {
-						ui.Text(func() string { return locales.TablesFailed(t.Err.Get()) }).Style(widgets.ResultError).Selectable()
-						ui.Button(locales.SidebarRetry()).OnClick(func() { loadTables(a, t) })
-					})
+					widgets.ErrorPane(func() string { return locales.TablesFailed(t.Err.Get()) }, func() { loadTables(a, t) })
 				}, func() {})
 				ui.Show(func() bool {
 					return !t.Loading.Get() && t.Err.Get() == "" && len(t.FilteredTables()) == 0
 				}, func() {
 					ui.Column().Style(widgets.ResultHintBox).Children(func() {
-						ui.Text(locales.TablesEmpty()).Style(widgets.ResultHint)
+						ui.Show(func() bool { return len(t.Rows.Get()) > 0 }, func() {
+							widgets.PaneIcon(widgets.Icons.Search)
+							ui.Text(locales.CommonNoMatches()).Style(widgets.ResultHint)
+							ui.Button(locales.TablesClearFilter()).OnClick(func() { t.Filter.Set("") })
+						}, func() {
+							widgets.PaneIcon(widgets.Icons.StructureSync)
+							ui.Text(locales.TablesEmpty()).Style(widgets.ResultHint)
+							ui.Show(func() bool {
+								return a.M.Live.Has(t.ConnID) && noScope()
+							}, func() {
+								ui.Text(locales.TablesSelectDatabase()).Style(widgets.ResultHint)
+							})
+							ui.Show(func() bool { return !a.M.Live.Has(t.ConnID) }, func() {
+								ui.PrimaryButton(locales.DetailConnect()).Disabled(a.M.Connecting.Get).OnClick(a.Actions.ConnectSelected)
+							})
+						})
 					})
 				}, func() {})
 				ui.Show(func() bool {
