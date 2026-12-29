@@ -135,10 +135,9 @@ func NewConnectionEditor(a *core.App, driver string, profile *storage.Connection
 		ed.targetDriver = profile.Driver
 		ed.Name.Set(profile.Name)
 		ed.envLabel.Set(core.EnvLabel(profile.Environment))
-		ed.group.Set(ed.groupNameByID(profile.GroupID))
+		ed.group.Set(profile.GroupID)
 		driver = profile.Driver
 	} else {
-		ed.group.Set(locales.ConnectionFormUngrouped())
 		ed.envLabel.Set(core.EnvLabel(""))
 	}
 	if driver == "" {
@@ -389,7 +388,7 @@ func (ed *ConnectionEditor) Draft() services.ConnectionDraft {
 	d := services.ConnectionDraft{
 		Name:     strings.TrimSpace(ed.Name.Peek()),
 		Driver:   ed.driverName,
-		GroupID:  ed.groupID(),
+		GroupID:  ed.group.Peek(),
 		Host:     ed.str("host"),
 		Port:     int(ed.Num("port")),
 		User:     ed.str("user"),
@@ -459,19 +458,6 @@ func (ed *ConnectionEditor) fieldString(f *EditorField) string {
 		return strconv.FormatBool(f.flag.Peek())
 	}
 	return strings.TrimSpace(f.Text.Peek())
-}
-
-func (ed *ConnectionEditor) groupID() string {
-	name := ed.group.Peek()
-	if name == "" || name == locales.ConnectionFormUngrouped() {
-		return ""
-	}
-	for _, g := range ed.groups {
-		if g.Name == name {
-			return g.ID
-		}
-	}
-	return ""
 }
 
 func (ed *ConnectionEditor) envKey() string {
@@ -753,16 +739,24 @@ func (ed *ConnectionEditor) driverRail(bar ui.Reader[ui.TitleBar]) {
 }
 
 func (ed *ConnectionEditor) headerForm() {
-	groupNames := []string{locales.ConnectionFormUngrouped()}
+	groupIDs := []string{""}
+	counts := map[string]int{locales.ConnectionFormUngrouped(): 1}
 	for _, g := range ed.groups {
-		groupNames = append(groupNames, g.Name)
+		groupIDs = append(groupIDs, g.ID)
+		counts[g.Name]++
 	}
 	ui.Form(func() {
 		ui.Field(locales.ConnectionFormName()+" *", func() {
 			ui.TextInput(ed.Name).Placeholder("My Database").Focus()
 		}).Error(ed.nameError)
 		ui.Field(locales.ConnectionFormGroup(), func() {
-			ui.Select(ed.group, groupNames)
+			ui.SelectNamed(ed.group, groupIDs, func(id string) string {
+				label := ed.groupNameByID(id)
+				if id != "" && counts[label] > 1 {
+					return label + " (" + id + ")"
+				}
+				return label
+			})
 		})
 		ui.Field(locales.ConnectionFormEnvironment(), func() {
 			ui.Select(ed.envLabel, ed.envLabels)

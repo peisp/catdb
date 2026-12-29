@@ -182,3 +182,26 @@ func TestEditorClearsTestResultOnEdit(t *testing.T) {
 		t.Fatalf("stale test result kept: state=%d message=%q", ed.TestState.Peek(), ed.TestMessage.Peek())
 	}
 }
+
+func TestEditorKeepsGroupIDWithDuplicateLabels(t *testing.T) {
+	groups := []storage.Group{
+		{ID: "first", Name: "Work"}, {ID: "second", Name: "Work"},
+		{ID: "named", Name: locales.ConnectionFormUngrouped()},
+	}
+	a := newTestApp(t, &fakeConnections{groups: groups})
+	profile := testConn("1", "Local", "second")
+	ed := conneditor.NewConnectionEditor(a, "", &profile)
+	tt := ui.NewTester(ed.View, 760, 640)
+	if ed.Draft().GroupID != "second" {
+		t.Fatal("lost the saved group")
+	}
+	for _, label := range []string{"Work (second)", locales.ConnectionFormUngrouped() + " (named)"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	if got := ed.Draft().GroupID; got != "named" {
+		t.Fatalf("selected group = %q", got)
+	}
+}
