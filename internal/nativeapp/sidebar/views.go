@@ -20,9 +20,9 @@ sidebarColumn = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical))
 var groupHeader = s.Of(widgets.Pad(8, 10, 4, 10), widgets.Gap(2))
 var connRowStyle = s.Of(s.Height(28), widgets.Pad(0, 10), widgets.Gap(6), s.Radius(6), s.Align(s.Center))
 
-var connName = s.Of(widgets.Fs(13), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true), s.Grow(1))
+var connName = s.Of(widgets.Fs(13), s.TextColor(widgets.ColorTextPrimary), s.SingleLine(true), s.MinWidth(0), s.Grow(1))
 
-var connDriver = s.Of(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
+var connDriver = s.Of(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true), s.NoShrink(true))
 
 var // sidebarMotion closes and opens the sidebar: quick, as macOS's sidebar
 // control, and in place where the desktop asks for less motion.
@@ -318,12 +318,12 @@ func connRow(a *core.App, r core.SidebarRow, active ui.Reader[bool]) {
 				return widgets.ColorTextTertiary
 			}
 		}))
-		ui.Icon(widgets.DriverIcon(r.Conn.Driver)).Style(s.Width(16), s.Height(16),
+		ui.Icon(widgets.DriverIcon(r.Conn.Driver)).Style(s.Width(16), s.Height(16), s.NoShrink(true),
 			s.TextColor(label(widgets.ColorTextSecondary, widgets.ColorTextOnAccentMuted)))
-		ui.Text(r.Conn.Name).Style(connName, s.TextColor(label(widgets.ColorTextPrimary, widgets.ColorTextOnAccent)))
+		ui.Text(r.Conn.Name).Style(connName, s.TextColor(label(widgets.ColorTextPrimary, widgets.ColorTextOnAccent))).TooltipTruncated()
 		ui.Text(r.Conn.Driver).Style(connDriver, s.TextColor(label(widgets.ColorTextSecondary, widgets.ColorTextOnAccentMuted)))
 		ui.Show(func() bool { return a.M.ConnectingID.Get() == id }, func() {
-			ui.Spinner().Style(s.Width(13), s.Height(13),
+			ui.Spinner().Style(s.Width(13), s.Height(13), s.NoShrink(true),
 				s.TextColor(label(widgets.ColorTextSecondary, widgets.ColorTextOnAccent)))
 		}, func() {})
 	})
