@@ -15,7 +15,7 @@ package bridge
 //     "Authentication for '<name>'" otherwise.
 //  3. EnumChildWindows finds, among the direct children: an Edit whose text
 //     equals the account (read-only, pre-filled), an Edit whose text differs
-//     (the ES_PASSWORD one, initially empty), and a control whose text is the
+//     (the initially empty password field), and a control whose text is the
 //     literal "OK" (never translated).
 //  4. The launcher injects with SendMessage(WM_SETTEXT) on the password Edit
 //     and SendMessage(WM_LBUTTONDOWN/WM_LBUTTONUP, MK_LBUTTON) on the OK button.
@@ -42,6 +42,7 @@ const (
 	// and IsDialogMessageW's Enter handling arrive as WM_COMMAND(IDOK).
 	idUserEdit     uintptr = 100
 	idPasswordEdit uintptr = 101
+	idShowPassword uintptr = 102
 )
 
 // EnsureDBeaverMarker creates the hidden SWT_Window0 marker window external
@@ -187,9 +188,17 @@ func createAuthDialog(name, user, locale string, result chan promptResult) uintp
 
 	// Contract 3b: an Edit whose text differs from the account (empty).
 	passwordEdit := createWindow(0, "Edit", "",
-		wsChild|wsVisible|wsBorder|wsTabStop|esLeft|esAutoHScr|esPassword,
+		wsChild|wsVisible|wsBorder|wsTabStop|esLeft|esAutoHScr,
 		100, 58, 244, 24, hwnd, idPasswordEdit)
 	applyGUIFont(passwordEdit)
+	sendMessage(passwordEdit, emSetPasswordChar, '*', 0)
+	label := "Show password"
+	if zh {
+		label = "显示密码"
+	}
+	toggle := createWindow(0, "BUTTON", label, wsChild|wsVisible|wsTabStop|bsAutoCheckbox,
+		100, 85, 160, 22, hwnd, idShowPassword)
+	applyGUIFont(toggle)
 
 	// Contract 3c: text is the literal "OK" in every locale.
 	okButton := createWindow(0, "BUTTON", "OK",
@@ -241,6 +250,13 @@ func authWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			break
 		}
 		switch loword(wParam) {
+		case idShowPassword:
+			mask := uintptr('*')
+			if sendMessage(lParam, bmGetCheck, 0, 0) == 1 {
+				mask = 0
+			}
+			sendMessage(st.passwordEdit, emSetPasswordChar, mask, 0)
+			return 0
 		case idOK:
 			// Reached both from a real BN_CLICKED (including the launcher's
 			// synthesised WM_LBUTTONDOWN/UP pair) and from Enter.

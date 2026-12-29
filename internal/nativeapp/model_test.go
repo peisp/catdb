@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"catdb/internal/dbdriver"
@@ -45,6 +44,7 @@ func (f *fakeTrace) ClearTraces(context.Context) error {
 }
 
 type fakeConnections struct {
+	secret     storage.Secret
 	drivers    []services.DriverInfo
 	conns      []storage.ConnectionProfile
 	groups     []storage.Group
@@ -102,6 +102,10 @@ func (f *fakeConnections) ListDrivers(context.Context) []services.DriverInfo {
 
 func (f *fakeConnections) ListConnections(context.Context) ([]storage.ConnectionProfile, error) {
 	return f.conns, nil
+}
+
+func (f *fakeConnections) GetConnectionSecret(context.Context, string) (storage.Secret, error) {
+	return f.secret, nil
 }
 
 func (f *fakeConnections) GetConnection(_ context.Context, id string) (storage.ConnectionProfile, error) {
@@ -528,7 +532,7 @@ func (f *fakeAgent) SetSessionModel(_ context.Context, id, providerID, model str
 type fakeAgentSettings struct {
 	providers    []llmconfig.ProviderConfig
 	defaults     services.AgentDefaults
-	hasKey       atomic.Bool
+	storedKeys   sync.Map
 	saved        []llmconfig.ProviderConfig
 	keys         []string
 	tested       int
@@ -566,12 +570,14 @@ func (f *fakeAgentSettings) SaveProvider(_ context.Context, p llmconfig.Provider
 
 func (f *fakeAgentSettings) SetProviderKey(_ context.Context, id, key string) error {
 	f.keys = append(f.keys, id+":"+key)
-	f.hasKey.Store(true)
+	f.storedKeys.Store(id, key)
 	return nil
 }
 
-func (f *fakeAgentSettings) HasProviderKey(context.Context, string) (bool, error) {
-	return f.hasKey.Load(), nil
+func (f *fakeAgentSettings) GetProviderKey(_ context.Context, id string) (string, error) {
+	key, _ := f.storedKeys.Load(id)
+	value, _ := key.(string)
+	return value, nil
 }
 
 func (f *fakeAgentSettings) GetDefaults(context.Context) (services.AgentDefaults, error) {

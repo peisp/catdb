@@ -104,7 +104,7 @@ func (s *AgentSettingsService) DeleteProvider(ctx context.Context, id string) er
 	return nil
 }
 
-// SetProviderKey stores (write-only) the API key for a Provider in the keyring.
+// SetProviderKey stores the API key for a Provider in the keyring.
 // An empty key is rejected — use DeleteProvider to clear a key with its config.
 func (s *AgentSettingsService) SetProviderKey(ctx context.Context, id, key string) error {
 	if id == "" {
@@ -116,17 +116,10 @@ func (s *AgentSettingsService) SetProviderKey(ctx context.Context, id, key strin
 	return s.secrets.Save(llmconfig.SecretID(id), storage.Secret{Password: key})
 }
 
-// HasProviderKey reports whether a non-empty API key is stored for the Provider,
-// without ever revealing it — the settings page shows a "configured" state only.
-func (s *AgentSettingsService) HasProviderKey(ctx context.Context, id string) (bool, error) {
-	sec, err := s.secrets.Load(llmconfig.SecretID(id))
-	if err != nil {
-		if errors.Is(err, storage.ErrSecretNotFound) {
-			return false, nil
-		}
-		return false, err
-	}
-	return sec.Password != "", nil
+// GetProviderKey loads the key for the selected provider.
+func (s *AgentSettingsService) GetProviderKey(_ context.Context, id string) (string, error) {
+	sec, err := s.secrets.LoadOptional(llmconfig.SecretID(id))
+	return sec.Password, err
 }
 
 // FetchModelsRequest is the input to FetchProviderModels. Key is whatever the
@@ -150,11 +143,11 @@ const fetchModelsTimeout = 30 * time.Second
 func (s *AgentSettingsService) FetchProviderModels(ctx context.Context, req FetchModelsRequest) ([]llm.ModelInfo, error) {
 	key := req.Key
 	if key == "" && req.ID != "" {
-		sec, err := s.secrets.Load(llmconfig.SecretID(req.ID))
-		if err != nil && !errors.Is(err, storage.ErrSecretNotFound) {
+		saved, err := s.GetProviderKey(ctx, req.ID)
+		if err != nil {
 			return nil, err
 		}
-		key = sec.Password
+		key = saved
 	}
 	provider, err := llm.New(llm.Config{Type: req.Type, BaseURL: req.BaseURL, APIKey: key})
 	if err != nil {

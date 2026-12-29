@@ -39,18 +39,20 @@ type settingsAI struct {
 	loading       bool
 	preferID      string
 
-	Name     *ui.Signal[string]
-	Base     *ui.Signal[string]
-	Model    *ui.Signal[string]
-	Key      *ui.Signal[string]
-	Models   *ui.Signal[[]llm.ModelInfo]
-	fetching *ui.Signal[bool]
-	typeIdx  *ui.Signal[int]
-	hasKey   *ui.Signal[bool]
-	status   *ui.Signal[string]
-	Loaded   *ui.Signal[bool]
-	deleteAt *ui.Signal[bool]
-	Deleting string
+	Name       *ui.Signal[string]
+	Base       *ui.Signal[string]
+	Model      *ui.Signal[string]
+	Key        *ui.Signal[string]
+	Models     *ui.Signal[[]llm.ModelInfo]
+	fetching   *ui.Signal[bool]
+	typeIdx    *ui.Signal[int]
+	savedKey   *ui.Signal[string]
+	loadingKey *ui.Signal[bool]
+	showKey    *ui.Signal[bool]
+	status     *ui.Signal[string]
+	Loaded     *ui.Signal[bool]
+	deleteAt   *ui.Signal[bool]
+	Deleting   string
 
 	DefaultPick  *ui.Signal[string]
 	DefaultModel *ui.Signal[string]
@@ -95,7 +97,9 @@ func newSettingsAI(a *core.App, sw *SettingsWindow) *settingsAI {
 		Models:           ui.NewSignalFunc[[]llm.ModelInfo](nil, equalModelInfos),
 		fetching:         ui.NewSignal(false),
 		typeIdx:          ui.NewSignal(0),
-		hasKey:           ui.NewSignal(false),
+		loadingKey:       ui.NewSignal(false),
+		showKey:          ui.NewSignal(false),
+		savedKey:         ui.NewSignal(""),
 		status:           ui.NewSignal(""),
 		saving:           ui.NewSignal(false),
 		savingRuntime:    ui.NewSignal(false),
@@ -232,6 +236,7 @@ func (ai *settingsAI) providerName(id string) string {
 
 func (ai *settingsAI) resetRequests() {
 	ai.revision++
+	ai.loadingKey.Set(false)
 	if ai.cancelFetch != nil {
 		ai.cancelFetch()
 		ai.cancelFetch = nil
@@ -239,7 +244,7 @@ func (ai *settingsAI) resetRequests() {
 	ai.fetching.Set(false)
 }
 
-// LoadProvider fills the form from p (without a service round-trip).
+// LoadProvider fills the form and reads the selected provider’s key from the keyring.
 func (ai *settingsAI) LoadProvider(p llmconfig.ProviderConfig) {
 	ai.resetRequests()
 	ai.pick.Set(p.ID)
@@ -247,24 +252,33 @@ func (ai *settingsAI) LoadProvider(p llmconfig.ProviderConfig) {
 	ai.Base.Set(p.BaseURL)
 	ai.Model.Set(p.DefaultModel)
 	ai.Models.Set(append([]llm.ModelInfo(nil), p.Models...))
+	ai.showKey.Set(false)
 	ai.Key.Set("")
 	if p.Type == llmconfig.TypeOpenAICompat {
 		ai.typeIdx.Set(1)
 	} else {
 		ai.typeIdx.Set(0)
 	}
-	ai.hasKey.Set(false)
+	ai.savedKey.Set("")
 	if ai.sw.app.Deps.AgentSettings == nil {
 		return
 	}
 	svc := ai.sw.app.Deps.AgentSettings
 	revision := ai.revision
+	ai.loadingKey.Set(true)
 	go func() {
-		ok, _ := svc.HasProviderKey(context.Background(), p.ID)
+		key, err := svc.GetProviderKey(context.Background(), p.ID)
 		ai.sw.post(func() {
-			if revision == ai.revision {
-				ai.hasKey.Set(ok)
+			if revision != ai.revision {
+				return
 			}
+			ai.loadingKey.Set(false)
+			if err != nil {
+				ai.status.Set(locales.SettingsAiLoadFailed(err.Error()))
+				return
+			}
+			ai.savedKey.Set(key)
+			ai.Key.Set(key)
 		})
 	}()
 }
@@ -276,10 +290,11 @@ func (ai *settingsAI) NewProvider() {
 	ai.Name.Set("")
 	ai.Base.Set("")
 	ai.Model.Set("")
+	ai.showKey.Set(false)
 	ai.Key.Set("")
 	ai.Models.Set(nil)
 	ai.typeIdx.Set(0)
-	ai.hasKey.Set(false)
+	ai.savedKey.Set("")
 	ai.status.Set("")
 }
 
@@ -313,12 +328,13 @@ func (ai *settingsAI) SaveProvider() {
 		BaseURL: strings.TrimSpace(ai.Base.Peek()), DefaultModel: model, Models: models,
 	}
 	key := strings.TrimSpace(ai.Key.Peek())
+	keyChanged := key != "" && ai.Key.Peek() != ai.savedKey.Peek()
 	ai.resetRequests()
 	ai.saving.Set(true)
 	ai.status.Set(locales.CommonSaving())
 	go func() {
 		saved, err := svc.SaveProvider(context.Background(), p)
-		if err == nil && key != "" {
+		if err == nil && keyChanged {
 			err = svc.SetProviderKey(context.Background(), saved.ID, key)
 		}
 		ai.sw.post(func() {
@@ -330,7 +346,6 @@ func (ai *settingsAI) SaveProvider() {
 				ai.status.Set(locales.SettingsAiSaveFailed(err.Error()))
 				return
 			}
-			ai.Key.Set("")
 			ai.preferID = saved.ID
 			ai.sw.reloadAI(locales.AgentProviderSaved())
 		})
@@ -565,7 +580,7 @@ func (ai *settingsAI) providersSection() {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
 			}, func() {})
 			ui.Button(locales.SettingsAiFetchModels()).Style(widgets.Fs(12)).
-				Disabled(func() bool { return ai.fetching.Get() || ai.saving.Get() }).
+				Disabled(func() bool { return ai.fetching.Get() || ai.saving.Get() || ai.loadingKey.Get() }).
 				OnClick(ai.FetchModels)
 		})
 		ui.Show(func() bool { return len(ai.Models.Get()) > 0 }, func() {
@@ -577,21 +592,18 @@ func (ai *settingsAI) providersSection() {
 			})
 		}, func() {})
 		aiRow(locales.AgentProviderKey(), func() {
-			ui.TextInput(ai.Key).Password(true).Label(locales.AgentProviderKey()).ReadOnly(ai.saving.Get).Placeholder(func() string {
-				if ai.hasKey.Get() {
-					return locales.AgentProviderKeyHint()
-				}
-				return ""
-			}).
+			ui.TextInput(ai.Key).Password(func() bool { return !ai.showKey.Get() }).Label(locales.AgentProviderKey()).
+				ReadOnly(func() bool { return ai.saving.Get() || ai.loadingKey.Get() }).
+				Placeholder(func() string {
+					if ai.savedKey.Get() != "" {
+						return locales.AgentProviderKeyHint()
+					}
+					return ""
+				}).
 				Style(s.Grow(1), s.MinWidth(0), widgets.Fs(13))
+			widgets.CredentialToggle(ai.showKey)
 		})
 		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(func() string {
-				if ai.hasKey.Get() {
-					return locales.AgentProviderSavedKey()
-				}
-				return ""
-			}).Style(settingsHint)
 			ui.Box().Style(s.Grow(1))
 			ui.Button(locales.AgentTest()).Style(widgets.Fs(12)).Disabled(func() bool { return ai.saving.Get() || ai.pick.Get() == "" }).OnClick(ai.testProvider)
 			ui.PrimaryButton(locales.AgentSave()).Style(widgets.Fs(12)).Disabled(ai.saving.Get).OnClick(ai.SaveProvider)

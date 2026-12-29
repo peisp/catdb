@@ -72,10 +72,14 @@ func launchAuthDialogs(a *core.App) {
 					s.TextColor(widgets.ColorTextSecondary))
 				ui.Text(req.User).Style(widgets.Fs(12), s.Font("monospace"), s.TextColor(widgets.ColorTextPrimary))
 			})
-			ui.TextInput(req.Passwd).Password(true).
-				OnSubmit(func() { resolveLaunchAuth(a, true) }).
-				Label(locales.LaunchAuthPassword()).
-				Style(s.Width(s.Fill), s.Height(28), widgets.Fs(12))
+			visible := ui.NewSignal(false)
+			ui.Row().Style(widgets.Gap(6)).Children(func() {
+				ui.TextInput(req.Passwd).Password(func() bool { return !visible.Get() }).
+					OnSubmit(func() { resolveLaunchAuth(a, true) }).
+					Label(locales.LaunchAuthPassword()).
+					Style(s.Grow(1), s.MinWidth(0), s.Height(28), widgets.Fs(12))
+				widgets.CredentialToggle(visible)
+			})
 			ui.Row().Style(widgets.DialogActions).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(func() { resolveLaunchAuth(a, false) })
 				ui.PrimaryButton(locales.LaunchAuthConnect()).OnClick(func() { resolveLaunchAuth(a, true) })

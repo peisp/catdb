@@ -446,7 +446,7 @@ CREATE TABLE agent_audit (
 | `agent.compact.threshold` | `0.7` | 触发水位（模型窗口占比） |
 | `agent.pricing` | `{}` | 可选：按模型的单价表，用于费用估算 |
 
-设置页分区：**Provider 管理**（增删改实例、测试连通性、密钥输入——密钥框只写不回显）、**默认模型**、**隐私**、**限额与压缩**、**审计**（查看/导出/清理入口）。keyring 写入路径：`Secrets.Save("llm:<providerID>", …)`（对齐 `storage/secrets.go` 实际 API）。
+设置页分区：**Provider 管理**（增删改实例、测试连通性、查看和编辑当前实例的 API Key）、**默认模型**、**隐私**、**限额与压缩**、**审计**（查看/导出/清理入口）。keyring 写入路径：`Secrets.Save("llm:<providerID>", …)`（对齐 `storage/secrets.go` 实际 API）。
 
 ---
 
@@ -481,7 +481,7 @@ CommitTx(ctx, sessID string) error            // 事务模式收尾
 RollbackTx(ctx, sessID string) error
 
 // 设置在独立的 AgentSettingsService：
-// ListProviders / SaveProvider / DeleteProvider / SetProviderKey / HasProviderKey /
+// ListProviders / SaveProvider / DeleteProvider / SetProviderKey / GetProviderKey /
 // FetchProviderModels / GetDefaults / SetDefaults / TestProvider /
 // GetAgentSettings / SetAgentSettings
 // 审计与模型定价也在这里：ListAudit / ExportAudit / ClearAudit

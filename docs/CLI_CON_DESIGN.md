@@ -181,7 +181,7 @@ type ExternalCompat interface {
    → 独立的原生 Win32 对话框（MyGo 自绘控件不是 Win32 子控件，外部工具无法用 `FindWindow` 定位或用 `WM_SETTEXT` 填入密码）。
    标题语言随 `-nl`（见 6.3），zh 格式必须精确含单引号与空格。
 3. **子控件识别**：`EnumChildWindows` 找「class 含 Edit 且文本=账号」（账号框）、「class 含 Edit 且文本≠账号」（密码框）、「文本字面量= `OK` 的控件」。
-   → 三个原生控件：只读 Edit 预填 user（逐字符等于 spec 的 `user=`）、`ES_PASSWORD` Edit（初始空）、BUTTON 文本 **`OK`**（任何语言下都不译成「确定」）。
+   → 三个原生控件：只读 Edit 预填 user（逐字符等于 spec 的 `user=`）、密码 Edit（初始空，勾选“显示密码”后回显）、BUTTON 文本 **`OK`**（任何语言下都不译成「确定」）。
 4. **注入动作**：`WM_SETTEXT` 写密码、`WM_LBUTTONDOWN/UP` 点 OK。原生控件天然响应。
 
 ### 6.2 catdb 侧流程

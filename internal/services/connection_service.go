@@ -106,11 +106,14 @@ func (s *ConnectionService) GetConnection(ctx context.Context, id string) (stora
 	return s.store.GetConnection(ctx, id)
 }
 
+// GetConnectionSecret loads the passwords shown in the connection editor.
+func (s *ConnectionService) GetConnectionSecret(_ context.Context, id string) (storage.Secret, error) {
+	return s.secrets.LoadOptional(id)
+}
+
 // SaveConnection upserts a profile and writes secrets to the keyring.
 // New profiles get a fresh UUID. Returns the persisted profile (with ID +
-// timestamps populated). Secrets are write-only: on edit, a blank password
-// field keeps the stored keyring value (same semantics as the AI provider
-// API key) — only a non-empty value overwrites.
+// timestamps populated). An omitted password keeps the saved value unless cleared.
 func (s *ConnectionService) SaveConnection(ctx context.Context, d ConnectionDraft) (storage.ConnectionProfile, error) {
 	if err := s.validateDraft(d, true); err != nil {
 		return storage.ConnectionProfile{}, err

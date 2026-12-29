@@ -7,14 +7,24 @@ import (
 
 	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/conneditor"
+	"catdb/internal/nativeapp/core"
 	"catdb/internal/services"
 	"catdb/internal/storage"
 	"catdb/locales"
 )
 
+func newTestEditor(t *testing.T, a *core.App, driver string, profile *storage.ConnectionProfile) *conneditor.ConnectionEditor {
+	t.Helper()
+	ed, err := conneditor.NewConnectionEditor(a, driver, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ed
+}
+
 func TestEditorDefaultsBuildDraft(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{})
-	ed := conneditor.NewConnectionEditor(a, "mysql", nil)
+	ed := newTestEditor(t, a, "mysql", nil)
 	tt := ui.NewTester(ed.View, 760, 640)
 
 	for _, want := range []string{"Type", "mysql", "Name", "Group", "Environment", "General", "SSL", "Host", "Port", "User", "Password", "Database", "Test Connection", "Save"} {
@@ -42,7 +52,7 @@ func TestEditorDefaultsBuildDraft(t *testing.T) {
 func TestEditorNumberFieldsAreTypedNotStepped(t *testing.T) {
 	conns := &fakeConnections{}
 	a := newTestApp(t, conns)
-	ed := conneditor.NewConnectionEditor(a, "mysql", nil)
+	ed := newTestEditor(t, a, "mysql", nil)
 	tt := ui.NewTester(ed.View, 720, 600)
 
 	for _, stepper := range []string{"Decrease", "Increase", "−", "+"} {
@@ -69,14 +79,32 @@ func TestEditorNumberFieldsAreTypedNotStepped(t *testing.T) {
 	}
 }
 
-func TestEditorEditingPrefillsAndKeepsSecretsBlank(t *testing.T) {
+func TestEditorEditingPrefillsSavedPasswords(t *testing.T) {
 	profile := testConn("1", "Local", "g1")
 	profile.Environment = "prod"
 	profile.SSL = &dbdriver.SSLConfig{Mode: "require", CACert: "ca.pem"}
-	a := newTestApp(t, &fakeConnections{groups: []storage.Group{{ID: "g1", Name: "Work"}}})
-	ed := conneditor.NewConnectionEditor(a, "", &profile)
-	ui.NewTester(ed.View, 760, 640)
-
+	drivers := fakeDrivers()
+	drivers[0].Schema = append(drivers[0].Schema,
+		dbdriver.ConnParamField{Key: "sshTunnel.password", Type: "password", Group: "ssh"},
+		dbdriver.ConnParamField{Key: "sshTunnel.privateKeyPass", Type: "password", Group: "ssh"},
+	)
+	a := newTestApp(t, &fakeConnections{
+		drivers: drivers, groups: []storage.Group{{ID: "g1", Name: "Work"}},
+		secret: storage.Secret{Password: "db-test", SSHPassword: "ssh-test", SSHKeyPassword: "passphrase-test"},
+	})
+	ed := newTestEditor(t, a, "", &profile)
+	tt := ui.NewTester(ed.View, 760, 640)
+	if tt.HasExactText("db-test") {
+		t.Fatal("credential visible before reveal")
+	}
+	if err := tt.Click(locales.CommonShowCredential()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("db-test") || ed.Field("sshTunnel.password").Text.Peek() != "ssh-test" ||
+		ed.Field("sshTunnel.privateKeyPass").Text.Peek() != "passphrase-test" {
+		t.Fatal("saved passwords were not filled in")
+	}
 	d := ed.Draft()
 	if d.ID != "1" || d.Name != "Local" || d.GroupID != "g1" || d.Environment != "prod" {
 		t.Fatalf("draft = %+v", d)
@@ -91,8 +119,8 @@ func TestEditorEditingPrefillsAndKeepsSecretsBlank(t *testing.T) {
 
 func TestEditorClearsStoredPassword(t *testing.T) {
 	profile := testConn("1", "Local", "")
-	a := newTestApp(t, &fakeConnections{})
-	ed := conneditor.NewConnectionEditor(a, "", &profile)
+	a := newTestApp(t, &fakeConnections{secret: storage.Secret{Password: "db-test"}})
+	ed := newTestEditor(t, a, "", &profile)
 	tt := ui.NewTester(ed.View, 760, 640)
 
 	if !tt.HasText(locales.ConnectionFormPasswordKeepHint()) {
@@ -110,7 +138,7 @@ func TestEditorClearsStoredPassword(t *testing.T) {
 	if err := tt.Click(locales.ConnectionFormPasswordClearUndo()); err != nil {
 		t.Fatal(err)
 	}
-	if d := ed.Draft(); d.ClearPassword {
+	if d := ed.Draft(); d.ClearPassword || ed.Field("password").Text.Peek() != "db-test" {
 		t.Fatal("clear flag not withdrawn")
 	}
 }
@@ -124,7 +152,7 @@ func TestEditorRailFollowsClick(t *testing.T) {
 		},
 	})
 	a := newTestApp(t, &fakeConnections{drivers: twoDrivers})
-	ed := conneditor.NewConnectionEditor(a, "mysql", nil)
+	ed := newTestEditor(t, a, "mysql", nil)
 	tt := ui.NewTester(ed.View, 720, 600)
 
 	if !tt.Checked("mysql") || tt.Checked("postgres") {
@@ -149,7 +177,7 @@ func TestEditorRailFollowsClick(t *testing.T) {
 
 func TestEditorTestMessageIsSelectable(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{})
-	ed := conneditor.NewConnectionEditor(a, "mysql", nil)
+	ed := newTestEditor(t, a, "mysql", nil)
 	tt := ui.NewTester(ed.View, 720, 600)
 
 	msg := "dial tcp 127.0.0.1:3306: connect: connection refused"
@@ -171,7 +199,7 @@ func TestEditorTestMessageIsSelectable(t *testing.T) {
 
 func TestEditorClearsTestResultOnEdit(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{})
-	ed := conneditor.NewConnectionEditor(a, "mysql", nil)
+	ed := newTestEditor(t, a, "mysql", nil)
 	tt := ui.NewTester(ed.View, 720, 600)
 	ed.TestState.Set(conneditor.TestOK)
 	ed.TestMessage.Set(locales.ConnectionFormTestSuccess())
@@ -190,7 +218,7 @@ func TestEditorKeepsGroupIDWithDuplicateLabels(t *testing.T) {
 	}
 	a := newTestApp(t, &fakeConnections{groups: groups})
 	profile := testConn("1", "Local", "second")
-	ed := conneditor.NewConnectionEditor(a, "", &profile)
+	ed := newTestEditor(t, a, "", &profile)
 	tt := ui.NewTester(ed.View, 760, 640)
 	if ed.Draft().GroupID != "second" {
 		t.Fatal("lost the saved group")

@@ -97,6 +97,20 @@ func TestSettingsAISavesProviderAndDefaults(t *testing.T) {
 		t.Fatalf("keys = %+v", f.keys)
 	}
 
+	if tt.HasExactText("sk-test") {
+		t.Fatal("credential visible before reveal")
+	}
+	if err := tt.Click(locales.CommonShowCredential()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for !tt.HasText("sk-test") && time.Now().Before(deadline) {
+		tt.Advance(2 * time.Millisecond)
+	}
+	if !tt.HasText("sk-test") {
+		t.Fatal("saved API key was not displayed after reload")
+	}
+
 	if ai.DefaultPick.Peek() != "p2" || ai.DefaultModel.Peek() != "deepseek-chat" || ai.Name.Peek() != "Local" {
 		t.Fatal("editing a new provider replaced the default selection")
 	}

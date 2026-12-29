@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -55,10 +56,11 @@ const editorTitleBarHeight = 40
 
 // fieldValue is one driver-schema field and the signal its control writes.
 type EditorField struct {
-	def     dbdriver.ConnParamField
-	Text    *ui.Signal[string] // text, number and select fields
-	flag    *ui.Signal[bool]
-	cleared *ui.Signal[bool] // password fields only
+	def           dbdriver.ConnParamField
+	Text          *ui.Signal[string] // text, number and select fields
+	flag          *ui.Signal[bool]
+	cleared       *ui.Signal[bool] // password fields only
+	savedPassword string
 }
 
 func (f *EditorField) isSecret() bool { return f.def.Type == "password" }
@@ -107,7 +109,7 @@ var driverOrder = []string{"mysql", "mariadb", "postgres", "sqlite"}
 
 // NewConnectionEditor loads what the window needs. It runs on the main thread
 // (the window is created right after).
-func NewConnectionEditor(a *core.App, driver string, profile *storage.ConnectionProfile) *ConnectionEditor {
+func NewConnectionEditor(a *core.App, driver string, profile *storage.ConnectionProfile) (*ConnectionEditor, error) {
 	ctx := context.Background()
 	ed := &ConnectionEditor{
 		app:         a,
@@ -145,7 +147,23 @@ func NewConnectionEditor(a *core.App, driver string, profile *storage.Connection
 	}
 	ed.targetDriver = driver
 	ed.resetFields(driver)
-	return ed
+	if profile != nil && slices.ContainsFunc(ed.fields, (*EditorField).isSecret) {
+		secret, err := a.Deps.Connections.GetConnectionSecret(ctx, profile.ID)
+		if err != nil {
+			return nil, err
+		}
+		ed.prefillPassword("password", secret.Password)
+		ed.prefillPassword("sshTunnel.password", secret.SSHPassword)
+		ed.prefillPassword("sshTunnel.privateKeyPass", secret.SSHKeyPassword)
+	}
+	return ed, nil
+}
+
+func (ed *ConnectionEditor) prefillPassword(key, value string) {
+	if f := ed.Field(key); f != nil {
+		f.savedPassword = value
+		f.Text.Set(value)
+	}
 }
 
 func (ed *ConnectionEditor) firstDriver() string {
@@ -234,7 +252,7 @@ func (ed *ConnectionEditor) sortGroupKeys() {
 }
 
 // initialText reads the schema default or, for the saved profile's driver,
-// the profile's value. Secrets always start blank.
+// the profile's value. Passwords are loaded separately from the keyring.
 func (ed *ConnectionEditor) initialText(def dbdriver.ConnParamField) string {
 	if def.Type == "password" {
 		return ""
@@ -378,9 +396,17 @@ func (ed *ConnectionEditor) boolean(key string) bool {
 	return f.flag.Peek()
 }
 
-func (ed *ConnectionEditor) isCleared(key string) bool {
+// passwordChange leaves unchanged passwords for the service to read at save/test time.
+func (ed *ConnectionEditor) passwordChange(key string) (string, bool) {
 	f := ed.Field(key)
-	return f != nil && f.cleared != nil && f.cleared.Peek()
+	if f == nil {
+		return "", false
+	}
+	value := f.Text.Peek()
+	if value == f.savedPassword {
+		value = ""
+	}
+	return value, f.cleared.Peek()
 }
 
 // Draft assembles the service's JSON shape from the current controls.
@@ -438,18 +464,9 @@ func (ed *ConnectionEditor) Draft() services.ConnectionDraft {
 			KnownHostsPath: ed.str("sshTunnel.knownHostsPath"),
 		}
 	}
-	if ed.Field("password") != nil {
-		d.Password = (ed.str("password"))
-		d.ClearPassword = ed.isCleared("password")
-	}
-	if ed.Field("sshTunnel.password") != nil {
-		d.SSHPassword = ed.str("sshTunnel.password")
-		d.ClearSSHPassword = ed.isCleared("sshTunnel.password")
-	}
-	if ed.Field("sshTunnel.privateKeyPass") != nil {
-		d.SSHKeyPassword = ed.str("sshTunnel.privateKeyPass")
-		d.ClearSSHKeyPassword = ed.isCleared("sshTunnel.privateKeyPass")
-	}
+	d.Password, d.ClearPassword = ed.passwordChange("password")
+	d.SSHPassword, d.ClearSSHPassword = ed.passwordChange("sshTunnel.password")
+	d.SSHKeyPassword, d.ClearSSHKeyPassword = ed.passwordChange("sshTunnel.privateKeyPass")
 	return d
 }
 
@@ -838,7 +855,11 @@ func (ed *ConnectionEditor) fieldRow(f *EditorField) {
 // and, when editing, the clear/undo affordance.
 func (ed *ConnectionEditor) secretField(f *EditorField) {
 	ui.Column().Style(widgets.Gap(4), s.Width(s.Fill)).Children(func() {
-		ui.TextInput(f.Text).Password(true)
+		visible := ui.NewSignal(false)
+		ui.Row().Style(widgets.Gap(6), s.Width(s.Fill)).Children(func() {
+			ui.TextInput(f.Text).Password(func() bool { return !visible.Get() }).Style(s.Grow(1), s.MinWidth(0)).OnChange(func() { f.cleared.Set(false) })
+			widgets.CredentialToggle(visible)
+		})
 		if ed.profile == nil {
 			if help := fieldHelp(f.def); help != "" {
 				ui.Text(help).Style(editorHint)
@@ -861,6 +882,8 @@ func (ed *ConnectionEditor) secretField(f *EditorField) {
 				f.cleared.Set(!f.cleared.Peek())
 				if f.cleared.Peek() {
 					f.Text.Set("")
+				} else {
+					f.Text.Set(f.savedPassword)
 				}
 			})
 		})

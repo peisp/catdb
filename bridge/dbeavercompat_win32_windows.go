@@ -30,12 +30,14 @@ const (
 	wsTabStop    uintptr = 0x00010000
 	wsGroup      uintptr = 0x00020000
 
-	esLeft       uintptr = 0x0000
-	esAutoHScr   uintptr = 0x0080
-	esPassword   uintptr = 0x0020
-	esReadOnly   uintptr = 0x0800
-	ssLeft       uintptr = 0x0000
-	bsDefPushBtn uintptr = 0x0001
+	esLeft            uintptr = 0x0000
+	esAutoHScr        uintptr = 0x0080
+	esReadOnly        uintptr = 0x0800
+	ssLeft            uintptr = 0x0000
+	bsAutoCheckbox    uintptr = 0x0003
+	bmGetCheck        uintptr = 0x00F0
+	emSetPasswordChar uintptr = 0x00CC
+	bsDefPushBtn      uintptr = 0x0001
 )
 
 // Window messages — WinUser.h.
@@ -229,8 +231,7 @@ func createWindow(exStyle uintptr, class, title string, style uintptr, x, y, w, 
 }
 
 // controlText reads a control's text via WM_GETTEXTLENGTH + WM_GETTEXT. It is
-// the same path the external launcher uses to identify controls, and the only
-// way to read an ES_PASSWORD edit's contents.
+// the same path the external launcher uses to identify controls.
 func controlText(hwnd uintptr) string {
 	n := sendMessage(hwnd, wmGetTextLength, 0, 0)
 	if n == 0 {

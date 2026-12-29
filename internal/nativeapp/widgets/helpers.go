@@ -31,6 +31,16 @@ func ButtonWhen(label string, disabled func() bool, onClick func()) {
 	})
 }
 
+// CredentialToggle controls the password mask of its adjacent input.
+func CredentialToggle(visible *ui.Signal[bool]) {
+	ui.Button(func() string {
+		if visible.Get() {
+			return locales.CommonHideCredential()
+		}
+		return locales.CommonShowCredential()
+	}).OnClick(func() { visible.Set(!visible.Peek()) })
+}
+
 func YesNo(v bool) string {
 	if v {
 		return locales.CommonYes()

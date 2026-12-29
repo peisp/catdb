@@ -1,4 +1,6 @@
 {
+  "common_showCredential": "Show",
+  "common_hideCredential": "Hide",
   "agent_details": "Details",
   "agent_thoughts": "Thinking process",
   "agent_arguments": "Arguments",
@@ -295,7 +297,7 @@
   "connection_form_numberRequired": "Please enter a number",
   "connection_form_passwordClear": "Clear saved password",
   "connection_form_passwordClearUndo": "Undo",
-  "connection_form_passwordKeepHint": "The password stays in the system keychain and is never shown here. Leave it blank to keep it, or type a new one to replace it.",
+  "connection_form_passwordKeepHint": "Leave blank to keep the saved password, or choose Clear saved password to remove it.",
   "connection_form_passwordWillClear": "The saved password will be cleared on save.",
   "connection_form_sections": "Connection settings",
   "connection_form_testCanceled": "Test canceled",

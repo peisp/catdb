@@ -26,7 +26,11 @@ func Open(a *core.App, driver, id string) {
 		}
 		profile = &p
 	}
-	ed := NewConnectionEditor(a, driver, profile)
+	ed, err := NewConnectionEditor(a, driver, profile)
+	if err != nil {
+		core.ToastError(a, err.Error())
+		return
+	}
 	a.Editor = ed
 	ed.open()
 }

@@ -1,4 +1,6 @@
 {
+  "common_showCredential": "显示",
+  "common_hideCredential": "隐藏",
   "agent_details": "详情",
   "agent_thoughts": "思考过程",
   "agent_arguments": "调用参数",
@@ -295,7 +297,7 @@
   "connection_form_numberRequired": "请输入数字",
   "connection_form_passwordClear": "清除已保存密码",
   "connection_form_passwordClearUndo": "撤销",
-  "connection_form_passwordKeepHint": "密码保存在系统钥匙串中，界面上永不回显。留空表示保持不变，输入新密码则覆盖。",
+  "connection_form_passwordKeepHint": "留空保留已保存的密码。要移除密码，请选择“清除已保存密码”。",
   "connection_form_passwordWillClear": "保存后将清除已保存的密码。",
   "connection_form_sections": "连接设置",
   "connection_form_testCanceled": "测试已取消",

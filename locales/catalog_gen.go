@@ -34,6 +34,30 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// CommonShowCredential says "Show"
+// in the language the app shows.
+func CommonShowCredential() string {
+	return Catalog.Say("common_showCredential", nil)
+}
+
+// CommonShowCredential says "Show"
+// in the language of msgs.
+func (msgs Messages) CommonShowCredential() string {
+	return Catalog.Format(msgs.locale, "common_showCredential", nil)
+}
+
+// CommonHideCredential says "Hide"
+// in the language the app shows.
+func CommonHideCredential() string {
+	return Catalog.Say("common_hideCredential", nil)
+}
+
+// CommonHideCredential says "Hide"
+// in the language of msgs.
+func (msgs Messages) CommonHideCredential() string {
+	return Catalog.Format(msgs.locale, "common_hideCredential", nil)
+}
+
 // AgentDetails says "Details"
 // in the language the app shows.
 func AgentDetails() string {
@@ -3586,13 +3610,13 @@ func (msgs Messages) ConnectionFormPasswordClearUndo() string {
 	return Catalog.Format(msgs.locale, "connection_form_passwordClearUndo", nil)
 }
 
-// ConnectionFormPasswordKeepHint says "The password stays in the system keychain and is never shown here. Leave it blank to keep it, or type a new one to re…"
+// ConnectionFormPasswordKeepHint says "Leave blank to keep the saved password, or choose Clear saved password to remove it."
 // in the language the app shows.
 func ConnectionFormPasswordKeepHint() string {
 	return Catalog.Say("connection_form_passwordKeepHint", nil)
 }
 
-// ConnectionFormPasswordKeepHint says "The password stays in the system keychain and is never shown here. Leave it blank to keep it, or type a new one to re…"
+// ConnectionFormPasswordKeepHint says "Leave blank to keep the saved password, or choose Clear saved password to remove it."
 // in the language of msgs.
 func (msgs Messages) ConnectionFormPasswordKeepHint() string {
 	return Catalog.Format(msgs.locale, "connection_form_passwordKeepHint", nil)

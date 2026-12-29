@@ -49,6 +49,17 @@ func TestLaunchAuthPromptsAndSubmits(t *testing.T) {
 		}
 	}
 	req.Passwd.Set("secret")
+	tt.Frame()
+	if tt.HasExactText("secret") {
+		t.Fatal("credential visible before reveal")
+	}
+	if err := tt.Click(locales.CommonShowCredential()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasExactText("secret") {
+		t.Fatal("entered password was not visible")
+	}
 	resolveLaunchAuth(a, true)
 	if len(auth.ids) != 1 || auth.ids[0] != "r1" || auth.passwords[0] != "secret" || !auth.oks[0] {
 		t.Fatalf("submitted = %+v %+v %+v", auth.ids, auth.passwords, auth.oks)

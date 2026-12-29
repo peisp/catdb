@@ -19,6 +19,7 @@ import (
 type connectionsService interface {
 	ListDrivers(ctx context.Context) []services.DriverInfo
 	ListConnections(ctx context.Context) ([]storage.ConnectionProfile, error)
+	GetConnectionSecret(ctx context.Context, id string) (storage.Secret, error)
 	GetConnection(ctx context.Context, id string) (storage.ConnectionProfile, error)
 	SaveConnection(ctx context.Context, d services.ConnectionDraft) (storage.ConnectionProfile, error)
 	DeleteConnection(ctx context.Context, id string) error
@@ -102,7 +103,7 @@ type agentSettingsService interface {
 	SaveProvider(ctx context.Context, p llmconfig.ProviderConfig) (llmconfig.ProviderConfig, error)
 	DeleteProvider(ctx context.Context, id string) error
 	SetProviderKey(ctx context.Context, id, key string) error
-	HasProviderKey(ctx context.Context, id string) (bool, error)
+	GetProviderKey(ctx context.Context, id string) (string, error)
 	GetDefaults(ctx context.Context) (services.AgentDefaults, error)
 	SetDefaults(ctx context.Context, providerID, model string) error
 	TestProvider(ctx context.Context, id, model string) error
