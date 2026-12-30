@@ -49,6 +49,7 @@ func (f *fakeTrace) ClearTraces(context.Context) error {
 }
 
 type fakeConnections struct {
+	mu         sync.Mutex
 	secret     storage.Secret
 	drivers    []services.DriverInfo
 	conns      []storage.ConnectionProfile
@@ -106,7 +107,9 @@ func (f *fakeConnections) ListDrivers(context.Context) []services.DriverInfo {
 }
 
 func (f *fakeConnections) ListConnections(context.Context) ([]storage.ConnectionProfile, error) {
-	return f.conns, nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.conns), nil
 }
 
 func (f *fakeConnections) GetConnectionSecret(context.Context, string) (storage.Secret, error) {
@@ -114,6 +117,8 @@ func (f *fakeConnections) GetConnectionSecret(context.Context, string) (storage.
 }
 
 func (f *fakeConnections) GetConnection(_ context.Context, id string) (storage.ConnectionProfile, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for _, c := range f.conns {
 		if c.ID == id {
 			return c, nil
@@ -139,6 +144,8 @@ func (f *fakeConnections) SaveConnection(_ context.Context, d services.Connectio
 }
 
 func (f *fakeConnections) DeleteConnection(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.deleted = append(f.deleted, id)
 	out := f.conns[:0]
 	for _, c := range f.conns {
@@ -154,9 +161,15 @@ func (f *fakeConnections) TestConnection(context.Context, services.ConnectionDra
 	return f.testErr
 }
 
-func (f *fakeConnections) ListGroups(context.Context) ([]storage.Group, error) { return f.groups, nil }
+func (f *fakeConnections) ListGroups(context.Context) ([]storage.Group, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.groups), nil
+}
 
 func (f *fakeConnections) SaveGroup(_ context.Context, g storage.Group) (storage.Group, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if g.ID == "" {
 		g.ID = "g" + strconv.Itoa(len(f.groups)+1)
 	}
@@ -175,6 +188,8 @@ func (f *fakeConnections) SaveGroup(_ context.Context, g storage.Group) (storage
 }
 
 func (f *fakeConnections) MoveConnection(_ context.Context, id, groupID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for i := range f.conns {
 		if f.conns[i].ID == id {
 			f.conns[i].GroupID = groupID
@@ -185,6 +200,8 @@ func (f *fakeConnections) MoveConnection(_ context.Context, id, groupID string) 
 }
 
 func (f *fakeConnections) DeleteGroup(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.deletedGrp = append(f.deletedGrp, id)
 	out := f.groups[:0]
 	for _, g := range f.groups {
@@ -1006,7 +1023,9 @@ func newTestApp(t *testing.T, conns *fakeConnections) *core.App {
 		Traces:        &fakeTrace{},
 	})
 	loadDrivers(a)
-	a.M.Set(conns.conns, conns.groups, conns.live)
+	profiles, _ := conns.ListConnections(t.Context())
+	groups, _ := conns.ListGroups(t.Context())
+	a.M.Set(profiles, groups, conns.live)
 	return a
 }
 
