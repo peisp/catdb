@@ -186,14 +186,15 @@ func TestPasteEmptyStringOverNullAndSetNullClearsIt(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(edit.changes) > 0 && !table.Applying.Peek() {
+		if len(edit.changes.snapshot()) > 0 && !table.Applying.Peek() {
 			break
 		}
 	}
-	if len(edit.changes) != 1 {
-		t.Fatalf("saved changes = %+v, want one", edit.changes)
+	changes := edit.changes.snapshot()
+	if len(changes) != 1 {
+		t.Fatalf("saved changes = %+v, want one", changes)
 	}
-	if got, ok := edit.changes[0].Values["name"]; !ok || got != "" {
+	if got, ok := changes[0].Values["name"]; !ok || got != "" {
 		t.Fatalf("saved value = %#v (present=%v), want an empty string", got, ok)
 	}
 }

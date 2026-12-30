@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -670,14 +671,32 @@ func (f *fakeSync) ExecuteDataSync(_ context.Context, req services.DataSyncExecR
 	return f.execDataRes, f.err
 }
 
+// callLog publishes complete service calls to assertions on the UI thread.
+type callLog[T any] struct {
+	mu    sync.Mutex
+	calls []T
+}
+
+func (l *callLog[T]) record(call T) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.calls = append(l.calls, call)
+}
+
+func (l *callLog[T]) snapshot() []T {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.calls)
+}
+
 type fakeEdit struct {
-	changes []services.RowChange
+	changes callLog[services.RowChange]
 	result  services.RowChangeResult
 	err     error
 }
 
 func (f *fakeEdit) ApplyChange(_ context.Context, _ string, ch services.RowChange) (services.RowChangeResult, error) {
-	f.changes = append(f.changes, ch)
+	f.changes.record(ch)
 	if f.err != nil {
 		return services.RowChangeResult{}, f.err
 	}

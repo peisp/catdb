@@ -98,14 +98,15 @@ func TestTableBrowseAndSaveEdits(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(edit.changes) > 0 && !tab.Table.Applying.Peek() {
+		if len(edit.changes.snapshot()) > 0 && !tab.Table.Applying.Peek() {
 			break
 		}
 	}
-	if len(edit.changes) != 1 {
-		t.Fatalf("changes = %+v", edit.changes)
+	changes := edit.changes.snapshot()
+	if len(changes) != 1 {
+		t.Fatalf("changes = %+v", changes)
 	}
-	ch := edit.changes[0]
+	ch := changes[0]
 	if ch.Op != "update" || ch.DB != "db" || ch.Table != "t" {
 		t.Fatalf("change = %+v", ch)
 	}
@@ -571,15 +572,16 @@ func TestAddRowSavesInlineInsert(t *testing.T) {
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if len(edit.changes) > 0 && !tst.Applying.Peek() && !tst.Loading.Peek() {
+		if len(edit.changes.snapshot()) > 0 && !tst.Applying.Peek() && !tst.Loading.Peek() {
 			break
 		}
 		tt.Advance(2 * time.Millisecond)
 	}
-	if len(edit.changes) != 1 {
-		t.Fatalf("changes = %+v", edit.changes)
+	changes := edit.changes.snapshot()
+	if len(changes) != 1 {
+		t.Fatalf("changes = %+v", changes)
 	}
-	ch := edit.changes[0]
+	ch := changes[0]
 	if ch.Op != "insert" || ch.Table != "t" {
 		t.Fatalf("change = %+v", ch)
 	}
@@ -651,15 +653,16 @@ func TestAddRowSavesWhileEditing(t *testing.T) {
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if len(edit.changes) > 0 && !tst.Applying.Peek() && !tst.Loading.Peek() {
+		if len(edit.changes.snapshot()) > 0 && !tst.Applying.Peek() && !tst.Loading.Peek() {
 			break
 		}
 		tt.Advance(2 * time.Millisecond)
 	}
-	if len(edit.changes) != 1 {
-		t.Fatalf("changes = %+v", edit.changes)
+	changes := edit.changes.snapshot()
+	if len(changes) != 1 {
+		t.Fatalf("changes = %+v", changes)
 	}
-	ch := edit.changes[0]
+	ch := changes[0]
 	if ch.Op != "insert" || ch.Values["id"] != int64(3) {
 		t.Fatalf("change = %+v", ch)
 	}
@@ -684,7 +687,7 @@ func TestAddRowInsertFailureKeepsTheDraft(t *testing.T) {
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if len(edit.changes) > 0 && !tst.Applying.Peek() {
+		if len(edit.changes.snapshot()) > 0 && !tst.Applying.Peek() {
 			break
 		}
 		tt.Advance(2 * time.Millisecond)
@@ -743,14 +746,15 @@ func TestDeleteRowPendingAndSave(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(edit.changes) > 0 && !tst.Applying.Peek() {
+		if len(edit.changes.snapshot()) > 0 && !tst.Applying.Peek() {
 			break
 		}
 	}
-	if len(edit.changes) != 1 {
-		t.Fatalf("changes = %+v", edit.changes)
+	changes := edit.changes.snapshot()
+	if len(changes) != 1 {
+		t.Fatalf("changes = %+v", changes)
 	}
-	ch := edit.changes[0]
+	ch := changes[0]
 	if ch.Op != "delete" || ch.PK["id"] != int64(1) {
 		t.Fatalf("delete = %+v", ch)
 	}
@@ -788,12 +792,13 @@ func TestSetCellNull(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(edit.changes) > 0 && !tst.Applying.Peek() {
+		if len(edit.changes.snapshot()) > 0 && !tst.Applying.Peek() {
 			break
 		}
 	}
-	if len(edit.changes) != 1 || edit.changes[0].Values["name"] != nil {
-		t.Fatalf("changes = %+v", edit.changes)
+	changes := edit.changes.snapshot()
+	if len(changes) != 1 || changes[0].Values["name"] != nil {
+		t.Fatalf("changes = %+v", changes)
 	}
 }
 
@@ -1997,7 +2002,7 @@ func TestTableFooterShowsTheLastSavedDML(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(edit.changes) > 0 && !tst.Applying.Peek() && !tst.Loading.Peek() && tst.Dml.Peek() != "" {
+		if len(edit.changes.snapshot()) > 0 && !tst.Applying.Peek() && !tst.Loading.Peek() && tst.Dml.Peek() != "" {
 			break
 		}
 	}

@@ -1195,14 +1195,15 @@ func TestResultInlineEditSavesByPrimaryKey(t *testing.T) {
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(edit.changes) > 0 && !tab.ResultApplying.Peek() {
+		if len(edit.changes.snapshot()) > 0 && !tab.ResultApplying.Peek() {
 			break
 		}
 	}
-	if len(edit.changes) != 1 {
-		t.Fatalf("changes = %+v", edit.changes)
+	changes := edit.changes.snapshot()
+	if len(changes) != 1 {
+		t.Fatalf("changes = %+v", changes)
 	}
-	ch := edit.changes[0]
+	ch := changes[0]
 	if ch.Op != "update" || ch.Table != "t" || ch.PK["id"] != int64(1) || ch.Values["name"] != "Ada Lovelace" {
 		t.Fatalf("change = %+v", ch)
 	}
