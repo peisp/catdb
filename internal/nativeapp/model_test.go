@@ -908,7 +908,7 @@ func (f *fakeQuery) PreviewTableSQL(context.Context, string, string, string, str
 }
 
 type fakeSettings struct {
-	treeDBs   string
+	treeDBs   recordedValue[string]
 	theme     string
 	locale    string
 	channel   string
@@ -975,11 +975,11 @@ func (f *fakeSettings) SetColumnLayout(_ context.Context, key, layout string) er
 }
 
 func (f *fakeSettings) TreeDatabases(context.Context, string) (string, error) {
-	return f.treeDBs, nil
+	return f.treeDBs.load(), nil
 }
 
 func (f *fakeSettings) SetTreeDatabases(_ context.Context, _, raw string) error {
-	f.treeDBs = raw
+	f.treeDBs.store(raw)
 	return nil
 }
 

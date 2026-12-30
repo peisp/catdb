@@ -24,7 +24,14 @@ import (
 
 func structureApp(t *testing.T) (*core.App, *fakeMetadata, *fakeQuery, *ui.Tester, *wtab.WorkspaceTab) {
 	t.Helper()
-	a, meta, _ := tableApp(t, editableBrowse())
+	return structureAppWithMetadata(t, &fakeMetadata{})
+}
+
+func structureAppWithMetadata(t *testing.T, meta *fakeMetadata) (*core.App, *fakeMetadata, *fakeQuery, *ui.Tester, *wtab.WorkspaceTab) {
+	t.Helper()
+	a, _, _ := tableApp(t, services.BrowseResult{})
+	meta.browse = editableBrowse()
+	a.Deps.Metadata = meta
 	selectConn(a, "1")
 	tt := tester(a)
 	meta.summary = services.TableSummary{
@@ -925,8 +932,7 @@ func TestStructureDefaultFieldInfersDefault(t *testing.T) {
 }
 
 func TestStructureInlineIndexAndFKEditing(t *testing.T) {
-	a, meta, _, tt, tab := structureApp(t)
-	meta.dbs = []string{"db", "archive"}
+	meta := &fakeMetadata{dbs: []string{"db", "archive"}}
 	meta.tables = map[string][]dbdriver.TableInfo{
 		"db": {{Name: "other"}, {Name: "users"}},
 	}
@@ -938,6 +944,7 @@ func TestStructureInlineIndexAndFKEditing(t *testing.T) {
 			return []dbdriver.ColumnMeta{{Name: "id"}}
 		}
 	}
+	a, _, _, tt, tab := structureAppWithMetadata(t, meta)
 	tst := tab.Table
 	tbl.StartStructureEdit(a, tst)
 	tt.Frame()

@@ -17,6 +17,11 @@ import (
 
 func dataToolApp(t *testing.T) (*core.App, *ui.Tester) {
 	t.Helper()
+	return dataToolAppWithMetadata(t, &fakeMetadata{})
+}
+
+func dataToolAppWithMetadata(t *testing.T, meta *fakeMetadata) (*core.App, *ui.Tester) {
+	t.Helper()
 	a := newTestApp(t, &fakeConnections{
 		conns: []storage.ConnectionProfile{
 			testConn("1", "One", ""),
@@ -24,6 +29,7 @@ func dataToolApp(t *testing.T) (*core.App, *ui.Tester) {
 		},
 		live: []string{"1"},
 	})
+	a.Deps.Metadata = meta
 	selectConn(a, "1")
 	tt := tester(a)
 	return a, tt
@@ -258,10 +264,10 @@ func TestDataToolSelectsChangedTables(t *testing.T) {
 }
 
 func TestDataToolDatabaseAndTablePickers(t *testing.T) {
-	a, tt := dataToolApp(t)
-	meta := a.Deps.Metadata.(*fakeMetadata)
-	meta.dbs = []string{"db", "db2"}
-	meta.tables = map[string][]dbdriver.TableInfo{"db": {{Name: "users"}, {Name: "orders"}}}
+	a, tt := dataToolAppWithMetadata(t, &fakeMetadata{
+		dbs:    []string{"db", "db2"},
+		tables: map[string][]dbdriver.TableInfo{"db": {{Name: "users"}, {Name: "orders"}}},
+	})
 	st := datatools.NewDataToolState(a, &core.DataToolRequest{Mode: datatools.ToolTransfer, SourceConnID: "1", SourceDB: "db", Table: "users"})
 
 	st.LoadDatabases(&st.Source)
