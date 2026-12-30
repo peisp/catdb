@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0-beta.11
+
+- Build the Windows x64 and ARM64 installers on a Windows x64 runner.
+- Build the macOS universal installer and Linux packages on an Intel macOS runner.
+
 ## 0.3.0-beta.7
 
 - Windows all-users installations can check for updates without administrator
