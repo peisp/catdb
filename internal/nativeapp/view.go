@@ -10,6 +10,7 @@ import (
 
 	"catdb/bridge"
 	"catdb/internal/nativeapp/agent"
+	"catdb/internal/nativeapp/backup"
 	"catdb/internal/nativeapp/conneditor"
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/datatools"
@@ -154,9 +155,19 @@ func toolbar(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
 			return !ok
 		}).Tooltip(locales.ToolbarNewQuery() + "  " + ui.ShortcutText(ui.Cmd, ui.KeyT))
 		ui.Box().Style(widgets.StatusSep)
-		toolbarButton(a, widgets.Icons.Transfer, locales.ToolbarDataTransfer(), func() { datatools.OpenDataTool(a, datatools.ToolTransfer) })
-		toolbarButton(a, widgets.Icons.StructureSync, locales.ToolbarStructureSync(), func() { datatools.OpenDataTool(a, datatools.ToolStructureSync) })
-		toolbarButton(a, widgets.Icons.DataSync, locales.ToolbarDataSync(), func() { datatools.OpenDataTool(a, datatools.ToolDataSync) })
+		// Collapse the three data tools together on narrow windows. Keep the
+		// backup label visible and the native tooltips on every icon.
+		c := ui.Current()
+		dataTools := func(button func(*core.App, *ui.SVG, string, func()) ui.Element) {
+			button(a, widgets.Icons.Transfer, locales.ToolbarDataTransfer(), func() { datatools.OpenDataTool(a, datatools.ToolTransfer) })
+			button(a, widgets.Icons.StructureSync, locales.ToolbarStructureSync(), func() { datatools.OpenDataTool(a, datatools.ToolStructureSync) })
+			button(a, widgets.Icons.DataSync, locales.ToolbarDataSync(), func() { datatools.OpenDataTool(a, datatools.ToolDataSync) })
+		}
+		ui.Show(func() bool {
+			sidebar, offset := a.SidebarWidth.Get(), closed.Get()
+			return c.Size().Get().Width-sidebar+offset >= toolbarWidth(c, bar.Get(), sidebar, offset, true)
+		}, func() { dataTools(toolbarButton) }, func() { dataTools(toolbarIconButton) })
+		toolbarButton(a, widgets.Icons.Backup, locales.BackupTitle(), func() { backup.Open(a) }).Disabled(func() bool { return a.Deps.Backups == nil })
 		ui.Box().Style(toolbarSpace)
 		toolbarIconButton(a, widgets.Icons.Agent, locales.ToolbarAgent(), func() { agent.ToggleAgent(a) }).Expanded(a.AgentOpen).Style(s.When(a.AgentOpen.Get, widgets.ActiveTool))
 		toolbarIconButton(a, widgets.Icons.Settings, locales.ToolbarSettings(), func() { settings.OpenSettings(a) }).Tooltip(locales.ToolbarSettings() + "  " + ui.ShortcutText(ui.Cmd, ui.KeyComma))
@@ -180,12 +191,15 @@ func toolbarInsets(bar ui.TitleBar, sidebar, closed float32) (left, right float3
 // gaps and the room for the window controls. The main pane never narrows
 // below it, so the toolbar keeps its content.
 func toolbarContentWidth(c toolbarMeasure, bar ui.TitleBar, sidebar, closed float32) float32 {
-	labels := []string{
-		locales.ToolbarNewConnection(),
-		locales.ToolbarDataTransfer(),
-		locales.ToolbarStructureSync(),
-		locales.ToolbarDataSync(),
-		locales.ToolbarNewQuery(),
+	return toolbarWidth(c, bar, sidebar, closed, false)
+}
+
+func toolbarWidth(c toolbarMeasure, bar ui.TitleBar, sidebar, closed float32, expanded bool) float32 {
+	labels := []string{locales.ToolbarNewConnection(), locales.ToolbarNewQuery(), locales.BackupTitle()}
+	icons := 6 // sidebar, three data tools, agent and settings
+	if expanded {
+		labels = append(labels, locales.ToolbarDataTransfer(), locales.ToolbarStructureSync(), locales.ToolbarDataSync())
+		icons -= 3
 	}
 	return ui.Untrack(func() float32 {
 		theme := c.Theme()
@@ -193,9 +207,8 @@ func toolbarContentWidth(c toolbarMeasure, bar ui.TitleBar, sidebar, closed floa
 		pad := theme.Space(8.0 / 4)
 		btnGap := theme.Space(5.0 / 4)
 		rowGap := theme.Space(2.0 / 4)
-		// The sidebar toggle and the two icons at the other end of the bar,
-		// the separator and the gaps between the ten children.
-		w := float32(24+24+24+1) + 9*rowGap
+		// The separator and spacer also contribute to the gap count.
+		w := float32(icons*24+1) + float32(len(labels)+icons+1)*rowGap
 		for _, label := range labels {
 			// The icon, the gap to the label, the label and the button's
 			// horizontal padding.

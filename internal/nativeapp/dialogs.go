@@ -1,6 +1,7 @@
 package nativeapp
 
 import (
+	"catdb/internal/nativeapp/backup"
 	"catdb/internal/nativeapp/conneditor"
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/datatools"
@@ -20,6 +21,7 @@ func dialogs(a *core.App) {
 	datatools.ExportDialogs(a)
 	structureview.StructureDialogs(a)
 	datatools.DataToolDialogs(a)
+	backup.Dialog(a)
 	cellViewDialogs(a)
 	cellEditDialogs(a)
 	query.ConnectRunDialogs(a)

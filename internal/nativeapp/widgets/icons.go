@@ -28,6 +28,7 @@ var Icons = struct {
 	Transfer        *ui.SVG
 	StructureSync   *ui.SVG
 	DataSync        *ui.SVG
+	Backup          *ui.SVG
 	NewQuery        *ui.SVG
 	Agent           *ui.SVG
 	Settings        *ui.SVG
@@ -85,6 +86,7 @@ var Icons = struct {
 	Transfer:        mustIcon("arrow-left-right"),
 	StructureSync:   mustIcon("table-2"),
 	DataSync:        mustIcon("database-zap"),
+	Backup:          mustIcon("backup"),
 	NewQuery:        mustIcon("file-code-corner"),
 	Agent:           mustIcon("bot"),
 	Settings:        mustIcon("settings"),

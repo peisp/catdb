@@ -72,13 +72,20 @@ func Error(title, message string) {
 // Question asks a Yes/No question with a native dialog. It blocks until the
 // user answers; call it from a goroutine.
 func Question(title, message string) bool {
+	return question(title, message, 1)
+}
+
+// ConfirmDestructive requires an explicit Yes and defaults to No.
+func ConfirmDestructive(title, message string) bool { return question(title, message, 0) }
+
+func question(title, message string, defaultButton int) bool {
 	res, err := mygo.Dialog.Message(mygo.MessageOptions{
 		Parent:        MainWindow(),
 		Type:          mygo.MessageQuestion,
 		Title:         title,
 		Message:       message,
 		Buttons:       []string{locales.CommonNo(), locales.CommonYes()},
-		DefaultButton: 1,
+		DefaultButton: defaultButton,
 		CancelButton:  0,
 	})
 	return err == nil && res.Button == 1

@@ -13,6 +13,7 @@ import (
 
 // Deps are the services the main window talks to.
 type Deps struct {
+	Backups       *services.BackupService
 	Connections   connectionsService
 	Metadata      metadataService
 	Query         queryService
@@ -110,6 +111,7 @@ type App struct {
 	LaunchAuth   *ui.Signal[*LaunchAuthRequest]
 	LaunchAuthID string
 	AlterPreview *ui.Signal[*AlterPreviewState]
+	Backup       *ui.Signal[*services.BackupRequest]
 	DataTool     *ui.Signal[*DataToolRequest]
 	CellView     *ui.Signal[*CellViewReq]
 	CellEdit     *ui.Signal[*CellEditRequest]

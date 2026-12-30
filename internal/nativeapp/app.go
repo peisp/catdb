@@ -438,12 +438,16 @@ func onClose(a *core.App, e *mygo.CloseEvent) {
 	// Snapshot the open query tabs before the close guard so quitting loses
 	// nothing that was on screen.
 	saveWorkspace(a)
-	if bridge.DirtyTabs() == 0 || bridge.ConsumeCloseOverride() {
+	busy := a.Deps.Backups != nil && a.Deps.Backups.Busy()
+	if (!busy && bridge.DirtyTabs() == 0) || bridge.ConsumeCloseOverride() {
 		return
 	}
 	e.PreventDefault()
 	go func() {
-		if !bridge.Question(locales.AppShellCloseGuardTitle(), locales.AppShellCloseGuardMessage(strconv.Itoa(bridge.DirtyTabs()))) {
+		if busy && !bridge.ConfirmDestructive(locales.BackupTitle(), locales.BackupQuit()) {
+			return
+		}
+		if bridge.DirtyTabs() > 0 && !bridge.Question(locales.AppShellCloseGuardTitle(), locales.AppShellCloseGuardMessage(strconv.Itoa(bridge.DirtyTabs()))) {
 			return
 		}
 		bridge.AllowNextClose()
@@ -568,6 +572,7 @@ func New(deps Deps) *core.App {
 		DBEditor:       ui.NewSignal[*core.DBEditorRequest](nil),
 		LaunchAuth:     ui.NewSignal[*core.LaunchAuthRequest](nil),
 		AlterPreview:   ui.NewSignal[*core.AlterPreviewState](nil),
+		Backup:         ui.NewSignal[*services.BackupRequest](nil),
 		DataTool:       ui.NewSignal[*core.DataToolRequest](nil),
 		CellView:       ui.NewSignal[*core.CellViewReq](nil),
 		CellEdit:       ui.NewSignal[*core.CellEditRequest](nil),

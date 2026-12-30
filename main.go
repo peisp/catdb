@@ -86,6 +86,11 @@ func main() {
 	edit := services.NewEditService(mgr)
 	transfer := services.NewTransferService(mgr)
 	sync := services.NewSyncService(mgr)
+	backups := services.NewBackupService(store, mgr)
+	if err := backups.Reconcile(context.Background()); err != nil {
+		log.Printf("backup reconciliation: %v", err)
+	}
+	defer backups.Shutdown()
 	defer func() { _ = query.ServiceShutdown() }()
 	savedQueries := services.NewSavedQueryService(store)
 
@@ -125,6 +130,7 @@ func main() {
 		Edit:          edit,
 		Transfer:      transfer,
 		Sync:          sync,
+		Backups:       backups,
 		Agent:         agentSvc,
 		AgentSettings: agentSettingsSvc,
 		Traces:        traceSvc,

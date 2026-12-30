@@ -5,6 +5,7 @@ import (
 	"github.com/egoist/mygo/plugins/updater"
 
 	"catdb/bridge"
+	"catdb/internal/nativeapp/backup"
 	"catdb/internal/nativeapp/conneditor"
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/nativeapp/query"
@@ -40,6 +41,7 @@ func buildMenu(a *core.App) {
 			})},
 			{Label: locales.MenuNewQuery(), Accelerator: "CmdOrCtrl+T", Click: click(func() { query.NewQueryForSelected(a) })},
 			mygo.Separator(),
+			{Label: locales.BackupTitle(), Click: click(func() { backup.Open(a) })},
 			{Label: locales.MenuSaveSql(), Accelerator: "CmdOrCtrl+S", Click: click(func() { query.SaveActiveQuery(a) })},
 			{Label: locales.MenuCloseTab(), Accelerator: "CmdOrCtrl+W", Click: click(func() {
 				query.RequestCloseTab(a, core.ActiveTab(a))
