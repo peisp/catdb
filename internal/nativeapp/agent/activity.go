@@ -40,8 +40,7 @@ func activityBody(open *ui.Signal[bool], body func()) {
 	}, func() {})
 }
 
-func (w *AgentPanel) thinkingBlock(id string, text func() string, live bool) {
-	open := w.thinkingOpenFor(id)
+func (w *AgentPanel) thinkingBlock(open *ui.Signal[bool], text func() string, live bool) {
 	ui.Column().Style(widgets.Gap(4)).Children(func() {
 		disclosure(open, locales.AgentThoughts(), func() {
 			active := func() bool {
@@ -58,7 +57,15 @@ func (w *AgentPanel) thinkingBlock(id string, text func() string, live bool) {
 			}).Style(widgets.Fs(11.5), s.TextColor(widgets.ColorTextSecondary))
 		})
 		activityBody(open, func() {
-			ui.Text(text).Style(widgets.Fs(12), s.LineHeight(1.55), s.TextColor(widgets.ColorTextSecondary)).Selectable()
+			body := func() {
+				ui.Text(text).Style(widgets.Fs(12), s.LineHeight(1.55), s.TextColor(widgets.ColorTextSecondary)).Selectable()
+			}
+			if live {
+				ui.ScrollView().ScrollbarStyle(agentScrollStyle).FollowEnd().
+					Style(s.Width(s.Fill), s.Height(func() float32 { return ui.Current().Theme().Rem(6 * 12 * 1.55 / 13) })).Children(body)
+			} else {
+				body()
+			}
 		})
 	})
 }

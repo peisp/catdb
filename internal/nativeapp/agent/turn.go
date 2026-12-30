@@ -2,6 +2,9 @@ package agent
 
 import (
 	"strings"
+	"time"
+
+	s "github.com/egoist/mygo/style"
 
 	"github.com/egoist/mygo/ui"
 
@@ -67,4 +70,38 @@ func (w *AgentPanel) liveReply() {
 			w.liveRow()
 		})
 	}, func() {})
+}
+
+// The divider can move every frame. Keep the transcript at a stable wrapping
+// width during a burst so old replies are measured once at the final width.
+func transcriptViewport(scroll *ui.ScrollState, body func()) {
+	ctx := ui.Current()
+	frame := ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Overflow(s.Clip), s.Background(widgets.ColorContent))
+	size := frame.Size()
+	width := ui.NewSignal(float32(0))
+	var cancel func()
+	ui.Watch(func() float32 { return size.Get().Width }, func(next, previous float32) {
+		if next <= 0 || previous == 0 {
+			return
+		}
+		if cancel == nil {
+			width.Set(next)
+		} else {
+			cancel()
+		}
+		cancel = ctx.After(90*time.Millisecond, func() {
+			width.Set(0)
+			cancel = nil
+		})
+	})
+	ui.OnCleanup(func() {
+		if cancel != nil {
+			cancel()
+		}
+	})
+	frame.Children(func() {
+		ui.ScrollView().ScrollbarStyle(agentScrollStyle).FollowEnd().TrackScroll(scroll).
+			Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Width(width),
+				s.When(func() bool { return width.Get() == 0 }, s.Width(s.Fill))).Children(body)
+	})
 }

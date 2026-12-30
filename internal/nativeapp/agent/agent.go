@@ -74,14 +74,17 @@ type AgentMsgView struct {
 // AgentToolStep is one tool call as it runs, and once it ends: its name,
 // arguments, summary and result, so the transcript shows what the model did.
 type AgentToolStep struct {
-	Id      string
-	Name    string
-	Summary string
-	Args    string
-	Result  string
-	isError bool
-	running bool
-	tables  []AgentResult
+	Id               string
+	Name             string
+	Summary          string
+	Args             string
+	Result           string
+	isError          bool
+	running          bool
+	tables           []AgentResult
+	precedingText    string
+	precedingThought string
+	thoughtOpen      *ui.Signal[bool]
 }
 
 // agentEdit is the user message being rewritten; sending runs EditResend.
@@ -377,8 +380,7 @@ func (w *AgentPanel) chatView() {
 		w.header(scroll)
 		w.contextRow()
 		w.readOnlyBanner()
-		ui.ScrollView().ScrollbarStyle(agentScrollStyle).FollowEnd().TrackScroll(scroll).
-			Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Background(widgets.ColorContent)).Children(func() {
+		transcriptViewport(scroll, func() {
 			w.transcript = ui.Column().Style(agentBody).Children(func() {
 				ui.For(w.messageGroups, func(group messageGroup) string { return group.messages[0].Id }, w.renderGroup)
 				w.liveReply()
@@ -624,7 +626,7 @@ func (w *AgentPanel) userMessage(m AgentMsgView) {
 func (w *AgentPanel) assistantMessage(m AgentMsgView) {
 	ui.Column().Style(agentAssistant).Children(func() {
 		if m.thinking != "" {
-			w.thinkingBlock(m.Id, func() string { return m.thinking }, false)
+			w.thinkingBlock(w.thinkingOpenFor(m.Id), func() string { return m.thinking }, false)
 		}
 		if m.Text != "" {
 			markdown.View(AgentMarkdownText(m.Text), &w.markdown)
@@ -737,7 +739,7 @@ func (w *AgentPanel) liveRow() {
 	}, func() {
 		ui.Column().Style(agentAssistant).Children(func() {
 			ui.Show(func() bool { return w.thinking.Get() != "" }, func() {
-				w.thinkingBlock("live", w.thinking.Get, true)
+				w.thinkingBlock(w.thinkingOpenFor("live"), w.thinking.Get, true)
 			}, func() {})
 			ui.Show(func() bool { return w.live.Get() != "" }, func() {
 				markdown.Stream(func() string { return AgentMarkdownText(w.live.Get()) }, func() bool { return !w.Running.Get() }, &w.markdown)
@@ -1886,6 +1888,63 @@ func (w *AgentPanel) Tx(commit bool) {
 
 // --- events -----------------------------------------------------------------
 
+func (w *AgentPanel) onTextDelta(m map[string]any) {
+	if text := StrOf(m["text"]); w.Running.Peek() && text != "" {
+		if w.live.Peek() == "" && w.thinking.Peek() != "" {
+			w.thinkingOpenFor("live").Set(false)
+		}
+		w.live.Set(w.live.Peek() + text)
+	}
+}
+
+func (w *AgentPanel) onThinkingDelta(m map[string]any) {
+	if text := StrOf(m["text"]); w.Running.Peek() && text != "" {
+		if w.thinking.Peek() == "" {
+			w.thinkingOpenFor("live").Set(true)
+		}
+		w.thinking.Set(w.thinking.Peek() + text)
+	}
+}
+
+func (w *AgentPanel) onToolStep(m map[string]any) {
+	call := StrOf(m["callId"])
+	if StrOf(m["phase"]) == "start" {
+		w.Status.Set("")
+		step := AgentToolStep{
+			Id: call, Name: StrOf(m["name"]), running: true,
+			precedingThought: w.thinking.Peek(), precedingText: w.live.Peek(),
+		}
+		if step.precedingThought != "" {
+			step.thoughtOpen = ui.NewSignal(false)
+		}
+		w.thinking.Set("")
+		w.live.Set("")
+		w.ToolSteps.Set(append(slices.Clone(w.ToolSteps.Peek()), step))
+		return
+	}
+	errFlag, _ := m["isError"].(bool)
+	steps := append([]AgentToolStep(nil), w.ToolSteps.Peek()...)
+	found := false
+	for i := range steps {
+		if steps[i].Id != call {
+			continue
+		}
+		steps[i].Summary = StrOf(m["summary"])
+		steps[i].Args = StrOf(m["args"])
+		steps[i].Result = StrOf(m["result"])
+		steps[i].isError = errFlag
+		steps[i].running = false
+		found = true
+	}
+	if !found {
+		steps = append(steps, AgentToolStep{
+			Id: call, Name: StrOf(m["name"]), Summary: StrOf(m["summary"]),
+			Args: StrOf(m["args"]), Result: StrOf(m["result"]), isError: errFlag,
+		})
+	}
+	w.ToolSteps.Set(steps)
+}
+
 func (w *AgentPanel) subscribe() {
 	w.unsub = append(w.unsub, bridge.Subscribe("agent:providers-changed", func(any) {
 		w.loadProviders()
@@ -1902,47 +1961,9 @@ func (w *AgentPanel) subscribe() {
 			fn(m)
 		}))
 	}
-	on("agent:delta", func(m map[string]any) {
-		if w.Running.Peek() {
-			w.live.Set(w.live.Peek() + StrOf(m["text"]))
-		}
-	})
-	on("agent:thinking", func(m map[string]any) {
-		if w.Running.Peek() {
-			w.thinking.Set(w.thinking.Peek() + StrOf(m["text"]))
-		}
-	})
-	on("agent:tool", func(m map[string]any) {
-		call := StrOf(m["callId"])
-		if StrOf(m["phase"]) == "start" {
-			w.Status.Set("")
-			w.ToolSteps.Set(append(w.ToolSteps.Peek(), AgentToolStep{
-				Id: call, Name: StrOf(m["name"]), running: true,
-			}))
-			return
-		}
-		errFlag, _ := m["isError"].(bool)
-		steps := append([]AgentToolStep(nil), w.ToolSteps.Peek()...)
-		found := false
-		for i := range steps {
-			if steps[i].Id != call {
-				continue
-			}
-			steps[i].Summary = StrOf(m["summary"])
-			steps[i].Args = StrOf(m["args"])
-			steps[i].Result = StrOf(m["result"])
-			steps[i].isError = errFlag
-			steps[i].running = false
-			found = true
-		}
-		if !found {
-			steps = append(steps, AgentToolStep{
-				Id: call, Name: StrOf(m["name"]), Summary: StrOf(m["summary"]),
-				Args: StrOf(m["args"]), Result: StrOf(m["result"]), isError: errFlag,
-			})
-		}
-		w.ToolSteps.Set(steps)
-	})
+	on("agent:delta", w.onTextDelta)
+	on("agent:thinking", w.onThinkingDelta)
+	on("agent:tool", w.onToolStep)
 	on("agent:approval", func(m map[string]any) {
 		w.Cards.Set(append(w.Cards.Peek(), AgentCard{
 			Id: StrOf(m["approvalID"]), Kind: "approval",
@@ -2580,7 +2601,15 @@ func (w *AgentPanel) liveTools() []AgentToolStep {
 }
 
 func (w *AgentPanel) toolStepRow(st AgentToolStep) {
-	w.toolCard(st.Id, st.Name, st.Summary, st.Args, st.Result, st.isError, st.running, st.tables)
+	ui.Column().Style(widgets.Gap(4)).Children(func() {
+		if st.precedingThought != "" {
+			w.thinkingBlock(st.thoughtOpen, func() string { return st.precedingThought }, false)
+		}
+		if st.precedingText != "" {
+			markdown.View(AgentMarkdownText(st.precedingText), &w.markdown)
+		}
+		w.toolCard(st.Id, st.Name, st.Summary, st.Args, st.Result, st.isError, st.running, st.tables)
+	})
 }
 
 // toolOpenFor is a tool card's expanded state, kept across renders.
