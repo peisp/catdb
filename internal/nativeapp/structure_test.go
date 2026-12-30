@@ -422,11 +422,11 @@ func TestStructureAlterPlanAndApply(t *testing.T) {
 	}
 	tbl.ApplyAlterPreview(a, preview, preview.Section)
 	awaitStructure(t, tt, "column apply", func() bool {
-		return !tst.Altering.Peek() && len(query.ranSQL) >= 2 && tst.EditingCols.Peek() &&
+		return !tst.Altering.Peek() && len(query.runs.snapshot()) >= 2 && tst.EditingCols.Peek() &&
 			!tst.StructLoading.Peek()
 	})
-	if len(query.ranSQL) < 2 || query.ranSQL[0] != preview.Statements[0] {
-		t.Fatalf("ran = %+v", query.ranSQL)
+	if runs := query.runs.snapshot(); len(runs) < 2 || runs[0].sql != preview.Statements[0] {
+		t.Fatalf("ran = %+v", runs)
 	}
 	if !tst.EditingCols.Peek() {
 		t.Fatal("the structure tab should keep editing after a successful apply")

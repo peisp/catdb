@@ -327,8 +327,8 @@ func TestCmdEnterRunsQuery(t *testing.T) {
 			break
 		}
 	}
-	if len(fake.ranSQL) != 1 || fake.ranSQL[0] != "SELECT 1" {
-		t.Fatalf("ran %v", fake.ranSQL)
+	if runs := fake.runs.snapshot(); len(runs) != 1 || runs[0].sql != "SELECT 1" {
+		t.Fatalf("ran %v", runs)
 	}
 	if got := tab.Buffer.String(); got != "SELECT 1" {
 		t.Fatalf("Cmd+Enter edited the buffer: %q", got)
@@ -413,12 +413,12 @@ func TestQueryManualTransaction(t *testing.T) {
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(q.ranSQL) == 1 && tab.Status.Peek() == int(query.QueryDone) {
+		if len(q.runs.snapshot()) == 1 && tab.Status.Peek() == int(query.QueryDone) {
 			break
 		}
 	}
-	if len(q.ranOpts) != 1 || q.ranOpts[0].TxnID != tab.TxnID {
-		t.Fatalf("query opts = %+v", q.ranOpts)
+	if runs := q.runs.snapshot(); len(runs) != 1 || runs[0].opts.TxnID != tab.TxnID {
+		t.Fatalf("query opts = %+v", runs)
 	}
 
 	query.CommitTransaction(a, tab)
@@ -740,8 +740,8 @@ func TestRunQueryAsksToConnectWhenDisconnected(t *testing.T) {
 	if a.ConnectRun.Peek() == nil {
 		t.Fatal("running on a disconnected connection should ask to connect")
 	}
-	if len(q.ranSQL) != 0 {
-		t.Fatalf("query ran before connecting: %+v", q.ranSQL)
+	if runs := q.runs.snapshot(); len(runs) != 0 {
+		t.Fatalf("query ran before connecting: %+v", runs)
 	}
 	if !tt.HasText(locales.WorkspaceConnectRunTitle()) {
 		t.Fatalf("no connect prompt: %q", tt.Texts())
@@ -752,12 +752,12 @@ func TestRunQueryAsksToConnectWhenDisconnected(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(q.ranSQL) == 1 && tab.Status.Peek() == int(query.QueryDone) {
+		if len(q.runs.snapshot()) == 1 && tab.Status.Peek() == int(query.QueryDone) {
 			break
 		}
 	}
-	if len(q.ranSQL) != 1 || q.ranSQL[0] != "SELECT 1" {
-		t.Fatalf("ran after connect = %+v", q.ranSQL)
+	if runs := q.runs.snapshot(); len(runs) != 1 || runs[0].sql != "SELECT 1" {
+		t.Fatalf("ran after connect = %+v", runs)
 	}
 	if !a.M.Live.PeekHas("1") {
 		t.Fatal("the connection is not live after Connect & Run")

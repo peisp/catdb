@@ -820,6 +820,11 @@ func (f *fakeSavedQueries) Save(_ context.Context, q storage.SavedQuery) (storag
 	return q, nil
 }
 
+type queryCall struct {
+	sql  string
+	opts services.QueryOptions
+}
+
 type fakeQuery struct {
 	result     services.QueryRunResult
 	countRes   int64
@@ -831,8 +836,7 @@ type fakeQuery struct {
 	fetchErr   error
 	preview    string
 	closed     []string
-	ranSQL     []string
-	ranOpts    []services.QueryOptions
+	runs       callLog[queryCall]
 	explained  []string
 	explainRes services.QueryRunResult
 	explainErr error
@@ -843,8 +847,7 @@ type fakeQuery struct {
 }
 
 func (f *fakeQuery) RunQuery(_ context.Context, _, sql string, opts services.QueryOptions) (services.QueryRunResult, error) {
-	f.ranSQL = append(f.ranSQL, sql)
-	f.ranOpts = append(f.ranOpts, opts)
+	f.runs.record(queryCall{sql: sql, opts: opts})
 	if f.runErr != nil {
 		return services.QueryRunResult{}, f.runErr
 	}

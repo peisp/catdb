@@ -82,12 +82,12 @@ func TestCreateTablePreviewAndApply(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(query.ranSQL) > 0 && len(a.Tabs.Peek()) == 2 && a.Tabs.Peek()[1].Title.Peek() == "db.new_t" {
+		if len(query.runs.snapshot()) > 0 && len(a.Tabs.Peek()) == 2 && a.Tabs.Peek()[1].Title.Peek() == "db.new_t" {
 			break
 		}
 	}
-	if len(query.ranSQL) != 1 || query.ranSQL[0] != "CREATE TABLE `db`.`new_t` (`id` int NOT NULL)" {
-		t.Fatalf("ran = %+v", query.ranSQL)
+	if runs := query.runs.snapshot(); len(runs) != 1 || runs[0].sql != "CREATE TABLE `db`.`new_t` (`id` int NOT NULL)" {
+		t.Fatalf("ran = %+v", runs)
 	}
 	tabs := a.Tabs.Peek()
 	if len(tabs) != 2 || !tabs[0].Pinned || tabs[1].Kind != wtab.TabTable || tabs[1].Table.Creating {
