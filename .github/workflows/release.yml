@@ -11,7 +11,8 @@ permissions:
 jobs:
   build:
     name: Build and upload all platforms
-    runs-on: macos-26-intel
+    # Homebrew provides a makensis bottle for macOS 26 on Apple Silicon.
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
