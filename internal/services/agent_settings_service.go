@@ -208,7 +208,7 @@ func (s *AgentSettingsService) TestProvider(ctx context.Context, id, model strin
 	}
 }
 
-// --- Agent runtime settings (privacy / limits / compaction / pricing) ---
+// --- Agent runtime settings (privacy / limits / compaction) ---
 
 // GetAgentSettings returns the Agent runtime settings, unset keys falling back
 // to their defaults (AGENT_DESIGN.md §12).
@@ -217,14 +217,13 @@ func (s *AgentSettingsService) GetAgentSettings(ctx context.Context) (llmconfig.
 }
 
 // SetAgentSettings persists all Agent runtime settings at once (privacy switch,
-// limits, compaction, audit retention, per-model pricing table). A shortened
+// limits, compaction, audit retention). A shortened
 // audit retention takes effect immediately.
 func (s *AgentSettingsService) SetAgentSettings(ctx context.Context, settings llmconfig.AgentSettings) error {
 	if err := llmconfig.SaveSettings(ctx, s.store, settings); err != nil {
 		return err
 	}
 	s.AutoCleanAudit(ctx)
-	bridge.Emit("agent:pricing-changed", settings.Pricing)
 	return nil
 }
 

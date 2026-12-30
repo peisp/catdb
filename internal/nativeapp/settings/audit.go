@@ -2,9 +2,6 @@ package settings
 
 import (
 	"context"
-	"math"
-	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -256,125 +253,6 @@ func (ai *settingsAI) auditSection() {
 		})
 	})
 }
-
-// --- model pricing -----------------------------------------------------------
-
-// pricingRow is one editable model + unit prices per 1M tokens.
-type pricingRow struct {
-	key    string
-	Model  *ui.Signal[string]
-	Input  *ui.Signal[string]
-	Output *ui.Signal[string]
-	Cache  *ui.Signal[string]
-}
-
-func newPricingRow(key, model string, p llmconfig.ModelPricing) *pricingRow {
-	num := func(v float64) *ui.Signal[string] {
-		return ui.NewSignal(strconv.FormatFloat(v, 'f', -1, 64))
-	}
-	return &pricingRow{
-		key:    key,
-		Model:  ui.NewSignal(model),
-		Input:  num(p.InputPer1M),
-		Output: num(p.OutputPer1M),
-		Cache:  num(p.CacheReadPer1M),
-	}
-}
-
-// fillPricing rebuilds the rows from the saved map (sorted by model).
-func (ai *settingsAI) fillPricing(pricing map[string]llmconfig.ModelPricing) {
-	models := make([]string, 0, len(pricing))
-	for m := range pricing {
-		models = append(models, m)
-	}
-	sort.Strings(models)
-	rows := make([]*pricingRow, 0, len(models))
-	for i, m := range models {
-		rows = append(rows, newPricingRow("p"+strconv.Itoa(i), m, pricing[m]))
-	}
-	ai.Pricing.Set(rows)
-	ai.pricingAt = len(rows)
-}
-
-func (ai *settingsAI) AddPricingRow() {
-	rows := append(slices.Clone(ai.Pricing.Peek()), newPricingRow("p"+strconv.Itoa(ai.pricingAt), "", llmconfig.ModelPricing{}))
-	ai.pricingAt++
-	ai.Pricing.Set(rows)
-}
-
-func (ai *settingsAI) removePricingRow(remove *pricingRow) {
-	out := make([]*pricingRow, 0, len(ai.Pricing.Peek()))
-	for _, r := range ai.Pricing.Peek() {
-		if r != remove {
-			out = append(out, r)
-		}
-	}
-	ai.Pricing.Set(out)
-}
-
-func (ai *settingsAI) SavePricing() {
-	next := ai.Runtime
-	next.Pricing = map[string]llmconfig.ModelPricing{}
-	for _, r := range ai.Pricing.Peek() {
-		model := strings.TrimSpace(r.Model.Peek())
-		if _, duplicate := next.Pricing[model]; model == "" || duplicate {
-			ai.priceStatus.Set(locales.SettingsAiInvalidPrice())
-			return
-		}
-		var prices [3]float64
-		for i, sig := range []*ui.Signal[string]{r.Input, r.Output, r.Cache} {
-			v, err := strconv.ParseFloat(strings.TrimSpace(sig.Peek()), 64)
-			if err != nil || v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
-				ai.priceStatus.Set(locales.SettingsAiInvalidPrice())
-				return
-			}
-			prices[i] = v
-		}
-		next.Pricing[model] = llmconfig.ModelPricing{InputPer1M: prices[0], OutputPer1M: prices[1], CacheReadPer1M: prices[2]}
-	}
-	ai.saveRuntime(next, ai.priceStatus, locales.AgentSettingsPricingSaved())
-}
-
-// pricingSection draws the per-model price table used for cost estimates.
-func (ai *settingsAI) pricingSection() {
-	ui.Column().Style(settingsCard).Children(func() {
-		ui.Text(locales.AgentSettingsPricingHint()).Style(settingsHint)
-		ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Children(func() {
-			ui.Text(locales.AgentSettingsPricingModel()).Style(priceCol)
-			ui.Text(locales.AgentSettingsPricingInput()).Style(priceNum)
-			ui.Text(locales.AgentSettingsPricingOutput()).Style(priceNum)
-			ui.Text(locales.AgentSettingsPricingCacheRead()).Style(priceNum)
-			ui.Box().Style(s.Width(20))
-		})
-		ui.For(ai.Pricing, func(r *pricingRow) string { return r.key }, func(r *pricingRow) {
-			ui.Row().Style(widgets.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.TextInput(r.Model).Placeholder(locales.AgentSettingsPricingModelPlaceholder()).
-					Style(priceCol, widgets.Fs(12))
-				ui.TextInput(r.Input).Style(priceNum, widgets.Fs(12))
-				ui.TextInput(r.Output).Style(priceNum, widgets.Fs(12))
-				ui.TextInput(r.Cache).Style(priceNum, widgets.Fs(12))
-				ui.Box().Style(widgets.IconButton, s.Width(20), s.Height(20)).Role(ui.RoleButton).Focusable().
-					Label(locales.AgentSettingsPricingRemove()).
-					OnClick(func() { ai.removePricingRow(r) }).Children(func() {
-					ui.Icon(widgets.Icons.Close).Style(s.Width(10), s.Height(10))
-				})
-			})
-		})
-		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Show(func() bool { return len(ai.Pricing.Get()) == 0 }, func() {
-				ui.Text(locales.AgentSettingsPricingEmpty()).Style(settingsHint)
-			}, func() {})
-			ui.Box().Style(s.Grow(1))
-			ui.Button(locales.AgentSettingsPricingAddRow()).Style(widgets.Fs(12)).
-				OnClick(ai.AddPricingRow)
-		})
-	})
-}
-
-var (
-	priceCol = s.Of(s.Grow(1), s.MinWidth(0))
-	priceNum = s.Of(s.Width(72), s.NoShrink(true))
-)
 
 // auditTime keeps the time formatting in one place for tests.
 func auditTime(t time.Time) string { return t.Format("01-02 15:04:05") }

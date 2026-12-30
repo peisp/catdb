@@ -35,7 +35,6 @@ type settingsAI struct {
 	saving        *ui.Signal[bool]
 	savingRuntime *ui.Signal[bool]
 	runtimeStatus *ui.Signal[string]
-	priceStatus   *ui.Signal[string]
 	loading       bool
 	preferID      string
 
@@ -78,9 +77,6 @@ type settingsAI struct {
 	auditStatus  *ui.Signal[string]
 	clearAt      *ui.Signal[bool]
 	Retention    *ui.Signal[string]
-
-	Pricing   *ui.Signal[[]*pricingRow]
-	pricingAt int
 }
 
 func newSettingsAI(a *core.App, sw *SettingsWindow) *settingsAI {
@@ -104,7 +100,6 @@ func newSettingsAI(a *core.App, sw *SettingsWindow) *settingsAI {
 		saving:           ui.NewSignal(false),
 		savingRuntime:    ui.NewSignal(false),
 		runtimeStatus:    ui.NewSignal(""),
-		priceStatus:      ui.NewSignal(""),
 		AuditPage:        ui.NewSignal(0),
 		Loaded:           ui.NewSignal(false),
 		deleteAt:         ui.NewSignal(false),
@@ -125,7 +120,6 @@ func newSettingsAI(a *core.App, sw *SettingsWindow) *settingsAI {
 		AuditPick:        ui.NewSignal(""),
 		auditStatus:      ui.NewSignal(""),
 		clearAt:          ui.NewSignal(false),
-		Pricing:          ui.NewSignalFunc[[]*pricingRow](nil, slices.Equal[[]*pricingRow]),
 	}
 }
 
@@ -177,7 +171,6 @@ func (sw *SettingsWindow) LoadAI() {
 			ai.Runtime = runtime
 			ai.fillLimits(runtime)
 			ai.Retention.Set(strconv.Itoa(runtime.AuditRetentionDays))
-			ai.fillPricing(runtime.Pricing)
 			ai.setProviders(providers, def)
 			ai.status.Set("")
 			ai.Loaded.Set(true)
@@ -520,8 +513,6 @@ func (ai *settingsAI) section(page string) {
 			ai.providersSection()
 		case "limits":
 			ai.limitsSection()
-		case "pricing":
-			ai.pricingSection()
 		case "audit":
 			ai.sw.ctx.Post(func() {
 				if ai.sw.section.Peek() == "audit" {

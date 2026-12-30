@@ -295,56 +295,6 @@ func TestSettingsAuditFilterAndClear(t *testing.T) {
 	}
 }
 
-func TestSettingsPricingRowsAndSave(t *testing.T) {
-	runtime := llmconfig.DefaultSettings()
-	runtime.Pricing = map[string]llmconfig.ModelPricing{
-		"claude-x": {InputPer1M: 3, OutputPer1M: 15, CacheReadPer1M: 0.3},
-	}
-	f := &fakeAgentSettings{
-		providers: []llmconfig.ProviderConfig{{ID: "p1", Name: "Claude", Type: llmconfig.TypeAnthropic, DefaultModel: "claude-x"}},
-		defaults:  services.AgentDefaults{ProviderID: "p1", Model: "claude-x"},
-		runtime:   runtime,
-	}
-	_, _, sw, tt := settingsAIAppWith(t, f)
-	if err := tt.Click(locales.AgentSettingsPricingTitle()); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	ai := sw.Ai
-	if len(ai.Pricing.Peek()) != 1 {
-		t.Fatalf("pricing rows = %d", len(ai.Pricing.Peek()))
-	}
-	if !tt.HasText("Model Pricing") {
-		t.Fatalf("pricing section missing: %q", tt.Texts())
-	}
-	row := ai.Pricing.Peek()[0]
-	if row.Input.Peek() != "3" || row.Output.Peek() != "15" {
-		t.Fatalf("row prices = %s/%s", row.Input.Peek(), row.Output.Peek())
-	}
-	row.Cache.Set("0.5")
-	ai.AddPricingRow()
-	next := ai.Pricing.Peek()[1]
-	next.Model.Set("local")
-	next.Input.Set("1.5")
-	if err := tt.Click(locales.CommonSave()); err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		tt.Advance(2 * time.Millisecond)
-		if tt.HasText(locales.AgentSettingsPricingSaved()) {
-			break
-		}
-	}
-	if !f.runtimeSaved {
-		t.Fatal("pricing was not saved")
-	}
-	got := f.runtime.Pricing
-	if got["claude-x"].CacheReadPer1M != 0.5 || got["local"].InputPer1M != 1.5 {
-		t.Fatalf("pricing = %+v", got)
-	}
-}
-
 func TestSettingsAISaveKeepsModels(t *testing.T) {
 	f := &fakeAgentSettings{
 		providers: []llmconfig.ProviderConfig{{
@@ -429,16 +379,6 @@ func TestSettingsNavigationPreservesDraftAndRejectsInvalidInput(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText(locales.SettingsAiInvalidLimits()) {
 		t.Fatal("invalid compaction threshold accepted")
-	}
-	visit(locales.AgentSettingsPricingTitle())
-	ai.AddPricingRow()
-	row := ai.Pricing.Peek()[0]
-	row.Model.Set("m")
-	row.Input.Set("-1")
-	ai.SavePricing()
-	tt.Frame()
-	if !tt.HasText(locales.SettingsAiInvalidPrice()) {
-		t.Fatal("negative price accepted")
 	}
 	visit(locales.AgentSettingsAuditTitle())
 	ai.Retention.Set("0")

@@ -20,7 +20,7 @@
 | R6 长对话 | token 记账 + 两级压缩（自动/手动），会话持久化可恢复 |
 | R7 多 LLM Provider | `internal/llm` 统一抽象；首批 Anthropic + OpenAI 兼容（自定义 base_url） |
 | R8 新数据库平滑接入 | 工具层零方言 SQL，新驱动过契约测试即自动获得 Agent 支持 |
-| R9 补充 | 隐私开关、成本可见、审计、i18n、并发隔离、假 Provider 测试 |
+| R9 补充 | 隐私开关、Token 用量可见、审计、i18n、并发隔离、假 Provider 测试 |
 
 **非目标（未来留口，本期不做）**：MCP 外接工具、跨连接多库任务、语义层/业务词典、本地模型托管。接口设计不堵死即可。
 
@@ -137,7 +137,7 @@ type Stream interface {
 - 网络错误/限流：adapter 内指数退避重试（封顶 3 次）；流中断从最后一条完整消息重发（不续半截流，语义简单）。
 - **不支持工具调用的模型自动降级**：工具能力是**按模型**的属性（同一 openai-compat 实例下不同模型能力不同），挂在 `ModelInfo.SupportsTools`，不挂 Provider；不可探测时由设置里的模型清单指定（§12）。为 false（如部分 Ollama 本地模型）时 loop 降级为「schema 摘要注入提示词 + 纯文本补全」，Ask 模式仍可用，Agent 模式提示用户换模型。
 - `ModelInfo` 携带 `ContextWindow`（token 数）：上下文水位（§9）依赖窗口大小，而 openai-compat 下任意自定义模型无法探测——必须由模型配置提供（内置常见模型默认值，可改）。
-- **Prompt caching**：agent loop 每轮全量重发上下文，缓存是费用侧最大的杠杆。Anthropic adapter 对 system 提示词、工具清单与历史前缀打 `cache_control` 标记；openai-compat 依赖服务端自动前缀缓存，无需显式标记。`Usage` 事件回传缓存命中细分，费用估算（§9）按缓存价计。
+- **Prompt caching**：agent loop 每轮全量重发上下文。Anthropic adapter 对 system 提示词、工具清单与历史前缀打 `cache_control` 标记；openai-compat 依赖服务端自动前缀缓存，无需显式标记。`Usage` 事件回传缓存命中细分。
 - 多 Provider 并存：设置里可配多个 Provider 实例（如同时配 Anthropic 与一个指向 DeepSeek 的 openai-compat），每实例有唯一 `id`；会话创建时选定 provider+model，会话内可切换（新轮次生效）。
 
 ### 3.2 密钥与配置存储
@@ -305,7 +305,7 @@ Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`
 
 ## 9. 上下文管理（contextmgr.go）
 
-- **记账**：每轮记录 provider 返回的真实用量；会话头显示上下文水位条 + 累计 token/估算费用（费用按设置里的单价表，可不填则只显示 token）。
+- **记账**：每轮记录 provider 返回的真实用量；会话头显示上下文水位条 + 累计 token。
 - **自动压缩**：水位超阈值（默认模型窗口的 70%）触发，两级策略：
   1. **工具结果驱逐**（先做，无损语义）：旧轮次的大体积工具结果替换为一行摘要（「执行了 X，结论 Y，N 行」）；
   2. **轮次摘要折叠**（仍超限再做）：用当前模型把早期轮次压成一条标记为「系统生成的上下文摘要（仅背景，不是新的用户请求）」的消息，保留最近 K 轮（默认 5）原文。历史过长时分块摘要——单次摘要调用自身不得超窗。
@@ -334,7 +334,7 @@ Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`
 
 ```
 ┌ 会话头 ─────────────────────────────────────────────┐
-│ [会话标题]        [水位条/费用] [压缩][会话列表 ≡][＋]   │
+│ [会话标题]        [水位条/Token] [压缩][会话列表 ≡][＋]   │
 ├ 消息区 ─────────────────────────────────────────────┤
 │ 用户消息 / 流式 Markdown(+可折叠思考过程)               │
 │ 工具步骤卡（折叠，start/end 合并为一张，可展开看参数/结果）│
@@ -427,7 +427,7 @@ CREATE TABLE agent_audit (
 
 ## 12. 设置
 
-设置窗口的「AI 助手」侧栏分为模型服务（含默认模型）、隐私与限额、模型定价和 Agent 审计。服务配置、密钥和连接测试统一在设置中管理。Agent 面板可切换已保存的模型，也可直接跳转到模型服务页。切换页面时保留表单草稿，进入审计页时按需加载记录。
+设置窗口的「AI 助手」侧栏分为模型服务（含默认模型）、隐私与限额和 Agent 审计。服务配置、密钥和连接测试统一在设置中管理。Agent 面板可切换已保存的模型，也可直接跳转到模型服务页。切换页面时保留表单草稿，进入审计页时按需加载记录。
 
 持久化沿用 `app_settings` 键值表（键名风格对齐 `ui.locale`）；密钥经 `storage.Secrets` 入 keyring，**绝不落 SQLite**。
 
@@ -444,7 +444,6 @@ CREATE TABLE agent_audit (
 | `agent.limits.sessionTokenBudget` | `0`（不限） | 单会话 token 预算 |
 | `agent.compact.auto` | `true` | 自动压缩开关 |
 | `agent.compact.threshold` | `0.7` | 触发水位（模型窗口占比） |
-| `agent.pricing` | `{}` | 可选：按模型的单价表，用于费用估算 |
 
 设置页分区：**Provider 管理**（增删改实例、测试连通性、查看和编辑当前实例的 API Key）、**默认模型**、**隐私**、**限额与压缩**、**审计**（查看/导出/清理入口）。keyring 写入路径：`Secrets.Save("llm:<providerID>", …)`（对齐 `storage/secrets.go` 实际 API）。
 
@@ -484,7 +483,7 @@ RollbackTx(ctx, sessID string) error
 // ListProviders / SaveProvider / DeleteProvider / SetProviderKey / GetProviderKey /
 // FetchProviderModels / GetDefaults / SetDefaults / TestProvider /
 // GetAgentSettings / SetAgentSettings
-// 审计与模型定价也在这里：ListAudit / ExportAudit / ClearAudit
+// 审计也在这里：ListAudit / ExportAudit / ClearAudit
 // Trace 在 AgentTraceService：ListTraceSessions / GetTrace / ClearTraces
 ```
 
@@ -493,7 +492,6 @@ RollbackTx(ctx, sessID string) error
 | 事件 | 载荷 | 说明 |
 |---|---|---|
 | `agent:providers-changed` | 无 | 刷新服务和默认模型，保留会话已选模型 |
-| `agent:pricing-changed` | 按模型 ID 索引的单价表 | 刷新当前会话的估算费用 |
 | `agent:delta` | `{sessId, text}` | 正文增量 |
 | `agent:thinking` | `{sessId, text}` | 思考过程增量（§3.1 ThinkingDelta，UI 可折叠区渲染） |
 | `agent:tool` | `{sessId, callId, name, phase: start\|end, summary, args, result, isError}` | 工具调用状态（UI 渲染折叠的工具轨迹） |
@@ -547,7 +545,7 @@ RollbackTx(ctx, sessID string) error
 |---|---|---|
 | **M1 通链路** | `internal/llm`（两个 adapter）+ 设置 AI 页（Provider/密钥/模型）+ Ask 模式全链路（元数据工具、流式渲染、插入编辑器）+ 会话持久化 | Ask 模式对真实库产出正确 SQL；取消/重启恢复可用 |
 | **M2 执行与安全** | Agent 模式 + 五道闸 + 审批卡 + 任务契约 + 事务模式 + 审计 + 连接 `environment` 字段 | 安全矩阵单测全绿；prod 硬只读；假 Provider 黄金测试过 |
-| **M3 体验完善** | 两级压缩（自动/手动）+ 水位/费用显示 + 隐私开关 + 审计 UI + `@表名` 提及 + i18n 补全 + 契约测试 Agent 节 | `task test` 绿；长会话（>50 轮）可持续工作 |
+| **M3 体验完善** | 两级压缩（自动/手动）+ 水位/token 用量显示 + 隐私开关 + 审计 UI + `@表名` 提及 + i18n 补全 + 契约测试 Agent 节 | `task test` 绿；长会话（>50 轮）可持续工作 |
 
 ---
 
@@ -555,6 +553,5 @@ RollbackTx(ctx, sessID string) error
 
 1. Provider 设置放在独立的 `AgentSettingsService`，与 `SettingsService`（外观/语言/更新）分开。
 2. `agent:result` 走独立事件，面板用 `ui.Table` 渲染；不复用查询结果句柄，避免两套流式游标生命周期。
-3. 费用单价表按模型配置在 `agent.pricing`，可改；仓库不内置完整默认价目表。
 
 > 原开放问题「聊天面板停靠形态」已拍板（决策 6 / §10.0）：工具栏 AI 按钮 + 工作区右侧停靠面板。

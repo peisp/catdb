@@ -686,15 +686,11 @@ func TestAgentHistoryToolCard(t *testing.T) {
 	}
 }
 
-func TestAgentUsageTotalsAndCost(t *testing.T) {
+func TestAgentUsageTotals(t *testing.T) {
 	_, _, w, _ := agentTestWindow(t)
-	w.ProviderModel = "m"
-	w.Pricing = map[string]llmconfig.ModelPricing{
-		"m": {InputPer1M: 3, OutputPer1M: 15},
-	}
 	w.BaseIn, w.BaseOut, w.TurnIn, w.TurnOut = 1000, 500, 500, 500
 	w.UpdateUsage()
-	want := locales.AgentTokensTotal("2.5k") + " · $0.0195"
+	want := locales.AgentTokensTotal("2.5k")
 	if got := w.Tokens.Peek(); got != want {
 		t.Fatalf("usage = %q, want %q", got, want)
 	}

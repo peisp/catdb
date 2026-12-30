@@ -208,7 +208,6 @@ func (sw *SettingsWindow) View() {
 		{"about", widgets.Icons.Github, locales.SettingsTabAbout()},
 		{"providers", widgets.Icons.Agent, locales.SettingsAiProviders()},
 		{"limits", widgets.Icons.Lock, locales.SettingsAiLimits()},
-		{"pricing", widgets.Icons.TableProperties, locales.AgentSettingsPricingTitle()},
 		{"audit", widgets.Icons.History, locales.AgentSettingsAuditTitle()},
 	}
 	items := func(group []pageItem) {
@@ -231,11 +230,8 @@ func (sw *SettingsWindow) View() {
 							break
 						}
 					}
-					switch page {
-					case "limits":
+					if page == "limits" {
 						sw.Ai.saveButton(sw.Ai.SaveLimits)
-					case "pricing":
-						sw.Ai.saveButton(sw.Ai.SavePricing)
 					}
 				})
 				scroll := ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
@@ -258,8 +254,6 @@ func (sw *SettingsWindow) View() {
 				switch page {
 				case "providers":
 					status = sw.Ai.status
-				case "pricing":
-					status = sw.Ai.priceStatus
 				case "limits":
 					status = sw.Ai.runtimeStatus
 				case "audit":

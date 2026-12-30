@@ -203,7 +203,6 @@ type AgentPanel struct {
 	Tokens                   *ui.Signal[string]
 	watermark                *ui.Signal[float64]
 	watermarkOK              *ui.Signal[bool]
-	Pricing                  map[string]llmconfig.ModelPricing
 	BaseIn                   int
 	BaseOut                  int
 	TurnIn                   int
@@ -1147,9 +1146,6 @@ func (w *AgentPanel) loadProviders() {
 		return
 	}
 	ctx := context.Background()
-	if settings, err := w.App.Deps.AgentSettings.GetAgentSettings(ctx); err == nil {
-		w.Pricing = settings.Pricing
-	}
 	providers, err := w.App.Deps.AgentSettings.ListProviders(ctx)
 	if err != nil {
 		w.Status.Set(err.Error())
@@ -1893,13 +1889,7 @@ func (w *AgentPanel) Tx(commit bool) {
 func (w *AgentPanel) subscribe() {
 	w.unsub = append(w.unsub, bridge.Subscribe("agent:providers-changed", func(any) {
 		w.loadProviders()
-	}),
-		bridge.Subscribe("agent:pricing-changed", func(data any) {
-			if prices, ok := data.(map[string]llmconfig.ModelPricing); ok {
-				w.Pricing = prices
-				w.UpdateUsage()
-			}
-		}))
+	}))
 	on := func(name string, fn func(map[string]any)) {
 		w.unsub = append(w.unsub, bridge.Subscribe(name, func(data any) {
 			m, ok := data.(map[string]any)
@@ -2626,7 +2616,7 @@ func prettyJSON(raw string) string {
 	return out.String()
 }
 
-// UpdateUsage shows the session's cumulative tokens and estimated cost.
+// UpdateUsage shows the session's cumulative tokens.
 func (w *AgentPanel) UpdateUsage() {
 	in, out := w.BaseIn+w.TurnIn, w.BaseOut+w.TurnOut
 	total := in + out
@@ -2634,40 +2624,7 @@ func (w *AgentPanel) UpdateUsage() {
 		w.Tokens.Set("")
 		return
 	}
-	text := locales.AgentTokensTotal(HumanTokens(total))
-	if cost, ok := w.estimateCost(in, out); ok {
-		text += " · " + cost
-	}
-	w.Tokens.Set(text)
-}
-
-// estimateCost prices the session's tokens with the model's configured
-// rates, if any.
-func (w *AgentPanel) estimateCost(in, out int) (string, bool) {
-	if len(w.Pricing) == 0 {
-		return "", false
-	}
-	model := ""
-	if sess := w.currentSession(); sess != nil {
-		model = sess.Model
-	}
-	if model == "" {
-		model = w.ProviderModel
-	}
-	price, ok := w.Pricing[model]
-	if !ok {
-		for name, p := range w.Pricing {
-			if strings.EqualFold(name, model) {
-				price, ok = p, true
-				break
-			}
-		}
-	}
-	if !ok || price.InputPer1M <= 0 && price.OutputPer1M <= 0 {
-		return "", false
-	}
-	cost := (float64(in)*price.InputPer1M + float64(out)*price.OutputPer1M) / 1_000_000
-	return fmt.Sprintf("$%.4f", cost), true
+	w.Tokens.Set(locales.AgentTokensTotal(HumanTokens(total)))
 }
 
 // HumanTokens shortens a token count for the status bar.
