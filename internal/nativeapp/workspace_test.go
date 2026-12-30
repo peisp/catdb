@@ -378,12 +378,12 @@ func TestExplainShowsPlan(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(q.explained) > 0 && tab.Status.Peek() == int(query.QueryDone) {
+		if len(q.explained.snapshot()) > 0 && tab.Status.Peek() == int(query.QueryDone) {
 			break
 		}
 	}
-	if len(q.explained) != 1 || q.explained[0] != "SELECT * FROM t" {
-		t.Fatalf("explained = %+v", q.explained)
+	if calls := q.explained.snapshot(); len(calls) != 1 || calls[0] != "SELECT * FROM t" {
+		t.Fatalf("explained = %+v", calls)
 	}
 	rows := tab.Rows.Peek()
 	if len(rows) != 1 || wtab.DisplayCell(rows[0].Cells[0]) != "idx_scan" {
@@ -425,12 +425,12 @@ func TestQueryManualTransaction(t *testing.T) {
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(q.committed) == 1 && tab.TxnID == "" {
+		if len(q.committed.snapshot()) == 1 && tab.TxnID == "" {
 			break
 		}
 	}
-	if len(q.committed) != 1 || q.committed[0] != "tx-1" {
-		t.Fatalf("committed = %+v", q.committed)
+	if calls := q.committed.snapshot(); len(calls) != 1 || calls[0] != "tx-1" {
+		t.Fatalf("committed = %+v", calls)
 	}
 	if tab.TxnID != "" || tab.TxOn.Peek() {
 		t.Fatal("transaction state was not cleared")
@@ -454,12 +454,12 @@ func TestClosingTabRollsBackTransaction(t *testing.T) {
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(q.rolledBack) == 1 {
+		if len(q.rolledBack.snapshot()) == 1 {
 			break
 		}
 	}
-	if len(q.rolledBack) != 1 {
-		t.Fatalf("rolled back = %+v", q.rolledBack)
+	if calls := q.rolledBack.snapshot(); len(calls) != 1 {
+		t.Fatalf("rolled back = %+v", calls)
 	}
 }
 

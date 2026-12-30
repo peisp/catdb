@@ -838,12 +838,12 @@ type fakeQuery struct {
 	preview    string
 	closed     []string
 	runs       callLog[queryCall]
-	explained  []string
+	explained  callLog[string]
 	explainRes services.QueryRunResult
 	explainErr error
 	began      []string
-	committed  []string
-	rolledBack []string
+	committed  callLog[string]
+	rolledBack callLog[string]
 	txErr      error
 }
 
@@ -856,7 +856,7 @@ func (f *fakeQuery) RunQuery(_ context.Context, _, sql string, opts services.Que
 }
 
 func (f *fakeQuery) Explain(_ context.Context, _, sqlText string, _ services.QueryOptions) (services.QueryRunResult, error) {
-	f.explained = append(f.explained, sqlText)
+	f.explained.record(sqlText)
 	return f.explainRes, f.explainErr
 }
 
@@ -872,7 +872,7 @@ func (f *fakeQuery) CommitTransaction(_ context.Context, id string) error {
 	if f.txErr != nil {
 		return f.txErr
 	}
-	f.committed = append(f.committed, id)
+	f.committed.record(id)
 	return nil
 }
 
@@ -880,7 +880,7 @@ func (f *fakeQuery) RollbackTransaction(_ context.Context, id string) error {
 	if f.txErr != nil {
 		return f.txErr
 	}
-	f.rolledBack = append(f.rolledBack, id)
+	f.rolledBack.record(id)
 	return nil
 }
 
