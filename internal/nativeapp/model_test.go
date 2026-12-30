@@ -255,12 +255,18 @@ type tableRenameCall struct {
 	from, to string
 }
 
+type browseCall struct {
+	services.BrowseOptions
+	firstColumn, direction string
+}
+
 type fakeMetadata struct {
-	dbs     []string
-	schemas map[string][]string
-	tables  map[string][]dbdriver.TableInfo
-	views   map[string][]dbdriver.ViewInfo
-	err     error
+	lastBrowse recordedValue[browseCall]
+	dbs        []string
+	schemas    map[string][]string
+	tables     map[string][]dbdriver.TableInfo
+	views      map[string][]dbdriver.ViewInfo
+	err        error
 
 	browse       services.BrowseResult
 	browseErr    error
@@ -282,29 +288,24 @@ type fakeMetadata struct {
 	dbBuild     string
 	dbCreateReq recordedValue[string]
 	dbAlter     callLog[databaseAlterCall]
-	whereSeen   string
-	sortsSeen   []services.BrowseSort
-	sortSeen    string
-	dirSeen     string
-	orderSeen   string
-	columns     func(string) []dbdriver.ColumnMeta
-	tablesWait  chan struct{} // when set, ListTables waits for it
-	limitSeen   int
-	offsetSeen  int
-	rowKeys     []string
+
+	columns    func(string) []dbdriver.ColumnMeta
+	tablesWait chan struct{} // when set, ListTables waits for it
+
+	rowKeys []string
 }
 
 func (f *fakeMetadata) BrowseTable(_ context.Context, _, _, _, _ string, opts services.BrowseOptions) (services.BrowseResult, error) {
-	f.limitSeen, f.offsetSeen, f.whereSeen = opts.Limit, opts.Offset, opts.Where
-	f.sortsSeen, f.orderSeen = opts.Sorts, opts.OrderBy
-	f.sortSeen, f.dirSeen = "", ""
+	opts.Sorts = slices.Clone(opts.Sorts)
+	call := browseCall{BrowseOptions: opts}
 	if len(opts.Sorts) > 0 {
-		f.sortSeen = opts.Sorts[0].Column
-		f.dirSeen = "ASC"
+		call.firstColumn = opts.Sorts[0].Column
+		call.direction = "ASC"
 		if opts.Sorts[0].Desc {
-			f.dirSeen = "DESC"
+			call.direction = "DESC"
 		}
 	}
+	f.lastBrowse.store(call)
 	return f.browse, f.browseErr
 }
 

@@ -1018,8 +1018,8 @@ func TestTableHeaderSelectsTheColumn(t *testing.T) {
 	if sorts := tab.Table.Sort.Peek(); len(sorts) != 0 {
 		t.Fatalf("the header sorted: %+v", sorts)
 	}
-	if meta.sortSeen != "" {
-		t.Fatalf("the click reloaded with an order: %q", meta.sortSeen)
+	if call := meta.lastBrowse.load(); call.firstColumn != "" {
+		t.Fatalf("the click reloaded with an order: %q", call.firstColumn)
 	}
 	if got, want := tab.Table.SelectionText(), "Ada\nBob"; got != want {
 		t.Fatalf("column copy = %q, want %q", got, want)
@@ -1057,11 +1057,11 @@ func TestTableHeaderShowsTypesAndSortsWithArrows(t *testing.T) {
 		deadline := time.Now().Add(2 * time.Second)
 		for time.Now().Before(deadline) {
 			tt.Advance(2 * time.Millisecond)
-			if meta.sortSeen == "name" && meta.dirSeen == wantDir && !tab.Table.Loading.Peek() {
+			if call := meta.lastBrowse.load(); call.firstColumn == "name" && call.direction == wantDir && !tab.Table.Loading.Peek() {
 				return
 			}
 		}
-		t.Fatalf("the arrow did not sort %q (%q)", label, meta.dirSeen)
+		t.Fatalf("the arrow did not sort %q (%q)", label, meta.lastBrowse.load().direction)
 	}
 	clickArrow(locales.TableSortAscBy("name"), "ASC")
 	clickArrow(locales.TableSortDescBy("name"), "DESC")
@@ -1077,11 +1077,11 @@ func TestTableHeaderShowsTypesAndSortsWithArrows(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(tab.Table.Sort.Peek()) == 0 && meta.sortSeen == "" && !tab.Table.Loading.Peek() {
+		if len(tab.Table.Sort.Peek()) == 0 && meta.lastBrowse.load().firstColumn == "" && !tab.Table.Loading.Peek() {
 			return
 		}
 	}
-	t.Fatalf("the sort did not clear: sort=%+v meta=%q", tab.Table.Sort.Peek(), meta.sortSeen)
+	t.Fatalf("the sort did not clear: sort=%+v meta=%q", tab.Table.Sort.Peek(), meta.lastBrowse.load().firstColumn)
 }
 
 // A table with many columns scrolls sideways; sorting a column far right
@@ -1122,8 +1122,8 @@ func TestTableSortKeepsHorizontalScroll(t *testing.T) {
 		}
 	}
 	tt.Frame()
-	if meta.sortSeen != "c10" {
-		t.Fatalf("sort = %q, want c10", meta.sortSeen)
+	if call := meta.lastBrowse.load(); call.firstColumn != "c10" {
+		t.Fatalf("sort = %q, want c10", call.firstColumn)
 	}
 	after, ok := tt.Find("value-0-4")
 	if !ok {
@@ -1199,8 +1199,8 @@ func TestTableSortWaitsForPendingChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if meta.sortSeen != "" {
-		t.Fatalf("sorted with edits pending: %q %q", meta.sortSeen, meta.dirSeen)
+	if call := meta.lastBrowse.load(); call.firstColumn != "" {
+		t.Fatalf("sorted with edits pending: %q %q", call.firstColumn, call.direction)
 	}
 	if sorts := tab.Table.Sort.Peek(); len(sorts) != 0 {
 		t.Fatalf("the sort arrow stayed on %+v", sorts)
@@ -1229,7 +1229,7 @@ func TestTableClearSortWaitsForPendingChanges(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if meta.dirSeen == "ASC" && !tab.Table.Loading.Peek() {
+		if meta.lastBrowse.load().direction == "ASC" && !tab.Table.Loading.Peek() {
 			break
 		}
 	}
@@ -1247,8 +1247,8 @@ func TestTableClearSortWaitsForPendingChanges(t *testing.T) {
 	if sorts := tab.Table.Sort.Peek(); len(sorts) != 1 || sorts[0].Column != "c1" || sorts[0].Descending {
 		t.Fatalf("the sort cleared with edits pending: %+v", sorts)
 	}
-	if meta.dirSeen != "ASC" {
-		t.Fatalf("the table reloaded: %q %q", meta.sortSeen, meta.dirSeen)
+	if call := meta.lastBrowse.load(); call.direction != "ASC" {
+		t.Fatalf("the table reloaded: %q %q", call.firstColumn, call.direction)
 	}
 }
 
@@ -1457,7 +1457,7 @@ func TestTableSortAddsColumnsWithShift(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !waitSorts(t, tt, meta, []services.BrowseSort{{Column: "name"}}) {
-		t.Fatalf("first sort = %#v", meta.sortsSeen)
+		t.Fatalf("first sort = %#v", meta.lastBrowse.load().Sorts)
 	}
 	tt.HoldModifiers(ui.Shift)
 	if err := tt.Click(locales.TableSortAscBy("id")); err != nil {
@@ -1465,7 +1465,7 @@ func TestTableSortAddsColumnsWithShift(t *testing.T) {
 	}
 	tt.HoldModifiers(0)
 	if !waitSorts(t, tt, meta, []services.BrowseSort{{Column: "name"}, {Column: "id"}}) {
-		t.Fatalf("added sort = %#v", meta.sortsSeen)
+		t.Fatalf("added sort = %#v", meta.lastBrowse.load().Sorts)
 	}
 	if sorts := tab.Table.Sort.Peek(); len(sorts) != 2 || sorts[1].Column != "c0" {
 		t.Fatalf("sort state = %+v", sorts)
@@ -1488,7 +1488,7 @@ func waitSorts(t *testing.T, tt *ui.Tester, meta *fakeMetadata, want []services.
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if reflect.DeepEqual(meta.sortsSeen, want) {
+		if reflect.DeepEqual(meta.lastBrowse.load().Sorts, want) {
 			return true
 		}
 	}
@@ -1520,12 +1520,12 @@ func TestTableFilterRunsSQLAndKeepsRowsOnError(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if meta.whereSeen == "id > 1" && !tab.Table.Loading.Peek() {
+		if meta.lastBrowse.load().Where == "id > 1" && !tab.Table.Loading.Peek() {
 			break
 		}
 	}
-	if meta.whereSeen != "id > 1" {
-		t.Fatalf("where = %q", meta.whereSeen)
+	if call := meta.lastBrowse.load(); call.Where != "id > 1" {
+		t.Fatalf("where = %q", call.Where)
 	}
 	if got := tab.Table.Where.Peek(); got != "id > 1" {
 		t.Fatalf("input = %q", got)
@@ -1575,12 +1575,12 @@ func TestTableFilterRunsSQLAndKeepsRowsOnError(t *testing.T) {
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if meta.whereSeen == "id > 1" && tab.Table.FilterErr.Peek() == "" {
+		if meta.lastBrowse.load().Where == "id > 1" && tab.Table.FilterErr.Peek() == "" {
 			break
 		}
 	}
-	if meta.whereSeen != "id > 1" || tab.Table.FilterErr.Peek() != "" {
-		t.Fatalf("history apply: where=%q err=%q", meta.whereSeen, tab.Table.FilterErr.Peek())
+	if call := meta.lastBrowse.load(); call.Where != "id > 1" || tab.Table.FilterErr.Peek() != "" {
+		t.Fatalf("history apply: where=%q err=%q", call.Where, tab.Table.FilterErr.Peek())
 	}
 }
 
@@ -1603,7 +1603,7 @@ func TestTableTypedOrderByReplacesTheSort(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !waitSorts(t, tt, meta, []services.BrowseSort{{Column: "id"}}) {
-		t.Fatalf("sort = %#v", meta.sortsSeen)
+		t.Fatalf("sort = %#v", meta.lastBrowse.load().Sorts)
 	}
 
 	tab.Table.OrderBy.Set("id DESC")
@@ -1614,12 +1614,12 @@ func TestTableTypedOrderByReplacesTheSort(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if meta.orderSeen == "id DESC" && len(meta.sortsSeen) == 0 && !tab.Table.Loading.Peek() {
+		if call := meta.lastBrowse.load(); call.OrderBy == "id DESC" && len(call.Sorts) == 0 && !tab.Table.Loading.Peek() {
 			break
 		}
 	}
-	if meta.orderSeen != "id DESC" || len(meta.sortsSeen) != 0 {
-		t.Fatalf("order applied: order=%q sorts=%#v", meta.orderSeen, meta.sortsSeen)
+	if call := meta.lastBrowse.load(); call.OrderBy != "id DESC" || len(call.Sorts) != 0 {
+		t.Fatalf("order applied: order=%q sorts=%#v", call.OrderBy, call.Sorts)
 	}
 	if sorts := tab.Table.Sort.Peek(); len(sorts) != 0 {
 		t.Fatalf("the chips stayed: %+v", sorts)
@@ -1658,8 +1658,8 @@ func TestTableFilterCompletesColumnsAndKeywords(t *testing.T) {
 	if got := tab.Table.Where.Peek(); got != "email " {
 		t.Fatalf("column completion = %q", got)
 	}
-	if meta.whereSeen != "" {
-		t.Fatalf("Enter applied the filter: %q", meta.whereSeen)
+	if call := meta.lastBrowse.load(); call.Where != "" {
+		t.Fatalf("Enter applied the filter: %q", call.Where)
 	}
 
 	// A keyword completes too, shown as a keyword.
@@ -1713,12 +1713,12 @@ func TestTableFilterCompletesColumnsAndKeywords(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if meta.whereSeen == "email = 1 AND" && meta.orderSeen == "created_at DESC" {
+		if call := meta.lastBrowse.load(); call.Where == "email = 1 AND" && call.OrderBy == "created_at DESC" {
 			break
 		}
 	}
-	if meta.whereSeen != "email = 1 AND" || meta.orderSeen != "created_at DESC" {
-		t.Fatalf("applied %q %q", meta.whereSeen, meta.orderSeen)
+	if call := meta.lastBrowse.load(); call.Where != "email = 1 AND" || call.OrderBy != "created_at DESC" {
+		t.Fatalf("applied %q %q", call.Where, call.OrderBy)
 	}
 }
 
@@ -1817,12 +1817,12 @@ func TestTableFilterCompletesOperatorAndPhraseKeywords(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if meta.whereSeen == "and" {
+		if meta.lastBrowse.load().Where == "and" {
 			break
 		}
 	}
-	if meta.whereSeen != "and" {
-		t.Fatalf("Enter did not run the filter: %q", meta.whereSeen)
+	if call := meta.lastBrowse.load(); call.Where != "and" {
+		t.Fatalf("Enter did not run the filter: %q", call.Where)
 	}
 }
 
@@ -1908,11 +1908,11 @@ func TestTablePageJump(t *testing.T) {
 	meta := a.Deps.Metadata.(*fakeMetadata)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if table.Page.Peek() == 3 && meta.offsetSeen == 400 {
+		if table.Page.Peek() == 3 && meta.lastBrowse.load().Offset == 400 {
 			return
 		}
 	}
-	t.Fatalf("page=%d offset=%d", table.Page.Peek(), meta.offsetSeen)
+	t.Fatalf("page=%d offset=%d", table.Page.Peek(), meta.lastBrowse.load().Offset)
 }
 
 // The page field keeps the pager's compact size instead of the input's default
@@ -2145,11 +2145,11 @@ func TestTableClearFilterFields(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if tab.Table.Where.Peek() == "" && meta.whereSeen == "" && !tab.Table.Loading.Peek() {
+		if tab.Table.Where.Peek() == "" && meta.lastBrowse.load().Where == "" && !tab.Table.Loading.Peek() {
 			return
 		}
 	}
-	t.Fatalf("where=%q seen=%q", tab.Table.Where.Peek(), meta.whereSeen)
+	t.Fatalf("where=%q seen=%q", tab.Table.Where.Peek(), meta.lastBrowse.load().Where)
 }
 
 func TestTableColumnsDrawerRenders(t *testing.T) {
