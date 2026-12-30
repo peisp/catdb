@@ -162,6 +162,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		`CREATE INDEX IF NOT EXISTS idx_agent_audit_session ON agent_audit(session_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_agent_audit_created ON agent_audit(created_at)`,
 	}
+	stmts = append(stmts, backupSchema...)
 	for _, stmt := range stmts {
 		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
 			return fmt.Errorf("storage: migrate: %w", err)
