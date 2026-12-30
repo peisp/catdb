@@ -9,6 +9,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"catdb/internal/dbdriver"
 	"catdb/internal/llm"
@@ -354,38 +357,33 @@ func (f *fakeMetadata) AlterDatabase(_ context.Context, _, name string, opts map
 }
 
 type fakeTransfer struct {
-	exportOpts  services.ExportOptions
-	importOpts  services.ImportOptions
-	exportTable int
-	exportQuery int
-	imports     int
-	exportRes   services.ExportResult
-	importRes   services.ImportResult
-	transferReq services.DataTransferRequest
-	transferRes services.DataTransferResult
-	err         error
+	tableExports callLog[services.ExportOptions]
+	queryExports callLog[services.ExportOptions]
+	imports      callLog[services.ImportOptions]
+	exportRes    services.ExportResult
+	importRes    services.ImportResult
+	transferReq  callLog[services.DataTransferRequest]
+	transferRes  services.DataTransferResult
+	err          error
 }
 
 func (f *fakeTransfer) ExportTable(_ context.Context, _, _, _, _ string, opts services.ExportOptions) (services.ExportResult, error) {
-	f.exportTable++
-	f.exportOpts = opts
+	f.tableExports.record(opts)
 	return f.exportRes, f.err
 }
 
 func (f *fakeTransfer) ExportQuery(_ context.Context, _, _ string, opts services.ExportOptions) (services.ExportResult, error) {
-	f.exportQuery++
-	f.exportOpts = opts
+	f.queryExports.record(opts)
 	return f.exportRes, f.err
 }
 
 func (f *fakeTransfer) ImportFile(_ context.Context, _ string, opts services.ImportOptions) (services.ImportResult, error) {
-	f.imports++
-	f.importOpts = opts
+	f.imports.record(opts)
 	return f.importRes, f.err
 }
 
 func (f *fakeTransfer) StartTransfer(_ context.Context, req services.DataTransferRequest) (services.DataTransferResult, error) {
-	f.transferReq = req
+	f.transferReq.record(req)
 	return f.transferRes, f.err
 }
 
@@ -642,11 +640,11 @@ func (f *fakeAgentSettings) TestProvider(context.Context, string, string) error 
 type fakeSync struct {
 	schemaReq     services.SchemaCompareRequest
 	schemaRes     services.SchemaCompareResult
-	execSchemaReq services.SchemaSyncExecRequest
+	execSchemaReq callLog[services.SchemaSyncExecRequest]
 	execSchemaRes services.SchemaSyncExecResult
 	dataReq       services.DataCompareRequest
 	dataRes       services.DataCompareResult
-	execDataReq   services.DataSyncExecRequest
+	execDataReq   callLog[services.DataSyncExecRequest]
 	execDataRes   services.DataSyncExecResult
 	err           error
 }
@@ -657,7 +655,7 @@ func (f *fakeSync) CompareSchemas(_ context.Context, req services.SchemaCompareR
 }
 
 func (f *fakeSync) ExecuteSchemaSync(_ context.Context, req services.SchemaSyncExecRequest) (services.SchemaSyncExecResult, error) {
-	f.execSchemaReq = req
+	f.execSchemaReq.record(req)
 	return f.execSchemaRes, f.err
 }
 
@@ -667,7 +665,7 @@ func (f *fakeSync) CompareData(_ context.Context, req services.DataCompareReques
 }
 
 func (f *fakeSync) ExecuteDataSync(_ context.Context, req services.DataSyncExecRequest) (services.DataSyncExecResult, error) {
-	f.execDataReq = req
+	f.execDataReq.record(req)
 	return f.execDataRes, f.err
 }
 
@@ -687,6 +685,21 @@ func (l *callLog[T]) snapshot() []T {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return slices.Clone(l.calls)
+}
+
+func (l *callLog[T]) waitFor(t *testing.T, tt *ui.Tester, count int) []T {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		calls := l.snapshot()
+		if len(calls) >= count {
+			return calls
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("got %d service calls, waiting for %d", len(calls), count)
+		}
+		tt.Advance(2 * time.Millisecond)
+	}
 }
 
 type fakeEdit struct {

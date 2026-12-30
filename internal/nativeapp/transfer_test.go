@@ -19,19 +19,13 @@ func TestExportTable(t *testing.T) {
 	ft.exportRes = services.ExportResult{RowsTotal: 2}
 	datatools.RunExport(a, &core.ExportRequest{Tab: tab}, services.FormatCSV, "csv", "/tmp/out.csv", true, false)
 
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		tt.Advance(2 * time.Millisecond)
-		if ft.exportTable > 0 {
-			break
-		}
+	calls := ft.tableExports.waitFor(t, tt, 1)
+	if len(calls) != 1 {
+		t.Fatalf("export calls = %d", len(calls))
 	}
-	if ft.exportTable != 1 {
-		t.Fatalf("export calls = %d", ft.exportTable)
-	}
-	if ft.exportOpts.Path != "/tmp/out.csv" || ft.exportOpts.Format != services.FormatCSV ||
-		!ft.exportOpts.IncludeHeader || ft.exportOpts.TableName != "t" || ft.exportOpts.DB != "db" {
-		t.Fatalf("opts = %+v", ft.exportOpts)
+	if calls[0].Path != "/tmp/out.csv" || calls[0].Format != services.FormatCSV ||
+		!calls[0].IncludeHeader || calls[0].TableName != "t" || calls[0].DB != "db" {
+		t.Fatalf("opts = %+v", calls[0])
 	}
 }
 
@@ -46,15 +40,9 @@ func TestExportQuery(t *testing.T) {
 	}
 	ft := a.Deps.Transfer.(*fakeTransfer)
 	datatools.RunExport(a, req, services.FormatJSON, "json", "/tmp/out.json", false, false)
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		tt.Advance(2 * time.Millisecond)
-		if ft.exportQuery > 0 {
-			break
-		}
-	}
-	if ft.exportQuery != 1 || ft.exportOpts.DB != "db" || ft.exportOpts.Format != services.FormatJSON {
-		t.Fatalf("query export = %d opts=%+v", ft.exportQuery, ft.exportOpts)
+	calls := ft.queryExports.waitFor(t, tt, 1)
+	if len(calls) != 1 || calls[0].DB != "db" || calls[0].Format != services.FormatJSON {
+		t.Fatalf("query export = %d opts=%+v", len(calls), calls[0])
 	}
 }
 
@@ -73,12 +61,13 @@ func TestImportCSV(t *testing.T) {
 			break
 		}
 	}
-	if ft.imports != 1 {
-		t.Fatalf("import calls = %d", ft.imports)
+	calls := ft.imports.snapshot()
+	if len(calls) != 1 {
+		t.Fatalf("import calls = %d", len(calls))
 	}
-	if ft.importOpts.Table != "t" || ft.importOpts.DB != "db" || !ft.importOpts.HasHeader ||
-		ft.importOpts.Format != services.ImportCSV {
-		t.Fatalf("opts = %+v", ft.importOpts)
+	if calls[0].Table != "t" || calls[0].DB != "db" || !calls[0].HasHeader ||
+		calls[0].Format != services.ImportCSV {
+		t.Fatalf("opts = %+v", calls[0])
 	}
 	if !doneCalled {
 		t.Fatal("done was not called")
@@ -147,7 +136,7 @@ func TestImportExcelAndJSONOptions(t *testing.T) {
 	a, _, tt, tab := loadTableFor(t, editableBrowse())
 	ft := a.Deps.Transfer.(*fakeTransfer)
 	ft.importRes = services.ImportResult{RowsAffected: 1}
-	for _, tc := range []struct {
+	for i, tc := range []struct {
 		format    services.ImportFormat
 		hasHeader bool
 	}{
@@ -165,10 +154,11 @@ func TestImportExcelAndJSONOptions(t *testing.T) {
 				break
 			}
 		}
-		if !done || ft.importOpts.Format != tc.format || ft.importOpts.Table != "t" {
-			t.Fatalf("%s: done=%v opts=%+v", tc.format, done, ft.importOpts)
+		opts := ft.imports.waitFor(t, tt, i+1)[i]
+		if !done || opts.Format != tc.format || opts.Table != "t" {
+			t.Fatalf("%s: done=%v opts=%+v", tc.format, done, opts)
 		}
-		if tc.format == services.ImportJSON && ft.importOpts.HasHeader {
+		if tc.format == services.ImportJSON && opts.HasHeader {
 			t.Fatalf("JSON must not send a header flag")
 		}
 	}

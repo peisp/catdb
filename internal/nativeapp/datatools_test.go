@@ -90,13 +90,14 @@ func TestDataToolTransfer(t *testing.T) {
 	}}
 	st.RunTransfer()
 	deadline := time.Now().Add(2 * time.Second)
+	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if ft.transferReq.SourceConnID != "" && !st.Busy.Peek() && len(st.TransferRows.Peek()) > 0 {
+		if !st.Busy.Peek() && len(st.TransferRows.Peek()) > 0 {
 			break
 		}
 	}
-	req := ft.transferReq
+	req := ft.transferReq.waitFor(t, tt, 1)[0]
 	if req.SourceConnID != "1" || req.TargetConnID != "1" || req.SourceDB != "db" || req.TargetDB != "db2" {
 		t.Fatalf("request = %+v", req)
 	}
@@ -128,19 +129,14 @@ func TestDataToolStructureCompareAndApply(t *testing.T) {
 		t.Fatalf("objects = %+v preview=%q", st.Objects.Peek(), st.Preview.Peek())
 	}
 	st.Apply(datatools.ToolStructureSync)
+	req := fs.execSchemaReq.waitFor(t, tt, 1)[0]
+	if len(req.Statements) != 1 || req.Statements[0] != "ALTER TABLE t ADD c int" {
+		t.Fatalf("statements = %+v", req.Statements)
+	}
+	if req.TargetConnID != "1" || req.TargetDB != "db" {
+		t.Fatalf("exec request = %+v", req)
+	}
 	deadline = time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		tt.Advance(2 * time.Millisecond)
-		if len(fs.execSchemaReq.Statements) > 0 {
-			break
-		}
-	}
-	if len(fs.execSchemaReq.Statements) != 1 || fs.execSchemaReq.Statements[0] != "ALTER TABLE t ADD c int" {
-		t.Fatalf("statements = %+v", fs.execSchemaReq.Statements)
-	}
-	if fs.execSchemaReq.TargetConnID != "1" || fs.execSchemaReq.TargetDB != "db" {
-		t.Fatalf("exec request = %+v", fs.execSchemaReq)
-	}
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
 		if !st.Busy.Peek() {
@@ -155,15 +151,9 @@ func TestDataToolStructureCompareAndApply(t *testing.T) {
 		}
 	}
 	st.Apply(datatools.ToolStructureSync)
-	deadline = time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		tt.Advance(2 * time.Millisecond)
-		if len(fs.execSchemaReq.Statements) == 2 {
-			break
-		}
-	}
-	if len(fs.execSchemaReq.Statements) != 2 {
-		t.Fatalf("destructive apply = %+v", fs.execSchemaReq.Statements)
+	req = fs.execSchemaReq.waitFor(t, tt, 2)[1]
+	if len(req.Statements) != 2 {
+		t.Fatalf("destructive apply = %+v", req.Statements)
 	}
 }
 
@@ -184,17 +174,11 @@ func TestDataToolDataCompareAndApply(t *testing.T) {
 		}
 	}
 	st.Apply(datatools.ToolDataSync)
-	deadline = time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		tt.Advance(2 * time.Millisecond)
-		if len(fs.execDataReq.Tables) > 0 {
-			break
-		}
+	req := fs.execDataReq.waitFor(t, tt, 1)[0]
+	if len(req.Tables) != 1 || req.Tables[0] != "t" {
+		t.Fatalf("tables = %+v", req.Tables)
 	}
-	if len(fs.execDataReq.Tables) != 1 || fs.execDataReq.Tables[0] != "t" {
-		t.Fatalf("tables = %+v", fs.execDataReq.Tables)
-	}
-	if fs.execDataReq.AllowDelete {
+	if req.AllowDelete {
 		t.Fatal("allowDelete should default false")
 	}
 }
@@ -250,14 +234,8 @@ func TestDataToolPerObjectSelection(t *testing.T) {
 	st.ObjChecks[datatools.ObjectKey(objs[1])].Set(false)
 	fs := a.Deps.Sync.(*fakeSync)
 	st.Apply(datatools.ToolStructureSync)
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		tt.Advance(2 * time.Millisecond)
-		if len(fs.execSchemaReq.Statements) > 0 {
-			break
-		}
-	}
-	if got := fs.execSchemaReq.Statements; len(got) != 1 || got[0] != "ALTER TABLE t ADD c int" {
+	req := fs.execSchemaReq.waitFor(t, tt, 1)[0]
+	if got := req.Statements; len(got) != 1 || got[0] != "ALTER TABLE t ADD c int" {
 		t.Fatalf("statements = %+v", got)
 	}
 	if selected, total := st.CheckedCount(datatools.ToolStructureSync); selected != 1 || total != 2 {
