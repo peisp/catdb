@@ -190,11 +190,11 @@ func TestPasteEmptyStringOverNullAndSetNullClearsIt(t *testing.T) {
 			break
 		}
 	}
-	changes := edit.changes.snapshot()
-	if len(changes) != 1 {
-		t.Fatalf("saved changes = %+v, want one", changes)
+	saved := edit.changes.snapshot()
+	if len(saved) != 1 {
+		t.Fatalf("saved saved = %+v, want one", saved)
 	}
-	if got, ok := changes[0].Values["name"]; !ok || got != "" {
+	if got, ok := saved[0].Values["name"]; !ok || got != "" {
 		t.Fatalf("saved value = %#v (present=%v), want an empty string", got, ok)
 	}
 }

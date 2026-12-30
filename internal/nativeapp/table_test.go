@@ -102,11 +102,11 @@ func TestTableBrowseAndSaveEdits(t *testing.T) {
 			break
 		}
 	}
-	changes := edit.changes.snapshot()
-	if len(changes) != 1 {
-		t.Fatalf("changes = %+v", changes)
+	saved := edit.changes.snapshot()
+	if len(saved) != 1 {
+		t.Fatalf("saved = %+v", saved)
 	}
-	ch := changes[0]
+	ch := saved[0]
 	if ch.Op != "update" || ch.DB != "db" || ch.Table != "t" {
 		t.Fatalf("change = %+v", ch)
 	}
@@ -577,11 +577,11 @@ func TestAddRowSavesInlineInsert(t *testing.T) {
 		}
 		tt.Advance(2 * time.Millisecond)
 	}
-	changes := edit.changes.snapshot()
-	if len(changes) != 1 {
-		t.Fatalf("changes = %+v", changes)
+	saved := edit.changes.snapshot()
+	if len(saved) != 1 {
+		t.Fatalf("saved = %+v", saved)
 	}
-	ch := changes[0]
+	ch := saved[0]
 	if ch.Op != "insert" || ch.Table != "t" {
 		t.Fatalf("change = %+v", ch)
 	}
@@ -658,11 +658,11 @@ func TestAddRowSavesWhileEditing(t *testing.T) {
 		}
 		tt.Advance(2 * time.Millisecond)
 	}
-	changes := edit.changes.snapshot()
-	if len(changes) != 1 {
-		t.Fatalf("changes = %+v", changes)
+	saved := edit.changes.snapshot()
+	if len(saved) != 1 {
+		t.Fatalf("saved = %+v", saved)
 	}
-	ch := changes[0]
+	ch := saved[0]
 	if ch.Op != "insert" || ch.Values["id"] != int64(3) {
 		t.Fatalf("change = %+v", ch)
 	}
@@ -750,11 +750,11 @@ func TestDeleteRowPendingAndSave(t *testing.T) {
 			break
 		}
 	}
-	changes := edit.changes.snapshot()
-	if len(changes) != 1 {
-		t.Fatalf("changes = %+v", changes)
+	saved := edit.changes.snapshot()
+	if len(saved) != 1 {
+		t.Fatalf("saved = %+v", saved)
 	}
-	ch := changes[0]
+	ch := saved[0]
 	if ch.Op != "delete" || ch.PK["id"] != int64(1) {
 		t.Fatalf("delete = %+v", ch)
 	}
@@ -796,9 +796,9 @@ func TestSetCellNull(t *testing.T) {
 			break
 		}
 	}
-	changes := edit.changes.snapshot()
-	if len(changes) != 1 || changes[0].Values["name"] != nil {
-		t.Fatalf("changes = %+v", changes)
+	saved := edit.changes.snapshot()
+	if len(saved) != 1 || saved[0].Values["name"] != nil {
+		t.Fatalf("saved = %+v", saved)
 	}
 }
 
