@@ -24,12 +24,17 @@ import (
 
 func liveApp(t *testing.T) *core.App {
 	t.Helper()
-	a := newTestApp(t, &fakeConnections{
+	a := unselectedLiveApp(t)
+	selectConn(a, "1")
+	return a
+}
+
+func unselectedLiveApp(t *testing.T) *core.App {
+	t.Helper()
+	return newTestApp(t, &fakeConnections{
 		conns: []storage.ConnectionProfile{testConn("1", "Local MySQL", "")},
 		live:  []string{"1"},
 	})
-	selectConn(a, "1")
-	return a
 }
 
 func TestQueryTabLifecycle(t *testing.T) {
@@ -477,8 +482,8 @@ func TestQueryNamespaceUsesConnectionDatabase(t *testing.T) {
 	conn := testConn("1", "Local MySQL", "")
 	conn.Database = "sales"
 	a := newTestApp(t, &fakeConnections{conns: []storage.ConnectionProfile{conn}, live: []string{"1"}})
-	selectConn(a, "1")
 	a.Deps.Metadata.(*fakeMetadata).dbs = []string{"accounting", "sales"}
+	selectConn(a, "1")
 	tt := tester(a)
 	tab := query.NewQueryTab(a, "1", "", "", "", "", "", "")
 	deadline := time.Now().Add(2 * time.Second)
@@ -961,7 +966,7 @@ func TestResultGridKeepsColumnsWithoutRows(t *testing.T) {
 }
 
 func TestQueryNamespaceSchemas(t *testing.T) {
-	a := liveApp(t)
+	a := unselectedLiveApp(t)
 	meta := a.Deps.Metadata.(*fakeMetadata)
 	meta.dbs = []string{"db1", "db2"}
 	meta.schemas = map[string][]string{"db1": {"public", "sales"}}
@@ -969,6 +974,7 @@ func TestQueryNamespaceSchemas(t *testing.T) {
 	driver.Capabilities.Schemas = true
 	a.Drivers["mysql"] = driver
 
+	selectConn(a, "1")
 	tt := tester(a)
 	tab := query.NewQueryTab(a, "1", "SELECT 1", "", "", "", "", "")
 	deadline := time.Now().Add(2 * time.Second)
@@ -1300,8 +1306,9 @@ func TestQueryToolbarIconsKeepNames(t *testing.T) {
 }
 
 func TestQueryNamespaceSearchAndKeyboard(t *testing.T) {
-	a := liveApp(t)
+	a := unselectedLiveApp(t)
 	a.Deps.Metadata.(*fakeMetadata).dbs = []string{"analytics", "demo", "warehouse", "sales"}
+	selectConn(a, "1")
 	tt := tester(a)
 	tab := query.NewQueryTab(a, "1", "SELECT 1", "", "demo", "", "", "")
 	deadline := time.Now().Add(2 * time.Second)
