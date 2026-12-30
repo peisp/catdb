@@ -307,7 +307,7 @@ func TestSidebarStopsAtToolbarWidth(t *testing.T) {
 	tt.Frame()
 	tt.Drag(ui.Point{X: core.DefaultSidebar, Y: 300}, ui.Point{X: 480, Y: 300})
 	tt.Frame()
-	mainMin := toolbarContentWidth(a.Ctx, ui.TitleBar{}, core.DefaultSidebar, 0)
+	mainMin := toolbarContentWidth(a.Ctx.Load(), ui.TitleBar{}, core.DefaultSidebar, 0)
 	want := float32(width) - mainMin
 	if got := a.SidebarWidth.Peek(); got > want+0.5 {
 		t.Fatalf("sidebar width = %v, want at most %v to keep the main pane %v wide", got, want, mainMin)
@@ -328,8 +328,8 @@ func TestToolbarMinimumLeavesWindowsButtonsRoom(t *testing.T) {
 	tt.Frame()
 	tt.Drag(ui.Point{X: core.DefaultSidebar, Y: 300}, ui.Point{X: 480, Y: 300})
 	tt.Frame()
-	withButtons := toolbarContentWidth(a.Ctx, bar, core.DefaultSidebar, 0)
-	withoutButtons := toolbarContentWidth(a.Ctx, ui.TitleBar{}, core.DefaultSidebar, 0)
+	withButtons := toolbarContentWidth(a.Ctx.Load(), bar, core.DefaultSidebar, 0)
+	withoutButtons := toolbarContentWidth(a.Ctx.Load(), ui.TitleBar{}, core.DefaultSidebar, 0)
 	if withButtons < withoutButtons+buttons-0.5 {
 		t.Fatalf("main minimum %v leaves no room for the %v window buttons beside %v",
 			withButtons, buttons, withoutButtons)
@@ -421,5 +421,37 @@ func TestLocaleSwitchSaysMessagesAgain(t *testing.T) {
 
 	if !tt.HasText(zh) {
 		t.Fatalf("after switching: missing %q in %q", zh, tt.Texts())
+	}
+}
+
+func TestMainWindowPostAfterReplacement(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{})
+	// A loader started before mount may finish on either side of publication.
+	posted := make(chan struct{})
+	go func() {
+		core.Post(a, func() {})
+		close(posted)
+	}()
+	old := tester(a)
+	<-posted
+	old.Frame()
+	current := tester(a)
+	current.Frame()
+	old.Close()
+
+	delivered := false
+	done := make(chan struct{})
+	go func() {
+		core.Post(a, func() { delivered = true })
+		close(done)
+	}()
+	<-done
+	current.Frame()
+	current.Close()
+	if !delivered {
+		t.Fatal("closing the previous window lost a post to its replacement")
+	}
+	if a.Ctx.Load() != nil {
+		t.Fatal("closed window is still the target for background posts")
 	}
 }

@@ -1,6 +1,8 @@
 package core
 
 import (
+	"sync/atomic"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
@@ -58,7 +60,8 @@ type App struct {
 	M    *Model
 
 	Win *mygo.Window
-	Ctx *ui.Context
+	// Background loaders can post while the main view mounts or is replaced.
+	Ctx atomic.Pointer[ui.Context]
 
 	Collapsed    *ui.Signal[bool]
 	SidebarWidth *ui.Signal[float32]

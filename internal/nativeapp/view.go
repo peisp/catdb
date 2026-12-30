@@ -52,7 +52,9 @@ func view(a *core.App) { viewFor(a, runtime.GOOS == "darwin") }
 // in the shell is the room the sidebar leaves above its connections.
 func viewFor(a *core.App, mac bool) {
 	c := ui.Current()
-	a.Ctx = c
+	a.Ctx.Store(c)
+	// A language change mounts the replacement before closing the old view.
+	ui.OnCleanup(func() { a.Ctx.CompareAndSwap(c, nil) })
 
 	vibrant := c.Vibrancy()
 	bar := c.TitleBar()
@@ -425,7 +427,7 @@ func themeButton(a *core.App) {
 			return locales.StatusThemeDark()
 		default:
 			mode := locales.StatusThemeLight()
-			if a.Ctx != nil && a.Ctx.Theme().Dark {
+			if c := a.Ctx.Load(); c != nil && c.Theme().Dark {
 				mode = locales.StatusThemeDark()
 			}
 			return locales.StatusThemeSystemWith(mode)
