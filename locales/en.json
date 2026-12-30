@@ -1,4 +1,7 @@
 {
+  "backup_tab": "Backup",
+  "backup_reveal": "Open file location",
+  "backup_sourceDatabase": "Source database",
   "backup_pick": "Choose objects",
   "backup_targetStep": "1 · Target",
   "backup_scopeStep": "2 · Content and objects",

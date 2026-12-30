@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/egoist/mygo"
 	"io"
 	"os"
 	"path/filepath"
@@ -325,10 +326,12 @@ func (m *Manager) create(ctx context.Context, q Request, j *storage.BackupJob, p
 			return e
 		}
 	}
-	def := root == ""
-	if root == "" {
-		root = filepath.Join(filepath.Dir(m.store.Path()), "backups")
-	} else if info, e := os.Stat(root); e != nil || !info.IsDir() || !filepath.IsAbs(root) {
+	builtin, err := documentsBackupDirectory()
+	if err != nil {
+		return err
+	}
+	def := root == builtin
+	if info, e := os.Stat(root); !def && (e != nil || !info.IsDir() || !filepath.IsAbs(root)) {
 		return errors.New("invalid backup directory")
 	}
 	imported := q.Action == "import"
@@ -528,9 +531,23 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 }
 
 func (m *Manager) DefaultDirectory(ctx context.Context) (string, error) {
-	return m.store.GetSetting(ctx, "backup.directory")
+	path, err := m.store.GetSetting(ctx, "backup.directory")
+	if path != "" || err != nil {
+		return path, err
+	}
+	return documentsBackupDirectory()
+}
+func documentsBackupDirectory() (string, error) {
+	dir, err := mygo.App.Path(mygo.PathDocuments)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "CatDB", "backups"), nil
 }
 func (m *Manager) SetDefaultDirectory(ctx context.Context, path string) error {
+	if builtin, err := documentsBackupDirectory(); err == nil && path == builtin {
+		path = ""
+	}
 	if path != "" {
 		info, e := os.Stat(path)
 		if e != nil {

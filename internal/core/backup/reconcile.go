@@ -20,7 +20,11 @@ func (m *Manager) discover(ctx context.Context, records []storage.BackupRecord) 
 	if e != nil {
 		return e
 	}
-	roots = append(roots, filepath.Join(filepath.Dir(m.store.Path()), "backups"))
+	builtin, e := documentsBackupDirectory()
+	if e != nil {
+		return e
+	}
+	roots = append(roots, builtin)
 	ids := map[string]bool{}
 	for _, b := range records {
 		ignored[b.Path] = true
@@ -68,7 +72,7 @@ func (m *Manager) discover(ctx context.Context, records []storage.BackupRecord) 
 				return ctx.Err()
 			}
 			b := recordFor(r, root, path, storage.ConnectionProfile{}, true)
-			if e := m.store.InsertBackup(ctx, b, root == filepath.Join(filepath.Dir(m.store.Path()), "backups")); e != nil {
+			if e := m.store.InsertBackup(ctx, b, root == builtin); e != nil {
 				return e
 			}
 			ids[b.ID] = true

@@ -34,6 +34,42 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// BackupTab says "Backup"
+// in the language the app shows.
+func BackupTab() string {
+	return Catalog.Say("backup_tab", nil)
+}
+
+// BackupTab says "Backup"
+// in the language of msgs.
+func (msgs Messages) BackupTab() string {
+	return Catalog.Format(msgs.locale, "backup_tab", nil)
+}
+
+// BackupReveal says "Open file location"
+// in the language the app shows.
+func BackupReveal() string {
+	return Catalog.Say("backup_reveal", nil)
+}
+
+// BackupReveal says "Open file location"
+// in the language of msgs.
+func (msgs Messages) BackupReveal() string {
+	return Catalog.Format(msgs.locale, "backup_reveal", nil)
+}
+
+// BackupSourceDatabase says "Source database"
+// in the language the app shows.
+func BackupSourceDatabase() string {
+	return Catalog.Say("backup_sourceDatabase", nil)
+}
+
+// BackupSourceDatabase says "Source database"
+// in the language of msgs.
+func (msgs Messages) BackupSourceDatabase() string {
+	return Catalog.Format(msgs.locale, "backup_sourceDatabase", nil)
+}
+
 // BackupPick says "Choose objects"
 // in the language the app shows.
 func BackupPick() string {

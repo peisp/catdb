@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/egoist/mygo"
 	"strconv"
 	"strings"
 	"time"
@@ -23,10 +24,25 @@ import (
 func summary(b storage.BackupRecord) string {
 	return strings.Join([]string{b.Name, b.ConnectionName, b.Database, b.Driver, b.Version, time.Unix(b.Created, 0).Format("2006-01-02 15:04"), display(b.Status), display(b.Consistency)}, " · ")
 }
+func sourceInfo(b storage.BackupRecord) string {
+	return fmt.Sprintf("%s · %s / %s · %s %s", locales.BackupSourceDatabase(), b.ConnectionName, b.Database, b.Driver, b.Version)
+}
+func archiveInfo(b storage.BackupRecord) string {
+	size := float64(b.Size)
+	unit := "B"
+	for _, next := range []string{"KiB", "MiB", "GiB", "TiB"} {
+		if size < 1024 {
+			break
+		}
+		size /= 1024
+		unit = next
+	}
+	return fmt.Sprintf("%s · %.1f %s · %s %d · %s %d", time.Unix(b.Created, 0).Format("2006-01-02 15:04"), size, unit, locales.BackupObjects(), b.Objects, locales.BackupRows(), b.Rows)
+}
 func details(b storage.BackupRecord) string {
 	var meta struct{ Objects, Mixed []string }
 	_ = json.Unmarshal([]byte(b.Metadata), &meta)
-	v := fmt.Sprintf("%s\n%s\nSHA-256 %s\n%s %d · %s %d · %d B\n%s\n%s", summary(b), b.Path, b.Hash, locales.BackupObjects(), b.Objects, locales.BackupRows(), b.Rows, b.Size, strings.Join(meta.Mixed, ", "), strings.Join(meta.Objects, "\n"))
+	v := strings.Join([]string{b.Name, sourceInfo(b), archiveInfo(b), display(b.Status) + " · " + display(b.Consistency), b.Path, "SHA-256 " + b.Hash, strings.Join(meta.Mixed, ", "), strings.Join(meta.Objects, "\n")}, "\n")
 	if b.Imported {
 		v = locales.BackupExternal() + "\n" + v
 	}
@@ -124,8 +140,8 @@ func Dialog(a *core.App) {
 		c := ui.Current()
 		panel.Style(s.Width(850), s.MaxHeight(func() float32 { return c.Size().Get().Height - c.Theme().Space(6) }))
 		svc := a.Deps.Backups
+		source := newEndpoint(a, req)
 		target := newEndpoint(a, req)
-		conn, db := target.conn, target.db
 		name, root := ui.NewSignal(""), ui.NewSignal("")
 		rename := ui.NewSignal("")
 		options := ui.NewSignal(false)
@@ -181,7 +197,7 @@ func Dialog(a *core.App) {
 						for _, current := range list {
 							if current.ID == b.ID && current != b {
 								selected.Set(current)
-								if tab.Peek() == 0 {
+								if tab.Peek() == 1 {
 									detail.Set(details(current))
 								}
 								break
@@ -213,11 +229,15 @@ func Dialog(a *core.App) {
 		}()
 		run := func(action string) {
 			b := selected.Peek()
+			endpoint := target
+			if action == "create" {
+				endpoint = source
+			}
 			q := services.BackupRequest{
-				Action: action, ID: b.ID, Name: name.Peek(), Connection: conn.Peek(),
+				Action: action, ID: b.ID, Name: name.Peek(), Connection: endpoint.conn.Peek(),
 				Directory: root.Peek(), Mixed: mixed.Peek(), Store: store.Peek(),
 				Options: dbdriver.RestoreOptions{
-					Database: db.Peek(), Mode: mode.Peek(), All: all.Peek(),
+					Database: endpoint.db.Peek(), Mode: mode.Peek(), All: all.Peek(),
 					Overwrite:       overwrite.Peek(),
 					ReplaceDatabase: replace.Peek() && overwrite.Peek() && all.Peek() && mode.Peek() == "full",
 					SkipSafety:      skip.Peek() && overwrite.Peek(),
@@ -251,7 +271,7 @@ func Dialog(a *core.App) {
 					q.Options.IDs = append(q.Options.IDs, id)
 				}
 			}
-			if (action == "create" || action == "restore") && target.incomplete() {
+			if (action == "create" || action == "restore") && endpoint.incomplete() {
 				report(locales.BackupChooseDatabase())
 				return
 			}
@@ -322,7 +342,14 @@ func Dialog(a *core.App) {
 			step := ui.NewSignal(0)
 			ui.Column().Style(widgets.Gap(12)).Children(func() {
 				ui.Text(locales.BackupUserRestore()).Style(widgets.DialogTitle)
-				ui.Text(summary(selected.Peek())).Style(s.SingleLine(true)).TooltipTruncated()
+				b := selected.Peek()
+				ui.Text(b.Name).Style(s.SingleLine(true)).TooltipTruncated()
+				ui.Text(sourceInfo(b))
+				ui.Text(archiveInfo(b))
+				ui.Text(b.Path).Style(widgets.WelcomeHint, s.SingleLine(true)).TooltipTruncated()
+				if b.Imported {
+					ui.Text(locales.BackupExternal()).Style(widgets.WelcomeHint)
+				}
 				ui.Tabs(step, locales.BackupTargetStep(), locales.BackupScopeStep(), locales.BackupConflictStep()).Style(widgets.TabRow)
 				ui.Show(func() bool { return step.Get() == 0 }, func() {
 					target.fields(a)
@@ -370,156 +397,169 @@ func Dialog(a *core.App) {
 				ui.Text(locales.BackupTitle()).Style(widgets.DialogTitle)
 				ui.Text(locales.BackupWarning()).Style(widgets.WelcomeHint)
 			})
-			target.fields(a)
-			row(func() {
-				input(name, locales.BackupName())
-				ui.Button(locales.BackupOptions()).OnClick(func() { options.Set(true) })
-				ui.PrimaryButton(locales.BackupCreate()).Disabled(func() bool { return pending.Get() || target.incomplete() }).OnClick(func() { run("create") })
-			})
-			ui.DialogFor(options, func(_ bool, box ui.Element) {
-				box.Style(s.Width(620))
-				ui.Column().Style(widgets.Gap(12)).Children(func() {
-					ui.Text(locales.BackupOptions()).Style(widgets.DialogTitle)
-					row(func() {
-						input(root, locales.BackupRoot())
-						ui.Button(locales.BackupRemember()).OnClick(func() {
-							path := root.Peek()
-							go func() {
-								e := svc.SetDefaultDirectory(ctx, path)
-								c.Post(func() {
-									if ctx.Err() != nil {
-										return
-									}
-									options.Set(false)
-									if e != nil {
-										report(e.Error())
-									} else {
-										failed.Set(false)
-										status.Set(locales.CommonSaved())
-									}
-								})
-							}()
-						})
-					})
-					row(func() { input(rate, locales.BackupLimit()); input(timeout, locales.BackupTimeout()) })
-					ui.Checkbox(mixed, locales.BackupMixed())
-					ui.Checkbox(store, locales.BackupStore())
-					row(func() { ui.Spacer(); ui.Button(locales.CommonClose()).OnClick(func() { options.Set(false) }) })
-				})
-			})
-			row(func() {
-				ui.Tabs(tab, locales.BackupRecords(), locales.BackupJobs()).Style(widgets.TabRow).OnChange(func() {
-					jobID.Set("")
-					detail.Set("")
-					if tab.Peek() == 0 && selected.Peek().ID != "" {
-						detail.Set(details(selected.Peek()))
-					}
-				})
-				ui.Spacer()
-				button(locales.BackupImport(), "import")
+			ui.Tabs(tab, locales.BackupTab(), locales.BackupUserRestore(), locales.BackupJobs()).Style(widgets.TabRow).OnChange(func() {
+				jobID.Set("")
+				detail.Set("")
+				if tab.Peek() == 1 && selected.Peek().ID != "" {
+					detail.Set(details(selected.Peek()))
+				}
 			})
 			ui.Show(func() bool { return tab.Get() == 0 }, func() {
+				source.fields(a)
 				row(func() {
-					widgets.SearchField(search, locales.BackupSearch(), locales.BackupSearch(), s.Grow(1), s.MinWidth(0))
-					filter := func(value *ui.Signal[string], title string, opts ...string) {
-						ui.SelectNamed(value, append([]string{""}, opts...), func(code string) string {
-							if code == "" {
-								return title
-							}
-							return display(code)
-						}).Label(title).Style(s.Width(146))
-					}
-					filter(fileState, locales.BackupAllStatus(), "ready", "missing", "corrupt", "unsupported", "creating", "failed")
-					filter(consistency, locales.BackupAllConsistency(), "transactional_snapshot", "inconsistent")
-					filter(origin, locales.BackupOrigin(), "local", "imported")
+					input(name, locales.BackupName())
+					ui.Button(locales.BackupOptions()).OnClick(func() { options.Set(true) })
+					ui.PrimaryButton(locales.BackupCreate()).Disabled(func() bool { return pending.Get() || source.incomplete() }).OnClick(func() { run("create") })
 				})
-				matches := func() []storage.BackupRecord {
-					var out []storage.BackupRecord
-					for _, b := range records.Get() {
-						if fileState.Get() != "" && fileState.Get() != b.Status || consistency.Get() != "" && consistency.Get() != b.Consistency || origin.Get() != "" && (origin.Get() == "imported") != b.Imported {
-							continue
+				ui.DialogFor(options, func(_ bool, box ui.Element) {
+					box.Style(s.Width(620))
+					ui.Column().Style(widgets.Gap(12)).Children(func() {
+						ui.Text(locales.BackupOptions()).Style(widgets.DialogTitle)
+						row(func() {
+							input(root, locales.BackupRoot())
+							ui.Button(locales.BackupRemember()).OnClick(func() {
+								path := root.Peek()
+								go func() {
+									e := svc.SetDefaultDirectory(ctx, path)
+									c.Post(func() {
+										if ctx.Err() != nil {
+											return
+										}
+										options.Set(false)
+										if e != nil {
+											report(e.Error())
+										} else {
+											failed.Set(false)
+											status.Set(locales.CommonSaved())
+										}
+									})
+								}()
+							})
+						})
+						row(func() { input(rate, locales.BackupLimit()); input(timeout, locales.BackupTimeout()) })
+						ui.Checkbox(mixed, locales.BackupMixed())
+						ui.Checkbox(store, locales.BackupStore())
+						row(func() { ui.Spacer(); ui.Button(locales.CommonClose()).OnClick(func() { options.Set(false) }) })
+					})
+				})
+			}, func() {})
+			ui.Show(func() bool { return tab.Get() != 0 }, func() {
+				ui.Show(func() bool { return tab.Get() == 1 }, func() {
+					row(func() { ui.Text(locales.BackupRecords()); ui.Spacer(); button(locales.BackupImport(), "import") })
+					row(func() {
+						widgets.SearchField(search, locales.BackupSearch(), locales.BackupSearch(), s.Grow(1), s.MinWidth(0))
+						filter := func(value *ui.Signal[string], title string, opts ...string) {
+							ui.SelectNamed(value, append([]string{""}, opts...), func(code string) string {
+								if code == "" {
+									return title
+								}
+								return display(code)
+							}).Label(title).Style(s.Width(146))
 						}
-						if strings.Contains(strings.ToLower(summary(b)), strings.ToLower(search.Get())) {
-							out = append(out, b)
+						filter(fileState, locales.BackupAllStatus(), "ready", "missing", "corrupt", "unsupported", "creating", "failed")
+						filter(consistency, locales.BackupAllConsistency(), "transactional_snapshot", "inconsistent")
+						filter(origin, locales.BackupOrigin(), "local", "imported")
+					})
+					matches := func() []storage.BackupRecord {
+						var out []storage.BackupRecord
+						for _, b := range records.Get() {
+							if fileState.Get() != "" && fileState.Get() != b.Status || consistency.Get() != "" && consistency.Get() != b.Consistency || origin.Get() != "" && (origin.Get() == "imported") != b.Imported {
+								continue
+							}
+							if strings.Contains(strings.ToLower(summary(b)), strings.ToLower(search.Get())) {
+								out = append(out, b)
+							}
 						}
+						return out
 					}
-					return out
-				}
-				ui.Watch(func() bool {
-					id := selected.Get().ID
-					if id == "" {
-						return false
-					}
-					for _, b := range matches() {
-						if b.ID == id {
+					ui.Watch(func() bool {
+						id := selected.Get().ID
+						if id == "" {
 							return false
 						}
-					}
-					return true
-				}, func(hidden, _ bool) {
-					if hidden {
-						selected.Set(storage.BackupRecord{})
-						rename.Set("")
-						detail.Set("")
-					}
-				})
-				ui.Show(func() bool { return len(matches()) == 0 }, func() {
-					ui.Column().Style(s.Height(130), s.Align(s.Center), s.Justify(s.Center), widgets.Gap(8)).Children(func() {
-						widgets.PaneIcon(widgets.Icons.Backup)
-						ui.Text(func() string {
-							if !loaded.Get() {
-								return locales.BackupLoading()
+						for _, b := range matches() {
+							if b.ID == id {
+								return false
 							}
-							if len(records.Get()) == 0 {
-								return locales.BackupEmpty()
-							}
-							return locales.BackupNoMatches()
-						}).Style(widgets.WelcomeHint)
+						}
+						return true
+					}, func(hidden, _ bool) {
+						if hidden {
+							selected.Set(storage.BackupRecord{})
+							rename.Set("")
+							detail.Set("")
+						}
+					})
+					ui.Show(func() bool { return len(matches()) == 0 }, func() {
+						ui.Column().Style(s.Height(130), s.Align(s.Center), s.Justify(s.Center), widgets.Gap(8)).Children(func() {
+							widgets.PaneIcon(widgets.Icons.Backup)
+							ui.Text(func() string {
+								if !loaded.Get() {
+									return locales.BackupLoading()
+								}
+								if len(records.Get()) == 0 {
+									return locales.BackupEmpty()
+								}
+								return locales.BackupNoMatches()
+							}).Style(widgets.WelcomeHint)
+						})
+					}, func() {
+						ui.List(matches, func(b storage.BackupRecord) string { return b.ID + b.Path + summary(b) }, func(b storage.BackupRecord, _ ui.ListRow) {
+							ui.Button(summary(b)).ContextMenu(func(m *ui.Menu) {
+								m.Item(locales.BackupReveal()).OnClick(func() {
+									go func() {
+										if err := mygo.Shell.RevealItem(b.Path); err != nil {
+											c.Post(func() {
+												if ctx.Err() == nil {
+													report(err.Error())
+												}
+											})
+										}
+									}()
+								})
+							}).Style(s.Width(s.Fill), s.Height(30), s.When(func() bool { return selected.Get().ID == b.ID }, s.Background(widgets.ColorAccentSoft))).OnClick(func() {
+								selected.Set(b)
+								rename.Set(b.Name)
+								detail.Set(details(b))
+								ids.Set("")
+								all.Set(true)
+								overwrite.Set(false)
+								replace.Set(false)
+								skip.Set(false)
+							})
+						}).RowHeight(30).Style(s.Height(130))
+					})
+					row(func() {
+						button(locales.BackupVerify(), "verify")
+						button(locales.BackupCopy(), "copy")
+						button(locales.BackupLocate(), "locate")
+						ui.TextInput(rename).Label(locales.BackupRename()).Placeholder(locales.BackupRename()).Disabled(func() bool { return selected.Get().ID == "" }).Style(s.MinWidth(0), s.Grow(1))
+						button(locales.BackupRename(), "rename")
+						button(locales.BackupForget(), "forget")
+						button(locales.BackupDelete(), "delete")
+					})
+					row(func() {
+						scope()
+						button(locales.BackupSql(), "sql")
+						ui.PrimaryButton(locales.BackupRestore()).Disabled(func() bool { return pending.Get() || len(target.ids) == 0 || selected.Get().Status != "ready" }).OnClick(func() { overwrite.Set(false); skip.Set(false); replace.Set(false); wizard.Set(true) })
 					})
 				}, func() {
-					ui.List(matches, func(b storage.BackupRecord) string { return b.ID + summary(b) }, func(b storage.BackupRecord, _ ui.ListRow) {
-						ui.Button(summary(b)).Style(s.Width(s.Fill), s.Height(30), s.When(func() bool { return selected.Get().ID == b.ID }, s.Background(widgets.ColorAccentSoft))).OnClick(func() {
-							selected.Set(b)
-							rename.Set(b.Name)
-							detail.Set(details(b))
-							ids.Set("")
-							all.Set(true)
-							overwrite.Set(false)
-							replace.Set(false)
-							skip.Set(false)
-						})
-					}).RowHeight(30).Style(s.Height(130))
+					ui.Show(func() bool { return loaded.Get() && len(jobs.Get()) == 0 }, func() { ui.Text(locales.BackupNoJobs()).Style(widgets.WelcomeHint, s.Height(245)) }, func() {
+						ui.List(jobs.Get, func(j storage.BackupJob) string { return j.ID + jobLine(j) }, func(j storage.BackupJob, _ ui.ListRow) {
+							ui.Button(jobLine(j)).Style(s.Width(s.Fill), s.Height(30), s.When(func() bool { return jobID.Get() == j.ID }, s.Background(widgets.ColorAccentSoft))).OnClick(func() {
+								jobID.Set(j.ID)
+								detail.Set(jobDetails(j))
+							})
+						}).RowHeight(30).Style(s.Height(245))
+					})
 				})
-				row(func() {
-					button(locales.BackupVerify(), "verify")
-					button(locales.BackupCopy(), "copy")
-					button(locales.BackupLocate(), "locate")
-					ui.TextInput(rename).Label(locales.BackupRename()).Placeholder(locales.BackupRename()).Disabled(func() bool { return selected.Get().ID == "" }).Style(s.MinWidth(0), s.Grow(1))
-					button(locales.BackupRename(), "rename")
-					button(locales.BackupForget(), "forget")
-					button(locales.BackupDelete(), "delete")
+				ui.Show(func() bool { return metrics.Get() != "" }, func() { ui.Text(metrics.Get).Style(widgets.WelcomeHint, s.SingleLine(true)).TooltipTruncated() }, func() {})
+				ui.Show(func() bool { return tab.Get() == 1 }, func() {
+					ui.TextArea(detail).Placeholder(locales.BackupSelectFile()).ReadOnly(true).Lines(4, 4).Label(locales.BackupDetails()).Style(s.Width(s.Fill))
+				}, func() {
+					ui.TextArea(detail).Placeholder(locales.BackupTaskDetails()).ReadOnly(true).Lines(4, 4).Label(locales.BackupTaskDetails()).Style(s.Width(s.Fill))
 				})
-				row(func() {
-					scope()
-					button(locales.BackupSql(), "sql")
-					ui.PrimaryButton(locales.BackupRestore()).Disabled(func() bool { return pending.Get() || len(target.ids) == 0 || selected.Get().Status != "ready" }).OnClick(func() { overwrite.Set(false); skip.Set(false); replace.Set(false); wizard.Set(true) })
-				})
-			}, func() {
-				ui.Show(func() bool { return loaded.Get() && len(jobs.Get()) == 0 }, func() { ui.Text(locales.BackupNoJobs()).Style(widgets.WelcomeHint, s.Height(245)) }, func() {
-					ui.List(jobs.Get, func(j storage.BackupJob) string { return j.ID + jobLine(j) }, func(j storage.BackupJob, _ ui.ListRow) {
-						ui.Button(jobLine(j)).Style(s.Width(s.Fill), s.Height(30), s.When(func() bool { return jobID.Get() == j.ID }, s.Background(widgets.ColorAccentSoft))).OnClick(func() {
-							jobID.Set(j.ID)
-							detail.Set(jobDetails(j))
-						})
-					}).RowHeight(30).Style(s.Height(245))
-				})
-			})
-			ui.Show(func() bool { return metrics.Get() != "" }, func() { ui.Text(metrics.Get).Style(widgets.WelcomeHint, s.SingleLine(true)).TooltipTruncated() }, func() {})
-			ui.Show(func() bool { return tab.Get() == 0 }, func() {
-				ui.TextArea(detail).Placeholder(locales.BackupSelectFile()).ReadOnly(true).Lines(4, 4).Label(locales.BackupDetails()).Style(s.Width(s.Fill))
-			}, func() {
-				ui.TextArea(detail).Placeholder(locales.BackupTaskDetails()).ReadOnly(true).Lines(4, 4).Label(locales.BackupTaskDetails()).Style(s.Width(s.Fill))
-			})
+			}, func() {})
 		})
 		row(func() {
 			ui.Text(func() string {
@@ -550,7 +590,7 @@ func Dialog(a *core.App) {
 					return
 				}
 				jobID.Set("")
-				tab.Set(1)
+				tab.Set(2)
 				detail.Set(locales.BackupChooseJob())
 			})
 			ui.Button(locales.CommonClose()).OnClick(func() { a.Backup.Set(nil) })

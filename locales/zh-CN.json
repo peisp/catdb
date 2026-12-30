@@ -1,4 +1,7 @@
 {
+  "backup_tab": "备份",
+  "backup_reveal": "打开文件位置",
+  "backup_sourceDatabase": "源数据库",
   "backup_pick": "选择对象",
   "backup_targetStep": "1 · 目标",
   "backup_scopeStep": "2 · 内容和对象",

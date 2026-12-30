@@ -42,7 +42,7 @@ func TestBackupDialog(t *testing.T) {
 		t.Fatal("File menu did not open backup manager")
 	}
 	tt.Frame()
-	for _, label := range []string{locales.BackupTitle(), locales.BackupCreate(), locales.BackupImport(), locales.BackupRestore(), locales.BackupWarning()} {
+	for _, label := range []string{locales.BackupTitle(), locales.BackupCreate(), locales.BackupUserRestore(), locales.BackupWarning()} {
 		if !tt.HasText(label) {
 			t.Fatalf("missing %s: %q", label, tt.Texts())
 		}
@@ -106,7 +106,6 @@ func TestBackupToolbar(t *testing.T) {
 		t.Fatalf("toolbar scope: %+v", r)
 	}
 	checkBackupButton(t, tt, locales.BackupCreate(), true)
-	checkBackupButton(t, tt, locales.BackupRestore(), false)
 	if err := tt.Click(locales.BackupOptions()); err != nil {
 		t.Fatal(err)
 	}
@@ -137,9 +136,7 @@ func TestBackupWithoutDatabase(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			checkBackupButton(t, tt, locales.BackupImport(), true)
 			checkBackupButton(t, tt, locales.BackupCreate(), false)
-			checkBackupButton(t, tt, locales.BackupRestore(), false)
 			if driver == "mysql" {
 				if !tt.HasText(locales.BackupChooseDatabase()) {
 					t.Fatal("no database guidance")
@@ -161,7 +158,7 @@ func TestBackupWithoutDatabase(t *testing.T) {
 func TestBackupToolbarRestore(t *testing.T) {
 	a, tt := backupTester(t, testConn("1", "Local MySQL", ""))
 	query.NewQueryTab(a, "1", "", "", "sales", "", "", "")
-	_, err := a.Deps.Backups.Run(t.Context(), services.BackupRequest{Action: "import", Path: filepath.Join("..", "core", "backup", "archive", "testdata", "v1.catdbbackup")})
+	_, err := a.Deps.Backups.Run(t.Context(), services.BackupRequest{Action: "import", Directory: t.TempDir(), Path: filepath.Join("..", "core", "backup", "archive", "testdata", "v1.catdbbackup")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,6 +173,13 @@ func TestBackupToolbarRestore(t *testing.T) {
 	if r := a.Backup.Peek(); r == nil || r.Options.Database != "sales" {
 		t.Fatalf("missing query database: %+v", r)
 	}
+	if tt.HasText(locales.BackupImport()) {
+		t.Fatal("import visible on backup tab")
+	}
+	click(locales.BackupUserRestore())
+	if tt.HasText(locales.BackupCreate()) {
+		t.Fatal("backup controls visible on restore tab")
+	}
 	var record string
 	for deadline := time.Now().Add(3 * time.Second); record == "" && time.Now().Before(deadline); {
 		tt.Frame()
@@ -189,6 +193,13 @@ func TestBackupToolbarRestore(t *testing.T) {
 	if record == "" {
 		t.Fatalf("imported archive missing: %q", tt.Texts())
 	}
+	if err := tt.RightClick(record); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(tt.Menu(), locales.BackupReveal()) {
+		t.Fatal("missing file location action")
+	}
+	tt.CloseMenu()
 	click(record)
 	checkBackupButton(t, tt, locales.BackupRestore(), true)
 	click(locales.BackupRestore())

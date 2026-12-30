@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"errors"
+	"github.com/egoist/mygo"
 	"os"
 	"path/filepath"
 	"testing"
@@ -56,7 +57,7 @@ func TestImportLifecycle(t *testing.T) {
 	w.Database = map[string]string{"name": "sample"}
 	must(w.Close())
 	must(f.Close())
-	q := Request{Action: "import", Path: f.Name()}
+	q := Request{Action: "import", Directory: dir, Path: f.Name()}
 	_, e = m.Run(ctx, q)
 	must(e)
 	if _, e = m.Run(ctx, q); e == nil {
@@ -109,7 +110,9 @@ func TestRecoveryPreservesIntent(t *testing.T) {
 	defer s.Close()
 	m := New(s, nil)
 	defer m.Shutdown()
-	root := filepath.Join(dir, "backups", "imported")
+	mygo.App.SetPath(mygo.PathDocuments, dir)
+	t.Cleanup(func() { mygo.App.SetPath(mygo.PathDocuments, "") })
+	root := filepath.Join(dir, "CatDB", "backups", "imported")
 	if e = os.MkdirAll(root, 0700); e != nil {
 		t.Fatal(e)
 	}

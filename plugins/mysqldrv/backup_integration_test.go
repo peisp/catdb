@@ -159,7 +159,7 @@ func TestBackupRoundTrip(t *testing.T) {
 			defer sessions.CloseAll()
 			mgr := backup.New(store, sessions)
 			defer mgr.Shutdown()
-			req := backup.Request{Action: "create", Connection: profile.ID, Name: "local", Options: dbdriver.RestoreOptions{Database: "src", All: true, Mode: "full"}}
+			req := backup.Request{Action: "create", Directory: t.TempDir(), Connection: profile.ID, Name: "local", Options: dbdriver.RestoreOptions{Database: "src", All: true, Mode: "full"}}
 			_, e = mgr.Run(ctx, req)
 			must(e)
 			recs, e := mgr.Records(ctx)
