@@ -8,20 +8,25 @@ on:
 permissions:
   contents: write
 
+env:
+  # production selects the shipped app's data and keyring identity.
+  GOFLAGS: -tags=mygo_nowebview,production
+
 jobs:
-  build:
-    name: Build and upload all platforms
-    # Homebrew provides a makensis bottle for macOS 26 on Apple Silicon.
-    runs-on: macos-26
+  build-windows:
+    name: Build and upload Windows
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
       - name: Install NSIS
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-        run: command -v makensis || brew install makensis
+        shell: pwsh
+        run: choco install nsis --yes --no-progress
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -35,20 +40,45 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
-          # production selects the catdb data/keyring identity; without it the
-          # packaged app silently uses the isolated catdb-dev identity.
-          GOFLAGS: -tags=mygo_nowebview,production
         run: |
-          # The wrapper makes the Windows install-scope page available to
-          # makensis. MyGo builds all targets and uploads a single SHA256SUMS.
           bash scripts/build-windows.sh \
-            -platform darwin/universal,windows/amd64,windows/arm64,linux/amd64,linux/arm64 \
+            -platform windows/amd64,windows/arm64 \
             -version "$GITHUB_REF_NAME" -upload
 
-      # Wails builds (<= v0.2.5) update through GitHub Releases by matching
-      # asset names: darwin-*.dmg for macOS and windows-*-installer.exe for
-      # Windows. Keep old-named copies of the MyGo artifacts so those installs
-      # can move to this release.
+      # Wails builds (<= v0.2.5) look for windows-*-installer.exe.
+      - name: Upload legacy Wails update assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          for arch in amd64 arm64; do
+            cp "build/windows-${arch}/catdb-setup-${version}-${arch}.exe" \
+              "catdb-${version}-windows-${arch}-installer.exe"
+          done
+          gh release upload "$GITHUB_REF_NAME" \
+            "catdb-${version}-windows-amd64-installer.exe" "catdb-${version}-windows-arm64-installer.exe" \
+            --repo "$GITHUB_REPOSITORY" --clobber
+
+  build-macos-linux:
+    name: Build and upload macOS and Linux
+    # MyGo merges the existing SHA256SUMS during upload. Serialize the uploads.
+    needs: build-windows
+    # MyGo needs macOS tools to sign the universal app and create its DMG.
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build, sign and upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: |
+          go tool mygo build -platform darwin/universal,linux/amd64,linux/arm64 \
+            -version "$GITHUB_REF_NAME" -upload
+
+      # Wails builds (<= v0.2.5) look for darwin-*.dmg.
       - name: Upload legacy Wails update assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -56,10 +86,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           for arch in amd64 arm64; do
             cp "build/darwin-universal/catdb-${version}.dmg" "catdb-${version}-darwin-${arch}.dmg"
-            cp "build/windows-${arch}/catdb-setup-${version}-${arch}.exe" \
-              "catdb-${version}-windows-${arch}-installer.exe"
           done
           gh release upload "$GITHUB_REF_NAME" \
             "catdb-${version}-darwin-amd64.dmg" "catdb-${version}-darwin-arm64.dmg" \
-            "catdb-${version}-windows-amd64-installer.exe" "catdb-${version}-windows-arm64-installer.exe" \
             --repo "$GITHUB_REPOSITORY" --clobber
