@@ -91,12 +91,12 @@ func TestDatabaseEditorCreate(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if meta.dbCreateReq != "" && a.DBEditor.Peek() == nil {
+		if meta.dbCreateReq.load() != "" && a.DBEditor.Peek() == nil {
 			break
 		}
 	}
-	if meta.dbCreateReq != "app" {
-		t.Fatalf("created = %q", meta.dbCreateReq)
+	if meta.dbCreateReq.load() != "app" {
+		t.Fatalf("created = %q", meta.dbCreateReq.load())
 	}
 	if a.DBEditor.Peek() != nil {
 		t.Fatal("database dialog stayed open")
@@ -124,21 +124,15 @@ func TestDatabaseEditorEditSendsChangedOptionsOnly(t *testing.T) {
 	req.SetField(req.FieldByKey("charset"), "latin1")
 	req.SyncDependents()
 	conneditor.SubmitDBEditor(a, req)
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		tt.Advance(2 * time.Millisecond)
-		if meta.dbAlterReq != "" {
-			break
-		}
+	call := meta.dbAlter.waitFor(t, tt, 1)[0]
+	if call.name != "app" {
+		t.Fatalf("altered = %q", call.name)
 	}
-	if meta.dbAlterReq != "app" {
-		t.Fatalf("altered = %q", meta.dbAlterReq)
+	if len(call.options) != 2 || call.options["charset"] != "latin1" ||
+		call.options["collation"] != "latin1_swedish_ci" {
+		t.Fatalf("alter options = %+v", call.options)
 	}
-	if len(meta.dbAlterOpts) != 2 || meta.dbAlterOpts["charset"] != "latin1" ||
-		meta.dbAlterOpts["collation"] != "latin1_swedish_ci" {
-		t.Fatalf("alter options = %+v", meta.dbAlterOpts)
-	}
-	if _, ok := meta.dbAlterOpts["other"]; ok {
+	if _, ok := call.options["other"]; ok {
 		t.Fatal("unchanged field leaked into the alter options")
 	}
 }
@@ -151,7 +145,7 @@ func TestDatabaseEditorRejectsInvalidNames(t *testing.T) {
 	for _, name := range []string{"", "a b", "a.b", "a`b"} {
 		req.Name.Set(name)
 		conneditor.SubmitDBEditor(a, req)
-		if meta.dbCreateReq != "" {
+		if meta.dbCreateReq.load() != "" {
 			t.Fatalf("created with invalid name %q", name)
 		}
 		if req.Err.Peek() == "" {
@@ -188,10 +182,10 @@ func TestTruncateTableDialogAndApply(t *testing.T) {
 	req := a.TableTrunc.Peek()
 	tbl.TruncateTable(a, req)
 	waitManage(t, tt, func() bool {
-		return meta.truncatedTbl == "t" && a.TableTrunc.Peek() == nil
+		return meta.truncatedTbl.load() == "t" && a.TableTrunc.Peek() == nil
 	})
-	if meta.truncatedTbl != "t" {
-		t.Fatalf("truncated = %q", meta.truncatedTbl)
+	if meta.truncatedTbl.load() != "t" {
+		t.Fatalf("truncated = %q", meta.truncatedTbl.load())
 	}
 	if a.TableTrunc.Peek() != nil {
 		t.Fatal("truncate dialog stayed open")

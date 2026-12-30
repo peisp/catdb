@@ -379,7 +379,7 @@ func TestDataAndStructureUseSeparateTabs(t *testing.T) {
 func TestStructureAlterPlanAndApply(t *testing.T) {
 	a, meta, query, tt, tab := structureApp(t)
 	tst := tab.Table
-	meta.alterPlan = services.AlterPlanResult{
+	meta.alterPlan.store(services.AlterPlanResult{
 		Columns: []string{
 			"ALTER TABLE `t` ADD COLUMN `age` int NOT NULL",
 			"ALTER TABLE `t` MODIFY COLUMN `name` varchar(128)",
@@ -388,30 +388,32 @@ func TestStructureAlterPlanAndApply(t *testing.T) {
 			"ALTER TABLE `t` ADD COLUMN `age` int NOT NULL",
 			"ALTER TABLE `t` MODIFY COLUMN `name` varchar(128)",
 		},
-	}
+	})
 	tst.OptEngine.Set("MyISAM")
 	tst.OptComment.Set("new comment")
+	var recorded *services.AlterPlanRequest
 	awaitStructure(t, tt, "column ALTER plan", func() bool {
+		recorded = meta.alterReq.load()
 		plan := tst.StructurePlan.Peek()
 		return !tst.Planning.Peek() && plan != nil && len(plan.Columns) == 2 &&
-			meta.alterReq != nil && meta.alterReq.Draft.Options["engine"] == "MyISAM" &&
-			meta.alterReq.Draft.Comment == "new comment"
+			recorded != nil && recorded.Draft.Options["engine"] == "MyISAM" &&
+			recorded.Draft.Comment == "new comment"
 	})
 	preview := a.AlterPreview.Peek()
 	if preview != nil {
 		t.Fatalf("confirm opened before the user asked: %+v", preview)
 	}
-	if meta.alterReq == nil || meta.alterReq.Table != "t" {
-		t.Fatalf("alter request = %+v", meta.alterReq)
+	if recorded == nil || recorded.Table != "t" {
+		t.Fatalf("alter request = %+v", recorded)
 	}
-	if len(meta.alterReq.Draft.Indexes) != 1 || len(meta.alterReq.Draft.ForeignKeys) != 1 {
-		t.Fatalf("draft lost indexes/FKs: %+v", meta.alterReq.Draft)
+	if len(recorded.Draft.Indexes) != 1 || len(recorded.Draft.ForeignKeys) != 1 {
+		t.Fatalf("draft lost indexes/FKs: %+v", recorded.Draft)
 	}
-	if meta.alterReq.Draft.Options["engine"] != "MyISAM" || meta.alterReq.Draft.Comment != "new comment" {
-		t.Fatalf("draft options = %+v comment=%q", meta.alterReq.Draft.Options, meta.alterReq.Draft.Comment)
+	if recorded.Draft.Options["engine"] != "MyISAM" || recorded.Draft.Comment != "new comment" {
+		t.Fatalf("draft options = %+v comment=%q", recorded.Draft.Options, recorded.Draft.Comment)
 	}
-	if meta.alterReq.Orig.Options["engine"] != "InnoDB" || meta.alterReq.OrigComment != "people" {
-		t.Fatalf("orig options = %+v comment=%q", meta.alterReq.Orig.Options, meta.alterReq.OrigComment)
+	if recorded.Orig.Options["engine"] != "InnoDB" || recorded.OrigComment != "people" {
+		t.Fatalf("orig options = %+v comment=%q", recorded.Orig.Options, recorded.OrigComment)
 	}
 	tbl.ConfirmStructureApply(a, tst)
 	preview = a.AlterPreview.Peek()
@@ -437,18 +439,20 @@ func TestStructureInlineColumnEditRefreshesLiveSQL(t *testing.T) {
 	awaitStructure(t, tt, "initial plan", func() bool {
 		return !tst.Planning.Peek() && tst.StructurePlan.Peek() != nil
 	})
-	meta.alterPlan = services.AlterPlanResult{
+	meta.alterPlan.store(services.AlterPlanResult{
 		Columns: []string{"ALTER TABLE `t` MODIFY COLUMN `name` varchar(128)"},
 		All:     []string{"ALTER TABLE `t` MODIFY COLUMN `name` varchar(128)"},
-	}
+	})
 	if err := tt.Focus("name · " + locales.StructureName()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("display_name")
+	var recorded *services.AlterPlanRequest
 	awaitStructure(t, tt, "plan after typing a column name", func() bool {
-		return meta.alterReq != nil && len(meta.alterReq.Draft.Columns) > 1 &&
-			meta.alterReq.Draft.Columns[1].Name == "display_name"
+		recorded = meta.alterReq.load()
+		return recorded != nil && len(recorded.Draft.Columns) > 1 &&
+			recorded.Draft.Columns[1].Name == "display_name"
 	})
 	awaitStructure(t, tt, "updated live SQL", func() bool {
 		return !tst.Planning.Peek() && hasReadOnlyText(tt, "MODIFY COLUMN `name`")
@@ -481,17 +485,19 @@ func TestStructurePlanUsesUnflushedInlineColumnEdits(t *testing.T) {
 	// The column cells are unmounted on the Indexes tab, so no cell watch has
 	// copied this signal into the draft. The plan must still materialize it.
 	tst.DraftCols.Peek()[0].Edit.Name.Set("renamed_id")
-	meta.alterPlan = services.AlterPlanResult{All: []string{"ALTER TABLE `t` RENAME COLUMN `id` TO `renamed_id`"}}
+	meta.alterPlan.store(services.AlterPlanResult{All: []string{"ALTER TABLE `t` RENAME COLUMN `id` TO `renamed_id`"}})
 	tst.OptComment.Set("trigger the plan")
+	var recorded *services.AlterPlanRequest
 	awaitStructure(t, tt, "plan with unflushed column edit", func() bool {
-		return meta.alterReq != nil && len(meta.alterReq.Draft.Columns) > 0 &&
-			meta.alterReq.Draft.Columns[0].Name == "renamed_id" &&
-			meta.alterReq.Draft.Comment == "trigger the plan"
+		recorded = meta.alterReq.load()
+		return recorded != nil && len(recorded.Draft.Columns) > 0 &&
+			recorded.Draft.Columns[0].Name == "renamed_id" &&
+			recorded.Draft.Comment == "trigger the plan"
 	})
-	if meta.alterReq == nil || len(meta.alterReq.Draft.Columns) == 0 {
-		t.Fatalf("alter request = %+v", meta.alterReq)
+	if recorded == nil || len(recorded.Draft.Columns) == 0 {
+		t.Fatalf("alter request = %+v", recorded)
 	}
-	if got := meta.alterReq.Draft.Columns[0].Name; got != "renamed_id" {
+	if got := recorded.Draft.Columns[0].Name; got != "renamed_id" {
 		t.Fatalf("preview used %q, not the inline name", got)
 	}
 }
@@ -508,22 +514,24 @@ func TestStructurePlanUsesUnflushedInlineIndexAndFKEdits(t *testing.T) {
 	tst.DraftIdx.Peek()[0].Edit.Name.Set("idx_renamed")
 	setTestIndexColumns(tst.DraftIdx.Peek()[0].Edit, "name, id DESC")
 	tst.DraftFKs.Peek()[0].Edit.ReferencedTable.Set("users")
-	meta.alterPlan = services.AlterPlanResult{All: []string{"ALTER TABLE `t` ADD INDEX `idx_renamed` (`name`, `id` DESC)"}}
+	meta.alterPlan.store(services.AlterPlanResult{All: []string{"ALTER TABLE `t` ADD INDEX `idx_renamed` (`name`, `id` DESC)"}})
 	tst.OptComment.Set("trigger the plan")
+	var recorded *services.AlterPlanRequest
 	awaitStructure(t, tt, "plan with unflushed index and FK edits", func() bool {
-		return meta.alterReq != nil && len(meta.alterReq.Draft.Indexes) > 0 &&
-			len(meta.alterReq.Draft.ForeignKeys) > 0 &&
-			meta.alterReq.Draft.Indexes[0].Name == "idx_renamed" &&
-			meta.alterReq.Draft.ForeignKeys[0].ReferencedTable == "users"
+		recorded = meta.alterReq.load()
+		return recorded != nil && len(recorded.Draft.Indexes) > 0 &&
+			len(recorded.Draft.ForeignKeys) > 0 &&
+			recorded.Draft.Indexes[0].Name == "idx_renamed" &&
+			recorded.Draft.ForeignKeys[0].ReferencedTable == "users"
 	})
-	if meta.alterReq == nil || len(meta.alterReq.Draft.Indexes) == 0 || len(meta.alterReq.Draft.ForeignKeys) == 0 {
-		t.Fatalf("alter request = %+v", meta.alterReq)
+	if recorded == nil || len(recorded.Draft.Indexes) == 0 || len(recorded.Draft.ForeignKeys) == 0 {
+		t.Fatalf("alter request = %+v", recorded)
 	}
-	idx := meta.alterReq.Draft.Indexes[0]
+	idx := recorded.Draft.Indexes[0]
 	if idx.Name != "idx_renamed" || len(idx.Columns) != 2 || idx.Columns[1].Order != "DESC" {
 		t.Fatalf("indexes = %+v", idx)
 	}
-	if fk := meta.alterReq.Draft.ForeignKeys[0]; fk.ReferencedTable != "users" {
+	if fk := recorded.Draft.ForeignKeys[0]; fk.ReferencedTable != "users" {
 		t.Fatalf("foreign key = %+v", fk)
 	}
 }
@@ -622,10 +630,10 @@ func TestStructureEditorUI(t *testing.T) {
 		}
 	}
 	// The live panel's text follows the plan the backend returned.
-	meta.alterPlan = services.AlterPlanResult{
+	meta.alterPlan.store(services.AlterPlanResult{
 		Columns: []string{"ALTER TABLE `t` ADD COLUMN `age` int NOT NULL"},
 		All:     []string{"ALTER TABLE `t` ADD COLUMN `age` int NOT NULL"},
-	}
+	})
 	tab.Table.OptComment.Set("trigger the plan")
 	awaitStructure(t, tt, "live SQL plan", func() bool {
 		plan := tab.Table.StructurePlan.Peek()
@@ -1118,10 +1126,10 @@ func TestStructurePrimaryIndexIsReadOnly(t *testing.T) {
 func TestStructureApplyConfirmAndDiscard(t *testing.T) {
 	a, meta, _, tt, tab := structureApp(t)
 	tst := tab.Table
-	meta.alterPlan = services.AlterPlanResult{
+	meta.alterPlan.store(services.AlterPlanResult{
 		Columns: []string{"ALTER TABLE `t` MODIFY COLUMN `name` varchar(128)"},
 		All:     []string{"ALTER TABLE `t` MODIFY COLUMN `name` varchar(128)"},
-	}
+	})
 	if err := tt.Focus("name · " + locales.StructureName()); err != nil {
 		t.Fatal(err)
 	}
@@ -1321,19 +1329,21 @@ func TestAlterSectionKeepsOtherDrafts(t *testing.T) {
 	tst := tab.Table
 	tst.OptComment.Set("new comment")
 	addTestIndex(a, tst, "idx_new", "BTREE", "name", "", false)
-	meta.alterPlan = services.AlterPlanResult{
+	meta.alterPlan.store(services.AlterPlanResult{
 		Columns: []string{}, Indexes: []string{}, ForeignKeys: []string{},
 		Options: []string{"ALTER TABLE `t` COMMENT = 'new comment'"},
 		All:     []string{"ALTER TABLE `t` COMMENT = 'new comment'"},
-	}
+	})
 	if err := tt.Click(locales.StructureOptions()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	var recorded *services.AlterPlanRequest
 	awaitStructure(t, tt, "options plan", func() bool {
+		recorded = meta.alterReq.load()
 		plan := tst.StructurePlan.Peek()
 		return !tst.Planning.Peek() && plan != nil && len(plan.Options) == 1 &&
-			meta.alterReq != nil && len(meta.alterReq.Draft.Indexes) == 2
+			recorded != nil && len(recorded.Draft.Indexes) == 2
 	})
 	tbl.ConfirmStructureApply(a, tst)
 	preview := a.AlterPreview.Peek()

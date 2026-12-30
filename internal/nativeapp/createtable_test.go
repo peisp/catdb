@@ -56,19 +56,21 @@ func TestCreateTablePreviewAndApply(t *testing.T) {
 	tab.Table.OptComment.Set("demo")
 	tab.Table.Name.Set("new_t")
 
+	var recorded *services.CreateTableRequest
 	awaitStructure(t, tt, "live CREATE TABLE preview", func() bool {
+		recorded = meta.createReq.load()
 		return !tab.Table.Planning.Peek() && tab.Table.CreateSQL.Peek() != "" &&
-			meta.createReq != nil && meta.createReq.Table == "new_t" && meta.createReq.DB == "db"
+			recorded != nil && recorded.Table == "new_t" && recorded.DB == "db"
 	})
 	tbl.ConfirmStructureApply(a, tab.Table)
 	preview := a.AlterPreview.Peek()
 	if preview == nil || !preview.Create || len(preview.Statements) != 1 || preview.Section != "all" {
 		t.Fatalf("preview = %+v", preview)
 	}
-	if meta.createReq == nil || meta.createReq.Table != "new_t" || meta.createReq.DB != "db" {
-		t.Fatalf("create request = %+v", meta.createReq)
+	if recorded == nil || recorded.Table != "new_t" || recorded.DB != "db" {
+		t.Fatalf("create request = %+v", recorded)
 	}
-	draft := meta.createReq.Draft
+	draft := recorded.Draft
 	if draft.Options["engine"] != "InnoDB" || draft.Options["charset"] != "utf8mb4" || draft.Comment != "demo" {
 		t.Fatalf("draft = %+v", draft)
 	}

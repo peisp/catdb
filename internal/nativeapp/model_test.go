@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -210,6 +211,33 @@ func (f *fakeConnections) GetServerInfo(context.Context, string) (dbdriver.Serve
 	return f.server, nil
 }
 
+// recordedValue publishes the latest complete request or response.
+type recordedValue[T any] struct {
+	mu    sync.Mutex
+	value T
+}
+
+func (r *recordedValue[T]) load() T {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.value
+}
+
+func (r *recordedValue[T]) store(value T) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.value = value
+}
+
+type databaseAlterCall struct {
+	name    string
+	options map[string]string
+}
+
+type tableRenameCall struct {
+	from, to string
+}
+
 type fakeMetadata struct {
 	dbs     []string
 	schemas map[string][]string
@@ -223,23 +251,20 @@ type fakeMetadata struct {
 	summary      services.TableSummary
 	ddl          string
 	ddlErr       error
-	alterReq     *services.AlterPlanRequest
-	alterPlan    services.AlterPlanResult
+	alterReq     recordedValue[*services.AlterPlanRequest]
+	alterPlan    recordedValue[services.AlterPlanResult]
 	alterErr     error
-	createReq    *services.CreateTableRequest
+	createReq    recordedValue[*services.CreateTableRequest]
 	createSQL    string
-	renamedTable string
-	renamedTo    string
-	droppedTable string
-	truncatedTbl string
+	rename       recordedValue[tableRenameCall]
+	droppedTable recordedValue[string]
+	truncatedTbl recordedValue[string]
 
 	dbFields    []dbdriver.DatabaseOptionField
 	dbValues    map[string]string
 	dbBuild     string
-	dbBuildReq  string
-	dbCreateReq string
-	dbAlterReq  string
-	dbAlterOpts map[string]string
+	dbCreateReq recordedValue[string]
+	dbAlter     callLog[databaseAlterCall]
 	whereSeen   string
 	sortsSeen   []services.BrowseSort
 	sortSeen    string
@@ -303,26 +328,26 @@ func (f *fakeMetadata) GetCreateTable(context.Context, string, string, string, s
 }
 
 func (f *fakeMetadata) BuildAlterPlan(_ context.Context, _ string, req services.AlterPlanRequest) (services.AlterPlanResult, error) {
-	f.alterReq = &req
-	return f.alterPlan, f.alterErr
+	f.alterReq.store(&req)
+	return f.alterPlan.load(), f.alterErr
 }
 
 func (f *fakeMetadata) BuildCreateTable(_ context.Context, _ string, req services.CreateTableRequest) (string, error) {
-	f.createReq = &req
+	f.createReq.store(&req)
 	return f.createSQL, f.alterErr
 }
 func (f *fakeMetadata) RenameTable(_ context.Context, _, _, _, table, newName string) (string, error) {
-	f.renamedTable, f.renamedTo = table, newName
+	f.rename.store(tableRenameCall{from: table, to: newName})
 	return "RENAME TABLE " + table + " TO " + newName, f.err
 }
 
 func (f *fakeMetadata) DropTable(_ context.Context, _, _, _, table string) (string, error) {
-	f.droppedTable = table
+	f.droppedTable.store(table)
 	return "DROP TABLE " + table, f.err
 }
 
 func (f *fakeMetadata) TruncateTable(_ context.Context, _, _, _, table string) (string, error) {
-	f.truncatedTbl = table
+	f.truncatedTbl.store(table)
 	return "TRUNCATE TABLE " + table, f.err
 }
 
@@ -335,24 +360,20 @@ func (f *fakeMetadata) GetDatabaseOptions(context.Context, string, string) (map[
 }
 
 func (f *fakeMetadata) BuildCreateDatabase(_ context.Context, _, name string, opts map[string]string) (string, error) {
-	f.dbBuildReq = "create " + name + " " + opts["charset"]
 	return f.dbBuild, f.err
 }
 
 func (f *fakeMetadata) BuildAlterDatabase(_ context.Context, _, name string, opts map[string]string) (string, error) {
-	f.dbBuildReq = "alter " + name
-	f.dbAlterOpts = opts
 	return f.dbBuild, f.err
 }
 
 func (f *fakeMetadata) CreateDatabase(_ context.Context, _, name string, _ map[string]string) (string, error) {
-	f.dbCreateReq = name
+	f.dbCreateReq.store(name)
 	return f.dbBuild, f.err
 }
 
 func (f *fakeMetadata) AlterDatabase(_ context.Context, _, name string, opts map[string]string) (string, error) {
-	f.dbAlterReq = name
-	f.dbAlterOpts = opts
+	f.dbAlter.record(databaseAlterCall{name: name, options: maps.Clone(opts)})
 	return f.dbBuild, f.err
 }
 
