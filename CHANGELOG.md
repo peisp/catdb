@@ -1,5 +1,20 @@
 # Changelog
 
+<!--
+For each new release, add a section at the top using this format.
+新版说明请在同一个版本小节中编写中文和英文，供 GitHub 和应用内更新提示共用。
+
+## <version>
+
+### 中文
+
+- 写明这一版本对用户可见的变动。
+
+### English
+
+- Describe the same changes in English.
+-->
+
 ## 0.3.0-beta.12
 
 - Keep the pinned workspace tab visible while other tabs scroll horizontally.
