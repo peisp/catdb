@@ -6,7 +6,7 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   # production selects the shipped app's data and keyring identity.
@@ -14,7 +14,7 @@ env:
 
 jobs:
   build-windows:
-    name: Build and upload Windows
+    name: Build Windows
     runs-on: windows-2025
     defaults:
       run:
@@ -27,42 +27,34 @@ jobs:
       - name: Install NSIS
         shell: pwsh
         run: choco install nsis --yes --no-progress
-      - name: Create the draft release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-              --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
-          fi
-
-      - name: Build, sign and upload
+      - name: Build and sign
         env:
           GH_TOKEN: ${{ github.token }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: |
           bash scripts/build-windows.sh \
             -platform windows/amd64,windows/arm64 \
-            -version "$GITHUB_REF_NAME" -upload
+            -version "$GITHUB_REF_NAME"
 
-      # Wails builds (<= v0.2.5) look for windows-*-installer.exe.
-      - name: Upload legacy Wails update assets
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Stage Windows assets
         run: |
+          bash scripts/stage-release-assets.sh windows-amd64 windows-arm64
+          # Wails builds (<= v0.2.5) look for windows-*-installer.exe.
           version="${GITHUB_REF_NAME#v}"
           for arch in amd64 arm64; do
-            cp "build/windows-${arch}/catdb-setup-${version}-${arch}.exe" \
-              "catdb-${version}-windows-${arch}-installer.exe"
+            cp "release-assets/catdb-setup-${version}-${arch}.exe" \
+              "release-assets/catdb-${version}-windows-${arch}-installer.exe"
           done
-          gh release upload "$GITHUB_REF_NAME" \
-            "catdb-${version}-windows-amd64-installer.exe" "catdb-${version}-windows-arm64-installer.exe" \
-            --repo "$GITHUB_REPOSITORY" --clobber
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: release-assets/
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
 
   build-macos-linux:
-    name: Build and upload macOS and Linux
-    # MyGo merges the existing SHA256SUMS during upload. Serialize the uploads.
-    needs: build-windows
+    name: Build macOS and Linux
     # MyGo needs macOS tools to sign the universal app and create its DMG.
     runs-on: macos-26-intel
     steps:
@@ -70,23 +62,77 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Build, sign and upload
+      - name: Build and sign
         env:
           GH_TOKEN: ${{ github.token }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: |
           go tool mygo build -platform darwin/universal,linux/amd64,linux/arm64 \
-            -version "$GITHUB_REF_NAME" -upload
+            -version "$GITHUB_REF_NAME"
 
-      # Wails builds (<= v0.2.5) look for darwin-*.dmg.
-      - name: Upload legacy Wails update assets
+      - name: Stage macOS and Linux assets
+        run: |
+          bash scripts/stage-release-assets.sh darwin-universal linux-amd64 linux-arm64
+          # Wails builds (<= v0.2.5) look for darwin-*.dmg.
+          version="${GITHUB_REF_NAME#v}"
+          for arch in amd64 arm64; do
+            cp "release-assets/catdb-${version}.dmg" "release-assets/catdb-${version}-darwin-${arch}.dmg"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-linux
+          path: release-assets/
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  upload-release:
+    name: Upload release draft
+    needs: [build-windows, build-macos-linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: artifacts
+      - name: Verify checksums and upload release assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          for arch in amd64 arm64; do
-            cp "build/darwin-universal/catdb-${version}.dmg" "catdb-${version}-darwin-${arch}.dmg"
+          set -euo pipefail
+          mkdir release-assets
+          for dir in artifacts/release-windows artifacts/release-macos-linux; do
+            (cd "$dir" && sha256sum -c SHA256SUMS)
+            for asset in "$dir"/*; do
+              name="${asset##*/}"
+              if [[ "$name" == SHA256SUMS ]]; then
+                continue
+              fi
+              if [[ -e "release-assets/$name" ]]; then
+                echo "Duplicate release asset: $name" >&2
+                exit 1
+              fi
+              mv "$asset" release-assets/
+            done
           done
-          gh release upload "$GITHUB_REF_NAME" \
-            "catdb-${version}-darwin-amd64.dmg" "catdb-${version}-darwin-arm64.dmg" \
-            --repo "$GITHUB_REPOSITORY" --clobber
+
+          cd release-assets
+          files=()
+          manifests=()
+          for asset in *; do
+            case "$asset" in
+              update-*.json) manifests+=("$asset") ;;
+              *) files+=("$asset") ;;
+            esac
+          done
+          sha256sum -- "${files[@]}" > SHA256SUMS
+
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+          fi
+          gh release upload "$GITHUB_REF_NAME" "${files[@]}" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+          # Publish manifests last so that every referenced download is available.
+          gh release upload "$GITHUB_REF_NAME" "${manifests[@]}" --repo "$GITHUB_REPOSITORY" --clobber
