@@ -15,6 +15,22 @@ For each new release, add a section at the top using this format.
 - Describe the same changes in English.
 -->
 
+## 0.3.0-beta.13
+
+### 中文
+
+- Windows 所有用户安装可在请求管理员授权前查看更新说明。
+- 修复 SQL 格式化对 `@` 变量、运算符、数据库链接和账户语法的处理。
+- 侧栏数据库筛选按钮仅在筛选框打开时高亮。
+- 更新应用图标和中英文项目文档。
+
+### English
+
+- Review update notes before granting administrator approval on Windows all-users installations.
+- Preserve `@` variables, operators, database links and account syntax when formatting SQL.
+- Highlight the sidebar database filter button only while the filter is open.
+- Refresh the application icon and the English and Simplified Chinese project documentation.
+
 ## 0.3.0-beta.12
 
 - Keep the pinned workspace tab visible while other tabs scroll horizontally.
