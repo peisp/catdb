@@ -34,6 +34,43 @@ func TestFormatFunctionsAndCasts(t *testing.T) {
 	}
 }
 
+func TestFormatAtSigns(t *testing.T) {
+	for _, tc := range []struct {
+		name, in, want string
+	}{
+		{
+			"variables and assignment",
+			"set @order:=1; select @order,@@session.sql_mode,@@version where id=@order",
+			"SET @order := 1;\nSELECT @order, @@session.sql_mode, @@version\nWHERE id = @order",
+		},
+		{
+			"quoted and unicode variable names",
+			"select @'select',@`a b`,@\"a\"\"b\",@'a\\'b',@变量,@name.with$dollar",
+			"SELECT @'select', @`a b`, @\"a\"\"b\", @'a\\'b', @变量, @name.with$dollar",
+		},
+		{
+			"operators",
+			"select data@>'{}',data<@'{}',data@?'$.x',doc @@ to_tsquery('x'),@-@shape",
+			"SELECT data @> '{}', data <@ '{}', data @? '$.x', doc @@ to_tsquery('x'), @-@ shape",
+		},
+		{
+			"database link and account",
+			"select u.email from users@remote u where u.email='a@example.com'; create user 'app'@'localhost'",
+			"SELECT u.email\nFROM users@remote u\nWHERE u.email = 'a@example.com';\nCREATE user 'app'@'localhost'",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := Format(tc.in)
+			if got != tc.want {
+				t.Fatalf("Format:\n got: %q\nwant: %q", got, tc.want)
+			}
+			if again := Format(got); again != got {
+				t.Fatalf("second format changed %q to %q", got, again)
+			}
+		})
+	}
+}
+
 func TestFormatKeepsQualifiedKeywordsAsIdentifiers(t *testing.T) {
 	in := "select c.explain, c.order, c.group, c.where, c.select, c.join, c.left, c.values, c.set from t"
 	want := "SELECT c.explain, c.order, c.group, c.where, c.select, c.join, c.left, c.values, c.set\nFROM t"

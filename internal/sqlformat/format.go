@@ -16,6 +16,7 @@ type kind uint8
 const (
 	tWord kind = iota
 	tString
+	tAtSuffix
 	tLineComment
 	tBlockComment
 	tPunct
@@ -151,6 +152,8 @@ func Format(sql string) string {
 		case tString:
 			space()
 			write(tk.text)
+		case tAtSuffix:
+			write(tk.text)
 		case tWord:
 			// A word after a dot names a member of the object before it,
 			// whatever keyword it spells: it starts no clause and keeps
@@ -166,7 +169,7 @@ func Format(sql string) string {
 				}
 				write(up)
 			} else {
-				if !lineStart && (prev.kind == tWord || prev.kind == tString ||
+				if !lineStart && (prev.kind == tWord || prev.kind == tString || prev.kind == tAtSuffix ||
 					(prev.kind == tPunct && prev.text == ")")) {
 					space()
 				}
@@ -271,24 +274,17 @@ func lex(sql string) []token {
 				i = j + 2
 			}
 		case c == '\'' || c == '"' || c == '`':
-			q := c
-			j := i + 1
-			for j < len(sql) {
-				if sql[j] == q {
-					if j+1 < len(sql) && sql[j+1] == q {
-						j += 2
-						continue
-					}
-					j++
-					break
-				}
-				j++
-			}
-			if j > len(sql) {
-				j = len(sql)
-			}
+			j := quotedEnd(sql, i, false)
 			out = append(out, token{tString, sql[i:j]})
 			i = j
+		case c == '@':
+			var prev token
+			if len(out) > 0 {
+				prev = out[len(out)-1]
+			}
+			tk := lexAt(sql, i, prev)
+			out = append(out, tk)
+			i += len(tk.text)
 		case c == '$':
 			// PostgreSQL dollar-quoted string: $tag$ … $tag$.
 			end := i + 1
@@ -330,7 +326,7 @@ func lex(sql string) []token {
 			if c < utf8.RuneSelf && i+1 < len(sql) {
 				two := sql[i : i+2]
 				switch two {
-				case "<=", ">=", "<>", "!=", "||", "::":
+				case "<=", ">=", "<>", "!=", "||", "::", ":=", "<@":
 					out = append(out, token{tPunct, two})
 					i += 2
 					continue
@@ -341,6 +337,60 @@ func lex(sql string) []token {
 		}
 	}
 	return out
+}
+
+// lexAt keeps variable and parameter names opaque so a name such as @order
+// cannot be mistaken for a clause. PostgreSQL's at-sign operators also stay whole.
+func lexAt(sql string, start int, prev token) token {
+	tail := sql[start:]
+	if strings.HasPrefix(tail, "@-@") {
+		return token{tPunct, tail[:3]}
+	}
+	if strings.HasPrefix(tail, "@>") || strings.HasPrefix(tail, "@?") {
+		return token{tPunct, tail[:2]}
+	}
+	prefix := 1
+	if strings.HasPrefix(tail, "@@") {
+		prefix++
+	}
+	end := prefix
+	if end < len(tail) && strings.ContainsRune("'\"`", rune(tail[end])) {
+		end = quotedEnd(tail, end, true)
+	} else {
+		for end < len(tail) {
+			r, n := utf8.DecodeRuneInString(tail[end:])
+			if !isWordRune(r) && r != '.' && r != '$' {
+				break
+			}
+			end += n
+		}
+	}
+	if end == prefix {
+		return token{tPunct, tail[:prefix]}
+	}
+	// Keep an attached database link (table@link) or account host
+	// ('user'@'host') adjacent to the preceding name.
+	if prefix == 1 && (prev.kind == tString || prev.kind == tWord && !keywords[strings.ToUpper(prev.text)]) &&
+		strings.HasSuffix(sql[:start], prev.text) {
+		return token{tAtSuffix, tail[:end]}
+	}
+	return token{tString, tail[:end]}
+}
+
+func quotedEnd(sql string, start int, backslashEscapes bool) int {
+	quote := sql[start]
+	for i := start + 1; i < len(sql); i++ {
+		switch {
+		case backslashEscapes && quote != '`' && sql[i] == '\\':
+			i++
+		case sql[i] == quote:
+			if i+1 == len(sql) || sql[i+1] != quote {
+				return i + 1
+			}
+			i++ // doubled quote
+		}
+	}
+	return len(sql)
 }
 
 func isWordRune(r rune) bool {
