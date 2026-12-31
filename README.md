@@ -67,8 +67,9 @@ go tool mygo vet .     # native UI checks (signals, view lifetime)
 go vet ./...
 ```
 
-Go 1.27+ is required. `go tool mygo` is pinned by `go.mod`; the app icon lives in
-`resources/icon.png` and the build configuration in `mygo.json`.
+Go 1.27+ is required. `go.mod` pins `go tool mygo`, and `mygo.json` configures
+the build. The shared transparent icon is in `resources/icon.png`, and the
+macOS bundle uses the white-backed `packaging/macos/AppIcon.icns`.
 The packaged build uses the `production` identity (`catdb`) for its SQLite data
 and keyring entries, matching the Wails3 builds. `go tool mygo dev` keeps using
 the isolated `catdb-dev` identity.

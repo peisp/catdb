@@ -61,8 +61,9 @@ go tool mygo vet .     # 原生 UI 检查（信号、视图生命周期）
 go vet ./...
 ```
 
-需要 Go 1.27+。`go tool mygo` 由 `go.mod` 锁定；应用图标在 `resources/icon.png`，
-构建配置在 `mygo.json`。
+需要 Go 1.27+。`go.mod` 锁定 `go tool mygo` 的版本，构建配置在 `mygo.json`。
+通用透明图标为 `resources/icon.png`，macOS 应用包使用白底图标
+`packaging/macos/AppIcon.icns`。
 打包构建使用 `production` 应用身份（`catdb`）读写 SQLite 数据和系统钥匙串，与 Wails3
 版本一致；`go tool mygo dev` 继续使用隔离的 `catdb-dev` 身份。
 

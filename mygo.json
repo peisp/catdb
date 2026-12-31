@@ -12,6 +12,7 @@
     "github": "peisp/catdb"
   },
   "macos": {
+    "icon": "packaging/macos/AppIcon.icns",
     "infoPlist": {
       "NSLocalNetworkUsageDescription": "catdb connects to database servers on your local network."
     }
