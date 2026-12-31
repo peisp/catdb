@@ -114,9 +114,14 @@ func TestTabTooltipNamesTheUserAndHost(t *testing.T) {
 
 func TestNewTabScrollsIntoView(t *testing.T) {
 	a := liveApp(t)
+	overview := pinnedOverview(a, "1")
 	// Narrow, but not below the main pane's minimum width (the toolbar's
 	// content), so the tab strip still has to scroll.
 	tt := ui.NewTester(func() { view(a) }, 900, 760)
+	pinned, ok := tt.Find(overview.Title.Peek())
+	if !ok {
+		t.Fatal("pinned overview tab is missing")
+	}
 	var last *wtab.WorkspaceTab
 	for range 20 {
 		last = query.NewQueryTab(a, "1", "", "", "", "", "", "")
@@ -126,8 +131,20 @@ func TestNewTabScrollsIntoView(t *testing.T) {
 	if !ok {
 		t.Fatalf("tab %q not found: %q", last.Title.Peek(), tt.Texts())
 	}
-	if rect.X < 0 || rect.X+rect.W > 900 {
+	if rect.X < pinned.X+pinned.W || rect.X+rect.W > 900 {
 		t.Fatalf("the new tab should scroll into view: %v in a 900 wide window", rect)
+	}
+	tt.SendScroll(rect.Center(), ui.ScrollEvent{DY: -160})
+	scrolled, _ := tt.Find(last.Title.Peek())
+	if scrolled.X <= rect.X {
+		t.Fatalf("the vertical wheel should scroll the tabs horizontally: before=%v after=%v", rect, scrolled)
+	}
+	if current, _ := tt.Find(overview.Title.Peek()); current != pinned {
+		t.Fatalf("the overview tab should stay fixed: before=%v after=%v", pinned, current)
+	}
+	tt.Scroll(pinned.Center(), 160, 0)
+	if restored, _ := tt.Find(last.Title.Peek()); restored.X != rect.X {
+		t.Fatalf("a horizontal gesture over the pinned tab should scroll the strip: before=%v after=%v", rect, restored)
 	}
 }
 

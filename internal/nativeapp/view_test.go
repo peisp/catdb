@@ -1,12 +1,15 @@
 package nativeapp
 
 import (
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"catdb/bridge"
+	"catdb/internal/dbdriver"
 	"catdb/internal/nativeapp/core"
 	"catdb/internal/storage"
 	"catdb/locales"
@@ -15,6 +18,52 @@ import (
 // tester mounts the main window's view at its default size.
 func tester(a *core.App) *ui.Tester {
 	return ui.NewTester(func() { view(a) }, 1200, 760)
+}
+
+func TestStatusBarFitsConnectionAndUpdateVersion(t *testing.T) {
+	oldVersion := mygo.App.Version()
+	t.Cleanup(func() { mygo.App.SetVersion(oldVersion) })
+	mygo.App.SetVersion("0.3.0-beta.1111")
+
+	const connName = "Production MySQL · Singapore Reporting"
+	const serverVersion = "8.0.36 MySQL Community Server"
+	const serverUser = "reporting@mysql-primary.local"
+	a := newTestApp(t, &fakeConnections{
+		conns: []storage.ConnectionProfile{testConn("1", connName, "")},
+		live:  []string{"1"},
+	})
+	selectConn(a, "1")
+	a.M.Server.Set(&dbdriver.ServerInfo{Version: serverVersion, User: serverUser})
+	a.UpdateVersion.Set("0.3.0")
+	const width = 530
+	tt := ui.NewTester(func() { statusBar(a) }, width, core.StatusHeight)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+
+	button, ok := tt.AccessNamed(locales.StatusCheckUpdates())
+	if !ok || button.UnclippedBounds.X+button.UnclippedBounds.W > width {
+		t.Fatalf("update button should fit inside the status bar: %+v", button)
+	}
+	label, ok := tt.Find(versionLabel())
+	bounds := button.UnclippedBounds
+	if !ok || label.W <= 0 || label.X+label.W > bounds.X+bounds.W ||
+		label.H >= core.StatusHeight || label.Center().Y != bounds.Center().Y {
+		t.Fatalf("the version should fit on one centered line: label=%v button=%v", label, bounds)
+	}
+	var right float32
+	for _, text := range []string{connName, locales.StatusConnected(), serverVersion, serverUser} {
+		r, found := tt.Find(text)
+		if !found || r.W <= 0 || r.X < right || r.X+r.W > bounds.X {
+			t.Fatalf("%q should fit before the update button without overlapping its neighbours: %v", text, r)
+		}
+		right = r.X + r.W
+	}
+	if !strings.Contains(button.Description, a.UpdateVersion.Peek()) {
+		t.Fatalf("update tooltip should contain the available version: %q", button.Description)
+	}
+	if !strings.Contains(button.Description, versionLabel()) {
+		t.Fatalf("update tooltip should contain the full installed version: %q", button.Description)
+	}
 }
 
 const trafficLightsLeft = 79

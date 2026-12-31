@@ -12,7 +12,7 @@ var // Workspace tab strip: 36px, chrome, the selected tab has the same accent
 tabStrip = s.Of(s.Height(core.WorkspaceTabHeight), s.NoShrink(true), s.Align(s.Center), s.Background(widgets.ColorChrome),
 	s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
 
-var tabBase = s.Of(s.Height(core.WorkspaceTabHeight), s.MinWidth(100), s.MaxWidth(220), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center))
+var tabBase = s.Of(s.Height(core.WorkspaceTabHeight), s.MinWidth(100), s.MaxWidth(220), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(6), s.Align(s.Center))
 
 var // Only what the chosen tab adds to tabBase: s.When takes constants alone.
 tabActive = s.Of(s.Background(widgets.ColorContent), s.BorderWidth(0, 0, 2, 0), s.BorderColor(widgets.ColorAccent))

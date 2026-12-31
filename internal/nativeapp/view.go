@@ -42,7 +42,7 @@ var (
 	statusBarStyle = s.Of(s.Height(core.StatusHeight), s.NoShrink(true), widgets.Pad(0, 10), widgets.Gap(8), s.Align(s.Center),
 		s.Background(widgets.ColorChrome), s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator))
 	statusText = widgets.ViewStatus
-	statusMono = s.Of(widgets.ViewStatus, s.Font("monospace"), s.SingleLine(true), s.MinWidth(0))
+	statusMono = s.Of(statusText, s.Font("monospace"), s.NoWrap(false), s.SingleLine(true), s.MinWidth(0))
 )
 
 // view makes the window's interface once, as the window opens.
@@ -341,6 +341,7 @@ func connectionSwitcher(a *core.App) {
 }
 
 func statusBar(a *core.App) {
+	version := versionLabel()
 	ui.Row().Style(statusBarStyle).Children(func() {
 		connectionSwitcher(a)
 		ui.Show(func() bool { return a.M.Sel.Get() != "" }, func() {
@@ -391,18 +392,18 @@ func statusBar(a *core.App) {
 				}
 			}).Children(func() { ui.Icon(widgets.Icons.Github).Style(s.Width(13), s.Height(13)) })
 		ui.Box().Style(widgets.StatusSep)
-		ui.Box().Role(ui.RoleButton).Focusable().
+		ui.Row().Role(ui.RoleButton).Focusable().
 			Style(widgets.ButtonStyle, s.NoShrink(true), widgets.Pad(0, 6)).
 			Label(locales.StatusCheckUpdates()).Tooltip(func() string {
 			if v := a.UpdateVersion.Get(); v != "" {
-				return locales.StatusUpdateAvailable(v)
+				return locales.StatusUpdateAvailable(v) + "\n" + version
 			}
-			return locales.StatusCheckUpdates()
+			return locales.StatusCheckUpdates() + "\n" + version
 		}).OnClick(func() { checkUpdates(a) }).Children(func() {
 			ui.Show(func() bool { return a.UpdateVersion.Get() != "" }, func() {
-				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(widgets.ColorAccent))
+				ui.Box().Style(s.Width(6), s.Height(6), s.NoShrink(true), s.Radius(3), s.Background(widgets.ColorAccent))
 			}, func() {})
-			ui.Text(versionLabel()).Style(statusMono)
+			ui.Text(version).Style(statusMono, s.MaxWidth(220))
 		})
 	})
 }

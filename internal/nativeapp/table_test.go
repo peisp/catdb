@@ -497,10 +497,11 @@ func TestTableTabShowsDatabaseAboveTable(t *testing.T) {
 func TestTableTabCapsItsWidth(t *testing.T) {
 	a, _, _ := tableApp(t, services.BrowseResult{})
 	selectConn(a, "1")
-	tbl.NewTableTab(a, "1", "a_database_with_a_long_name", "", "a_table_with_a_long_name", false)
+	name := strings.Repeat("超长表名", 16)
+	tableTab := tbl.NewTableTab(a, "1", "a_database_with_a_long_name", "", name, false)
 	tt := tester(a)
 	tt.Frame()
-	tab, ok := tt.Find("a_database_with_a_long_name.a_table_with_a_long_name")
+	tab, ok := tt.Find(tableTab.Title.Peek())
 	if !ok {
 		t.Fatalf("tab not found: %q", tt.Texts())
 	}
@@ -511,6 +512,16 @@ func TestTableTabCapsItsWidth(t *testing.T) {
 	if !hasClose || close.X+close.W > tab.X+tab.W {
 		t.Fatalf("the close button should stay inside the tab: tab=%v close=%v", tab, close)
 	}
+	label, hasLabel := tt.Find(name)
+	if !hasLabel || label.W <= 0 || label.X+label.W > close.X {
+		t.Fatalf("the table name should fit before the close button: label=%v close=%v", label, close)
+	}
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleTab && info.Name == tableTab.Title.Peek() && strings.Contains(info.Description, name) {
+			return
+		}
+	}
+	t.Fatal("the tab tooltip should contain the full table name")
 }
 
 func loadTableFor(t *testing.T, browse services.BrowseResult) (*core.App, *fakeEdit, *ui.Tester, *wtab.WorkspaceTab) {

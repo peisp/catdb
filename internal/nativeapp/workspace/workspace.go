@@ -19,31 +19,21 @@ import (
 var (
 	// The tab strip caps a tab's width; its lines end with an ellipsis
 	// where they do not fit, and its tooltip names what it shows in full.
-	tabText = s.Of(widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true), s.MaxLines(1),
-		s.SingleLine(true), s.LineHeight(1.15))
+	tabText = s.Of(widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.SingleLine(true), s.LineHeight(1.15))
 	// A table tab names its database above the table, in a smaller, muted
 	// line, as the sidebar tree nests them.
-	tabScopeText = s.Of(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true), s.MaxLines(1),
-		s.SingleLine(true), s.LineHeight(1.1))
-	tabTitles = s.Of(s.Direction(s.Vertical), s.Align(s.Start), s.Justify(s.Center), s.MinWidth(0))
-	tabClose  = s.Of(widgets.IconButton, s.Width(18), s.Height(18), s.Radius(4))
-	dirtyDot  = s.Of(s.Width(6), s.Height(6), s.Radius(3), s.Background(widgets.ColorAccent))
-	emptyWork = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), widgets.Gap(10), widgets.Pad(24))
+	tabScopeText = s.Of(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.SingleLine(true), s.LineHeight(1.1))
+	tabTitles    = s.Of(s.Align(s.Stretch), s.Justify(s.Center), s.MinWidth(0))
+	tabClose     = s.Of(widgets.IconButton, s.Width(18), s.Height(18), s.Radius(4))
+	dirtyDot     = s.Of(s.Width(6), s.Height(6), s.Radius(3), s.Background(widgets.ColorAccent))
+	emptyWork    = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), widgets.Gap(10), widgets.Pad(24))
 )
 
 // Workspace is the tab strip and the active query tab.
 func Workspace(a *core.App) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(tabStrip).Children(func() {
-			// The strip scrolls sideways when the tabs outgrow it, so later
-			// tabs stay reachable. Its bar runs along the strip's bottom
-			// edge, over the tabs: thin and flush, it keeps clear of their
-			// text.
-			ui.Row().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Grow(1),
-				s.Height(s.Fill), s.MinWidth(0), s.Align(s.Stretch)).Role(ui.RoleTabList).FocusGroup(ui.Horizontal).
-				ScrollbarStyle(ui.ScrollbarStyle{TrackWidth: 6, ThumbWidth: 4, Flush: true}).Children(func() {
-				ui.For(func() []*wtab.WorkspaceTab { return query.VisibleTabs(a) }, func(t *wtab.WorkspaceTab) string { return t.Id }, func(t *wtab.WorkspaceTab) { tabItem(a, t) })
-			})
+			workspaceTabs(a)
 			ui.Box().Style(widgets.IconButton).Role(ui.RoleButton).Focusable().
 				Label(locales.MenuNewQuery()).Tooltip(locales.MenuNewQuery()).
 				OnClick(func() { query.NewQueryForSelected(a) }).Children(func() {
@@ -78,6 +68,55 @@ func Workspace(a *core.App) {
 				emptyWorkspace(a)
 			})
 		})
+	})
+}
+
+func workspaceTabs(a *core.App) {
+	visible := func() []*wtab.WorkspaceTab { return query.VisibleTabs(a) }
+	pinned := func(tabs []*wtab.WorkspaceTab) bool { return len(tabs) > 0 && tabs[0].Pinned }
+	scroll := ui.NewScrollState()
+	ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Align(s.Stretch)).
+		Role(ui.RoleTabList).FocusGroup(ui.Horizontal).
+		OnScroll(func(e ui.ScrollEvent) bool {
+			dx := e.DX
+			if dx == 0 {
+				dx = e.DY
+			}
+			x, _, pending := scroll.Target()
+			if !pending {
+				x = scroll.X()
+			}
+			next := min(max(x+dx, 0), scroll.MaxX())
+			if next == x {
+				return false
+			}
+			scroll.ScrollTo(next, 0)
+			return true
+		}).Children(func() {
+		// Both regions share a focus group so keyboard navigation crosses
+		// between the pinned overview and the scrolling tabs.
+		ui.DynamicOn(func() *wtab.WorkspaceTab {
+			tabs := visible()
+			if pinned(tabs) {
+				return tabs[0]
+			}
+			return nil
+		}, func(t *wtab.WorkspaceTab) {
+			if t != nil {
+				tabItem(a, t)
+			}
+		})
+		ui.Row().Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.Align(s.Stretch)).
+			TrackScroll(scroll).ScrollbarStyle(ui.ScrollbarStyle{TrackWidth: 6, ThumbWidth: 4, Flush: true}).
+			Children(func() {
+				ui.For(func() []*wtab.WorkspaceTab {
+					tabs := visible()
+					if pinned(tabs) {
+						return tabs[1:]
+					}
+					return tabs
+				}, func(t *wtab.WorkspaceTab) string { return t.Id }, func(t *wtab.WorkspaceTab) { tabItem(a, t) })
+			})
 	})
 }
 
@@ -169,13 +208,14 @@ func tabItem(a *core.App, t *wtab.WorkspaceTab) {
 		}
 		ui.Box().Style(tabDivider).PassThrough(true)
 	})
-	// A tab that becomes active scrolls into view: a new tab opens at the
-	// end of the strip, which may show only the tabs before it.
-	ui.Effect(func() {
-		if a.ActiveTabID.Get() == t.Id {
-			row.ScrollIntoView(ui.ScrollIntoViewOptions{})
-		}
-	})
+	if !t.Pinned {
+		// A new active tab can open beyond the visible part of the strip.
+		ui.Effect(func() {
+			if a.ActiveTabID.Get() == t.Id {
+				row.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
+			}
+		})
+	}
 }
 
 // tabLines is what a tab of two lines shows: the scope above the name. A
