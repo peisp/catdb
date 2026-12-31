@@ -2,9 +2,9 @@
 
 [English](README.md) | **简体中文**
 
-> 跨平台数据库管理工具，原生 Go UI。
-
-通过编译期驱动插件支持 MySQL、MariaDB、PostgreSQL、SQLite 和 DM（达梦）。
+CatDB 是一款基于 MyGo 原生 Go 界面的跨平台桌面数据库客户端，通过编译期驱动插件支持
+MySQL、MariaDB、PostgreSQL、SQLite 和 DM（达梦）。你可以编写和执行 SQL、浏览和编辑表数据及表结构，
+也可以在不同数据库之间传输或同步数据。
 
 ![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-blue)
 ![go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)

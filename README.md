@@ -2,9 +2,10 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-> A cross-platform desktop database management tool, with a native Go UI.
-
-Supports MySQL, MariaDB, PostgreSQL, SQLite and DM (Dameng) through compile-time driver plugins.
+CatDB is a cross-platform desktop database client built with MyGo's native Go UI.
+It supports MySQL, MariaDB, PostgreSQL, SQLite and DM (Dameng) through compile-time
+driver plugins. Use it to write and run SQL, browse and edit table data and schemas,
+and transfer or synchronize data across databases.
 
 ![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-blue)
 ![go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
