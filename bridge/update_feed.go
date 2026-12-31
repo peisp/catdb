@@ -16,8 +16,14 @@ const githubReleases = "https://api.github.com/repos/peisp/catdb/releases"
 
 var updateClient = &http.Client{Transport: netproxy.Transport()}
 
+type machineUpdateRelease struct {
+	version string
+	notes   string
+}
+
 type githubRelease struct {
 	Tag        string `json:"tag_name"`
+	Body       string `json:"body"`
 	Draft      bool   `json:"draft"`
 	Prerelease bool   `json:"prerelease"`
 	Assets     []struct {
@@ -28,12 +34,12 @@ type githubRelease struct {
 
 // Discover an update with public release metadata. The elevated MyGo
 // updater independently resolves the feed and verifies the signed archive.
-func checkGitHubUpdate(ctx context.Context, current, manifest string, beta bool) (string, error) {
+func checkGitHubUpdate(ctx context.Context, current, manifest string, beta bool) (machineUpdateRelease, error) {
 	var selected githubRelease
 	var version string
 	if !beta {
 		if err := getUpdateReleases(ctx, githubReleases+"/latest", &selected); err != nil {
-			return "", err
+			return machineUpdateRelease{}, err
 		}
 		version = releaseVersion(selected, false)
 	} else {
@@ -43,7 +49,7 @@ func checkGitHubUpdate(ctx context.Context, current, manifest string, beta bool)
 			var releases []githubRelease
 			endpoint := fmt.Sprintf("%s?per_page=100&page=%d", githubReleases, page)
 			if err := getUpdateReleases(ctx, endpoint, &releases); err != nil {
-				return "", err
+				return machineUpdateRelease{}, err
 			}
 			stable := false
 			for _, release := range releases {
@@ -60,14 +66,14 @@ func checkGitHubUpdate(ctx context.Context, current, manifest string, beta bool)
 		}
 	}
 	if version == "" || mygo.CompareUpdateVersions(version, current) <= 0 {
-		return "", nil
+		return machineUpdateRelease{}, nil
 	}
 	for _, asset := range selected.Assets {
 		if asset.Name == manifest && asset.State == "uploaded" {
-			return version, nil
+			return machineUpdateRelease{version: version, notes: strings.TrimSpace(selected.Body)}, nil
 		}
 	}
-	return "", fmt.Errorf("release %s is missing %s", selected.Tag, manifest)
+	return machineUpdateRelease{}, fmt.Errorf("release %s is missing %s", selected.Tag, manifest)
 }
 
 func releaseVersion(release githubRelease, beta bool) string {

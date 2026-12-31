@@ -64,7 +64,7 @@ func machineUninstallKey(exe string, access uint32) (registry.Key, error) {
 	return 0, errors.New("running executable does not match an all-users installation")
 }
 
-func checkMachineUpdateFeed(ctx context.Context, beta bool) (string, error) {
+func checkMachineUpdateFeed(ctx context.Context, beta bool) (machineUpdateRelease, error) {
 	return checkGitHubUpdate(ctx, mygo.App.Version(), "update-windows-"+runtime.GOARCH+".json", beta)
 }
 

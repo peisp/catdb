@@ -87,7 +87,7 @@ func checkMachineUpdate(parent *mygo.Window, setVersion func(string), manual boo
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	beta := mygo.Updater.Prereleases()
-	version, err := checkMachineUpdateFeed(ctx, beta)
+	release, err := checkMachineUpdateFeed(ctx, beta)
 	cancel()
 	if mygo.Updater.Prereleases() != beta {
 		return // The result belongs to the previous update channel.
@@ -99,23 +99,18 @@ func checkMachineUpdate(parent *mygo.Window, setVersion func(string), manual boo
 		}
 		return
 	}
-	mygo.RunOnMain(func() { setVersion(version) })
+	mygo.RunOnMain(func() { setVersion(release.version) })
 	if !manual {
 		return
 	}
-	if version == "" {
+	if release.version == "" {
 		machineUpdateMessage(parent, mygo.MessageInfo, locales.SettingsUpdateCurrent(), "")
 		return
 	}
-	res, err := mygo.Dialog.Message(mygo.MessageOptions{
-		Parent: parent, Type: mygo.MessageQuestion, Title: locales.SettingsTabUpdates(),
-		Message: locales.SettingsUpdateAvailable(version), Detail: locales.SettingsUpdateAdminHint(),
-		Buttons: []string{locales.CommonCancel(), locales.SettingsUpdateInstallRestart()},
-	})
-	if err != nil || res.Button != 1 {
+	if !confirmMachineUpdate(parent, release) {
 		return
 	}
-	if err := installMachineUpdate(version, beta); err != nil {
+	if err := installMachineUpdate(release.version, beta); err != nil {
 		if !errors.Is(err, errElevationCanceled) {
 			machineUpdateMessage(parent, mygo.MessageError, locales.SettingsUpdateInstallFailed(), err.Error())
 		}

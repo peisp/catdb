@@ -6322,18 +6322,6 @@ func (msgs Messages) SettingsUpdateChannelStable() string {
 	return Catalog.Format(msgs.locale, "settings_updateChannelStable", nil)
 }
 
-// SettingsUpdateAdminHint says "Windows asks for administrator permission to install this update for all users."
-// in the language the app shows.
-func SettingsUpdateAdminHint() string {
-	return Catalog.Say("settings_updateAdminHint", nil)
-}
-
-// SettingsUpdateAdminHint says "Windows asks for administrator permission to install this update for all users."
-// in the language of msgs.
-func (msgs Messages) SettingsUpdateAdminHint() string {
-	return Catalog.Format(msgs.locale, "settings_updateAdminHint", nil)
-}
-
 // SettingsUpdateAvailable says "catdb {version} is available."
 // in the language the app shows.
 func SettingsUpdateAvailable(version string) string {
@@ -6392,6 +6380,30 @@ func SettingsUpdateInstallRestart() string {
 // in the language of msgs.
 func (msgs Messages) SettingsUpdateInstallRestart() string {
 	return Catalog.Format(msgs.locale, "settings_updateInstallRestart", nil)
+}
+
+// SettingsUpdateNoReleaseNotes says "No release notes were published for this version."
+// in the language the app shows.
+func SettingsUpdateNoReleaseNotes() string {
+	return Catalog.Say("settings_updateNoReleaseNotes", nil)
+}
+
+// SettingsUpdateNoReleaseNotes says "No release notes were published for this version."
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateNoReleaseNotes() string {
+	return Catalog.Format(msgs.locale, "settings_updateNoReleaseNotes", nil)
+}
+
+// SettingsUpdateReleaseNotes says "Release notes"
+// in the language the app shows.
+func SettingsUpdateReleaseNotes() string {
+	return Catalog.Say("settings_updateReleaseNotes", nil)
+}
+
+// SettingsUpdateReleaseNotes says "Release notes"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateReleaseNotes() string {
+	return Catalog.Format(msgs.locale, "settings_updateReleaseNotes", nil)
 }
 
 // SettingsUpdatesHint says "Release builds use MyGo's signed updater and check in the background."
