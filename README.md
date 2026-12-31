@@ -1,16 +1,25 @@
-# CatDB
+<p align="center">
+  <img src="resources/icon.png" alt="CatDB logo" width="112" height="112">
+</p>
 
-**English** | [简体中文](README.zh-CN.md)
+<h1 align="center">CatDB</h1>
 
-CatDB is a cross-platform database client built on the MyGo desktop application framework.
-It supports MySQL, MariaDB, PostgreSQL, SQLite and DM (Dameng) through compile-time
-driver plugins. Use it to write and run SQL, browse and edit table data and schemas,
-and transfer or synchronize data across databases.
+<p align="center">A cross-platform database client built on the MyGo desktop application framework.</p>
 
-![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-blue)
-![go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
-![mygo](https://img.shields.io/badge/Desktop-MyGo-4B32C3)
-![license](https://img.shields.io/badge/license-Apache--2.0-green)
+<p align="center">
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-blue?style=flat-square" alt="macOS, Windows and Linux">
+  <img src="https://img.shields.io/badge/Go-1.27.4-00ADD8?style=flat-square&amp;logo=go&amp;logoColor=white" alt="Go 1.27.4">
+  <img src="https://img.shields.io/badge/Desktop-MyGo-4B32C3?style=flat-square" alt="MyGo desktop framework">
+  <img src="https://img.shields.io/badge/license-Apache--2.0-green?style=flat-square" alt="Apache 2.0 license">
+</p>
+
+<p align="center">
+  <a href="#download">Download</a> · <a href="README.zh-CN.md" lang="zh-CN">简体中文</a>
+</p>
+
+CatDB supports MySQL, MariaDB, PostgreSQL, SQLite and DM (Dameng) through
+compile-time driver plugins. Write and run SQL, browse and edit table data
+and schemas, and transfer or synchronize data across databases.
 
 ## Download
 

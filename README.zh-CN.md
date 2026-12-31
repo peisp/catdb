@@ -1,15 +1,24 @@
-# CatDB
+<p align="center">
+  <img src="resources/icon.png" alt="CatDB 标志" width="112" height="112">
+</p>
 
-[English](README.md) | **简体中文**
+<h1 align="center">CatDB</h1>
 
-CatDB 是一款基于 MyGo 桌面应用框架的跨平台数据库客户端，通过编译期驱动插件支持
-MySQL、MariaDB、PostgreSQL、SQLite 和 DM（达梦）。你可以编写和执行 SQL、浏览和编辑表数据及表结构，
-也可以在不同数据库之间传输或同步数据。
+<p align="center">基于 MyGo 桌面应用框架的跨平台数据库客户端。</p>
 
-![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-blue)
-![go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
-![mygo](https://img.shields.io/badge/Desktop-MyGo-4B32C3)
-![license](https://img.shields.io/badge/license-Apache--2.0-green)
+<p align="center">
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-blue?style=flat-square" alt="macOS、Windows 和 Linux">
+  <img src="https://img.shields.io/badge/Go-1.27.4-00ADD8?style=flat-square&amp;logo=go&amp;logoColor=white" alt="Go 1.27.4">
+  <img src="https://img.shields.io/badge/Desktop-MyGo-4B32C3?style=flat-square" alt="MyGo 桌面应用框架">
+  <img src="https://img.shields.io/badge/license-Apache--2.0-green?style=flat-square" alt="Apache 2.0 许可证">
+</p>
+
+<p align="center">
+  <a href="#下载">下载</a> · <a href="README.md" lang="en">English</a>
+</p>
+
+CatDB 通过编译期驱动插件支持 MySQL、MariaDB、PostgreSQL、SQLite 和 DM（达梦）。
+你可以编写和执行 SQL、浏览和编辑表数据及表结构，也可以在不同数据库之间传输或同步数据。
 
 ## 下载
 
