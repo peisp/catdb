@@ -8,7 +8,7 @@ import (
 )
 
 // SavedQueryService owns named SQL snippets stored under a connection's
-// database node in the object tree. Per ARCHITECTURE.md §2 it stays THIN:
+// database node in the object tree. Per docs/ARCHITECTURE.md §2 it stays THIN:
 // validates input, forwards to storage.
 type SavedQueryService struct {
 	store *storage.Store

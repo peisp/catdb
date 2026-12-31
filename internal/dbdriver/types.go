@@ -1,6 +1,6 @@
 // Package dbdriver defines the database driver abstraction (the load-bearing wall).
 //
-// Rules (see ARCHITECTURE.md §3):
+// Rules (see docs/ARCHITECTURE.md §3):
 //   - Interfaces do NOT depend on database/sql concrete types. ResultSet/ColumnMeta/ExecResult
 //     are framework-agnostic so plugins are free to use *sql.DB, pgx native, etc.
 //   - Capabilities() drives UI feature visibility.

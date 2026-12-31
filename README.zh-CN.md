@@ -124,8 +124,8 @@ plugins/                # MySQL / MariaDB / PostgreSQL / SQLite / DM 驱动
 
 ## 文档
 
-- [`ARCHITECTURE.md`](ARCHITECTURE.md) — 分层、驱动契约与数据流。
-- [`AGENT.md`](AGENT.md) — 实现说明与开发约定。
+- [`ARCHITECTURE.md`](docs/ARCHITECTURE.md) — 分层、驱动契约与数据流。
+- [`AGENTS.md`](AGENTS.md) — 开发约定与验证命令。
 - [`CHANGELOG.md`](CHANGELOG.md) — 各版本的变更记录。
 - [`docs/AGENT_DESIGN.md`](docs/AGENT_DESIGN.md) — AI Agent 设计。
 - [`docs/CLI_CON_DESIGN.md`](docs/CLI_CON_DESIGN.md) — DBeaver `-con` 兼容方案。

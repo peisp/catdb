@@ -1,8 +1,8 @@
 // Package postgresdrv implements dbdriver.Driver against jackc/pgx/v5
-// (native pgx + pgxpool — NOT database/sql, see ARCHITECTURE.md §3.5).
+// (native pgx + pgxpool — NOT database/sql, see docs/ARCHITECTURE.md §3.5).
 // SSL is mapped from dbdriver.SSLConfig onto a *tls.Config; SSH goes through
 // internal/tunnel with BOTH DialFunc and LookupFunc overridden so DNS
-// resolution happens on the jump host (ARCHITECTURE.md §6.2).
+// resolution happens on the jump host (docs/ARCHITECTURE.md §6.2).
 //
 // PostgreSQL databases are hard isolation boundaries — one session cannot
 // query a sibling database — so the connection implements the optional

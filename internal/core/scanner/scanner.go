@@ -1,7 +1,7 @@
 // Package scanner converts a *sql.Rows stream into the framework-agnostic
 // row format dbdriver.ResultSet promises: [][]any rows + []ColumnMeta header.
 //
-// Design notes (ARCHITECTURE.md §6.1):
+// Design notes (docs/ARCHITECTURE.md §6.1):
 //   - We scan into sql.RawBytes once per call to avoid the cost of letting
 //     the driver allocate Go values per cell, then we do our own type-switch
 //     using sql.ColumnType.DatabaseTypeName(). This gives precise, stable

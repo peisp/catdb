@@ -8,7 +8,7 @@ import (
 
 // Driver is the entry point for one database type (e.g. "mysql", "postgres").
 // Plugins implement Driver and register themselves via init() →
-// internal/registry.Register(). See ARCHITECTURE.md §3.4 for the steps to add
+// internal/registry.Register(). See docs/ARCHITECTURE.md §3.4 for the steps to add
 // a new driver.
 type Driver interface {
 	// Name is the unique identifier (e.g. "mysql"). Must be stable; used as the
@@ -147,7 +147,7 @@ type StatementClassifier interface {
 // Querier runs SQL on a Connection or Tx.
 //
 // All methods MUST honor ctx — long-running queries must be cancellable from
-// the UI (see ARCHITECTURE.md §4.2 and §6.1).
+// the UI (see docs/ARCHITECTURE.md §4.2 and §6.1).
 type Querier interface {
 	Exec(ctx context.Context, sql string, args ...any) (ExecResult, error)
 	Query(ctx context.Context, sql string, args ...any) (ResultSet, error)
@@ -158,7 +158,7 @@ type Querier interface {
 //
 // Never load all rows at once: the core layer calls Next(batch) repeatedly and
 // streams them up through the Service layer. Row data is [][]any (NOT
-// []map[string]any) — see ARCHITECTURE.md §6.1 for the rationale.
+// []map[string]any) — see docs/ARCHITECTURE.md §6.1 for the rationale.
 type ResultSet interface {
 	// Columns is the column metadata. Sent to the UI ONCE per query.
 	Columns() []ColumnMeta
@@ -284,7 +284,7 @@ type Dialect interface {
 
 // Editor builds parameterized write statements for the row-edit feature.
 //
-// Rule (see AGENT.md #4): UPDATE/DELETE MUST be keyed on a primary or unique
+// Rule (see AGENTS.md): UPDATE/DELETE MUST be keyed on a primary or unique
 // key. Tables with no such key are flagged read-only by the core layer; no
 // write statement is produced for them.
 //

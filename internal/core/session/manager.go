@@ -3,7 +3,7 @@
 // Persistence is somebody else's problem (storage/). This package only deals
 // with already-saved profiles that the user wants to open right now.
 //
-// Multi-window concurrency note (ARCHITECTURE.md §6.3): right now Manager
+// Multi-window concurrency note (docs/ARCHITECTURE.md §6.3): right now Manager
 // returns one shared Connection per connID. The per-window transaction
 // isolation lives on top of this — Begin() will lease out a dedicated
 // transactional connection — but lands with the query layer in M2/M3.
@@ -122,7 +122,7 @@ func (m *Manager) Open(ctx context.Context, connID string) (dbdriver.Connection,
 // shared cache. The caller owns the returned Connection and must Close it.
 // Long-running exclusive work (data sync's write transactions, bulk loads)
 // uses this so it never blocks the shared connection other windows are on
-// (AGENT.md rule 9).
+// (AGENTS.md).
 func (m *Manager) OpenDedicated(ctx context.Context, connID string) (dbdriver.Connection, error) {
 	prof, err := m.store.GetConnection(ctx, connID)
 	if err != nil {

@@ -18,7 +18,7 @@ import (
 )
 
 // ConnectionService owns connection profiles and the live-connection
-// lifecycle. Per ARCHITECTURE.md §2 it stays THIN: validates input, calls into
+// lifecycle. Per docs/ARCHITECTURE.md §2 it stays THIN: validates input, calls into
 // storage/session, no business logic.
 type ConnectionService struct {
 	store   *storage.Store

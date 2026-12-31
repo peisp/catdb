@@ -31,9 +31,8 @@ type AgentSession struct {
 }
 
 // AgentSessionMeta is the mutable subset of AgentSession written by
-// UpdateAgentSessionMeta. It always overwrites all of these fields together
-// (simplest option per AGENT.md style guidance) — callers pass the session's
-// current values back through for fields they aren't changing.
+// UpdateAgentSessionMeta. It overwrites all fields together, so callers pass
+// the current values for fields they aren't changing.
 type AgentSessionMeta struct {
 	Title         string
 	Mode          string

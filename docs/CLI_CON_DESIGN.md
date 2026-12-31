@@ -121,7 +121,7 @@ type ExternalCompat interface {
 }
 ```
 
-实现全在各插件内部；通用层零方言。改接口前过一遍 ARCHITECTURE.md 契约说明，并补契约测试。
+实现全在各插件内部；通用层零方言。改接口前过一遍 [ARCHITECTURE.md](ARCHITECTURE.md) 契约说明，并补契约测试。
 
 ### 4.3 `main.go` + bridge/nativeapp
 

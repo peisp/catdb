@@ -138,8 +138,8 @@ plugins/                # MySQL / MariaDB / PostgreSQL / SQLite / DM drivers
 
 ## Docs
 
-- [`ARCHITECTURE.md`](ARCHITECTURE.md) — layering, driver contracts, data flow.
-- [`AGENT.md`](AGENT.md) — implementation notes and conventions.
+- [`ARCHITECTURE.md`](docs/ARCHITECTURE.md) — layering, driver contracts, data flow.
+- [`AGENTS.md`](AGENTS.md) — repository conventions and verification commands.
 - [`CHANGELOG.md`](CHANGELOG.md) — changes by release.
 - [`docs/AGENT_DESIGN.md`](docs/AGENT_DESIGN.md) — AI agent design.
 - [`docs/CLI_CON_DESIGN.md`](docs/CLI_CON_DESIGN.md) — DBeaver `-con` compatibility.

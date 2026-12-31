@@ -1,6 +1,6 @@
 # AI Agent 设计文档（AGENT_DESIGN.md）
 
-> 本文档是 catdb 内置 AI Agent 的需求与架构定稿。实现前必读本文与 `ARCHITECTURE.md`（分层规约）、`CLAUDE.md`（工作规约）。UI 实现见 `internal/nativeapp/agent/`；外观遵循 MyGo 默认主题与控件，不自建设计规范。
+> 本文档是 catdb 内置 AI Agent 的需求与架构定稿。实现前必读本文与 [ARCHITECTURE.md](ARCHITECTURE.md)（分层规约）、[AGENTS.md](../AGENTS.md)（工作规约）。UI 实现见 `internal/nativeapp/agent/`；外观遵循 MyGo 默认主题与控件，不自建设计规范。
 
 ---
 
@@ -508,7 +508,7 @@ RollbackTx(ctx, sessID string) error
 
 ## 14. i18n
 
-- Agent UI 全部文案进 `agent.*` namespace（en / zh-CN 双边同步，规约见 CLAUDE.md）。
+- Agent UI 全部文案进 `agent.*` namespace（en / zh-CN 双边同步，规约见 [AGENTS.md](../AGENTS.md)）。
 - 后端错误/拒绝原因返回**稳定 slug**（`agent.env-readonly` / `agent.not-granted` / `agent.no-where-clause` / …），面板映射到 catalog；Go 侧不产本地化文案。
 - 审批卡是面板内的 `ui` 控件（信息密度高，不用原生对话框）；通用确认/重命名用 `ui.DialogFor`。
 - 模型回答语言：系统提示词注入当前 UI locale 作为默认回答语言。
@@ -529,7 +529,7 @@ RollbackTx(ctx, sessID string) error
 
 ## 16. 新数据库类型接入影响（R8）
 
-新驱动按 `ARCHITECTURE.md` §3.4 标准步骤接入后，**Agent 支持自动获得**：
+新驱动按 [ARCHITECTURE.md](ARCHITECTURE.md) §3.4 标准步骤接入后，**Agent 支持自动获得**：
 
 - 工具层零方言 SQL，全部经 `dbdriver` 接口；
 - 工具清单按 `Capabilities()` 自动裁剪（无 Explain 则无 `explain` 工具，无事务则事务模式降级）；

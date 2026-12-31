@@ -2,7 +2,7 @@
 
 > 当前 UI 使用 **MyGo 原生界面**（`github.com/egoist/mygo`，Go 直接绘制窗口，无 WebView、无 TypeScript 绑定）。
 
-> 本文档说明系统**为什么这样分层、接口契约是什么、数据如何流动、关键取舍的理由**。在动接口、写核心层、加新驱动前应先读本文。操作规约见 `CLAUDE.md`。
+> 本文档说明系统**为什么这样分层、接口契约是什么、数据如何流动、关键取舍的理由**。在动接口、写核心层、加新驱动前应先读本文。开发规约见 [AGENTS.md](../AGENTS.md)。
 
 ---
 
@@ -364,6 +364,9 @@ UI 全部是 Go 绘制的 MyGo 控件，没有 HTML/CSS/前端框架：
 - **上下文菜单**：`ui.Menu` 直接挂在控件上，纯 Go 回调，没有跨边界传递的不可信输入。
 - **系统对话框**：确认/警告用原生 Dialog；文件打开/保存走 `bridge`（`mygo.Dialog`），Service 不直接 import 框架。
 - **主题**：`mygo.Theme.SetSource(light|dark|system)`，窗口自身不调 `SetTheme`；颜色只用 `style.Palette` 的语义别名（`internal/nativeapp/widgets/theme.go`），尺寸用 `Theme.Space/Rem`。
+- **跨功能动作**：查询 Tab、设置和对象树刷新由 `core.Actions` 交给根包处理，功能包保持单向依赖。
+- **连接与结果编辑**：侧栏按实际会话集合更新，恢复查询 Tab 时等待用户连接。结果内联编辑仅用于含主键的单表 SELECT，手动事务期间关闭。
+- **侧栏拖放**：侧栏保留现有视图，让连接可拖入分组。替换控件时验证分组仍可作为拖放目标。
 - **事件**：`bridge.Emit` / `bridge.Subscribe` 是进程内发布订阅，监听器在 UI 主线程；窗口不存在时事件被丢弃。
 
 ### 6.6 结构 diff 引擎（core/schemadiff + Dialect DDL 渲染）
@@ -402,7 +405,7 @@ UI 全部是 Go 绘制的 MyGo 控件，没有 HTML/CSS/前端框架：
 |---|---|
 | MyGo 仍是 beta，API 可能 break | 锁 `v1.0.0-beta.16`；`bridge/` 隔离框架 API |
 | 自绘 UI 的控件能力有限 | 优先用 MyGo `ui`；缺口先看模块 `docs/ui/`，不手搓一套设计系统 |
-| macOS 最低 13、Windows 目标 | 不为 Linux/移动端写平台特例（MyGo 能跑，但不是交付目标） |
+| 桌面发布平台 | macOS 通用包、Windows 和 Linux 的 x64/ARM64 包，构建矩阵见 [release.yml](../.github/workflows/release.yml) |
 | CGO 复杂化交叉编译 | SQLite 用 modernc 纯 Go；依赖优先纯 Go，发布构建带 `-tags=mygo_nowebview,production` |
 | 大结果集撑爆内存/布局 | 后端分页 + `ui.Table` 虚拟化 + 行数上限 + 流式导出 |
 
@@ -410,7 +413,7 @@ UI 全部是 Go 绘制的 MyGo 控件，没有 HTML/CSS/前端框架：
 
 ## 9. 设计决策速查（FAQ）
 
-- **为什么编译期注册而非动态加载？** 零运行时开销、类型安全、易交叉编译、天然支持 cgo 驱动。go plugin 仅 Linux/macOS 且版本脆弱，Goja 有性能/调试成本——都不是本项目主线。
+- **为什么编译期注册而非动态加载？** 零运行时开销、类型安全、易于纯 Go 交叉编译。go plugin 仅 Linux/macOS 且版本脆弱，Goja 有性能/调试成本——都不是本项目主线。
 - **为什么接口不直接用 `database/sql`？** 为了让 pgx 等能用原生高性能接口；抽象层只定义语义。
 - **为什么 SQL 编辑器用 `ui/editor` 而不是嵌入 Monaco/CodeMirror？** 原生窗口没有 WebView；`ui/editor` 提供 SQL 高亮、多光标、查找替换和补全，主题跟随窗口，补全目录来自驱动的 `UIDialect`。
 - **为什么行数据用数组不用 map？** 减少 hashing/内存碎片与拷贝；列名单独传一次即可。
