@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"github.com/egoist/mygo"
 	"os"
@@ -75,6 +76,25 @@ func TestImportLifecycle(t *testing.T) {
 	if !b.Imported || b.Status != "ready" || b.Hash == "" {
 		t.Fatal(b)
 	}
+	exported := filepath.Join(dir, "copy.catdbbackup")
+	_, e = m.Run(ctx, Request{Action: "copy", ID: id, Path: exported})
+	must(e)
+	history, e := m.Jobs(ctx)
+	must(e)
+	for _, kind := range []string{"copy", "import"} {
+		found := false
+		for _, job := range history {
+			if job.Kind == kind && job.Status == "succeeded" {
+				found = true
+				if job.Database != "sample" || job.Bytes != b.Size || job.Bytes == 0 {
+					t.Fatal(job)
+				}
+			}
+		}
+		if !found {
+			t.Fatal("missing job", kind)
+		}
+	}
 	moved := filepath.Join(dir, "moved")
 	must(os.Rename(b.Path, moved))
 	must(s.SaveBackupJob(ctx, storage.BackupJob{ID: "lost", Status: "running"}))
@@ -98,6 +118,48 @@ func TestImportLifecycle(t *testing.T) {
 	must(e)
 	_, e = os.Stat(moved)
 	must(e)
+}
+
+func TestVerifyUpdatesLegacyIndex(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	s, err := storage.Open(filepath.Join(dir, "app.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	m := New(s, nil)
+	defer m.Shutdown()
+	_, err = m.Run(ctx, Request{Action: "import", Directory: dir, Path: filepath.Join("archive", "testdata", "v1.catdbbackup")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func() storage.BackupRecord {
+		t.Helper()
+		list, err := m.Records(ctx)
+		if err != nil || len(list) != 1 {
+			t.Fatalf("records %v: %v", list, err)
+		}
+		return list[0]
+	}
+	b := read()
+	var meta storage.BackupMetadata
+	if err := json.Unmarshal([]byte(b.Metadata), &meta); err != nil || len(meta.Rows) != 1 || meta.Rows[0] != 1 {
+		t.Fatalf("index %v: %v", meta, err)
+	}
+	b.Metadata = `{"Objects":["1 table items"]}`
+	b.Name = "Renamed"
+	if err := s.UpdateBackup(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = m.Run(ctx, Request{Action: "verify", ID: b.ID}); err != nil {
+		t.Fatal(err)
+	}
+	got := read()
+	var updated storage.BackupMetadata
+	if err := json.Unmarshal([]byte(got.Metadata), &updated); err != nil || len(updated.Rows) != 1 || updated.Rows[0] != 1 || got.Name != b.Name || !got.Imported || got.Hash != b.Hash {
+		t.Fatalf("verify: %+v %v", got, err)
+	}
 }
 
 func TestRecoveryPreservesIntent(t *testing.T) {

@@ -34,6 +34,438 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// BackupServerVersion says "Server version"
+// in the language the app shows.
+func BackupServerVersion() string {
+	return Catalog.Say("backup_serverVersion", nil)
+}
+
+// BackupServerVersion says "Server version"
+// in the language of msgs.
+func (msgs Messages) BackupServerVersion() string {
+	return Catalog.Format(msgs.locale, "backup_serverVersion", nil)
+}
+
+// BackupObjectCount says "Objects"
+// in the language the app shows.
+func BackupObjectCount() string {
+	return Catalog.Say("backup_objectCount", nil)
+}
+
+// BackupObjectCount says "Objects"
+// in the language of msgs.
+func (msgs Messages) BackupObjectCount() string {
+	return Catalog.Format(msgs.locale, "backup_objectCount", nil)
+}
+
+// BackupTotalRows says "Total rows"
+// in the language the app shows.
+func BackupTotalRows() string {
+	return Catalog.Say("backup_totalRows", nil)
+}
+
+// BackupTotalRows says "Total rows"
+// in the language of msgs.
+func (msgs Messages) BackupTotalRows() string {
+	return Catalog.Format(msgs.locale, "backup_totalRows", nil)
+}
+
+// BackupObjectList says "Archive objects"
+// in the language the app shows.
+func BackupObjectList() string {
+	return Catalog.Say("backup_objectList", nil)
+}
+
+// BackupObjectList says "Archive objects"
+// in the language of msgs.
+func (msgs Messages) BackupObjectList() string {
+	return Catalog.Format(msgs.locale, "backup_objectList", nil)
+}
+
+// BackupFilePath says "Path"
+// in the language the app shows.
+func BackupFilePath() string {
+	return Catalog.Say("backup_filePath", nil)
+}
+
+// BackupFilePath says "Path"
+// in the language of msgs.
+func (msgs Messages) BackupFilePath() string {
+	return Catalog.Format(msgs.locale, "backup_filePath", nil)
+}
+
+// BackupCopyPath says "Copy file path"
+// in the language the app shows.
+func BackupCopyPath() string {
+	return Catalog.Say("backup_copyPath", nil)
+}
+
+// BackupCopyPath says "Copy file path"
+// in the language of msgs.
+func (msgs Messages) BackupCopyPath() string {
+	return Catalog.Format(msgs.locale, "backup_copyPath", nil)
+}
+
+// BackupCopyHash says "Copy SHA-256"
+// in the language the app shows.
+func BackupCopyHash() string {
+	return Catalog.Say("backup_copyHash", nil)
+}
+
+// BackupCopyHash says "Copy SHA-256"
+// in the language of msgs.
+func (msgs Messages) BackupCopyHash() string {
+	return Catalog.Format(msgs.locale, "backup_copyHash", nil)
+}
+
+// BackupObjectId says "ID"
+// in the language the app shows.
+func BackupObjectId() string {
+	return Catalog.Say("backup_objectId", nil)
+}
+
+// BackupObjectId says "ID"
+// in the language of msgs.
+func (msgs Messages) BackupObjectId() string {
+	return Catalog.Format(msgs.locale, "backup_objectId", nil)
+}
+
+// BackupObjectSearch says "Find by name, type or ID"
+// in the language the app shows.
+func BackupObjectSearch() string {
+	return Catalog.Say("backup_objectSearch", nil)
+}
+
+// BackupObjectSearch says "Find by name, type or ID"
+// in the language of msgs.
+func (msgs Messages) BackupObjectSearch() string {
+	return Catalog.Format(msgs.locale, "backup_objectSearch", nil)
+}
+
+// BackupProcedure says "Procedure"
+// in the language the app shows.
+func BackupProcedure() string {
+	return Catalog.Say("backup_procedure", nil)
+}
+
+// BackupProcedure says "Procedure"
+// in the language of msgs.
+func (msgs Messages) BackupProcedure() string {
+	return Catalog.Format(msgs.locale, "backup_procedure", nil)
+}
+
+// BackupFunction says "Function"
+// in the language the app shows.
+func BackupFunction() string {
+	return Catalog.Say("backup_function", nil)
+}
+
+// BackupFunction says "Function"
+// in the language of msgs.
+func (msgs Messages) BackupFunction() string {
+	return Catalog.Format(msgs.locale, "backup_function", nil)
+}
+
+// BackupTrigger says "Trigger"
+// in the language the app shows.
+func BackupTrigger() string {
+	return Catalog.Say("backup_trigger", nil)
+}
+
+// BackupTrigger says "Trigger"
+// in the language of msgs.
+func (msgs Messages) BackupTrigger() string {
+	return Catalog.Format(msgs.locale, "backup_trigger", nil)
+}
+
+// BackupEvent says "Event"
+// in the language the app shows.
+func BackupEvent() string {
+	return Catalog.Say("backup_event", nil)
+}
+
+// BackupEvent says "Event"
+// in the language of msgs.
+func (msgs Messages) BackupEvent() string {
+	return Catalog.Format(msgs.locale, "backup_event", nil)
+}
+
+// BackupIndexMissing says "Verify the archive to load the object list."
+// in the language the app shows.
+func BackupIndexMissing() string {
+	return Catalog.Say("backup_indexMissing", nil)
+}
+
+// BackupIndexMissing says "Verify the archive to load the object list."
+// in the language of msgs.
+func (msgs Messages) BackupIndexMissing() string {
+	return Catalog.Format(msgs.locale, "backup_indexMissing", nil)
+}
+
+// BackupRowsMissing says "Verify the archive to load table row counts."
+// in the language the app shows.
+func BackupRowsMissing() string {
+	return Catalog.Say("backup_rowsMissing", nil)
+}
+
+// BackupRowsMissing says "Verify the archive to load table row counts."
+// in the language of msgs.
+func (msgs Messages) BackupRowsMissing() string {
+	return Catalog.Format(msgs.locale, "backup_rowsMissing", nil)
+}
+
+// BackupNonTransactional says "Non-transactional"
+// in the language the app shows.
+func BackupNonTransactional() string {
+	return Catalog.Say("backup_nonTransactional", nil)
+}
+
+// BackupNonTransactional says "Non-transactional"
+// in the language of msgs.
+func (msgs Messages) BackupNonTransactional() string {
+	return Catalog.Format(msgs.locale, "backup_nonTransactional", nil)
+}
+
+// BackupFolder says "Storage folder"
+// in the language the app shows.
+func BackupFolder() string {
+	return Catalog.Say("backup_folder", nil)
+}
+
+// BackupFolder says "Storage folder"
+// in the language of msgs.
+func (msgs Messages) BackupFolder() string {
+	return Catalog.Format(msgs.locale, "backup_folder", nil)
+}
+
+// BackupBrowse says "Choose folder…"
+// in the language the app shows.
+func BackupBrowse() string {
+	return Catalog.Say("backup_browse", nil)
+}
+
+// BackupBrowse says "Choose folder…"
+// in the language of msgs.
+func (msgs Messages) BackupBrowse() string {
+	return Catalog.Format(msgs.locale, "backup_browse", nil)
+}
+
+// BackupAutoName says "Leave blank to use the database name and time"
+// in the language the app shows.
+func BackupAutoName() string {
+	return Catalog.Say("backup_autoName", nil)
+}
+
+// BackupAutoName says "Leave blank to use the database name and time"
+// in the language of msgs.
+func (msgs Messages) BackupAutoName() string {
+	return Catalog.Format(msgs.locale, "backup_autoName", nil)
+}
+
+// BackupClearFilters says "Clear filters"
+// in the language the app shows.
+func BackupClearFilters() string {
+	return Catalog.Say("backup_clearFilters", nil)
+}
+
+// BackupClearFilters says "Clear filters"
+// in the language of msgs.
+func (msgs Messages) BackupClearFilters() string {
+	return Catalog.Format(msgs.locale, "backup_clearFilters", nil)
+}
+
+// BackupSelected says "Selected {count} of {total}"
+// in the language the app shows.
+func BackupSelected(count string, total string) string {
+	return Catalog.Say("backup_selected", map[string]any{"count": count, "total": total})
+}
+
+// BackupSelected says "Selected {count} of {total}"
+// in the language of msgs.
+func (msgs Messages) BackupSelected(count string, total string) string {
+	return Catalog.Format(msgs.locale, "backup_selected", map[string]any{"count": count, "total": total})
+}
+
+// BackupCopying says "Copying file"
+// in the language the app shows.
+func BackupCopying() string {
+	return Catalog.Say("backup_copying", nil)
+}
+
+// BackupCopying says "Copying file"
+// in the language of msgs.
+func (msgs Messages) BackupCopying() string {
+	return Catalog.Format(msgs.locale, "backup_copying", nil)
+}
+
+// BackupStartRestore says "Start restore"
+// in the language the app shows.
+func BackupStartRestore() string {
+	return Catalog.Say("backup_startRestore", nil)
+}
+
+// BackupStartRestore says "Start restore"
+// in the language of msgs.
+func (msgs Messages) BackupStartRestore() string {
+	return Catalog.Format(msgs.locale, "backup_startRestore", nil)
+}
+
+// BackupReview says "Review restore plan"
+// in the language the app shows.
+func BackupReview() string {
+	return Catalog.Say("backup_review", nil)
+}
+
+// BackupReview says "Review restore plan"
+// in the language of msgs.
+func (msgs Messages) BackupReview() string {
+	return Catalog.Format(msgs.locale, "backup_review", nil)
+}
+
+// BackupReplaceRisk says "All target objects will be removed, including those absent from the backup."
+// in the language the app shows.
+func BackupReplaceRisk() string {
+	return Catalog.Say("backup_replaceRisk", nil)
+}
+
+// BackupReplaceRisk says "All target objects will be removed, including those absent from the backup."
+// in the language of msgs.
+func (msgs Messages) BackupReplaceRisk() string {
+	return Catalog.Format(msgs.locale, "backup_replaceRisk", nil)
+}
+
+// BackupNoSafety says "Safety backup disabled. Overwritten data may be permanently lost."
+// in the language the app shows.
+func BackupNoSafety() string {
+	return Catalog.Say("backup_noSafety", nil)
+}
+
+// BackupNoSafety says "Safety backup disabled. Overwritten data may be permanently lost."
+// in the language of msgs.
+func (msgs Messages) BackupNoSafety() string {
+	return Catalog.Format(msgs.locale, "backup_noSafety", nil)
+}
+
+// BackupSameDatabase says "The target is the original database. Check the destination before proceeding."
+// in the language the app shows.
+func BackupSameDatabase() string {
+	return Catalog.Say("backup_sameDatabase", nil)
+}
+
+// BackupSameDatabase says "The target is the original database. Check the destination before proceeding."
+// in the language of msgs.
+func (msgs Messages) BackupSameDatabase() string {
+	return Catalog.Format(msgs.locale, "backup_sameDatabase", nil)
+}
+
+// BackupSqlHint says "Use .sql.gz for gzip compression. Review the script before running it."
+// in the language the app shows.
+func BackupSqlHint() string {
+	return Catalog.Say("backup_sqlHint", nil)
+}
+
+// BackupSqlHint says "Use .sql.gz for gzip compression. Review the script before running it."
+// in the language of msgs.
+func (msgs Messages) BackupSqlHint() string {
+	return Catalog.Format(msgs.locale, "backup_sqlHint", nil)
+}
+
+// BackupDefaultPolicy says "InnoDB only"
+// in the language the app shows.
+func BackupDefaultPolicy() string {
+	return Catalog.Say("backup_defaultPolicy", nil)
+}
+
+// BackupDefaultPolicy says "InnoDB only"
+// in the language of msgs.
+func (msgs Messages) BackupDefaultPolicy() string {
+	return Catalog.Format(msgs.locale, "backup_defaultPolicy", nil)
+}
+
+// BackupCompressed says "Compressed"
+// in the language the app shows.
+func BackupCompressed() string {
+	return Catalog.Say("backup_compressed", nil)
+}
+
+// BackupCompressed says "Compressed"
+// in the language of msgs.
+func (msgs Messages) BackupCompressed() string {
+	return Catalog.Format(msgs.locale, "backup_compressed", nil)
+}
+
+// BackupFileCount says "{count} of {total} files"
+// in the language the app shows.
+func BackupFileCount(count string, total string) string {
+	return Catalog.Say("backup_fileCount", map[string]any{"count": count, "total": total})
+}
+
+// BackupFileCount says "{count} of {total} files"
+// in the language of msgs.
+func (msgs Messages) BackupFileCount(count string, total string) string {
+	return Catalog.Format(msgs.locale, "backup_fileCount", map[string]any{"count": count, "total": total})
+}
+
+// BackupNoObjects says "No matching objects"
+// in the language the app shows.
+func BackupNoObjects() string {
+	return Catalog.Say("backup_noObjects", nil)
+}
+
+// BackupNoObjects says "No matching objects"
+// in the language of msgs.
+func (msgs Messages) BackupNoObjects() string {
+	return Catalog.Format(msgs.locale, "backup_noObjects", nil)
+}
+
+// BackupLimitLabel says "Rate limit (MiB/s)"
+// in the language the app shows.
+func BackupLimitLabel() string {
+	return Catalog.Say("backup_limitLabel", nil)
+}
+
+// BackupLimitLabel says "Rate limit (MiB/s)"
+// in the language of msgs.
+func (msgs Messages) BackupLimitLabel() string {
+	return Catalog.Format(msgs.locale, "backup_limitLabel", nil)
+}
+
+// BackupTimeoutLabel says "Timeout (seconds)"
+// in the language the app shows.
+func BackupTimeoutLabel() string {
+	return Catalog.Say("backup_timeoutLabel", nil)
+}
+
+// BackupTimeoutLabel says "Timeout (seconds)"
+// in the language of msgs.
+func (msgs Messages) BackupTimeoutLabel() string {
+	return Catalog.Format(msgs.locale, "backup_timeoutLabel", nil)
+}
+
+// BackupLimitsHint says "Leave blank or enter 0 for no limit."
+// in the language the app shows.
+func BackupLimitsHint() string {
+	return Catalog.Say("backup_limitsHint", nil)
+}
+
+// BackupLimitsHint says "Leave blank or enter 0 for no limit."
+// in the language of msgs.
+func (msgs Messages) BackupLimitsHint() string {
+	return Catalog.Format(msgs.locale, "backup_limitsHint", nil)
+}
+
+// BackupFileUnavailable says "Verify or locate the original file before restoring."
+// in the language the app shows.
+func BackupFileUnavailable() string {
+	return Catalog.Say("backup_fileUnavailable", nil)
+}
+
+// BackupFileUnavailable says "Verify or locate the original file before restoring."
+// in the language of msgs.
+func (msgs Messages) BackupFileUnavailable() string {
+	return Catalog.Format(msgs.locale, "backup_fileUnavailable", nil)
+}
+
 // BackupTab says "Backup"
 // in the language the app shows.
 func BackupTab() string {
@@ -118,13 +550,13 @@ func (msgs Messages) BackupConflictStep() string {
 	return Catalog.Format(msgs.locale, "backup_conflictStep", nil)
 }
 
-// BackupReviewStep says "4 · Run preflight"
+// BackupReviewStep says "Run preflight"
 // in the language the app shows.
 func BackupReviewStep() string {
 	return Catalog.Say("backup_reviewStep", nil)
 }
 
-// BackupReviewStep says "4 · Run preflight"
+// BackupReviewStep says "Run preflight"
 // in the language of msgs.
 func (msgs Messages) BackupReviewStep() string {
 	return Catalog.Format(msgs.locale, "backup_reviewStep", nil)
@@ -574,13 +1006,13 @@ func (msgs Messages) BackupChooseConnection() string {
 	return Catalog.Format(msgs.locale, "backup_chooseConnection", nil)
 }
 
-// BackupChooseDatabase says "Select or enter an existing database to back up or restore."
+// BackupChooseDatabase says "Select or enter an existing database."
 // in the language the app shows.
 func BackupChooseDatabase() string {
 	return Catalog.Say("backup_chooseDatabase", nil)
 }
 
-// BackupChooseDatabase says "Select or enter an existing database to back up or restore."
+// BackupChooseDatabase says "Select or enter an existing database."
 // in the language of msgs.
 func (msgs Messages) BackupChooseDatabase() string {
 	return Catalog.Format(msgs.locale, "backup_chooseDatabase", nil)
@@ -670,13 +1102,13 @@ func (msgs Messages) BackupInvalidLimits() string {
 	return Catalog.Format(msgs.locale, "backup_invalidLimits", nil)
 }
 
-// BackupInvalidIds says "Select at least one object or enter valid object numbers."
+// BackupInvalidIds says "Choose objects or enter unique, valid IDs for this mode."
 // in the language the app shows.
 func BackupInvalidIds() string {
 	return Catalog.Say("backup_invalidIds", nil)
 }
 
-// BackupInvalidIds says "Select at least one object or enter valid object numbers."
+// BackupInvalidIds says "Choose objects or enter unique, valid IDs for this mode."
 // in the language of msgs.
 func (msgs Messages) BackupInvalidIds() string {
 	return Catalog.Format(msgs.locale, "backup_invalidIds", nil)
@@ -874,13 +1306,13 @@ func (msgs Messages) BackupConfirm() string {
 	return Catalog.Format(msgs.locale, "backup_confirm", nil)
 }
 
-// BackupRestore says "Check and restore"
+// BackupRestore says "Restore…"
 // in the language the app shows.
 func BackupRestore() string {
 	return Catalog.Say("backup_restore", nil)
 }
 
-// BackupRestore says "Check and restore"
+// BackupRestore says "Restore…"
 // in the language of msgs.
 func (msgs Messages) BackupRestore() string {
 	return Catalog.Format(msgs.locale, "backup_restore", nil)
@@ -1198,13 +1630,13 @@ func (msgs Messages) BackupDetails() string {
 	return Catalog.Format(msgs.locale, "backup_details", nil)
 }
 
-// BackupTarget says "Source for backup · Target for restore"
+// BackupTarget says "Target database"
 // in the language the app shows.
 func BackupTarget() string {
 	return Catalog.Say("backup_target", nil)
 }
 
-// BackupTarget says "Source for backup · Target for restore"
+// BackupTarget says "Target database"
 // in the language of msgs.
 func (msgs Messages) BackupTarget() string {
 	return Catalog.Format(msgs.locale, "backup_target", nil)

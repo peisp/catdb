@@ -13,6 +13,12 @@ var backupSchema = []string{
 	`CREATE TABLE IF NOT EXISTS backup_jobs(id TEXT PRIMARY KEY,backup_id TEXT,job_type TEXT,status TEXT,phase TEXT,target_connection_id TEXT,target_database TEXT,safety_backup_id TEXT,processed_objects INTEGER,processed_rows INTEGER,processed_bytes INTEGER,plan_json TEXT,result_json TEXT,error_code TEXT,error_message TEXT,started_at INTEGER,finished_at INTEGER)`,
 }
 
+// BackupMetadata is the local archive index. Older records omit per-object row counts.
+type BackupMetadata struct {
+	Objects, Mixed []string
+	Rows           []int64
+}
+
 type BackupRecord struct {
 	ID, Name, Driver, Connection, ConnectionName, Database, Version, Root, Path, Hash, Consistency, Status, Metadata string
 	Size, Objects, Rows, Created                                                                                     int64
@@ -60,7 +66,7 @@ func (s *Store) BackupRecords(ctx context.Context) ([]BackupRecord, error) {
 	return list, rows.Err()
 }
 func (s *Store) UpdateBackup(ctx context.Context, b BackupRecord) error {
-	_, e := s.db.ExecContext(ctx, "UPDATE backup_records SET name=?,artifact_path=?,status=?,completed_at=COALESCE(completed_at,?) WHERE id=?", b.Name, b.Path, b.Status, time.Now().Unix(), b.ID)
+	_, e := s.db.ExecContext(ctx, "UPDATE backup_records SET name=?,artifact_path=?,status=?,metadata_json=?,completed_at=COALESCE(completed_at,?) WHERE id=?", b.Name, b.Path, b.Status, b.Metadata, time.Now().Unix(), b.ID)
 	return e
 }
 func (s *Store) ForgetBackup(ctx context.Context, id string) error {

@@ -209,6 +209,17 @@ func TestBackupToolbarRestore(t *testing.T) {
 		t.Fatal("missing preflight or unsafe default")
 	}
 	click(locales.CommonCancel())
+	click(locales.BackupJobs())
+	click(locales.BackupUserRestore())
+	checkBackupButton(t, tt, locales.BackupRestore(), true)
+	click(locales.BackupSql())
+	click(locales.BackupAll())
+	checkBackupButton(t, tt, locales.BackupSql(), false)
+	click(locales.BackupIds())
+	tt.Type("1")
+	tt.Frame()
+	checkBackupButton(t, tt, locales.BackupSql(), true)
+	click(locales.CommonCancel())
 	click(locales.BackupSearch())
 	tt.Type("unmatched-filter")
 	tt.Frame()
@@ -217,6 +228,11 @@ func TestBackupToolbarRestore(t *testing.T) {
 	if !tt.HasText(locales.BackupNoMatches()) {
 		t.Fatal("missing filtered empty state")
 	}
+	click(locales.BackupClearFilters())
+	if !tt.HasText(record) {
+		t.Fatal("reset did not restore the file list")
+	}
+	checkBackupButton(t, tt, locales.BackupDelete(), false)
 }
 
 func TestBackupSwitchConnection(t *testing.T) {

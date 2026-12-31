@@ -41,15 +41,19 @@ type endpoint struct {
 	loadError *ui.Signal[string]
 }
 
-func newEndpoint(a *core.App, req *services.BackupRequest) *endpoint {
+func newEndpoint(a *core.App, req *services.BackupRequest, driver string) *endpoint {
+	conn, db := req.Connection, req.Options.Database
+	if c, ok := a.M.Lookup(conn); !ok || (driver != "" && c.Driver != driver) {
+		conn, db = "", ""
+	}
 	e := &endpoint{
-		conn: ui.NewSignal(req.Connection), db: ui.NewSignal(req.Options.Database),
+		conn: ui.NewSignal(conn), db: ui.NewSignal(db),
 		names:     map[string]string{"": locales.BackupChooseConnection()},
 		databases: ui.NewSignalFunc[[]string](nil, core.EqualSlices[string]),
 		loadError: ui.NewSignal(""),
 	}
 	for _, c := range a.M.Conns.Peek() {
-		if a.Deps.Backups.Supported(c.Driver) {
+		if (driver == "" || driver == c.Driver) && a.Deps.Backups.Supported(c.Driver) {
 			e.ids = append(e.ids, c.ID)
 			e.names[c.ID] = fmt.Sprintf("%s · %s:%d", c.Name, c.Host, c.Port)
 		}
@@ -91,12 +95,13 @@ func (e *endpoint) incomplete() bool {
 	return e.conn.Get() == "" || strings.TrimSpace(e.db.Get()) == ""
 }
 
-func (e *endpoint) fields(a *core.App) {
+func (e *endpoint) fields(a *core.App, label string) {
+	ui.Text(label).Style(widgets.SectionTitle)
 	ui.Row().Style(widgets.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 		ui.SelectNamed(e.conn, e.ids, func(id string) string { return e.names[id] }).Label(locales.BackupConnection()).Disabled(func() bool { return len(e.ids) == 0 }).Style(s.Width(295)).OnChange(func() { e.db.Set("") })
 		ui.Autocomplete(e.db, e.databases.Get, ui.AutocompleteOptions{OpenOnClick: true}).Label(locales.ToolsDatabase()).Placeholder(locales.ToolsDatabase()).Disabled(func() bool { return e.conn.Get() == "" }).Style(s.Grow(1), s.MinWidth(0))
 	})
-	ui.Text(func() string {
+	hint := ui.NewMemo(func() string {
 		switch {
 		case len(e.ids) == 0:
 			return locales.BackupNoConnection()
@@ -107,7 +112,10 @@ func (e *endpoint) fields(a *core.App) {
 		case e.incomplete():
 			return locales.BackupChooseDatabase()
 		default:
-			return locales.BackupTarget()
+			return ""
 		}
-	}).Style(widgets.WelcomeHint, s.SingleLine(true)).TooltipTruncated()
+	})
+	ui.Show(func() bool { return hint.Get() != "" }, func() {
+		ui.Text(hint.Get).Style(widgets.WelcomeHint, s.SingleLine(true)).TooltipTruncated()
+	}, func() {})
 }

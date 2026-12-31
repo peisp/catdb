@@ -148,6 +148,9 @@ func (m *Manager) Run(ctx context.Context, q Request) (plan dbdriver.RestorePlan
 	}
 	for _, b := range records {
 		if b.ID == q.ID {
+			if q.Action != "preflight" && q.Action != "restore" {
+				j.Connection, j.Database = b.Connection, b.Database
+			}
 			return m.apply(ctx, q, b, &j, progress)
 		}
 	}
@@ -192,6 +195,7 @@ func (m *Manager) apply(ctx context.Context, q Request, b storage.BackupRecord, 
 	}
 	switch q.Action {
 	case "locate", "verify":
+		b.Metadata = archiveMetadata(r)
 		b.Status = "ready"
 		return plan, m.store.UpdateBackup(ctx, b)
 	case "delete":
@@ -211,7 +215,7 @@ func (m *Manager) apply(ctx context.Context, q Request, b storage.BackupRecord, 
 		}
 		return plan, m.store.ForgetBackup(ctx, b.ID)
 	case "copy":
-		return plan, m.publish(ctx, j.ID, q.Path, func(out *os.File) error { return copyFile(ctx, out, f) })
+		return plan, m.publish(ctx, j.ID, q.Path, func(out *os.File) error { return copyFile(ctx, out, f, p) })
 	}
 	drv, e := provider(b.Driver)
 	if e != nil {
@@ -366,7 +370,7 @@ func (m *Manager) create(ctx context.Context, q Request, j *storage.BackupJob, p
 				return e
 			}
 			defer f.Close()
-			if e = copyFile(ctx, out, f); e != nil {
+			if e = copyFile(ctx, out, f, p); e != nil {
 				return e
 			}
 		} else {
@@ -399,6 +403,7 @@ func (m *Manager) create(ctx context.Context, q Request, j *storage.BackupJob, p
 			return e
 		}
 		j.BackupID = r.Manifest.ID
+		j.Database = r.Manifest.Source.Database
 		b = recordFor(r, root, path, profile, imported)
 		if e := m.store.InsertBackup(ctx, b, def); e != nil {
 			return e
@@ -417,7 +422,7 @@ func (m *Manager) create(ctx context.Context, q Request, j *storage.BackupJob, p
 	return m.store.UpdateBackup(context.WithoutCancel(ctx), b)
 }
 
-func copyFile(ctx context.Context, out, in *os.File) error {
+func copyFile(ctx context.Context, out, in *os.File, progress dbdriver.BackupProgress) error {
 	info, e := in.Stat()
 	if e != nil {
 		return e
@@ -440,6 +445,9 @@ func copyFile(ctx context.Context, out, in *os.File) error {
 			if _, err := out.Write(buf[:n]); err != nil {
 				return err
 			}
+			if err := progress("copying", 0, 0, int64(n)); err != nil {
+				return err
+			}
 		}
 		if e == io.EOF {
 			return nil
@@ -450,15 +458,23 @@ func copyFile(ctx context.Context, out, in *os.File) error {
 	}
 }
 
+func archiveMetadata(r *archive.Reader) string {
+	index := storage.BackupMetadata{
+		Objects: make([]string, len(r.Objects)),
+		Rows:    make([]int64, len(r.Objects)),
+		Mixed:   r.Manifest.Consistency.Mixed,
+	}
+	for i, o := range r.Objects {
+		index.Objects[i] = fmt.Sprintf("%d %s %s", o.ID, o.Kind, o.Name)
+		index.Rows[i] = o.Rows
+	}
+	raw, _ := json.Marshal(index)
+	return string(raw)
+}
+
 func recordFor(r *archive.Reader, root, path string, profile storage.ConnectionProfile, imported bool) storage.BackupRecord {
 	a := r.Manifest
-
-	labels := make([]string, 0, len(r.Objects))
-	for _, o := range r.Objects {
-		labels = append(labels, fmt.Sprintf("%d %s %s", o.ID, o.Kind, o.Name))
-	}
-	meta, _ := json.Marshal(struct{ Objects, Mixed []string }{labels, a.Consistency.Mixed})
-	return storage.BackupRecord{ID: a.ID, Name: a.Name, Root: root, Path: path, Driver: a.Source.Driver, Connection: profile.ID, ConnectionName: profile.Name, Database: a.Source.Database, Version: a.Source.Version, Size: r.Size, Hash: r.Hash, Consistency: a.Consistency.Data, Objects: int64(len(r.Objects)), Rows: a.Statistics.Rows, Created: a.Created.Unix(), Metadata: string(meta), Imported: imported}
+	return storage.BackupRecord{ID: a.ID, Name: a.Name, Root: root, Path: path, Driver: a.Source.Driver, Connection: profile.ID, ConnectionName: profile.Name, Database: a.Source.Database, Version: a.Source.Version, Size: r.Size, Hash: r.Hash, Consistency: a.Consistency.Data, Objects: int64(len(r.Objects)), Rows: a.Statistics.Rows, Created: a.Created.Unix(), Metadata: archiveMetadata(r), Imported: imported}
 }
 
 func finishPublication(ctx context.Context, path string, f *os.File, write func(*os.File) error) error {
