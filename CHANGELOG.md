@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0-beta.12
+
+- Keep the pinned workspace tab visible while other tabs scroll horizontally.
+  The mouse wheel scrolls the tab strip sideways, and long table names show
+  an ellipsis with the full name available on hover.
+- Keep the update indicator and app version on the same line. Long connection
+  details truncate within their own space so status bar labels stay readable.
+
 ## 0.3.0-beta.11
 
 - Build the Windows x64 and ARM64 installers on a Windows x64 runner.
