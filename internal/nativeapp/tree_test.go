@@ -364,6 +364,35 @@ func TestTreeDatabaseFilterGlass(t *testing.T) {
 	}
 }
 
+func TestTreeDatabaseFilterHighlightFollowsMenu(t *testing.T) {
+	a := newTestApp(t, &fakeConnections{conns: []storage.ConnectionProfile{testConn("1", "Local", "")}, live: []string{"1"}})
+	selectConn(a, "1")
+	a.Tree.Reset("1", "mysql")
+	a.Tree.Roots.Set(objtree.BuildRoots(a, []string{"app", "zoo"}))
+	tt := tester(a)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+
+	button, ok := tt.AccessNamed(locales.ObjectTreeFilterDatabases())
+	if !ok {
+		t.Fatal("missing database filter")
+	}
+	r := button.UnclippedBounds
+	// Sample the fill inside the border and before the label.
+	x, y := int(r.X)+3, int(r.Center().Y)
+	idle := tt.Image().RGBAAt(x, y)
+	a.Tree.OnlyDBs.Set([]string{"app"})
+	tt.Frame()
+	if !tt.HasText("1/2") || tt.Image().RGBAAt(x, y) != idle {
+		t.Fatal("filtered count should use the idle button style while the menu is closed")
+	}
+	a.Tree.DBFilterOpen.Set(true)
+	tt.Frame()
+	if tt.Image().RGBAAt(x, y) == idle {
+		t.Fatal("open menu should highlight the database filter")
+	}
+}
+
 func TestClickingDatabaseOpensTablesOverview(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{conns: []storage.ConnectionProfile{testConn("1", "Local", "")}, live: []string{"1"}})
 	a.Deps.Metadata.(*fakeMetadata).dbs = []string{"app", "zoo"}

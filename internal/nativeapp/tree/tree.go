@@ -641,9 +641,8 @@ func databaseFilter(a *core.App) {
 		return fmt.Sprint(n)
 	}
 	anchor := ui.Row().Style(widgets.DropdownStyle, widgets.Pad(0, 5), widgets.Gap(3), s.Height(21),
-		s.TextColor(widgets.ColorTextSecondary), s.When(open.Get, s.BorderColor(widgets.ColorAccent)),
-		s.When(func() bool { return open.Get() || count() != len(t.Roots.Get()) },
-			s.Background(widgets.ColorAccentSoft), s.TextColor(widgets.ColorAccent))).
+		s.TextColor(widgets.ColorTextSecondary),
+		s.When(open.Get, s.BorderColor(widgets.ColorAccent), s.Background(widgets.ColorAccentSoft), s.TextColor(widgets.ColorAccent))).
 		Role(ui.RoleButton).Focusable().Label(locales.ObjectTreeFilterDatabases()).Tooltip(locales.ObjectTreeFilterDatabases()).
 		OnClick(func() { open.Set(!open.Peek()) }).OnKey(func(e ui.KeyEvent) bool {
 		if e.Key == ui.KeyDown && e.Mods == 0 {
