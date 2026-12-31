@@ -2,13 +2,13 @@
 
 [English](README.md) | **简体中文**
 
-CatDB 是一款基于 MyGo 原生 Go 界面的跨平台桌面数据库客户端，通过编译期驱动插件支持
+CatDB 是一款基于 MyGo 桌面应用框架的跨平台数据库客户端，通过编译期驱动插件支持
 MySQL、MariaDB、PostgreSQL、SQLite 和 DM（达梦）。你可以编写和执行 SQL、浏览和编辑表数据及表结构，
 也可以在不同数据库之间传输或同步数据。
 
 ![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-blue)
 ![go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
-![mygo](https://img.shields.io/badge/UI-MyGo%20native-4B32C3)
+![mygo](https://img.shields.io/badge/Desktop-MyGo-4B32C3)
 ![license](https://img.shields.io/badge/license-Apache--2.0-green)
 
 ## 下载
@@ -49,13 +49,17 @@ MySQL、MariaDB、PostgreSQL、SQLite 和 DM（达梦）。你可以编写和执
 | 层 | 选择 |
 |---|---|
 | 语言 | Go 1.27.4+ |
-| UI | [MyGo](https://github.com/egoist/mygo) `v1.0.0-beta.16`（原生 Go 绘制窗口，版本锁定） |
+| 桌面框架 | [MyGo](https://github.com/egoist/mygo) `v1.0.0-beta.16`，负责原生 Go 界面、应用生命周期、单实例管理和二次启动参数转发 |
 | SQL 编辑器 | MyGo `ui/editor` + `editor.DefaultTheme` |
 | 表格 | MyGo `ui.Table`（查询结果、表数据、结构列表） |
 | 状态 | MyGo `ui.Signal` / 视图；业务调用统一走 Go services |
 | 存储 | `modernc.org/sqlite`（纯 Go）、`zalando/go-keyring` |
 | 驱动 | MySQL / MariaDB / PostgreSQL / SQLite / DM 编译期插件 |
 | 更新 | MyGo `plugins/updater`（签名发布） |
+| 桌面工具链 | `go tool mygo` 提供热重载、UI 静态检查和发布打包 |
+
+数据库驱动和业务逻辑不直接导入 MyGo。服务层需要发出桌面事件、调用系统对话框或使用其他桌面能力时，
+通过 `bridge/` 接入。
 
 ## 构建与运行
 
@@ -111,7 +115,7 @@ go test -tags=integration ./internal/... ./plugins/...
 
 ```
 main.go                 # 装配 storage / session / services；单实例、-con、启动 App
-bridge/                 # MyGo 防腐层：事件、对话框、主题、菜单
+bridge/                 # 桌面集成：事件、对话框、主题、菜单、更新
 internal/nativeapp/     # 原生 UI：主窗口、连接编辑器、设置、Agent 面板
 internal/services/      # UI 使用的服务（连接 / 查询 / 元数据 / 编辑 / 传输 / 同步 / Agent）
 internal/dbdriver/      # 驱动契约（Driver / Querier / Metadata / Dialect / Editor）

@@ -2,14 +2,14 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-CatDB is a cross-platform desktop database client built with MyGo's native Go UI.
+CatDB is a cross-platform database client built on the MyGo desktop application framework.
 It supports MySQL, MariaDB, PostgreSQL, SQLite and DM (Dameng) through compile-time
 driver plugins. Use it to write and run SQL, browse and edit table data and schemas,
 and transfer or synchronize data across databases.
 
 ![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-blue)
 ![go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
-![mygo](https://img.shields.io/badge/UI-MyGo%20native-4B32C3)
+![mygo](https://img.shields.io/badge/Desktop-MyGo-4B32C3)
 ![license](https://img.shields.io/badge/license-Apache--2.0-green)
 
 ## Download
@@ -56,13 +56,17 @@ In Settings, choose the **Stable** or **Beta** update channel and select **Check
 | Layer | Choice |
 |---|---|
 | Language | Go 1.27.4+ |
-| UI | [MyGo](https://github.com/egoist/mygo) `v1.0.0-beta.16` (native Go-rendered windows; pinned) |
+| Desktop framework | [MyGo](https://github.com/egoist/mygo) `v1.0.0-beta.16` for native Go UI, app lifecycle, single-instance handling, and second-launch argument forwarding |
 | SQL editor | MyGo `ui/editor` with `editor.DefaultTheme` |
 | Tables | MyGo `ui.Table` (query results, table data, structure lists) |
 | State | MyGo `ui.Signal` / views; all service calls through the Go services layer |
 | Storage | `modernc.org/sqlite` (pure Go), `zalando/go-keyring` |
 | Drivers | MySQL / MariaDB / PostgreSQL / SQLite / DM plugins registered at compile time |
 | Updates | MyGo `plugins/updater` (signed releases) |
+| Desktop tooling | `go tool mygo` for live reload, UI checks, and release packaging |
+
+Database drivers and business logic have no direct MyGo imports. Services use
+`bridge/` where they need desktop events, dialogs, or other platform services.
 
 ## Build and run
 
@@ -125,7 +129,7 @@ go test -tags=integration ./internal/... ./plugins/...
 
 ```
 main.go                 # wiring: storage, sessions, services, single instance, -con, app
-bridge/                 # MyGo anti-corruption layer: events, dialogs, theme, menus
+bridge/                 # desktop integration: events, dialogs, theme, menus, updates
 internal/nativeapp/     # native UI: main window, connection editor, settings, agent panel
 internal/services/      # services used by the UI (connection, query, metadata, edit, transfer, sync, agent)
 internal/dbdriver/      # driver contracts (Driver / Querier / Metadata / Dialect / Editor)
