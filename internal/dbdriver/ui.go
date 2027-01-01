@@ -3,17 +3,17 @@ package dbdriver
 import "context"
 
 // UIDialect is the driver's declarative UI descriptor: everything the
-// front-end must know about this database's SQL surface that is not runtime
+// UI must know about this database's SQL surface that is not runtime
 // metadata — identifier quoting, editor dialect, the structure editor's type
 // system, completion catalogs. Shipped once per driver via
 // ConnectionService.ListDrivers, so adding a database never means editing
-// front-end components.
+// UI components.
 //
-// i18n rule: all Key fields are stable identifiers the front-end translates
+// i18n rule: all Key fields are stable identifiers the UI translates
 // (with the raw key as fallback); free-text fields (Info, Detail) are English
 // technical reference text shown as-is.
 type UIDialect struct {
-	// EditorDialect selects the CodeMirror SQL dialect by id:
+	// EditorDialect selects the SQL editor's dialect by id:
 	// "mysql" | "mariadb" | "postgresql" | "sqlite" | "mssql" | "plsql" |
 	// "standard". Unknown ids fall back to "standard".
 	EditorDialect string `json:"editorDialect"`
@@ -25,6 +25,10 @@ type UIDialect struct {
 	// (MySQL). Off for ANSI-conforming databases — a backslash is literal.
 	StringBackslashEscapes bool `json:"stringBackslashEscapes,omitempty"`
 
+	// HashComments: # starts a line comment outside strings and identifiers
+	// (MySQL/MariaDB). Off elsewhere, where # can be an operator.
+	HashComments bool `json:"hashComments,omitempty"`
+
 	// SystemSchemas are catalog/system namespaces hidden from casual
 	// completion until the user types a matching prefix.
 	SystemSchemas []string `json:"systemSchemas,omitempty"`
@@ -35,20 +39,20 @@ type UIDialect struct {
 
 	// NamespaceTerm names what ListDatabases returns — the object tree's
 	// top-level container and the query tab's namespace dropdown. Stable key
-	// the front-end localizes and picks node icons by: "database"
+	// the UI localizes and picks node icons by: "database"
 	// (MySQL/Postgres/SQLite) or "schema" (DM, where the schema level sits in
 	// the database position). Empty means "database".
 	NamespaceTerm string `json:"namespaceTerm,omitempty"`
 
 	// Keywords are dialect-specific keywords/phrases offered by completion in
-	// addition to the front-end's generic ANSI set.
+	// addition to the UI's generic ANSI set.
 	Keywords []string `json:"keywords,omitempty"`
 
 	// Functions is the completion catalog of built-in functions.
 	Functions []UIFunction `json:"functions,omitempty"`
 
-	// Snippets are dialect-specific completion snippets. Body uses CodeMirror
-	// snippet syntax (${placeholder}).
+	// Snippets are dialect-specific completion snippets. Body uses the
+	// editor's snippet syntax (${placeholder}).
 	Snippets []UISnippet `json:"snippets,omitempty"`
 
 	// TypeGroups is the grouped catalog of column base types for the
@@ -59,6 +63,12 @@ type UIDialect struct {
 	// TypeFormats describes, per base type (uppercase), how its params field
 	// behaves. Types absent from the map take {Kind:"none"}.
 	TypeFormats map[string]UITypeFormat `json:"typeFormats,omitempty"`
+
+	// TypeAliases maps alternate base-type spellings (uppercase) to the
+	// canonical key in TypeGroups and TypeFormats, so the structure editor
+	// shows and edits an introspected type under its catalog name (Postgres:
+	// "CHARACTER VARYING" → "VARCHAR"). Values are uppercase.
+	TypeAliases map[string]string `json:"typeAliases,omitempty"`
 
 	// DefaultColumnType/Params seed a newly-added column row
 	// (MySQL: VARCHAR / 255).
@@ -78,6 +88,21 @@ type UIDialect struct {
 	// IndexTypes are the selectable index methods (MySQL: BTREE/HASH/FULLTEXT;
 	// Postgres: btree/hash/gin/gist). Empty hides the selector.
 	IndexTypes []string `json:"indexTypes,omitempty"`
+
+	// TableOptions lists the table options the structure editor offers in
+	// its Options tab: "engine", "charset", "collation". Empty hides them,
+	// leaving only the comment when Comments is set.
+	TableOptions []string `json:"tableOptions,omitempty"`
+	// TableOptionChoices are the fallback choices for each table option,
+	// keyed by its tableOptions name. A driver whose server can report the
+	// choices may refine them at runtime; a choice the current table uses
+	// stays selectable even when it is absent from the list.
+	TableOptionChoices map[string][]string `json:"tableOptionChoices,omitempty"`
+
+	// Comments reports whether tables and columns have editable comments.
+	Comments bool `json:"comments,omitempty"`
+	// IndexComments reports whether indexes have editable comments.
+	IndexComments bool `json:"indexComments,omitempty"`
 
 	// DefaultCharset preselects the database editor's charset picker
 	// (MySQL: utf8mb4). Empty leaves the picker blank.
@@ -108,7 +133,7 @@ type UISnippet struct {
 
 // UITypeGroup is one group in the structure editor's type dropdown. Key is a
 // stable identifier ("string", "integer", "decimal", "datetime", "binary",
-// "boolean", "other") the front-end localizes.
+// "boolean", "other") the UI localizes.
 type UITypeGroup struct {
 	Key   string   `json:"key"`
 	Types []string `json:"types"`
@@ -136,13 +161,13 @@ type UIAutoIncrement struct {
 }
 
 // DatabaseOptionField describes one field of the create/alter-database form.
-// Like ConnParamField, the front-end renders the form dynamically from this
+// Like ConnParamField, the UI renders the form dynamically from this
 // list, so each driver exposes its own native concepts (MySQL:
 // charset/collation; Postgres: owner/template/encoding/lc_collate/lc_ctype/
-// tablespace) without front-end changes. Every field is a select; choices
+// tablespace) without UI changes. Every field is a select; choices
 // are server-derived at DatabaseOptionFields time.
 type DatabaseOptionField struct {
-	// Key is the stable identifier used in the options map and for front-end
+	// Key is the stable identifier used in the options map and for UI
 	// label localization (databaseEditor.field.*), with Label as fallback.
 	Key   string `json:"key"`
 	Label string `json:"label"` // English baseline
@@ -172,7 +197,7 @@ type DatabaseOptionField struct {
 // DatabaseEditor is an OPTIONAL extension a driver's Metadata may implement
 // when the database supports creating/altering databases with options from
 // the UI. The service layer probes for it via type assertion; drivers
-// without it make the front-end report the feature as unsupported.
+// without it make the UI report the feature as unsupported.
 //
 // The options map is keyed by DatabaseOptionField.Key; empty/absent values
 // mean "omit the clause" (server default applies).
@@ -189,7 +214,7 @@ type DatabaseEditor interface {
 	CreateDatabaseSQL(name string, opts map[string]string) (string, error)
 
 	// AlterDatabaseSQL renders ALTER DDL from the CHANGED options only (the
-	// front-end diffs against GetDatabaseOptions). Statements may be
+	// UI diffs against GetDatabaseOptions). Statements may be
 	// newline-joined. Errors when a changed option cannot be altered.
 	AlterDatabaseSQL(name string, opts map[string]string) (string, error)
 }

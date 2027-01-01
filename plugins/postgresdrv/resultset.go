@@ -14,14 +14,14 @@ import (
 )
 
 // maxSafeInteger mirrors the scanner package: int8 values outside the JS
-// safe-integer range ride as BigIntString to avoid front-end precision loss.
+// safe-integer range ride as BigIntString to avoid UI precision loss.
 const maxSafeInteger int64 = 1<<53 - 1
 
 // resultSet adapts pgx.Rows to dbdriver.ResultSet.
 //
 // The pool runs in simple-protocol mode, so every cell arrives in Postgres
 // text format; convertText parses it per type name — the pgx-native analogue
-// of core/scanner's RawBytes path, producing the same IPC value shapes
+// of core/scanner's RawBytes path, producing the same value shapes
 // (int64, float64, string, scanner.BytesValue, scanner.BigIntString).
 //
 // Construction eagerly steps to the first row: pgx surfaces execution errors
@@ -140,7 +140,7 @@ func (r *resultSet) convertRow(raw [][]byte) []any {
 	return row
 }
 
-// convertText parses one Postgres text-format cell into the IPC-ready value.
+// convertText parses one Postgres text-format cell into the UI-ready value.
 // Text is copied out — raw slices are only valid until the next rows.Next().
 func convertText(raw []byte, typeName string) any {
 	if raw == nil {

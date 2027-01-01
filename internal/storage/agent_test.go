@@ -458,3 +458,29 @@ func TestAgentAuditAppendFilterAndClear(t *testing.T) {
 		t.Fatalf("expected other conn's audit untouched, got %d", len(otherAudit))
 	}
 }
+
+func TestAgentModelSwitchNotice(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	conn, _ := s.SaveConnection(ctx, ConnectionProfile{Name: "c", Driver: "mysql"})
+	sess, err := s.CreateAgentSession(ctx, AgentSession{ConnID: conn.ID, Mode: "ask"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := func(model string) {
+		t.Helper()
+		if err := s.SetAgentSessionModel(ctx, sess.ID, "p", model); err != nil {
+			t.Fatal(err)
+		}
+	}
+	change("initial")
+	if _, err := s.AppendAgentMessage(ctx, AgentMessage{SessionID: sess.ID, Role: "user", Content: `{"text":"hello"}`}); err != nil {
+		t.Fatal(err)
+	}
+	change("second")
+	change("second")
+	msgs, err := s.ListAgentMessages(ctx, sess.ID)
+	if err != nil || len(msgs) != 2 || msgs[0].Role != "user" || msgs[1].Role != "notice" || msgs[1].Content != `{"notice":"model-switched","text":"second"}` {
+		t.Fatalf("model switch history: %+v, %v", msgs, err)
+	}
+}

@@ -94,7 +94,7 @@ func applyTLS(cc *pgconn.Config, cfg dbdriver.ConnConfig) error {
 }
 
 // applyTunnel wires the SSH tunnel's dial hooks into a pool config. Both are
-// required (ARCHITECTURE.md §6.2): DialFunc routes the TCP stream through the
+// required (docs/ARCHITECTURE.md §6.2): DialFunc routes the TCP stream through the
 // jump host, LookupFunc keeps pgx from resolving the (possibly
 // jump-host-private) DB hostname on the local machine. nil tunnel = no-op.
 func applyTunnel(pc *pgxpool.Config, t *tunnel.Tunnel) {

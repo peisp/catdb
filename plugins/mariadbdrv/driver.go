@@ -15,7 +15,7 @@ type driver struct{ mysqldrv.Driver }
 
 func (driver) Name() string { return "mariadb" }
 
-// UIDialect reuses the MySQL descriptor with the CodeMirror MariaSQL dialect.
+// UIDialect reuses the MySQL descriptor with the SQL editor's MariaDB dialect.
 func (d driver) UIDialect() dbdriver.UIDialect {
 	ui := d.Driver.UIDialect()
 	ui.EditorDialect = "mariadb"

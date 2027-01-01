@@ -160,3 +160,22 @@ func TestGenerateAlterTableUnsupportedChanges(t *testing.T) {
 		t.Fatalf("comment option should yield no statements, got %v", stmts)
 	}
 }
+
+func TestRenameTableSQL(t *testing.T) {
+	d := dialect{}
+	got := d.RenameTableSQL("main", "", "old", "new")
+	want := `ALTER TABLE "main"."old" RENAME TO "new"`
+	if got != want {
+		t.Errorf("RenameTableSQL = %q, want %q", got, want)
+	}
+}
+
+func TestQuoteLiterals(t *testing.T) {
+	d := dialect{}
+	if got, want := d.QuoteString("a'b\\c"), `'a''b\c'`; got != want {
+		t.Errorf("QuoteString = %q, want %q", got, want)
+	}
+	if got, want := d.QuoteBytes([]byte{0xde, 0xad}), "X'dead'"; got != want {
+		t.Errorf("QuoteBytes = %q, want %q", got, want)
+	}
+}

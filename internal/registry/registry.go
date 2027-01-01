@@ -8,7 +8,7 @@
 // (anonymous imports). Build tags on that file let us strip a driver from
 // the binary (e.g. `go build -tags no_mysql`).
 //
-// See ARCHITECTURE.md §3.3 and CLAUDE.md #7.
+// See docs/ARCHITECTURE.md §3.3 and AGENTS.md.
 package registry
 
 import (

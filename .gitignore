@@ -1,12 +1,5 @@
 .task
 bin
-build/darwin/icons.icns
-build/windows/icon.ico
-frontend/dist
-frontend/node_modules
-frontend/.bindings-tmp-*
-build/linux/appimage/build
-build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
 
 # OS / IDE
 .DS_Store
@@ -16,5 +9,18 @@ build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
 # Claude Code local settings (user-specific)
 .claude/settings.local.json
 
-# wails generated bindings — uncomment if you prefer regenerating fresh each build
-# frontend/bindings/
+# Local build cache used when the sandbox blocks the shared Go cache
+.cache/
+
+# MyGo native dev cache and build output
+.mygo/
+build/
+
+# Update signing keys must never enter the repository
+mygo-update*.key
+
+# Migration notes and screenshots: kept local for now
+/docs/migration/
+
+# Local agent tooling
+.agents/

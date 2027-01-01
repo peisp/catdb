@@ -366,3 +366,28 @@ func TestNormalizeNativeType(t *testing.T) {
 		}
 	}
 }
+
+func TestDiffTableOptions(t *testing.T) {
+	current := dbdriver.TableSchema{
+		Options: map[string]string{"engine": "MyISAM", "charset": "utf8mb4", "collation": "utf8mb4_general_ci"},
+		Comment: "old",
+	}
+	desired := Table{
+		Options: map[string]string{"engine": "InnoDB", "charset": "utf8mb4", "collation": "utf8mb4_0900_ai_ci"},
+		Comment: "new",
+	}
+	cs := Diff(current, desired, Options{})
+	want := map[string]string{"engine": "InnoDB", "collation": "utf8mb4_0900_ai_ci", "comment": "new"}
+	if len(cs.Options) != len(want) {
+		t.Fatalf("options = %+v", cs.Options)
+	}
+	for _, opt := range cs.Options {
+		if want[opt.Name] != opt.Value {
+			t.Errorf("option %s = %q want %q", opt.Name, opt.Value, want[opt.Name])
+		}
+		delete(want, opt.Name)
+	}
+	if len(want) != 0 {
+		t.Errorf("missing changes: %v", want)
+	}
+}

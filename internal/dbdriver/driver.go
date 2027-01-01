@@ -8,7 +8,7 @@ import (
 
 // Driver is the entry point for one database type (e.g. "mysql", "postgres").
 // Plugins implement Driver and register themselves via init() →
-// internal/registry.Register(). See ARCHITECTURE.md §3.4 for the steps to add
+// internal/registry.Register(). See docs/ARCHITECTURE.md §3.4 for the steps to add
 // a new driver.
 type Driver interface {
 	// Name is the unique identifier (e.g. "mysql"). Must be stable; used as the
@@ -18,8 +18,8 @@ type Driver interface {
 	// Version is the driver build version (for the "About" dialog / logs).
 	Version() string
 
-	// ConnectionSchema is consumed by the front-end to render the connection
-	// form. Adding a new database does not require front-end changes.
+	// ConnectionSchema is consumed by the UI to render the connection
+	// form. Adding a new database does not require UI changes.
 	ConnectionSchema() []ConnParamField
 
 	// Capabilities lets the UI hide unsupported features (e.g. transactions on
@@ -28,7 +28,7 @@ type Driver interface {
 
 	// UIDialect is the declarative UI descriptor (identifier quoting, editor
 	// dialect, type system, completion catalogs). Like ConnectionSchema, it is
-	// consumed by the front-end so new databases need no front-end changes.
+	// consumed by the UI so new databases need no UI changes.
 	UIDialect() UIDialect
 
 	// Dialect returns the per-database SQL quirks (identifier quoting,
@@ -147,7 +147,7 @@ type StatementClassifier interface {
 // Querier runs SQL on a Connection or Tx.
 //
 // All methods MUST honor ctx — long-running queries must be cancellable from
-// the front-end (see ARCHITECTURE.md §4.2 and §6.1).
+// the UI (see docs/ARCHITECTURE.md §4.2 and §6.1).
 type Querier interface {
 	Exec(ctx context.Context, sql string, args ...any) (ExecResult, error)
 	Query(ctx context.Context, sql string, args ...any) (ResultSet, error)
@@ -158,9 +158,9 @@ type Querier interface {
 //
 // Never load all rows at once: the core layer calls Next(batch) repeatedly and
 // streams them up through the Service layer. Row data is [][]any (NOT
-// []map[string]any) — see ARCHITECTURE.md §6.1 for the rationale.
+// []map[string]any) — see docs/ARCHITECTURE.md §6.1 for the rationale.
 type ResultSet interface {
-	// Columns is the column metadata. Sent to the front-end ONCE per query.
+	// Columns is the column metadata. Sent to the UI ONCE per query.
 	Columns() []ColumnMeta
 
 	// Next fetches the next batch of rows. done=true means there are no more
@@ -171,7 +171,7 @@ type ResultSet interface {
 }
 
 // Metadata serves the object tree / SQL completion source. All reads must be
-// ctx-aware so the front-end can cancel a slow information_schema scan.
+// ctx-aware so the UI can cancel a slow information_schema scan.
 type Metadata interface {
 	ListDatabases(ctx context.Context) ([]string, error)
 	ListSchemas(ctx context.Context, db string) ([]string, error)
@@ -215,6 +215,16 @@ type Dialect interface {
 	// database (MySQL `name`, Postgres "name", SQL Server [name], …).
 	QuoteIdentifier(name string) string
 
+	// QuoteString renders s as a string literal in this database's rules: a
+	// single quote doubled, and a backslash escaped where the database reads
+	// one (MySQL). The UI uses it for statements it shows, such as Copy as
+	// INSERT; values bound to a statement never go through it.
+	QuoteString(s string) string
+
+	// QuoteBytes renders b as a binary literal in this database's rules
+	// (X'…' for MySQL and SQLite, '\x…' for Postgres).
+	QuoteBytes(b []byte) string
+
 	// DefaultNamespaceSQL returns the statement that makes name the session's
 	// default namespace, so unqualified identifiers in subsequent statements
 	// resolve against it — the database for MySQL ("USE `x`"), the schema for
@@ -236,7 +246,7 @@ type Dialect interface {
 	Paginate(baseSQL string, limit, offset int) string
 
 	// MapType maps a native database type name to the logical type used by
-	// the front-end.
+	// the UI.
 	MapType(nativeType string) LogicalType
 
 	// NormalizeType canonicalizes a native type string for equality
@@ -253,6 +263,12 @@ type Dialect interface {
 	// ChangeSet yields an empty slice.
 	GenerateAlterTable(db, schema, table string, cs ChangeSet) ([]string, error)
 
+	// RenameTableSQL returns the statement that renames a table within its
+	// own namespace. The dialect renders both the qualified source and the
+	// bare target name; target databases that accept a bare RENAME TO (all
+	// current ones) leave the target namespace implicit.
+	RenameTableSQL(db, schema, table, newName string) string
+
 	// TruncateTableSQL returns the statement that removes all rows of the
 	// (already-qualified) table as fast as the database allows — TRUNCATE
 	// TABLE where supported, DELETE FROM otherwise (SQLite). Callers may still
@@ -268,7 +284,7 @@ type Dialect interface {
 
 // Editor builds parameterized write statements for the row-edit feature.
 //
-// Rule (see CLAUDE.md #4): UPDATE/DELETE MUST be keyed on a primary or unique
+// Rule (see AGENTS.md): UPDATE/DELETE MUST be keyed on a primary or unique
 // key. Tables with no such key are flagged read-only by the core layer; no
 // write statement is produced for them.
 //
@@ -282,6 +298,16 @@ type Editor interface {
 	BuildInsert(db, schema, table string, row map[string]any) (sql string, args []any, err error)
 	BuildUpdate(db, schema, table string, pk, changes map[string]any) (sql string, args []any, err error)
 	BuildDelete(db, schema, table string, pk map[string]any) (sql string, args []any, err error)
+}
+
+// RowKeys is an OPTIONAL Editor extension: the columns that identify a row
+// for statements the UI shows rather than runs, as Copy as UPDATE. It gives
+// the primary key, else a unique key — including one whose columns allow
+// NULL, where a NULL key value identifies no row and the caller skips it. It
+// never gives partial or expression indexes, which do not identify a row
+// unconditionally.
+type RowKeys interface {
+	RowKeyColumns(ctx context.Context, db, schema, table string) ([]string, error)
 }
 
 // Tx is an open transaction. It is also a Querier so the same Exec/Query

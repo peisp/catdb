@@ -13,13 +13,13 @@ import (
 // gate 4, and the shared vocabulary (slugs, scopes). Execution and audit
 // wiring live with the run_sql tool.
 
-// Deny slugs — stable, mapped to error.* / agent.* i18n keys on the front-end.
-// Never localized here (CLAUDE.md i18n rules).
+// Deny slugs — stable, mapped to error.* / agent.* i18n keys on the UI.
+// Never localized here (AGENTS.md i18n rules).
 const (
 	slugEnvReadonly  = "agent.env-readonly"   // prod is hard read-only for the agent
 	slugForbidden    = "agent.stmt-forbidden" // ADMIN / UNKNOWN class — no grant can enable it
 	slugNotGranted   = "agent.not-granted"    // verb outside session grants
-	slugPlanRequired = "agent.plan-required"  // write before an approved task plan
+	slugPlanRequired = "agent.plan-required"  // missing task plan or DDL approval
 )
 
 // Approval scopes accepted by AgentService.Approve.
@@ -28,22 +28,17 @@ const (
 	scopeTaskVerb = "task-verb"
 	warnNoWhere   = "no-where-clause" // approval-card red warning (gate 5)
 	envProd       = "prod"
-	envUnmarked   = "" // unmarked connections: approval always manual (决策 2)
 )
 
 // gateVerdict is the outcome of gates 1/2/3/5 for one classified statement.
 // Exactly one of {allowed, denied, approval-needed} holds:
 //   - Deny != ""            → rejected, slug fed back to the model
 //   - NeedsApproval == true → suspend on gate 4 (Warning may flag the card)
-//   - otherwise             → allowed without approval (reads)
+//   - otherwise             → allowed without a statement card (reads and session grants)
 type gateVerdict struct {
 	Deny          string
 	NeedsApproval bool
-	// AutoApprovable: a prior task-verb approval may skip the card. False for
-	// DDL (always per-statement), MissingWhere (always confirmed by a human)
-	// and unmarked environments (no auto-approve, ever).
-	AutoApprovable bool
-	Warning        string
+	Warning       string
 }
 
 // gateStatement runs gates 1 (environment), 2 (class), 3 (grants) and 5
@@ -68,6 +63,14 @@ func gateStatement(env string, c dbdriver.StatementClassification, grants map[st
 	if env == envProd {
 		return gateVerdict{Deny: slugEnvReadonly}
 	}
+	// For UPDATE/DELETE the checkbox pre-authorizes filtered statements
+	// only. A single approval never changes the conversation's grants.
+	if c.Class == dbdriver.ClassWriteDML && (c.Verb == "update" || c.Verb == "delete") {
+		if c.MissingWhere {
+			return gateVerdict{NeedsApproval: true, Warning: warnNoWhere}
+		}
+		return gateVerdict{NeedsApproval: !grants[string(c.Verb)]}
+	}
 	// Gate 3: verb-level grants (write_dml matches its verb, DDL matches "ddl").
 	key := string(c.Verb)
 	if c.Class == dbdriver.ClassDDL {
@@ -76,18 +79,7 @@ func gateStatement(env string, c dbdriver.StatementClassification, grants map[st
 	if !grants[key] {
 		return gateVerdict{Deny: slugNotGranted}
 	}
-	// Gate 4 precondition + gate 5 flags.
-	v := gateVerdict{NeedsApproval: true}
-	if c.Class == dbdriver.ClassWriteDML && env != envUnmarked {
-		v.AutoApprovable = true
-	}
-	if c.MissingWhere {
-		// Gate 5: UPDATE/DELETE without WHERE — red card, human confirms,
-		// never auto-approved.
-		v.Warning = warnNoWhere
-		v.AutoApprovable = false
-	}
-	return v
+	return gateVerdict{}
 }
 
 // --- approval broker ---------------------------------------------------------

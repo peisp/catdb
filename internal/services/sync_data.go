@@ -11,9 +11,9 @@ import (
 	"sort"
 	"time"
 
+	"catdb/bridge"
 	"catdb/internal/core/datasync"
 	"catdb/internal/dbdriver"
-	"catdb/wailsbridge"
 )
 
 // DataCompareRequest names the two databases and (optionally) the tables to
@@ -30,7 +30,7 @@ type DataCompareRequest struct {
 }
 
 // DataTableDiff is one table's compare/execute outcome. Skipped carries a
-// stable slug the front-end localizes; Samples is a bounded preview.
+// stable slug the UI localizes; Samples is a bounded preview.
 type DataTableDiff struct {
 	Table         string                `json:"table"`
 	Inserts       int64                 `json:"inserts"`
@@ -74,7 +74,7 @@ type DataSyncExecResult struct {
 // "progress" (running counts, ~every merge batch), "table-done" (final counts
 // or skipped/error), "done" (whole run finished).
 func emitDataProgress(syncID, table, phase string, st datasync.Stats, skipped, errMsg string) {
-	wailsbridge.Emit("sync:data-progress", map[string]any{
+	bridge.Emit("sync:data-progress", map[string]any{
 		"syncId":        syncID,
 		"table":         table,
 		"phase":         phase,

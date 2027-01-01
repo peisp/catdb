@@ -173,3 +173,22 @@ func TestReplaceViewSQL(t *testing.T) {
 		t.Errorf("ReplaceViewSQL = %v, want %v", got, want)
 	}
 }
+
+func TestRenameTableSQL(t *testing.T) {
+	d := dialect{}
+	got := d.RenameTableSQL("db", "", "old", "new")
+	want := "RENAME TABLE `db`.`old` TO `db`.`new`"
+	if got != want {
+		t.Errorf("RenameTableSQL = %q, want %q", got, want)
+	}
+}
+
+func TestQuoteLiterals(t *testing.T) {
+	d := dialect{}
+	if got, want := d.QuoteString("a'b\\c\n"), `'a''b\\c\n'`; got != want {
+		t.Errorf("QuoteString = %q, want %q", got, want)
+	}
+	if got, want := d.QuoteBytes([]byte{0xde, 0xad}), "X'dead'"; got != want {
+		t.Errorf("QuoteBytes = %q, want %q", got, want)
+	}
+}

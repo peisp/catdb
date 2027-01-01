@@ -159,6 +159,15 @@ func TestCompactSessionWithLLMSummary(t *testing.T) {
 	if log.count("agent:compacted") != 1 {
 		t.Fatal("agent:compacted not emitted")
 	}
+	rows, err := store.ListAgentMessages(context.Background(), sess.ID)
+	if err != nil || len(rows) == 0 {
+		t.Fatalf("load summary: %v", err)
+	}
+	last := rows[len(rows)-1]
+	var summary msgContent
+	if last.Role != "summary" || json.Unmarshal([]byte(last.Content), &summary) != nil || summary.Count != n || summary.Text != longSummary {
+		t.Fatalf("unexpected summary row: %+v", last)
+	}
 	// Rebuilt context: anchor first, then the summary, no compacted leftovers.
 	rebuilt, err := e.loadHistory(context.Background(), sess.ID)
 	if err != nil {

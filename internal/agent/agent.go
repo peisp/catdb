@@ -1,8 +1,8 @@
 // Package agent is the business core of catdb's built-in AI assistant: the
 // multi-turn tool loop, tool registry, prompt assembly and session state.
 // It depends on dbdriver interfaces only (never a concrete database) and
-// never touches application.* — UI events go out through an injected emitter
-// (wailsbridge.Emit in production). See docs/AGENT_DESIGN.md.
+// never touches the UI framework — UI events go out through an injected emitter
+// (bridge.Emit in production). See docs/AGENT_DESIGN.md.
 package agent
 
 import (
@@ -10,13 +10,13 @@ import (
 	"fmt"
 	"sync"
 
+	"catdb/bridge"
 	"catdb/internal/agenttrace"
 	"catdb/internal/core/session"
 	"catdb/internal/dbdriver"
 	"catdb/internal/llm"
 	"catdb/internal/registry"
 	"catdb/internal/storage"
-	"catdb/wailsbridge"
 )
 
 // ProviderResolver turns a persisted provider instance ID into a ready
@@ -43,7 +43,7 @@ type Engine struct {
 
 	broker *approvalBroker
 	txm    *txManager
-	trace  *agenttrace.Recorder // dev-only full interaction trace (no-op in production)
+	trace  *agenttrace.Recorder // local model interaction trace
 
 	maxIterations int
 
@@ -58,7 +58,7 @@ func NewEngine(store *storage.Store, mgr *session.Manager, resolve ProviderResol
 		resolve:       resolve,
 		connect:       managerConnect(mgr),
 		dedicated:     mgr.OpenDedicated,
-		emit:          wailsbridge.Emit,
+		emit:          bridge.Emit,
 		broker:        newApprovalBroker(),
 		txm:           newTxManager(),
 		trace:         agenttrace.NewRecorder(),

@@ -8,18 +8,18 @@ import (
 	"sync"
 	"time"
 
+	"catdb/bridge"
 	"catdb/internal/core/schemadiff"
 	"catdb/internal/core/session"
 	"catdb/internal/dbdriver"
 	"catdb/internal/registry"
-	"catdb/wailsbridge"
 )
 
 // SyncService drives structure synchronization (and, in S4, data
 // synchronization): compare two databases, render the DDL that reconciles the
 // target with the source, and execute the user-approved subset.
 //
-// Compare is read-only; Execute only ever runs the statements the front-end
+// Compare is read-only; Execute only ever runs the statements the UI
 // passes back, so the user always sees exactly what will run.
 type SyncService struct {
 	mgr *session.Manager
@@ -29,8 +29,6 @@ type SyncService struct {
 func NewSyncService(mgr *session.Manager) *SyncService {
 	return &SyncService{mgr: mgr}
 }
-
-func (s *SyncService) ServiceName() string { return "SyncService" }
 
 func (s *SyncService) resolveConn(ctx context.Context, connID string) (dbdriver.Connection, error) {
 	if connID == "" {
@@ -102,7 +100,7 @@ func emitSchemaCompareProgress(syncID, phase, name, kind string, obj *SchemaObje
 	if obj != nil {
 		payload["object"] = obj
 	}
-	wailsbridge.Emit("sync:schema-progress", payload)
+	bridge.Emit("sync:schema-progress", payload)
 }
 
 // CompareSchemas diffs every (selected) table and view of source vs target
@@ -560,7 +558,7 @@ type SchemaSyncExecResult struct {
 }
 
 func emitSyncProgress(syncID string, index, total int, errMsg string, done bool) {
-	wailsbridge.Emit("sync:progress", map[string]any{
+	bridge.Emit("sync:progress", map[string]any{
 		"syncId": syncID,
 		"index":  index,
 		"total":  total,

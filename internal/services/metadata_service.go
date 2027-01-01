@@ -8,13 +8,14 @@ import (
 
 	"catdb/internal/core/schemadiff"
 	"catdb/internal/core/session"
+	"catdb/internal/core/sqlscript"
 	"catdb/internal/dbdriver"
 	"catdb/internal/registry"
 )
 
-// MetadataService is the Wails Service that drives the object tree, the
-// structure viewer, and autocomplete. It stays THIN: validates input and
-// forwards to the driver's Metadata.
+// MetadataService drives the object tree, the structure viewer, and
+// autocomplete. It stays THIN: validates input and forwards to the driver's
+// Metadata.
 type MetadataService struct {
 	mgr *session.Manager
 }
@@ -23,8 +24,6 @@ type MetadataService struct {
 func NewMetadataService(mgr *session.Manager) *MetadataService {
 	return &MetadataService{mgr: mgr}
 }
-
-func (s *MetadataService) ServiceName() string { return "MetadataService" }
 
 // resolveMeta makes sure the connection is open and gives back its Metadata.
 // All Service methods funnel through here so the error story stays one place.
@@ -54,12 +53,45 @@ func (s *MetadataService) resolveDriver(ctx context.Context, connID string) (dbd
 	return registry.Get(name)
 }
 
+// resolveDialect returns the dialect of the connection's driver.
 func (s *MetadataService) resolveDialect(ctx context.Context, connID string) (dbdriver.Dialect, error) {
 	d, err := s.resolveDriver(ctx, connID)
 	if err != nil {
 		return nil, err
 	}
 	return d.Dialect(), nil
+}
+
+// Dialect returns the connection's SQL dialect, which the UI uses to render
+// statements it shows, such as Copy as INSERT / UPDATE.
+func (s *MetadataService) Dialect(ctx context.Context, connID string) (dbdriver.Dialect, error) {
+	return s.resolveDialect(ctx, connID)
+}
+
+// RowKeys returns the columns the UI matches a row by in statements it shows,
+// such as Copy as UPDATE: the primary key, else a unique key. Unlike
+// GetPrimaryKey (the row-editing key), a unique key whose columns allow NULL
+// qualifies here — a NULL value identifies no row, and the caller skips that
+// row.
+func (s *MetadataService) RowKeys(ctx context.Context, connID, db, schema, table string) ([]string, error) {
+	if connID == "" || table == "" || (db == "" && schema == "") {
+		return nil, nil
+	}
+	conn, err := s.mgr.Get(connID)
+	if err != nil {
+		conn, err = s.mgr.Open(ctx, connID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	ed := conn.Editor()
+	if ed == nil {
+		return nil, nil
+	}
+	if rk, ok := ed.(dbdriver.RowKeys); ok {
+		return rk.RowKeyColumns(ctx, db, schema, table)
+	}
+	return ed.PrimaryKeys(ctx, db, schema, table)
 }
 
 // GetTableComment returns table's comment via the driver's metadata — the
@@ -84,7 +116,7 @@ func (s *MetadataService) GetTableComment(ctx context.Context, connID, db, schem
 
 // resolveDBEditor probes the connection's Metadata for the optional
 // DatabaseEditor extension. A stable "not-supported" slug reaches the
-// front-end when the driver doesn't implement it.
+// UI when the driver doesn't implement it.
 func (s *MetadataService) resolveDBEditor(ctx context.Context, connID string) (dbdriver.DatabaseEditor, error) {
 	m, err := s.resolveMeta(ctx, connID)
 	if err != nil {
@@ -134,6 +166,110 @@ func (s *MetadataService) BuildAlterDatabase(ctx context.Context, connID, name s
 		return "", err
 	}
 	return ed.AlterDatabaseSQL(name, opts)
+}
+
+// CreateDatabase renders the driver's CREATE DATABASE statement and runs it.
+// The database does not exist yet, so no namespace routing is involved.
+func (s *MetadataService) CreateDatabase(ctx context.Context, connID, name string, opts map[string]string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", fmt.Errorf("create-database: name is required")
+	}
+	ed, err := s.resolveDBEditor(ctx, connID)
+	if err != nil {
+		return "", err
+	}
+	stmt, err := ed.CreateDatabaseSQL(name, opts)
+	if err != nil {
+		return "", err
+	}
+	if err := s.execDetachedDDL(ctx, connID, stmt); err != nil {
+		return "", err
+	}
+	return stmt, nil
+}
+
+// AlterDatabase renders the ALTER DATABASE statements from the changed
+// options and runs them in order. Drivers may render more than one statement
+// (Postgres owner + tablespace), so the script is split by the dialect rules.
+func (s *MetadataService) AlterDatabase(ctx context.Context, connID, name string, opts map[string]string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", fmt.Errorf("alter-database: name is required")
+	}
+	if len(opts) == 0 {
+		return "", fmt.Errorf("alter-database: no options changed")
+	}
+	ed, err := s.resolveDBEditor(ctx, connID)
+	if err != nil {
+		return "", err
+	}
+	d, err := s.resolveDialect(ctx, connID)
+	if err != nil {
+		return "", err
+	}
+	stmt, err := ed.AlterDatabaseSQL(name, opts)
+	if err != nil {
+		return "", err
+	}
+	conn, err := s.openConn(ctx, connID)
+	if err != nil {
+		return "", err
+	}
+	q := conn.Querier()
+	if q == nil {
+		return "", fmt.Errorf("alter-database: connection has no querier")
+	}
+	for _, one := range sqlscript.Split(stmt, d.ScriptRules()) {
+		if _, err := q.Exec(ctx, one); err != nil {
+			return "", err
+		}
+	}
+	return stmt, nil
+}
+
+// TruncateTable removes every row of a table and returns the statement that
+// ran. Unlike the data editor this needs no unique key.
+func (s *MetadataService) TruncateTable(ctx context.Context, connID, db, schema, table string) (string, error) {
+	if strings.TrimSpace(table) == "" {
+		return "", fmt.Errorf("truncate-table: table is required")
+	}
+	d, err := s.resolveDialect(ctx, connID)
+	if err != nil {
+		return "", err
+	}
+	stmt := d.TruncateTableSQL(dbdriver.QualifyTable(d, db, schema, table))
+	if err := s.execDDL(ctx, connID, db, stmt); err != nil {
+		return "", err
+	}
+	return stmt, nil
+}
+
+// openConn returns the live connection, opening it when needed.
+func (s *MetadataService) openConn(ctx context.Context, connID string) (dbdriver.Connection, error) {
+	conn, err := s.mgr.Get(connID)
+	if err != nil {
+		conn, err = s.mgr.Open(ctx, connID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return conn, nil
+}
+
+// execDetachedDDL runs a server-level statement (CREATE DATABASE) with no
+// default-namespace routing: the target namespace does not exist yet.
+func (s *MetadataService) execDetachedDDL(ctx context.Context, connID, stmt string) error {
+	conn, err := s.openConn(ctx, connID)
+	if err != nil {
+		return err
+	}
+	q := conn.Querier()
+	if q == nil {
+		return fmt.Errorf("exec-ddl: connection has no querier")
+	}
+	_, err = q.Exec(ctx, stmt)
+	return err
 }
 
 func (s *MetadataService) ListDatabases(ctx context.Context, connID string) ([]string, error) {
@@ -210,13 +346,68 @@ func (s *MetadataService) GetCreateTable(ctx context.Context, connID, db, schema
 	return m.GetCreateTable(ctx, db, schema, table)
 }
 
+// RenameTable renames a table in place and returns the statement that ran.
+// The new name lives in the same namespace; drivers that need the target
+// qualified (MySQL) build it themselves.
+func (s *MetadataService) RenameTable(ctx context.Context, connID, db, schema, table, newName string) (string, error) {
+	table = strings.TrimSpace(table)
+	newName = strings.TrimSpace(newName)
+	if table == "" || newName == "" {
+		return "", fmt.Errorf("rename-table: table and new name are required")
+	}
+	d, err := s.resolveDialect(ctx, connID)
+	if err != nil {
+		return "", err
+	}
+	stmt := d.RenameTableSQL(db, schema, table, newName)
+	if err := s.execDDL(ctx, connID, db, stmt); err != nil {
+		return "", err
+	}
+	return stmt, nil
+}
+
+// DropTable permanently drops a table and returns the statement that ran.
+func (s *MetadataService) DropTable(ctx context.Context, connID, db, schema, table string) (string, error) {
+	if strings.TrimSpace(table) == "" {
+		return "", fmt.Errorf("drop-table: table is required")
+	}
+	d, err := s.resolveDialect(ctx, connID)
+	if err != nil {
+		return "", err
+	}
+	stmt := "DROP TABLE " + dbdriver.QualifyTable(d, db, schema, table)
+	if err := s.execDDL(ctx, connID, db, stmt); err != nil {
+		return "", err
+	}
+	return stmt, nil
+}
+
+// execDDL runs one namespace-addressed DDL statement. The statement qualifies
+// the table itself, so only database routing is needed here.
+func (s *MetadataService) execDDL(ctx context.Context, connID, db, stmt string) error {
+	conn, err := s.openConn(ctx, connID)
+	if err != nil {
+		return err
+	}
+	q, err := dbdriver.RouteQuerier(ctx, conn, db)
+	if err != nil {
+		return err
+	}
+	_, err = q.Exec(ctx, stmt)
+	return err
+}
+
 // TableSummary bundles columns/indexes/FKs into one round-trip — handy for
 // the structure viewer so it can render the whole panel without sequencing
-// three calls from the front-end.
+// three calls from the UI.
 type TableSummary struct {
 	Columns     []dbdriver.ColumnMeta     `json:"columns"`
 	Indexes     []dbdriver.IndexInfo      `json:"indexes"`
 	ForeignKeys []dbdriver.ForeignKeyInfo `json:"foreignKeys"`
+	// Options and Comment are best-effort: a driver that cannot report them
+	// leaves them zero, and the structure editor simply shows no options.
+	Options map[string]string `json:"options,omitempty"`
+	Comment string            `json:"comment,omitempty"`
 }
 
 func (s *MetadataService) GetTableSummary(ctx context.Context, connID, db, schema, table string) (TableSummary, error) {
@@ -237,7 +428,19 @@ func (s *MetadataService) GetTableSummary(ctx context.Context, connID, db, schem
 	if err != nil {
 		return empty, err
 	}
-	return TableSummary{Columns: cols, Indexes: ix, ForeignKeys: fk}, nil
+	summary := TableSummary{Columns: cols, Indexes: ix, ForeignKeys: fk}
+	// Table options and the comment come from the table list; a driver that
+	// cannot list tables (or a view) leaves them empty instead of failing.
+	if tables, terr := m.ListTables(ctx, db, schema); terr == nil {
+		for _, ti := range tables {
+			if ti.Name == table {
+				summary.Options = ti.Options
+				summary.Comment = ti.Comment
+				break
+			}
+		}
+	}
+	return summary, nil
 }
 
 // AlterPlanRequest carries the original table snapshot (what the structure
@@ -274,13 +477,18 @@ func (s *MetadataService) BuildAlterPlan(ctx context.Context, connID string, req
 	if err != nil {
 		return empty, err
 	}
+	origComment := req.OrigComment
+	if origComment == "" {
+		origComment = req.Orig.Comment
+	}
 	current := dbdriver.TableSchema{
 		Name:        req.Table,
 		Schema:      req.Schema,
 		Columns:     req.Orig.Columns,
 		Indexes:     req.Orig.Indexes,
 		ForeignKeys: req.Orig.ForeignKeys,
-		Comment:     req.OrigComment,
+		Options:     req.Orig.Options,
+		Comment:     origComment,
 	}
 	cs := schemadiff.Diff(current, req.Draft, schemadiff.Options{NormalizeType: dia.NormalizeType})
 
@@ -341,9 +549,9 @@ func (s *MetadataService) BuildCreateTable(ctx context.Context, connID string, r
 	return dia.GenerateCreateTable(ts)
 }
 
-// AutocompleteSnapshot is the cache the front-end hands to CodeMirror's
-// schemaCompletionSource. We ship it as one big map per refresh — small in
-// practice and cleaner than incremental updates.
+// AutocompleteSnapshot is the cache the UI hands to the SQL editor's schema
+// completion. We ship it as one big map per refresh — small in practice and
+// cleaner than incremental updates.
 type AutocompleteSnapshot struct {
 	Database string              `json:"database"`
 	Tables   []AutocompleteTable `json:"tables"`
@@ -370,7 +578,7 @@ type AutocompleteColumn struct {
 
 // AutocompleteFor returns the table+column map for one database (tables first,
 // then views). Column fetching is capped to a generous-but-finite number of
-// relations so the IPC payload is bounded; relations past the cap fall back to
+// relations so the payload is bounded; relations past the cap fall back to
 // "name only, no columns" — better than nothing for completion.
 func (s *MetadataService) AutocompleteFor(ctx context.Context, connID, db, schema string) (AutocompleteSnapshot, error) {
 	const maxColumnFetch = 500
@@ -434,21 +642,18 @@ type BrowseResult struct {
 // BrowseTable runs `SELECT * FROM db.table [WHERE …] [ORDER BY …] LIMIT … OFFSET …`
 // and returns the rows + columns + primary-key info needed by the data browser.
 //
-// Pass orderBy to request an ORDER BY clause (the column name is quoted via the
-// active Dialect). orderDir defaults to "ASC" when empty; valid values are
-// "ASC" and "DESC" (case-insensitive).
-// whereClause and orderByClause are raw SQL snippets injected directly after
-// WHERE and ORDER BY respectively — supplied by the FilterBar component.
-// When orderByClause is non-empty it takes precedence over the simple
-// orderBy/orderDir pair.
-// Pass limit < 0 to fetch all rows (no LIMIT/OFFSET clause). limit == 0 is
-// reserved as "use default" and resolves to 200.
-func (s *MetadataService) BrowseTable(ctx context.Context, connID, db, schema, table, orderBy, orderDir string, limit, offset int, whereClause, orderByClause string) (BrowseResult, error) {
+// opts narrows the page: its Where and OrderBy are raw SQL snippets injected
+// directly after WHERE and ORDER BY; its Sorts order the rows by columns the
+// headers chose, quoted through the active Dialect, and take precedence over
+// OrderBy. Pass opts.Limit < 0 to fetch all rows (no LIMIT/OFFSET clause);
+// Limit == 0 is reserved as "use default" and resolves to 200.
+func (s *MetadataService) BrowseTable(ctx context.Context, connID, db, schema, table string, opts BrowseOptions) (BrowseResult, error) {
 	var empty BrowseResult
 	if connID == "" || table == "" || (db == "" && schema == "") {
 		return empty, fmt.Errorf("MetadataService: connID, table and db (or schema) are required")
 	}
-	unlimited := limit < 0
+	unlimited := opts.Limit < 0
+	limit, offset := opts.Limit, opts.Offset
 	if limit == 0 {
 		limit = 200
 	}
@@ -472,18 +677,11 @@ func (s *MetadataService) BrowseTable(ctx context.Context, connID, db, schema, t
 	}
 	base := fmt.Sprintf("SELECT * FROM %s", dbdriver.QualifyTable(dia, db, schema, table))
 
-	if whereClause != "" {
-		base = fmt.Sprintf("%s WHERE %s", base, whereClause)
+	if where := strings.TrimSpace(opts.Where); where != "" {
+		base = fmt.Sprintf("%s WHERE %s", base, where)
 	}
-
-	if orderByClause != "" {
-		base = fmt.Sprintf("%s ORDER BY %s", base, orderByClause)
-	} else if orderBy != "" {
-		dir := strings.ToUpper(orderDir)
-		if dir != "DESC" {
-			dir = "ASC"
-		}
-		base = fmt.Sprintf("%s ORDER BY %s %s", base, dia.QuoteIdentifier(orderBy), dir)
+	if order := browseOrder(dia, opts.Sorts, opts.OrderBy); order != "" {
+		base = fmt.Sprintf("%s ORDER BY %s", base, order)
 	}
 	var paginated string
 	if unlimited {

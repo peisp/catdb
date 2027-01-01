@@ -3,14 +3,14 @@ package mysqldrv
 import "catdb/internal/dbdriver"
 
 // UIDialect is MySQL's declarative UI descriptor. This is the single home of
-// MySQL knowledge the front-end needs (type catalog, completion functions,
-// snippets, …) — ported out of the former hard-coded lists in
-// frontend/src/lib/alterPlan.ts and frontend/src/editor/sqlCompletion.ts.
+// MySQL knowledge the UI needs (type catalog, completion functions,
+// snippets, …), so no UI code hard-codes the dialect.
 func (Driver) UIDialect() dbdriver.UIDialect {
 	return dbdriver.UIDialect{
 		EditorDialect:          "mysql",
 		IdentQuote:             "`",
 		StringBackslashEscapes: true,
+		HashComments:           true,
 		SystemSchemas:          []string{"information_schema", "mysql", "performance_schema", "sys"},
 		NamespaceTerm:          "database",
 		Keywords: []string{
@@ -37,7 +37,42 @@ func (Driver) UIDialect() dbdriver.UIDialect {
 		},
 		PrimaryKeyForcesNotNull: true,
 		IndexTypes:              []string{"BTREE", "HASH", "FULLTEXT"},
-		DefaultCharset:          "utf8mb4",
+		TableOptions:            []string{"engine", "charset", "collation"},
+		TableOptionChoices: map[string][]string{
+			"engine": {
+				"InnoDB", "MyISAM", "MEMORY", "CSV", "ARCHIVE",
+				"BLACKHOLE", "MERGE", "FEDERATED",
+			},
+			"charset": {
+				"utf8mb4", "utf8mb3", "utf8", "latin1", "ascii", "binary",
+				"gbk", "gb2312", "gb18030", "big5", "sjis", "cp932",
+				"ujis", "euckr", "koi8r", "koi8u", "latin2", "latin5",
+				"latin7", "cp1250", "cp1251", "cp1256", "cp1257",
+				"cp850", "cp852", "cp866", "ucs2", "utf16", "utf16le",
+				"utf32",
+			},
+			"collation": {
+				"utf8mb4_general_ci", "utf8mb4_unicode_ci",
+				"utf8mb4_0900_ai_ci", "utf8mb4_bin",
+				"utf8mb4_unicode_520_ci", "utf8mb4_vietnamese_ci",
+				"utf8mb3_general_ci", "utf8mb3_unicode_ci", "utf8mb3_bin",
+				"utf8_general_ci", "utf8_unicode_ci", "utf8_bin",
+				"latin1_swedish_ci", "latin1_general_ci", "latin1_bin",
+				"ascii_general_ci", "ascii_bin", "binary",
+				"gbk_chinese_ci", "gbk_bin", "gb2312_chinese_ci",
+				"gb18030_chinese_ci", "big5_chinese_ci", "sjis_japanese_ci",
+				"cp932_japanese_ci", "ujis_japanese_ci", "euckr_korean_ci",
+				"koi8r_general_ci", "koi8u_general_ci", "latin2_general_ci",
+				"latin5_turkish_ci", "latin7_estonian_cs",
+				"cp1250_general_ci", "cp1251_general_ci", "cp1256_general_ci",
+				"cp1257_general_ci", "cp850_general_ci", "cp852_general_ci",
+				"cp866_general_ci", "ucs2_general_ci", "utf16_general_ci",
+				"utf16le_general_ci", "utf32_general_ci",
+			},
+		},
+		Comments:       true,
+		IndexComments:  true,
+		DefaultCharset: "utf8mb4",
 	}
 }
 

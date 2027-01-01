@@ -13,16 +13,16 @@ import (
 
 	"github.com/google/uuid"
 
+	"catdb/bridge"
 	"catdb/internal/llm"
 	"catdb/internal/llmconfig"
 	"catdb/internal/storage"
-	"catdb/wailsbridge"
 )
 
 // AgentSettingsService exposes AI Agent Provider configuration to the settings
 // window: Provider CRUD + keyring-backed API keys + default provider/model +
-// a connectivity test. It is a thin binding — all persistence logic lives in
-// internal/llmconfig; keys live in keyring (never SQLite), per CLAUDE.md #8.
+// a connectivity test. It is a thin service — all persistence logic lives in
+// internal/llmconfig; keys live in keyring (never SQLite), per AGENTS.md.
 type AgentSettingsService struct {
 	store   *storage.Store
 	secrets *storage.Secrets
@@ -32,8 +32,6 @@ type AgentSettingsService struct {
 func NewAgentSettingsService(store *storage.Store, secrets *storage.Secrets) *AgentSettingsService {
 	return &AgentSettingsService{store: store, secrets: secrets}
 }
-
-func (s *AgentSettingsService) ServiceName() string { return "AgentSettingsService" }
 
 // AgentDefaults is the persisted default Provider instance + model.
 type AgentDefaults struct {
@@ -73,7 +71,7 @@ func (s *AgentSettingsService) SaveProvider(ctx context.Context, p llmconfig.Pro
 	if err := llmconfig.Save(ctx, s.store, providers); err != nil {
 		return llmconfig.ProviderConfig{}, err
 	}
-	wailsbridge.Emit("agent:providers-changed", nil)
+	bridge.Emit("agent:providers-changed", nil)
 	return p, nil
 }
 
@@ -102,11 +100,11 @@ func (s *AgentSettingsService) DeleteProvider(ctx context.Context, id string) er
 			return err
 		}
 	}
-	wailsbridge.Emit("agent:providers-changed", nil)
+	bridge.Emit("agent:providers-changed", nil)
 	return nil
 }
 
-// SetProviderKey stores (write-only) the API key for a Provider in the keyring.
+// SetProviderKey stores the API key for a Provider in the keyring.
 // An empty key is rejected — use DeleteProvider to clear a key with its config.
 func (s *AgentSettingsService) SetProviderKey(ctx context.Context, id, key string) error {
 	if id == "" {
@@ -118,17 +116,10 @@ func (s *AgentSettingsService) SetProviderKey(ctx context.Context, id, key strin
 	return s.secrets.Save(llmconfig.SecretID(id), storage.Secret{Password: key})
 }
 
-// HasProviderKey reports whether a non-empty API key is stored for the Provider,
-// without ever revealing it — the settings page shows a "configured" state only.
-func (s *AgentSettingsService) HasProviderKey(ctx context.Context, id string) (bool, error) {
-	sec, err := s.secrets.Load(llmconfig.SecretID(id))
-	if err != nil {
-		if errors.Is(err, storage.ErrSecretNotFound) {
-			return false, nil
-		}
-		return false, err
-	}
-	return sec.Password != "", nil
+// GetProviderKey loads the key for the selected provider.
+func (s *AgentSettingsService) GetProviderKey(_ context.Context, id string) (string, error) {
+	sec, err := s.secrets.LoadOptional(llmconfig.SecretID(id))
+	return sec.Password, err
 }
 
 // FetchModelsRequest is the input to FetchProviderModels. Key is whatever the
@@ -152,11 +143,11 @@ const fetchModelsTimeout = 30 * time.Second
 func (s *AgentSettingsService) FetchProviderModels(ctx context.Context, req FetchModelsRequest) ([]llm.ModelInfo, error) {
 	key := req.Key
 	if key == "" && req.ID != "" {
-		sec, err := s.secrets.Load(llmconfig.SecretID(req.ID))
-		if err != nil && !errors.Is(err, storage.ErrSecretNotFound) {
+		saved, err := s.GetProviderKey(ctx, req.ID)
+		if err != nil {
 			return nil, err
 		}
-		key = sec.Password
+		key = saved
 	}
 	provider, err := llm.New(llm.Config{Type: req.Type, BaseURL: req.BaseURL, APIKey: key})
 	if err != nil {
@@ -182,7 +173,11 @@ func (s *AgentSettingsService) GetDefaults(ctx context.Context) (AgentDefaults, 
 
 // SetDefaults persists the default Provider instance + model.
 func (s *AgentSettingsService) SetDefaults(ctx context.Context, providerID, model string) error {
-	return llmconfig.SetDefaults(ctx, s.store, providerID, model)
+	if err := llmconfig.SetDefaults(ctx, s.store, providerID, model); err != nil {
+		return err
+	}
+	bridge.Emit("agent:providers-changed", nil)
+	return nil
 }
 
 // TestProvider probes connectivity by resolving the Provider and firing one
@@ -213,7 +208,7 @@ func (s *AgentSettingsService) TestProvider(ctx context.Context, id, model strin
 	}
 }
 
-// --- Agent runtime settings (privacy / limits / compaction / pricing) ---
+// --- Agent runtime settings (privacy / limits / compaction) ---
 
 // GetAgentSettings returns the Agent runtime settings, unset keys falling back
 // to their defaults (AGENT_DESIGN.md §12).
@@ -222,7 +217,7 @@ func (s *AgentSettingsService) GetAgentSettings(ctx context.Context) (llmconfig.
 }
 
 // SetAgentSettings persists all Agent runtime settings at once (privacy switch,
-// limits, compaction, audit retention, per-model pricing table). A shortened
+// limits, compaction, audit retention). A shortened
 // audit retention takes effect immediately.
 func (s *AgentSettingsService) SetAgentSettings(ctx context.Context, settings llmconfig.AgentSettings) error {
 	if err := llmconfig.SaveSettings(ctx, s.store, settings); err != nil {
@@ -319,8 +314,9 @@ type AuditExportResult struct {
 }
 
 // ExportAudit writes every audit entry matching the filter (no pagination) to
-// path as JSON or CSV. Rows are written straight to disk (never crossing IPC as
-// a bulk payload, 铁律 5); the front-end picks path via system.pickSaveFile.
+// path as JSON or CSV. Rows are written straight to disk (never crossing the
+// service boundary as a bulk payload, 铁律 5); the UI picks the path with the
+// native save dialog.
 // format is "json" or "csv".
 func (s *AgentSettingsService) ExportAudit(ctx context.Context, q AuditQuery, format, path string) (AuditExportResult, error) {
 	if path == "" {

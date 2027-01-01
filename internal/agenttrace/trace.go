@@ -1,15 +1,12 @@
 // Package agenttrace records the agent's complete model interaction — every
 // ChatRequest verbatim (system prompt, message array, tool defs), every
 // assembled response, tool execution, approval and compaction — as
-// append-only JSONL, one file per session, for the dev-only Trace window.
-//
-// Dev builds only (see enabled_dev.go): traces carry full business data and
-// must never exist in a production install. All Recorder methods are nil-safe
-// no-ops when the subsystem is disabled or the trace dir cannot be resolved.
+// append-only JSONL, one local file per session, for the Trace inspector.
 package agenttrace
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -29,19 +26,17 @@ type Record struct {
 	Data json.RawMessage `json:"data"`
 }
 
-// Recorder appends trace records. One per Engine; safe for concurrent use
-// (parallel tool goroutines record too).
+// filesMu serializes appends, reads, and clears within the application.
+var filesMu sync.Mutex
+
+// Recorder appends trace records and is safe for concurrent use.
 type Recorder struct {
-	mu  sync.Mutex
 	dir string
 }
 
 // NewRecorder resolves the trace directory (<app config dir>/agent-traces).
-// Returns a disabled recorder when tracing is off or the dir is unavailable.
+// Returns a no-op recorder when the directory is unavailable.
 func NewRecorder() *Recorder {
-	if !Enabled {
-		return &Recorder{}
-	}
 	dir, err := traceDir()
 	if err != nil {
 		return &Recorder{}
@@ -52,19 +47,19 @@ func NewRecorder() *Recorder {
 // Rec appends one record to the session's trace file. Errors are swallowed —
 // tracing must never affect the agent loop.
 func (r *Recorder) Rec(sessID, kind string, data any) {
-	if r == nil || r.dir == "" || sessID == "" {
+	if r == nil || r.dir == "" || checkID(sessID) != nil {
 		return
 	}
 	payload, err := json.Marshal(data)
 	if err != nil {
-		payload = []byte(fmt.Sprintf(`{"marshalError":%q}`, err.Error()))
+		payload, _ = json.Marshal(map[string]string{"marshalError": err.Error()})
 	}
 	line, err := json.Marshal(Record{Time: time.Now(), Kind: kind, Data: payload})
 	if err != nil {
 		return
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	filesMu.Lock()
+	defer filesMu.Unlock()
 	f, err := os.OpenFile(filepath.Join(r.dir, sessID+".jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return
@@ -86,6 +81,8 @@ func ListSessions() ([]SessionInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	filesMu.Lock()
+	defer filesMu.Unlock()
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("agenttrace: read dir: %w", err)
@@ -93,7 +90,7 @@ func ListSessions() ([]SessionInfo, error) {
 	var out []SessionInfo
 	for _, e := range entries {
 		name := e.Name()
-		if e.IsDir() || !strings.HasSuffix(name, ".jsonl") {
+		if !e.Type().IsRegular() || !strings.HasSuffix(name, ".jsonl") {
 			continue
 		}
 		info, err := e.Info()
@@ -110,8 +107,8 @@ func ListSessions() ([]SessionInfo, error) {
 	return out, nil
 }
 
-// ReadSession returns the session's raw JSONL trace. The front-end parses
-// line by line (dev tooling — bulk IPC is acceptable here).
+// ReadSession returns the session's raw JSONL trace, or an empty trace if the
+// session has yet to record anything or its trace has been cleared.
 func ReadSession(sessID string) (string, error) {
 	if err := checkID(sessID); err != nil {
 		return "", err
@@ -120,7 +117,12 @@ func ReadSession(sessID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	filesMu.Lock()
+	defer filesMu.Unlock()
 	b, err := os.ReadFile(filepath.Join(dir, sessID+".jsonl"))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
 	if err != nil {
 		return "", fmt.Errorf("agenttrace: read session: %w", err)
 	}
@@ -133,16 +135,21 @@ func Clear() error {
 	if err != nil {
 		return err
 	}
+	filesMu.Lock()
+	defer filesMu.Unlock()
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return fmt.Errorf("agenttrace: read dir: %w", err)
 	}
+	var errs []error
 	for _, e := range entries {
 		if !e.IsDir() && strings.HasSuffix(e.Name(), ".jsonl") {
-			os.Remove(filepath.Join(dir, e.Name()))
+			if err := os.Remove(filepath.Join(dir, e.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
+				errs = append(errs, err)
+			}
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func traceDir() (string, error) {
@@ -158,7 +165,7 @@ func traceDir() (string, error) {
 }
 
 // checkID rejects session IDs that could escape the trace dir (they are
-// UUIDs in practice; this is a path-traversal guard for the IPC surface).
+// UUIDs in practice; this is a path-traversal guard for the service surface).
 func checkID(sessID string) error {
 	if sessID == "" || strings.ContainsAny(sessID, `/\`) || strings.Contains(sessID, "..") {
 		return fmt.Errorf("agenttrace: invalid session id %q", sessID)

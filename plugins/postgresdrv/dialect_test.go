@@ -15,6 +15,28 @@ func TestUIDialectDescriptor(t *testing.T) {
 	contract.TestUIDialect(t, driver{})
 }
 
+func TestUIDialectStructureEditing(t *testing.T) {
+	ui := driver{}.UIDialect()
+	if !ui.Comments || !ui.IndexComments {
+		t.Fatalf("Postgres comments should be editable: comments=%v indexComments=%v", ui.Comments, ui.IndexComments)
+	}
+	if len(ui.TableOptions) != 0 {
+		t.Fatalf("Postgres has no MySQL-style table options: %v", ui.TableOptions)
+	}
+	for _, tt := range []struct{ from, to string }{
+		{"character varying", "VARCHAR"},
+		{"character", "CHAR"},
+		{"timestamp without time zone", "TIMESTAMP"},
+		{"timestamp with time zone", "TIMESTAMPTZ"},
+		{"time without time zone", "TIME"},
+		{"time with time zone", "TIMETZ"},
+	} {
+		if got := ui.TypeAliases[strings.ToUpper(tt.from)]; got != tt.to {
+			t.Errorf("TypeAliases[%q] = %q, want %q", tt.from, got, tt.to)
+		}
+	}
+}
+
 func TestQuoteIdentifier(t *testing.T) {
 	d := dialect{}
 	cases := []struct{ in, want string }{
@@ -301,5 +323,24 @@ func TestReplaceViewSQL(t *testing.T) {
 	want := []string{`DROP VIEW IF EXISTS "v";`, `CREATE VIEW "v" AS SELECT 1;`}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("ReplaceViewSQL = %v, want %v", got, want)
+	}
+}
+
+func TestRenameTableSQL(t *testing.T) {
+	d := dialect{}
+	got := d.RenameTableSQL("", "public", "old", "new")
+	want := `ALTER TABLE "public"."old" RENAME TO "new"`
+	if got != want {
+		t.Errorf("RenameTableSQL = %q, want %q", got, want)
+	}
+}
+
+func TestQuoteLiterals(t *testing.T) {
+	d := dialect{}
+	if got, want := d.QuoteString("a'b\\c"), `'a''b\c'`; got != want {
+		t.Errorf("QuoteString = %q, want %q", got, want)
+	}
+	if got, want := d.QuoteBytes([]byte{0xde, 0xad}), `'\xdead'`; got != want {
+		t.Errorf("QuoteBytes = %q, want %q", got, want)
 	}
 }

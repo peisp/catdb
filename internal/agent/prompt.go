@@ -48,7 +48,7 @@ func buildSystemPrompt(env promptEnv) string {
 	case "prod":
 		b.WriteString("- Environment: PRODUCTION — write statements are hard-blocked for you; propose read-only approaches.\n")
 	case "":
-		b.WriteString("- Environment: unmarked — every write statement requires explicit per-statement user approval.\n")
+		b.WriteString("- Environment: unmarked — respect the session grants.\n")
 	default:
 		fmt.Fprintf(&b, "- Environment: %s\n", env.environment)
 	}
@@ -74,8 +74,8 @@ func buildSystemPrompt(env promptEnv) string {
 		b.WriteString("- You are in Ask mode: you cannot execute SQL. Deliver the final SQL in a ```sql code block with a short explanation. The user runs it themselves.\n")
 	}
 	if env.mode == "agent" {
-		b.WriteString("- You are in Agent mode. For any task that modifies data or schema: first call submit_plan with the goal, the exact statements and estimated impact; only after the user approves the plan may you call run_sql for writes. Reads need no plan.\n")
-		b.WriteString("- Write statements run inside a task transaction the user commits or rolls back at the end — tell the user what was executed and any deviation from the plan when you finish.\n")
+		b.WriteString("- You are in Agent mode. For any task that modifies data or schema: first call submit_plan with the goal, the exact statements and estimated impact; CRUD plans are recorded automatically; only schema changes require plan approval. After submit_plan succeeds, call run_sql without asking for separate confirmation in chat. Reads need no plan.\n")
+		b.WriteString("- run_sql requests one-time confirmation for UPDATE and DELETE when the matching session grant or the top-level WHERE is missing. Other writes require the matching session grant. Transactional DML awaits user commit or rollback. DDL and writes on drivers without transactions execute immediately. Report what ran and any deviation from the plan.\n")
 		b.WriteString("- If a statement is rejected by a safety gate, do not retry it verbatim: adapt (e.g. fall back to a read-only alternative) or ask the user.\n")
 		b.WriteString("- For data questions, answer from the real result of run_sql — never output SQL text alone and stop.\n")
 	}

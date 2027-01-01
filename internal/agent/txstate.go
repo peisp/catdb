@@ -22,8 +22,8 @@ import (
 const slugTxTimeout = "agent.tx-timeout"
 const slugTxPending = "agent.tx-pending-block"
 
-// txStmt is one executed statement awaiting commit/rollback.
-type txStmt struct {
+// TxStatement is one executed statement awaiting commit/rollback.
+type TxStatement struct {
 	SQL  string `json:"sql"`
 	Rows int64  `json:"rows"`
 }
@@ -34,7 +34,7 @@ type taskTx struct {
 	conn   dbdriver.Connection // dedicated physical connection, closed on finish
 	tx     dbdriver.Tx
 	mu     sync.Mutex
-	stmts  []txStmt
+	stmts  []TxStatement
 	audit  []storage.AgentAuditEntry // buffered; written with final status on finish
 	timer  *time.Timer
 	curNS  string // last namespace pinned via pinNamespace on this tx's session
@@ -136,17 +136,26 @@ func (t *taskTx) touch(d time.Duration) {
 }
 
 // record notes an executed statement and its buffered audit entry.
-func (t *taskTx) record(s txStmt, a storage.AgentAuditEntry) {
+func (t *taskTx) record(s TxStatement, a storage.AgentAuditEntry) {
 	t.mu.Lock()
 	t.stmts = append(t.stmts, s)
 	t.audit = append(t.audit, a)
 	t.mu.Unlock()
 }
 
-func (t *taskTx) statements() []txStmt {
+func (t *taskTx) statements() []TxStatement {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return append([]txStmt(nil), t.stmts...)
+	return append([]TxStatement{}, t.stmts...)
+}
+
+// PendingTx returns a snapshot for the native panel. Nil means no transaction.
+// An empty, non-nil slice still needs resolution if the first write failed.
+func (e *Engine) PendingTx(sessID string) []TxStatement {
+	if t := e.txm.get(sessID); t != nil {
+		return t.statements()
+	}
+	return nil
 }
 
 // CommitTx commits the session's pending task transaction and writes the
@@ -210,7 +219,7 @@ func (e *Engine) finishTx(ctx context.Context, sessID string, commit bool) error
 	return nil
 }
 
-// txTimeout fires from the idle timer: roll back and tell the front-end.
+// txTimeout fires from the idle timer: roll back and tell the UI.
 func (e *Engine) txTimeout(sessID string) {
 	if err := e.RollbackTx(context.Background(), sessID); err != nil {
 		return // already finished by the user — nothing to do

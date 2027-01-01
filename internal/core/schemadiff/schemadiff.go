@@ -3,8 +3,8 @@
 // dbdriver.ChangeSet. Dialects render the ChangeSet into DDL via
 // GenerateAlterTable.
 //
-// The comparison semantics are a direct port of the front-end alterPlan.ts
-// engine (the structure editor's original diff): match-by-OrigName rename
+// The comparison semantics are a direct port of the structure editor's
+// original diff engine: match-by-OrigName rename
 // tracking for columns, drop+add pairs for changed indexes/FKs, positional
 // AFTER/FIRST clauses only for genuinely moved columns, and PRIMARY KEY
 // handled as its own drop/add pair.
@@ -63,10 +63,11 @@ type ForeignKey struct {
 
 // Table is the desired shape handed to Diff.
 type Table struct {
-	Columns     []Column     `json:"columns"`
-	Indexes     []Index      `json:"indexes"`
-	ForeignKeys []ForeignKey `json:"foreignKeys"`
-	Comment     string       `json:"comment"`
+	Columns     []Column          `json:"columns"`
+	Indexes     []Index           `json:"indexes"`
+	ForeignKeys []ForeignKey      `json:"foreignKeys"`
+	Options     map[string]string `json:"options,omitempty"`
+	Comment     string            `json:"comment"`
 }
 
 // Options tweaks comparison behavior.
@@ -143,6 +144,15 @@ func Diff(current dbdriver.TableSchema, desired Table, opts Options) dbdriver.Ch
 	cs.ForeignKeys = diffForeignKeys(current.ForeignKeys, desired.ForeignKeys)
 	if current.Comment != desired.Comment {
 		cs.Options = append(cs.Options, dbdriver.TableOptionChange{Name: "comment", Value: desired.Comment})
+	}
+	for _, key := range []string{"engine", "charset", "collation"} {
+		want := strings.TrimSpace(desired.Options[key])
+		if want == "" {
+			continue
+		}
+		if !strings.EqualFold(strings.TrimSpace(current.Options[key]), want) {
+			cs.Options = append(cs.Options, dbdriver.TableOptionChange{Name: key, Value: want})
+		}
 	}
 	return cs
 }

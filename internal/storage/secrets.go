@@ -79,6 +79,15 @@ func (s *Secrets) Load(id string) (Secret, error) {
 	}, nil
 }
 
+// LoadOptional returns empty credentials when the keyring has no entry.
+func (s *Secrets) LoadOptional(id string) (Secret, error) {
+	secret, err := s.Load(id)
+	if errors.Is(err, ErrSecretNotFound) {
+		return Secret{}, nil
+	}
+	return secret, err
+}
+
 // Delete removes the secret. Idempotent.
 func (s *Secrets) Delete(id string) error {
 	if err := keyring.Delete(s.service, id); err != nil && !errors.Is(err, keyring.ErrNotFound) {

@@ -8,7 +8,7 @@ import (
 	"catdb/internal/storage"
 )
 
-// AgentService is the thin Wails binding over internal/agent: input
+// AgentService is the thin service layer over internal/agent: input
 // validation, forwarding to the engine, and session CRUD. Streaming output
 // travels over agent:* events, not return values (AGENT_DESIGN.md §13).
 type AgentService struct {
@@ -20,8 +20,6 @@ type AgentService struct {
 func NewAgentService(store *storage.Store, engine *agent.Engine) *AgentService {
 	return &AgentService{store: store, engine: engine}
 }
-
-func (s *AgentService) ServiceName() string { return "AgentService" }
 
 // --- sessions ---
 
@@ -110,16 +108,14 @@ func (s *AgentService) SetNamespace(ctx context.Context, sessID, db, schema stri
 
 // SetSessionModel switches the session's provider/model (takes effect next turn).
 func (s *AgentService) SetSessionModel(ctx context.Context, sessID, providerID, model string) error {
-	return s.updateMeta(ctx, sessID, func(m *storage.AgentSessionMeta) {
-		m.ProviderID, m.Model = providerID, model
-	})
+	return s.store.SetAgentSessionModel(ctx, sessID, providerID, model)
 }
 
 // --- conversation ---
 
 // SendMessage runs one agent turn. mentions are @table chips (§10.3) resolved
 // against the session's current namespace. It blocks until the turn
-// completes; cancelling the front-end promise aborts the loop.
+// completes; cancelling ctx aborts the loop.
 func (s *AgentService) SendMessage(ctx context.Context, sessID, text string, mentions []string) error {
 	if text == "" {
 		return fmt.Errorf("AgentService: empty message")
@@ -154,7 +150,7 @@ func (s *AgentService) Compact(ctx context.Context, sessID string) error {
 // --- approvals & task transaction (M2, §5 gates 4/5) ---
 
 // Approve resolves a pending statement approval or task plan.
-// scope: "once" | "task-verb" (auto-approve same verb for the rest of the task).
+// "task-verb" is accepted for older callers but cannot extend session grants.
 func (s *AgentService) Approve(ctx context.Context, approvalID, scope string) error {
 	if scope != "once" && scope != "task-verb" {
 		return fmt.Errorf("AgentService: invalid approval scope %q", scope)
@@ -165,6 +161,14 @@ func (s *AgentService) Approve(ctx context.Context, approvalID, scope string) er
 // Reject declines a pending approval; reason (optional) is fed back to the model.
 func (s *AgentService) Reject(ctx context.Context, approvalID, reason string) error {
 	return s.engine.Reject(approvalID, reason)
+}
+
+// AgentTxStmt keeps the engine and native panel on the same Go event type.
+type AgentTxStmt = agent.TxStatement
+
+// PendingTx returns the current statements without opening a connection.
+func (s *AgentService) PendingTx(sessID string) []AgentTxStmt {
+	return s.engine.PendingTx(sessID)
 }
 
 // CommitTx commits the session's pending task transaction.

@@ -1,15 +1,14 @@
 // Package services — TransferService streams large query results to disk
-// (CSV / JSON / SQL dump / Excel) without holding everything in memory or
-// crossing IPC with bulk row payloads.
+// (CSV / JSON / SQL dump / Excel) without holding everything in memory.
 //
 // Why path-based, not response-based:
-//   - 500k-row Excel exports easily exceed the IPC 2MB body limit (even with
-//     v3 auto-chunking, base64 in/out is wasteful).
-//   - The front-end picks the path with the native SaveFile dialog (see
-//     wailsbridge); the Service opens that path and writes directly.
+//   - A 500k-row export would otherwise have to buffer every row before
+//     returning it to the UI.
+//   - The UI picks the path with the native SaveFile dialog (bridge); the
+//     Service opens that path and writes directly.
 //
-// Cancellation: every loop checks ctx.Err() between row batches so the front-
-// end's promise cancel propagates to the file writer.
+// Cancellation: every loop checks ctx.Err() between row batches so the UI's
+// cancel propagates to the file writer.
 
 package services
 
@@ -28,15 +27,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/xuri/excelize/v2"
 
+	"catdb/bridge"
 	"catdb/internal/core/scanner"
 	"catdb/internal/core/session"
 	"catdb/internal/dbdriver"
 	"catdb/internal/registry"
-	"catdb/wailsbridge"
 )
 
 // TransferFormat enumerates the supported file types. Strings match
-// front-end identifiers and the file extension we expect.
+// UI identifiers and the file extension we expect.
 type TransferFormat string
 
 const (
@@ -46,7 +45,7 @@ const (
 	FormatXLSX TransferFormat = "xlsx"
 )
 
-// ExportOptions is what the front-end sends to ExportQuery.
+// ExportOptions is what the UI sends to ExportQuery.
 type ExportOptions struct {
 	Format        TransferFormat `json:"format"`
 	Path          string         `json:"path"`
@@ -78,10 +77,8 @@ func NewTransferService(mgr *session.Manager) *TransferService {
 	return &TransferService{mgr: mgr}
 }
 
-func (s *TransferService) ServiceName() string { return "TransferService" }
-
 func emitProgress(transferID string, rows int64, done bool, errMsg string) {
-	wailsbridge.Emit("transfer:progress", map[string]any{
+	bridge.Emit("transfer:progress", map[string]any{
 		"transferId": transferID,
 		"rows":       rows,
 		"done":       done,
@@ -529,7 +526,7 @@ func (x *xlsxWriter) Close() error {
 
 // --- cross-database data transfer -----------------------------------------
 
-// DataTransferRequest is what the front-end sends to StartTransfer.
+// DataTransferRequest is what the UI sends to StartTransfer.
 type DataTransferRequest struct {
 	SourceConnID string   `json:"sourceConnId"`
 	SourceDB     string   `json:"sourceDb"`
@@ -710,7 +707,7 @@ func (s *TransferService) StartTransfer(ctx context.Context, req DataTransferReq
 const maxInsertParams = 60000
 
 // transferBatch inserts rows through multi-value parameterized INSERTs
-// (CLAUDE.md #4): values cross drivers as bind parameters, never as literals,
+// (AGENTS.md): values cross drivers as bind parameters, never as literals,
 // so each driver applies its own escaping and type coercion.
 func (s *TransferService) transferBatch(ctx context.Context, q dbdriver.Querier, qualifiedTable string, colNames []string, rows [][]any, d dbdriver.Dialect) error {
 	if len(rows) == 0 || len(colNames) == 0 {
@@ -765,7 +762,7 @@ func buildBatchInsert(d dbdriver.Dialect, qualifiedTable string, colNames []stri
 	return b.String(), args
 }
 
-// bindArg unwraps the scanner's front-end marker types into values drivers
+// bindArg unwraps the scanner's marker types into values drivers
 // can bind: BytesValue → raw []byte, BigIntString → digit string (both
 // servers coerce it to the column's integer type).
 func bindArg(v any) any {

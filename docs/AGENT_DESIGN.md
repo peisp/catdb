@@ -1,6 +1,6 @@
 # AI Agent 设计文档（AGENT_DESIGN.md）
 
-> 本文档是 catdb 内置 AI Agent 的需求与架构定稿。实现前必读本文与 `ARCHITECTURE.md`（分层规约）、`CLAUDE.md`（工作规约）、`DESIGN.md`（UI 规范）。
+> 本文档是 catdb 内置 AI Agent 的需求与架构定稿。实现前必读本文与 [ARCHITECTURE.md](ARCHITECTURE.md)（分层规约）、[AGENTS.md](../AGENTS.md)（工作规约）。UI 实现见 `internal/nativeapp/agent/`；外观遵循 MyGo 默认主题与控件，不自建设计规范。
 
 ---
 
@@ -12,22 +12,22 @@
 
 | 需求 | 设计回应 |
 |---|---|
-| R1 多轮自主工具循环 | Go 侧 loop 引擎：迭代/预算/超时护栏，全链路 ctx 可取消，流式事件推前端 |
+| R1 多轮自主工具循环 | Go 侧 loop 引擎：迭代/预算/超时护栏，全链路 ctx 可取消，流式事件推原生面板 |
 | R2 数据库工具集 | 工具只调 `dbdriver` 接口，按 `Capabilities()` 动态注册 |
 | R3 Ask/Agent 双模式 | Ask 只读元数据 + 产出 SQL 文本；Agent 按任务契约执行 |
-| R4 SQL 安全防护 | 五道闸：环境标签 → 语句分类 → 会话授权 → 逐条审批 → 语句护栏；默认只读，prod 硬只读 |
+| R4 SQL 安全防护 | 五道闸：环境标签 → 语句分类 → 会话授权 → 风险确认 → 语句护栏；默认只读，prod 硬只读 |
 | R5 输出质量 | 先查再写、EXPLAIN 预验证、错误自修复、结果截断告知、注入防御 |
 | R6 长对话 | token 记账 + 两级压缩（自动/手动），会话持久化可恢复 |
 | R7 多 LLM Provider | `internal/llm` 统一抽象；首批 Anthropic + OpenAI 兼容（自定义 base_url） |
 | R8 新数据库平滑接入 | 工具层零方言 SQL，新驱动过契约测试即自动获得 Agent 支持 |
-| R9 补充 | 隐私开关、成本可见、审计、i18n、多窗口隔离、假 Provider 测试 |
+| R9 补充 | 隐私开关、Token 用量可见、审计、i18n、并发隔离、假 Provider 测试 |
 
 **非目标（未来留口，本期不做）**：MCP 外接工具、跨连接多库任务、语义层/业务词典、本地模型托管。接口设计不堵死即可。
 
 **已拍板的决策**：
 
 1. 首批 Provider：**Anthropic Messages API** + **OpenAI Chat Completions 兼容**（配 base_url 覆盖 OpenAI / DeepSeek / Qwen / Kimi / Ollama / vLLM 等）。
-2. 未标记环境的连接：**按非生产处理，但写操作永远逐条审批，不允许开自动批准**。
+2. 未标记环境的连接：**按非生产处理，使用本会话勾选的权限**。
 3. Ask 模式：**允许元数据工具**（否则 SQL 质量无保障）。
 4. 隐私：「允许发送行数据给 LLM」**默认开**，设置里可一键关。
 5. **所有配置项集中在 catdb 设置窗口**（新增「AI」页），持久化走 `app_settings`，密钥走 keyring。
@@ -38,57 +38,58 @@
 ## 2. 总体架构
 
 ```
-┌─ 前端 ────────────────────────────────────────────────────┐
-│ components/agent/   聊天面板 · 审批卡 · 授权开关 · 上下文水位  │
-│ components/settings/ AI 设置页（Provider/模型/隐私/限额）      │
-│ api/agent.ts        防腐层：封装绑定 + agent:* 事件            │
-└──────────────┬────────────────────────────────────────────┘
-               │ IPC: 方法(可取消 Promise) + 事件流
-┌──────────────┴────────────────────────────────────────────┐
-│ services/agent_service.go     薄绑定，只做校验+调核心+Emit    │
-└──────────────┬────────────────────────────────────────────┘
-┌──────────────┴────────────────────────────────────────────┐
-│ internal/agent/                                            │
-│   loop.go        多轮循环引擎（迭代上限/预算/取消）           │
-│   tools.go       工具注册表（按 Capabilities 生成）           │
-│   safety.go      五道闸 + 审计落库                            │
-│   classify.go    通用语句分类器（驱动可选覆盖）               │
-│   contextmgr.go  token 记账 + 两级压缩                        │
-│   store.go       会话/消息/审计（SQLite，挂在 storage.Store） │
-│   prompt.go      系统提示词组装（方言/能力/授权/隐私注入）     │
-├────────────────────────────────────────────────────────────┤
-│ internal/llm/                                              │
-│   provider.go    统一接口 + 流事件类型                        │
-│   anthropic/     openaicompat/                              │
-│   （API Key 经 storage.Secrets 入 keyring）                  │
-└──────────────┬────────────────────────────────────────────┘
+┌─ 原生面板（internal/nativeapp/agent）───────────────────────┐
+│ agent.go   聊天流 · 审批卡 · 授权开关 · 上下文水位 · 历史页     │
+│ 设置窗口 internal/nativeapp/settings/ai.go（Provider/模型/…）  │
+│ 订阅 agent:* 事件；调用 Deps.Agent（AgentService）             │
+└──────────────┬─────────────────────────────────────────────┘
+               │ Go 方法调用（进程内，ctx 可取消）+ bridge 事件
+┌──────────────┴─────────────────────────────────────────────┐
+│ services/agent_service.go   薄：校验 + 调核心（引擎发事件）      │
+└──────────────┬─────────────────────────────────────────────┘
+┌──────────────┴─────────────────────────────────────────────┐
+│ internal/agent/                                             │
+│   loop.go       多轮循环引擎（迭代上限/预算/取消）            │
+│   tools.go      工具注册表（按 Capabilities 生成）            │
+│   safety.go     五道闸 + 审计落库                             │
+│   runsql.go     run_sql 执行与结果回传                        │
+│   contextmgr.go token 记账 + 两级压缩                         │
+│   txstate.go    任务事务                                      │
+│   prompt.go     系统提示词组装                                │
+│   validate.go   交付校验                                      │
+├─────────────────────────────────────────────────────────────┤
+│ internal/llm/ + llmconfig/                                  │
+│   provider.go   统一接口 + 流事件类型                         │
+│   anthropic/    openaicompat/                               │
+│   （API Key 经 storage.Secrets 入 keyring）                   │
+└──────────────┬─────────────────────────────────────────────┘
         复用：core/session（独立事务连接）· dbdriver 接口 ·
-        registry · storage · core/sqlscript · wailsbridge(Emit)
+        registry · storage · bridge.Emit · sqlclass · agenttrace
 ```
 
 分层职责与现有规约一致：
 
-- **前端**只调 `api/agent.ts`，不 import bindings；聊天区/审批卡遵循 `DESIGN.md`。
-- **AgentService** 薄：参数校验、调 `internal/agent`、Emit 事件。
-- **internal/agent** 是业务核心，不依赖具体数据库、不出现 `application.*`（事件经 `wailsbridge.Emit`）。
+- **原生面板**只经 `Deps.Agent` 调 Service、订阅 `agent:*` 事件；不直接 import 数据库或框架细节。
+- **AgentService** 薄：参数校验、调 `internal/agent`；`agent:*` 事件由引擎发出。
+- **internal/agent** 是业务核心，不依赖具体数据库；事件经 `bridge.Emit`。
 - **internal/llm** 不感知数据库与 UI，纯「消息进、事件流出」。
 
 ### 2.1 一次 Agent 轮的数据流
 
 ```
-用户输入 → api/agent.send(sessID, text, signal)
-  → AgentService.SendMessage(ctx, sessID, text)
+用户输入 → nativeapp/agent（面板事件处理器）
+  → AgentService.SendMessage(ctx, sessID, text, mentions)
   → agent.Loop：载入会话 + 组装系统提示词/工具清单 → llm.ChatStream(ctx, req)
-  → 流事件 → wailsbridge.Emit("agent:delta"...) → 前端渐进渲染
+  → 流事件 → bridge.Emit("agent:delta"...) → 面板订阅 → 信号渐进渲染
   → 模型发起 tool_call(run_sql)
       → safety 五道闸（需审批时 Emit("agent:approval") 挂起，等 Approve/Reject）
       → 经 dbdriver 执行（ctx 贯穿）；结果截断喂回模型，
-        完整结果集 Emit 给前端用现有 TanStack 表格原生展示
+        完整结果集经 agent:result 进面板，用 ui.Table 展示
   → 循环直到模型 Stop 或触达上限
   → 落库消息/审计/用量 → Emit("agent:done")
 ```
 
-取消链复用铁律 3：前端 cancel Promise → Service ctx 取消 → 同时中断 LLM 流与 `QueryContext`。
+取消链复用铁律 3：面板调用 `Cancel` 或取消 ctx → 同时中断 LLM 流与 `QueryContext`。
 
 ---
 
@@ -136,7 +137,7 @@ type Stream interface {
 - 网络错误/限流：adapter 内指数退避重试（封顶 3 次）；流中断从最后一条完整消息重发（不续半截流，语义简单）。
 - **不支持工具调用的模型自动降级**：工具能力是**按模型**的属性（同一 openai-compat 实例下不同模型能力不同），挂在 `ModelInfo.SupportsTools`，不挂 Provider；不可探测时由设置里的模型清单指定（§12）。为 false（如部分 Ollama 本地模型）时 loop 降级为「schema 摘要注入提示词 + 纯文本补全」，Ask 模式仍可用，Agent 模式提示用户换模型。
 - `ModelInfo` 携带 `ContextWindow`（token 数）：上下文水位（§9）依赖窗口大小，而 openai-compat 下任意自定义模型无法探测——必须由模型配置提供（内置常见模型默认值，可改）。
-- **Prompt caching**：agent loop 每轮全量重发上下文，缓存是费用侧最大的杠杆。Anthropic adapter 对 system 提示词、工具清单与历史前缀打 `cache_control` 标记；openai-compat 依赖服务端自动前缀缓存，无需显式标记。`Usage` 事件回传缓存命中细分，费用估算（§9）按缓存价计。
+- **Prompt caching**：agent loop 每轮全量重发上下文。Anthropic adapter 对 system 提示词、工具清单与历史前缀打 `cache_control` 标记；openai-compat 依赖服务端自动前缀缓存，无需显式标记。`Usage` 事件回传缓存命中细分。
 - 多 Provider 并存：设置里可配多个 Provider 实例（如同时配 Anthropic 与一个指向 DeepSeek 的 openai-compat），每实例有唯一 `id`；会话创建时选定 provider+model，会话内可切换（新轮次生效）。
 
 ### 3.2 密钥与配置存储
@@ -177,7 +178,7 @@ type Stream interface {
 - 工具参数用 JSON Schema 描述，`db`/`schema`/`table` 全部显式参数化，不依赖模型记忆「当前库」。**`run_sql` 同样带显式 `db`（/`schema`）参数**，由引擎设定执行上下文——不依赖池化连接的默认库（那是连接配置里的 database，不是会话头选中的库，见 §10.2）。表名等标识符进 SQL 一律经 `Dialect.QuoteIdentifier`，不做字符串拼接过滤。
 - **`explain` 的 SQL 参数同样过闸 2 分类器、仅放行 READ 类**：MySQL 8 的 `EXPLAIN ANALYZE` 会真实执行语句——若驱动的 Explain 实现用了 ANALYZE，不闸就等于 Ask 模式能执行写语句。
 - 工具结果统一裁剪：元数据列表超 200 项截断并告知；查询结果见 §7。
-- **工具描述反映当前权限边界**：`run_sql` 的 description 按会话授权动态生成（如只读会话写明「仅允许 SELECT/SHOW/EXPLAIN，写语句会被拒绝」）——模型提前知道边界，少走一轮被拒的往返。
+- **工具描述反映当前权限边界**：`run_sql` 的 description 按会话授权动态生成（列出已授权类型，说明无 WHERE 的更新和删除须逐条确认）——模型提前知道边界，少走一轮被拒的往返。
 - **并行度元数据**：每个工具声明 `ParallelOK`；模型一轮内发起多个工具调用时，元数据类并行执行，`run_sql` 串行（写语句顺序有语义；部分驱动连接池小，并发元数据查询也可能耗尽连接）。
 
 ### 4.3 系统提示词组装（prompt.go）
@@ -201,7 +202,7 @@ type Stream interface {
 - 连接配置新增 `environment` 字段：`dev / test / staging / prod / 未标记`，在连接表单编辑，存 SQLite 连接表（非敏感，不进 keyring）。
 - **`prod` 对 Agent 硬只读**：任何会话授权都无法覆盖，写类语句直接拒绝（slug `agent.env-readonly`）。
 - **DB 级只读兜底**（纵深防御）：词法分类挡不住 `SELECT 带写副作用的存储函数()` 这类语句。新增驱动可选扩展 `ReadOnlySession`（类型断言探测，同 `StatementClassifier`）：具备时，`prod` 连接的 Agent 查询走专用连接并在数据库层置只读（MySQL：`SET SESSION transaction_read_only=1`）。词法闸之上再兜一层；不具备该能力的驱动仍只有词法闸。
-- **未标记**：按非生产处理，但写操作**永远逐条审批**，且**不允许启用自动批准**。
+- **未标记**：与其他非生产环境相同，按会话授权执行。
 
 ### 闸 2 语句分类器（classify.go）
 
@@ -215,7 +216,7 @@ ADMIN      GRANT / REVOKE / SET / KILL / SHUTDOWN / LOAD DATA / USE / CALL ...
 UNKNOWN    无法识别 → 按最高风险（ADMIN）处理
 ```
 
-- **分类结果 = 类别 + 动词**（WRITE_DML 细分 INSERT/UPDATE/DELETE/…）：授权（闸 3）与「同类自动批准」（闸 4）都按**动词**匹配——粗粒度的 WRITE_DML 会让一次 INSERT 的批准放行后续 DELETE。
+- **分类结果 = 类别 + 动词**（WRITE_DML 细分 INSERT/UPDATE/DELETE/…）：会话授权（闸 3）按**动词**匹配——粗粒度的 WRITE_DML 会让一次 INSERT 的批准放行后续 DELETE。
 - **`USE` 与会话态 `SET` 归 ADMIN**：在池化连接上执行会污染连接状态（影响共享该连接的表浏览器等功能）；拒因提示模型改用工具的 `db` 参数（§4.2）。**`CALL` 归 ADMIN**：存储过程可执行任意语句，词法无从判定。
 
 - 通用分类器：词法级实现——跳过注释与字符串字面量、剥 CTE 前缀（`WITH ... SELECT` 归 READ、`WITH ... DELETE` 归 WRITE_DML）、取首个有效关键字判类。**不做全量 SQL 解析**（跨方言完整 parser 成本过高且脆），词法歧义一律落 UNKNOWN 兜底。
@@ -234,14 +235,13 @@ type StatementClassifier interface {
 
 ### 闸 3 会话授权
 
-Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`UPDATE`、`DELETE`、`DDL`。语句**动词**超出授权 → 拒绝（slug `agent.not-granted`）——匹配用闸 2 输出的动词子类。授权是**会话级**状态，不持久化为全局默认（每个新会话回到只读起点）；每条语句过闸时读**当前**授权状态（用户中途撤销勾选即刻生效）。
+Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`UPDATE`、`DELETE`、`DDL`。除 UPDATE / DELETE 可走单次确认外，语句**动词**超出授权 → 拒绝（slug `agent.not-granted`）——匹配用闸 2 输出的动词子类。授权是**会话级**状态，不持久化为全局默认（每个新会话回到只读起点）；每条语句过闸时读**当前**授权状态（用户中途撤销勾选即刻生效）。
 
-### 闸 4 逐条审批
+### 闸 4 风险确认
 
-- 已授权的写语句默认仍弹**审批卡**：语句全文（语法高亮）+ 分类徽标 + 目标表 + EXPLAIN 预估（有能力时）。
-- 选项：**批准这条 / 本次任务内同动词自动批准（如仅 INSERT） / 拒绝（可填拒因）**。拒因回喂模型。
-- 审批经事件 `agent:approval` 挂起 loop，前端调 `Approve/Reject` 恢复；审批等待不占数据库连接。
-- 未标记环境连接：无「自动批准」选项（决策 2）。
+- 任务计划记录后，本会话勾选的写入类型从第一条语句起生效，不再重复请求同类权限。带 WHERE 的更新和删除未勾选对应权限时，逐条弹出单次授权卡，批准不会改变会话权限。
+- 非生产环境下，无 WHERE 的 UPDATE / DELETE 无论是否勾选都须逐条确认。批准只对当前语句有效，不改变会话权限。卡片提供 SQL 摘要、风险警告和可展开的完整语句及执行计划，用户可以批准一次或拒绝（可填原因）。
+- 审批经事件 `agent:approval` 挂起 loop，面板调 `Approve/Reject` 恢复；审批等待不占数据库连接。
 
 ### 闸 5 语句护栏
 
@@ -252,7 +252,7 @@ Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`
   - **持锁超时**：待提交状态挂起超过 `agent.limits.txIdleTimeoutSec`（默认 600s）自动回滚并通知——未提交事务持有行锁，用户走开会阻塞库上其他操作；
   - **待提交期间禁止该会话新的 `SendMessage`**，先提交/回滚才能继续对话；
   - 应用退出/崩溃/窗口关闭：连接断开即隐式回滚，恢复会话时消息流标注「事务已因中断回滚」。
-- DDL 不进事务（多数库 DDL 隐式提交），逐条审批执行。
+- DDL 不进事务（多数库 DDL 隐式提交），须勾选 DDL 并确认任务计划后执行。
 
 ### 审计
 
@@ -271,8 +271,8 @@ Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`
 ### Agent 模式
 
 - 完整工具循环 + 按授权执行。
-- **任务契约**：涉写任务，Agent 必须先产出计划——目标、拟执行语句清单、预估影响范围——用户批准计划后进入执行；执行完回报「实际执行语句 + 各自影响行数 + 与计划的偏差」。纯读任务无需契约，直接循环。
-- 契约在 loop 内实现为一个内置的 `submit_plan` 工具：模型调用它提交计划 → Emit 审批事件 → 用户批准后 loop 才放行后续 `run_sql`。契约内容钉在上下文里不被压缩（§9）。
+- **任务契约**：涉写任务，Agent 必须先产出计划——目标、拟执行语句清单、预估影响范围——普通 CRUD 计划自动记录，涉及 DDL 时须用户批准计划；执行完回报「实际执行语句 + 各自影响行数 + 与计划的偏差」。纯读任务无需契约，直接循环。
+- 契约在 loop 内实现为一个内置的 `submit_plan` 工具：模型提交计划后，只有包含 DDL 的计划触发审批事件。每条实际执行的 `run_sql` 仍独立检查权限，普通计划不能用于执行 DDL。契约内容钉在上下文里不被压缩（§9）。
 - **交付物契约与收尾校验**：除写任务的执行契约外，每轮请求都携带轻量交付契约 `{mode, 原始用户请求}` 注入系统提示词，声明该模式的交付物形态（Ask：最终 SQL 必须在 ```sql 代码块中；Agent 数据问答：必须基于 `run_sql` 的真实结果作答，不许只输出 SQL 文本就停）。模型停止调用工具、给出最终回答时，**loop 做程序化校验**（见 §8「交付校验」），不合格自动修复重试。
 - 模式随时可切，会话内记住；Ask→Agent 切换时授权面板从只读起点开始。
 
@@ -283,7 +283,7 @@ Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`
 查询结果有**两条通路**，互不混用：
 
 1. **喂给 LLM**：截断视图——默认最多 50 行、单元格最长 256 字符、总字节上限 32KB，超限截断并明确告知模型「数据不完整，共 N 行」。截断在结果**读取侧**完成，不改写 SQL（§5 闸 5）。目的：控上下文成本 + 防大结果集撑爆窗口。
-2. **给用户**：`run_sql` 的 SELECT 结果经现有 `ResultSet.Next(batch)` 分批 + `[][]any` 通路 Emit 给前端，用 TanStack 表格原生展示（聊天气泡内嵌紧凑表格，可弹出到完整结果视图）。**完整数据不经 LLM 转述**。
+2. **给用户**：`run_sql` 的 SELECT 结果经现有 `ResultSet.Next(batch)` 分批 + `[][]any` 通路经 `agent:result` 发给面板，用 `ui.Table` 展示（聊天气泡内嵌紧凑表格，可弹出到完整结果视图）。**完整数据不经 LLM 转述**。
 
 隐私开关（`agent.privacy.sendRowData`，默认开）关闭时：`table_sample` 不注册；`run_sql` 的 SELECT 结果只告诉模型「N 行 × 列名清单」，行数据只走用户通路。schema/DDL 仍会发送（这是 Agent 可用性的底线，设置页文案明示）。
 
@@ -305,7 +305,7 @@ Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`
 
 ## 9. 上下文管理（contextmgr.go）
 
-- **记账**：每轮记录 provider 返回的真实用量；会话头显示上下文水位条 + 累计 token/估算费用（费用按设置里的单价表，可不填则只显示 token）。
+- **记账**：每轮记录 provider 返回的真实用量；会话头显示上下文水位条 + 累计 token。
 - **自动压缩**：水位超阈值（默认模型窗口的 70%）触发，两级策略：
   1. **工具结果驱逐**（先做，无损语义）：旧轮次的大体积工具结果替换为一行摘要（「执行了 X，结论 Y，N 行」）；
   2. **轮次摘要折叠**（仍超限再做）：用当前模型把早期轮次压成一条标记为「系统生成的上下文摘要（仅背景，不是新的用户请求）」的消息，保留最近 K 轮（默认 5）原文。历史过长时分块摘要——单次摘要调用自身不得超窗。
@@ -320,32 +320,31 @@ Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`
 
 ---
 
-## 10. 前端设计（`components/agent/`）
+## 10. 原生面板（`internal/nativeapp/agent/`）
 
-遵循既有规约：组件只调 `api/agent.ts`，不直接 import bindings；外观与交互细节以 `DESIGN.md` 为准（本节只定信息架构与语义）。
+遵循既有规约：面板只经 `Deps.Agent` 调 Service、订阅 `bridge` 的 `agent:*` 事件；外观用 MyGo 的默认主题与控件（本节只定信息架构与语义）。
 
 ### 10.0 入口与停靠（已拍板，决策 6）
 
-- **入口**：toolbar **设置按钮左侧**新增 AI 按钮——`button-toolbar` 形态（16px 图标、24×24），开关型：面板打开时 active 态按 `DESIGN.md` 染 accent。
-- **停靠**：点击在主窗口 toolbar 下方工作区**右侧**打开/关闭停靠面板——与 workspace 内容区（tab 区）左右并排，左缘 1px `separator`，默认宽 380px、可拖拽调宽（拖拽柄交互同 sidebar）。不做独立窗口、不占 workspace tab。
-- 面板开合是**窗口级**状态（多窗口各自独立），开合不打断运行中的会话——loop 在 Go 侧运行，面板只是视图，重新打开接续渲染。
+- **入口**：主窗口工具栏**设置按钮左侧**的 AI 按钮，开关型；面板打开时按主题的 accent 显示 active 态。
+- **停靠**：点击在主窗口 toolbar 下方工作区**右侧**打开/关闭停靠面板——与 workspace 内容区（tab 区）左右并排，默认宽 380px、可拖拽调宽。不做独立窗口、不占 workspace tab。
+- 面板开合是 App 级状态，开合不打断运行中的会话——loop 在 Go 侧运行，面板只是视图，重新打开接续渲染。
 
 ### 10.1 面板结构
 
 ```
 ┌ 会话头 ─────────────────────────────────────────────┐
-│ [会话标题]        [水位条/费用] [压缩][会话列表 ≡][＋]   │
+│ [会话标题]        [水位条/Token] [压缩][会话列表 ≡][＋]   │
 ├ 消息区 ─────────────────────────────────────────────┤
-│ 用户消息 / 流式文本(+可折叠思考过程)                    │
+│ 用户消息 / 流式 Markdown(+可折叠思考过程)               │
 │ 工具步骤卡（折叠，start/end 合并为一张，可展开看参数/结果）│
 │ 契约计划卡 / 审批卡 / 事务提交-回滚条                   │
-│ 结果表格（紧凑内嵌，可弹出完整视图）                     │
+│ 结果表格（run_sql 实时和历史结果默认展开，可收起）                     │
 │ ── 上下文已压缩提示线 ──                               │
 ├ 输入区（dock）──────────────────────────────────────┤
 │ [授权开关: SELECT ✓ INSERT □ …]（仅 Agent 模式）        │
 │ [连接名 ⛁][env 徽标]              [库 ▾][schema ▾]     │
-│ ┌ 输入框（@表名 补全；随内容自动撑高到上限后内部滚动，   │
-│ │  消息区与 dock 分界处的横向手柄拖拽调高，双击恢复自动） │
+│ ┌ 输入框（@表名 补全；随内容自动撑高到上限后内部滚动）    │
 │ └────────────────────────────────────────────(↑/■)─┘ │
 │ [Ask|Agent] [模型 ▾]                                  │
 └─────────────────────────────────────────────────────┘
@@ -354,9 +353,9 @@ Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`
 
 ### 10.2 连接与库/schema 选择语义
 
-- **连接在会话创建时选定，会话内不可更换**。理由：环境标签（闸 1）、方言提示词、会话授权、审计记录都锚定连接，中途换连接会让历史上下文误导模型且安全语义混乱。会话头提供「切换连接」快捷动作 = **新建会话**并带走当前输入草稿。
-- **会话列表全局可见，不按连接过滤**（浏览层解绑，会话层绑定不变）：列表按 `updated_at` 倒序混排所有连接的会话，每项显示连接名 + 环境色标（prod 红色）。打开面板默认恢复最近一个会话；主界面切换连接不重置面板。
-- **整页历史视图**：会话头的历史按钮把面板整体切换为历史页——顶栏「返回」+「清空历史」（二次确认；`ClearSessions` 级联删消息、取消运行中的 loop、审计保留，清空后自动新建默认会话），其下搜索框按标题/连接名过滤，列表每项显示标题、连接徽标与**最后更新时间**；重命名是**行内编辑**（铅笔图标进入，Enter/失焦提交、Esc 取消，空/未变视为取消，不弹窗），删除用垃圾桶图标走确认，点击条目载入该会话并返回对话页。
+- **连接在会话创建时选定**：环境标签（闸 1）、方言提示词、会话授权、审计记录都锚定连接，中途换连接会让历史上下文误导模型且安全语义混乱。只有**还没有消息**的会话可以重绑（`SetConnection`）；有历史后固定。会话头和输入区可「切换连接」，切换后创建新草稿，保留输入文本并重置表提及和写入授权。运行中或有待处理事务时，先完成当前任务再切换。
+- **会话列表按当前连接过滤**：面板一次只显示一个连接，列表按 `updated_at` 倒序，每项显示标题与最后使用时间；打开面板默认恢复最近一个会话。主界面切换连接不重置面板。
+- **历史页**：会话头的历史按钮在抽屉内切到历史页——搜索框按标题过滤，列表每项显示标题、模式与**最后更新时间**；右键重命名（对话框）/删除（确认）；「清空历史」二次确认后只删除**当前连接**的会话（`ClearSessions` 级联删消息、取消运行中的 loop、审计保留）。
 - **面板持有独立的连接上下文**，由**当前会话**的 `conn_id` 决定，与主界面选中连接（对象树/tab 区）解耦：切换会话只切换面板自身的连接上下文与环境徽标，不改动主界面。
 - **懒连接**：消息历史存本地 SQLite，查看/切换会话**不建立数据库连接**；发送消息（引擎侧自行 connect）、展开库选择器、或输入 `@` 唤起表补全时才按需连接（补全菜单在加载期间显示「正在加载表清单」）。库列表在连接建立后加载；新会话 `current_db` 为空，命名空间加载成功后若仍未选库则默认取第一个库。
 - **冷启动**（无任何会话时自动新建）的默认连接回退链：主界面当前连接 → 已打开的连接 → 列表第一个连接；一个连接都没有才显示空态。**新建会话**默认继承面板当前会话的连接，无当前会话时走同一回退链。
@@ -367,14 +366,14 @@ Agent 会话面板显式勾选：`SELECT`（默认唯一开启）、`INSERT`、`
 
 ### 10.3 `@表名` 提及（交互侧）
 
-- 输入 `@` 唤起补全，数据源为**当前选中库/schema** 的表清单（走 `api/metadata.ts` 既有缓存，输入防抖）；选中后 `@表名` **原样留在正文中**，语句读起来自然（「关联查询 @a 和 @b，通过 xxx 字段关联」）。
+- 输入 `@` 唤起补全，数据源为**当前选中库/schema** 的表清单（从 `MetadataService` 拉取，输入防抖，与对象树/查询补全共用同一份元数据缓存）；选中后 `@表名` **原样留在正文中**，语句读起来自然（「关联查询 @a 和 @b，通过 xxx 字段关联」）。
 - 发送时从正文解析 `@` 提及（与已知表名做大小写不敏感匹配、去重），按命中的表拉取完整结构（列/索引/外键/注释）注入上下文（语义见 §4.3），该结构属于钉住内容不被压缩（§9）。在正文里编辑/删除提及即等于增删钉住的表。
 - 消息气泡中的内联提及高亮显示。
 
 ### 10.4 消息区渲染要点
 
-- 流式渲染按动画帧批量合并 delta（不逐 token 触发重排）；生成中只渲染纯文本，本轮结束后再做 markdown/语法高亮整段渲染。
-- 工具步骤卡按 `callID` 把 start/end 合并为同一张卡就地更新；错误态红色、待审批态黄色。
+- 流式文本进信号，视图用 `markdown.Stream` 渐进渲染；完成后整段 Markdown / SQL 高亮。
+- 工具步骤卡按 `callID` 把 start/end 合并为同一张卡就地更新；错误态、待审批态用主题的 danger / warning 色。
 - SQL 代码块统一附操作按钮：复制 / 插入编辑器 / 新查询 Tab 打开（Ask 模式核心出口）。
 - 压缩提示线（`agent:compacted`）只显示「已压缩 N 条消息」，完整历史仍可见（§9）。
 
@@ -426,7 +425,9 @@ CREATE TABLE agent_audit (
 
 ---
 
-## 12. 设置（全部进 catdb 设置窗口，新增「AI」页）
+## 12. 设置
+
+设置窗口的「AI 助手」侧栏分为模型服务（含默认模型）、隐私与限额和 Agent 审计。服务配置、密钥和连接测试统一在设置中管理。Agent 面板可切换已保存的模型，也可直接跳转到模型服务页。切换页面时保留表单草稿，进入审计页时按需加载记录。
 
 持久化沿用 `app_settings` 键值表（键名风格对齐 `ui.locale`）；密钥经 `storage.Secrets` 入 keyring，**绝不落 SQLite**。
 
@@ -443,9 +444,8 @@ CREATE TABLE agent_audit (
 | `agent.limits.sessionTokenBudget` | `0`（不限） | 单会话 token 预算 |
 | `agent.compact.auto` | `true` | 自动压缩开关 |
 | `agent.compact.threshold` | `0.7` | 触发水位（模型窗口占比） |
-| `agent.pricing` | `{}` | 可选：按模型的单价表，用于费用估算 |
 
-设置页分区：**Provider 管理**（增删改实例、测试连通性、密钥输入——密钥框只写不回显）、**默认模型**、**隐私**、**限额与压缩**、**审计**（查看/导出/清理入口）。keyring 写入路径：`Secrets.Save("llm:<providerID>", …)`（对齐 `storage/secrets.go` 实际 API）。
+设置页分区：**Provider 管理**（增删改实例、测试连通性、查看和编辑当前实例的 API Key）、**默认模型**、**隐私**、**限额与压缩**、**审计**（查看/导出/清理入口）。keyring 写入路径：`Secrets.Save("llm:<providerID>", …)`（对齐 `storage/secrets.go` 实际 API）。
 
 ---
 
@@ -455,59 +455,62 @@ CREATE TABLE agent_audit (
 
 ```go
 // 会话
-CreateSession(ctx, connID, mode string) (*SessionInfo, error)
-ListSessions(ctx, connID string) ([]SessionInfo, error)    // connID 为空 = 返回全部会话（§10.2 全局列表）
-GetMessages(ctx, sessID string) ([]MessageRecord, error)  // 加载历史，恢复会话渲染消息区
+CreateSession(ctx, connID, mode string) (storage.AgentSession, error)
+ListSessions(ctx, connID string) ([]storage.AgentSession, error) // connID 为空 = 全部会话
+GetMessages(ctx, sessID string) ([]storage.AgentMessage, error)  // 加载历史，恢复消息区
 RenameSession(ctx, sessID, title string) error
 DeleteSession(ctx, sessID string) error
-ClearSessions(ctx) error                                  // 清空全部会话（§10.2 历史页；审计保留）
+ClearSessions(ctx) error                                  // 清空全部会话（面板按连接逐个删除；审计保留）
 SetMode(ctx, sessID, mode string) error
 SetGrants(ctx, sessID string, grants []string) error
+SetConnection(ctx, sessID, connID string) error           // 仅无消息的会话可重绑（§10.2）
 SetNamespace(ctx, sessID, db, schema string) error        // 会话内切换库/schema（§10.2）
+SetSessionModel(ctx, sessID, providerID, model string) error
 
 // 对话
-SendMessage(ctx, sessID, text string) error   // 启动一轮 loop；ctx 取消 = 停止
+SendMessage(ctx, sessID, text string, mentions []string) error // 启动一轮 loop；ctx 取消 = 停止
+EditResend(ctx, sessID, msgID, text string, mentions []string) error
 Cancel(ctx, sessID string) error
 Compact(ctx, sessID string) error
 
 // 审批
-Approve(ctx, approvalID string, scope string) error  // scope: once | task-verb（本任务内同动词自动批准，闸 4）
+Approve(ctx, approvalID string, scope string) error  // scope: once（兼容旧 task-verb，不扩大授权）
 Reject(ctx, approvalID, reason string) error
 CommitTx(ctx, sessID string) error            // 事务模式收尾
 RollbackTx(ctx, sessID string) error
 
-// 设置（并入 SettingsService 或独立，实现时定）
-ListProviders / SaveProvider / DeleteProvider / SetProviderKey / TestProvider
-
-// 审计（设置页「审计」分区用，归属同上）
-ListAudit / ExportAudit / ClearAudit
+// 设置在独立的 AgentSettingsService：
+// ListProviders / SaveProvider / DeleteProvider / SetProviderKey / GetProviderKey /
+// FetchProviderModels / GetDefaults / SetDefaults / TestProvider /
+// GetAgentSettings / SetAgentSettings
+// 审计也在这里：ListAudit / ExportAudit / ClearAudit
+// Trace 在 AgentTraceService：ListTraceSessions / GetTrace / ClearTraces
 ```
 
-改动公共方法后须 `wails3 generate bindings -ts -names`（规约）。
-
-### 事件（`wailsbridge.Emit`，前端在 `api/agent.ts` 订阅收敛）
+### 事件（`bridge.Emit`，面板在 `internal/nativeapp/agent/agent.go` 订阅收敛）
 
 | 事件 | 载荷 | 说明 |
 |---|---|---|
-| `agent:delta` | `{sessID, text}` | 正文增量 |
-| `agent:thinking` | `{sessID, text}` | 思考过程增量（§3.1 ThinkingDelta，UI 可折叠区渲染） |
-| `agent:tool` | `{sessID, callID, name, phase: start\|end, summary}` | 工具调用状态（前端渲染折叠的工具轨迹） |
-| `agent:result` | `{sessID, callID, columns, rows, done}` | 查询结果分批（用户通路，§7） |
-| `agent:approval` | `{sessID, approvalID, sql, class, table, explain}` | 审批请求 |
-| `agent:plan` | `{sessID, planID, goal, statements[]}` | 任务契约待批准 |
-| `agent:tx-pending` | `{sessID, statements[], rowsAffected[]}` | 事务待提交/回滚 |
-| `agent:usage` | `{sessID, tokensIn, tokensOut, watermark}` | 用量与水位 |
-| `agent:compacted` | `{sessID, before, after, foldedCount}` | 上下文已压缩（§9），UI 轻量提示 |
-| `agent:done` | `{sessID, stopReason}` | 一轮结束 |
-| `agent:error` | `{sessID, slug, detail}` | 错误（slug 走 i18n `error.*`） |
+| `agent:providers-changed` | 无 | 刷新服务和默认模型，保留会话已选模型 |
+| `agent:delta` | `{sessId, text}` | 正文增量 |
+| `agent:thinking` | `{sessId, text}` | 思考过程增量（§3.1 ThinkingDelta，UI 可折叠区渲染） |
+| `agent:tool` | `{sessId, callId, name, phase: start\|end, summary, args, result, isError}` | 工具调用状态（UI 渲染折叠的工具轨迹） |
+| `agent:result` | `{sessId, callId, columns, rows, truncated, done}` | 查询结果（用户通路，§7） |
+| `agent:approval` | `{sessId, approvalID, sql, class, verb, warning, autoOffered, explain}` | 审批请求 |
+| `agent:plan` | `{sessId, planID, goal, statements[], impact}` | DDL 计划待批准 |
+| `agent:tx-pending` | `{sessId, statements[]}` | 事务待提交/回滚 |
+| `agent:usage` | `{sessId, tokensIn, tokensOut, watermark}` | 用量与水位 |
+| `agent:compacted` | `{sessId, before, after, foldedCount}` | 上下文已压缩（§9），UI 轻量提示 |
+| `agent:done` | `{sessId, stopReason, deliveryWarning?}` | 一轮结束 |
+| `agent:error` | `{sessId, slug, detail}` | 错误（slug 走 i18n `agent.*`） |
 
 ---
 
 ## 14. i18n
 
-- Agent UI 全部文案进 `agent.*` namespace（en-US/zh-CN 双边同步，规约见 CLAUDE.md）。
-- 后端错误/拒绝原因返回**稳定 slug**（`agent.env-readonly` / `agent.not-granted` / `agent.no-where-clause` / …），前端映射；Go 侧不产本地化文案。
-- 审批卡按钮走 `api/dialogs.ts` 的 value/label 模式（若用原生对话框）或前端组件（推荐，审批卡信息密度高，原生对话框放不下）。
+- Agent UI 全部文案进 `agent.*` namespace（en / zh-CN 双边同步，规约见 [AGENTS.md](../AGENTS.md)）。
+- 后端错误/拒绝原因返回**稳定 slug**（`agent.env-readonly` / `agent.not-granted` / `agent.no-where-clause` / …），面板映射到 catalog；Go 侧不产本地化文案。
+- 审批卡是面板内的 `ui` 控件（信息密度高，不用原生对话框）；通用确认/重命名用 `ui.DialogFor`。
 - 模型回答语言：系统提示词注入当前 UI locale 作为默认回答语言。
 
 ---
@@ -526,30 +529,29 @@ ListAudit / ExportAudit / ClearAudit
 
 ## 16. 新数据库类型接入影响（R8）
 
-新驱动按 `ARCHITECTURE.md` §3.4 标准步骤接入后，**Agent 支持自动获得**：
+新驱动按 [ARCHITECTURE.md](ARCHITECTURE.md) §3.4 标准步骤接入后，**Agent 支持自动获得**：
 
 - 工具层零方言 SQL，全部经 `dbdriver` 接口；
 - 工具清单按 `Capabilities()` 自动裁剪（无 Explain 则无 `explain` 工具，无事务则事务模式降级）；
 - 方言上下文（引号/驱动名）自动注入提示词；
-- 可选项：实现 `StatementClassifier` 覆盖方言特有语句（不实现走通用分类器 + UNKNOWN 兜底，安全方向不会放松）；实现 `ReadOnlySession` 获得 prod 的 DB 级只读兜底（§5 闸 1，不实现仅词法闸）；
+- 可选项：实现 `StatementClassifier` 覆盖方言特有语句（不实现走通用分类器 + UNKNOWN 兜底，安全方向不会放松）；prod 的 DB 级只读兜底尚未实现，当前靠环境标签 + 词法闸；
 - 契约测试套件新增 Agent 节（分类器断言、Paginate 包裹可执行）。
 
 ---
 
-## 17. 实施里程碑
+## 17. 实施里程碑（已完成）
 
 | 阶段 | 内容 | 验收 |
 |---|---|---|
 | **M1 通链路** | `internal/llm`（两个 adapter）+ 设置 AI 页（Provider/密钥/模型）+ Ask 模式全链路（元数据工具、流式渲染、插入编辑器）+ 会话持久化 | Ask 模式对真实库产出正确 SQL；取消/重启恢复可用 |
 | **M2 执行与安全** | Agent 模式 + 五道闸 + 审批卡 + 任务契约 + 事务模式 + 审计 + 连接 `environment` 字段 | 安全矩阵单测全绿；prod 硬只读；假 Provider 黄金测试过 |
-| **M3 体验完善** | 两级压缩（自动/手动）+ 水位/费用显示 + 隐私开关 + 审计 UI + `@表名` 提及 + i18n 补全 + 契约测试 Agent 节 | `task test` 绿；长会话（>50 轮）可持续工作 |
+| **M3 体验完善** | 两级压缩（自动/手动）+ 水位/token 用量显示 + 隐私开关 + 审计 UI + `@表名` 提及 + i18n 补全 + 契约测试 Agent 节 | `task test` 绿；长会话（>50 轮）可持续工作 |
 
 ---
 
-## 18. 开放问题（实现期再定）
+## 18. 实现期拍板
 
-1. Provider 设置并入 `SettingsService` 还是独立 `AgentSettingsService`——看设置窗口现有结构。
-2. `agent:result` 大结果的分批拉取是否复用现有查询结果通道（倾向复用，避免两套虚拟滚动缓存）。
-3. 费用单价表是否内置常见模型默认值（倾向内置 + 可改）。
+1. Provider 设置放在独立的 `AgentSettingsService`，与 `SettingsService`（外观/语言/更新）分开。
+2. `agent:result` 走独立事件，面板用 `ui.Table` 渲染；不复用查询结果句柄，避免两套流式游标生命周期。
 
-> 原开放问题「聊天面板停靠形态」已拍板（决策 6 / §10.0）：toolbar AI 按钮 + 工作区右侧停靠面板。
+> 原开放问题「聊天面板停靠形态」已拍板（决策 6 / §10.0）：工具栏 AI 按钮 + 工作区右侧停靠面板。

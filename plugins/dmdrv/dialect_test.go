@@ -197,3 +197,22 @@ func TestMapTypeStripsParams(t *testing.T) {
 		t.Error("MapType(varchar2(32)) should be string")
 	}
 }
+
+func TestRenameTableSQL(t *testing.T) {
+	d := dialect{}
+	got := d.RenameTableSQL("SALES", "", "old", "new")
+	want := `ALTER TABLE "SALES"."old" RENAME TO "new"`
+	if got != want {
+		t.Errorf("RenameTableSQL = %q, want %q", got, want)
+	}
+}
+
+func TestQuoteLiterals(t *testing.T) {
+	d := dialect{}
+	if got, want := d.QuoteString("a'b\\c"), `'a''b\c'`; got != want {
+		t.Errorf("QuoteString = %q, want %q", got, want)
+	}
+	if got, want := d.QuoteBytes([]byte{0xde, 0xad}), "HEXTORAW('dead')"; got != want {
+		t.Errorf("QuoteBytes = %q, want %q", got, want)
+	}
+}

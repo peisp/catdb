@@ -1,82 +1,45 @@
 version: '3'
 
-vars:
-  APP_NAME: "catdb"
-  BIN_DIR: "bin"
-  PACKAGE_MANAGER: '{{.PACKAGE_MANAGER | default "npm"}}'
-  VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
-
-includes:
-  common: ./build/Taskfile.yml
-  windows: ./build/windows/Taskfile.yml
-  darwin: ./build/darwin/Taskfile.yml
-  linux: ./build/linux/Taskfile.yml
+# catdb runs on MyGo's native UI (Go-drawn windows). Packaging uses
+# `go tool mygo build`.
 
 tasks:
-  build:
-    summary: Builds the application
-    cmds:
-      - task: "{{OS}}:build"
-
-  package:
-    summary: Packages a production build of the application
-    cmds:
-      - task: "{{OS}}:package"
-
-  run:
-    summary: Runs the application
-    cmds:
-      - task: "{{OS}}:run"
-
   dev:
-    summary: Runs the application in development mode
+    summary: Run the app with live reload
     cmds:
-      - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
+      - go tool mygo dev
 
-  setup:docker:
-    summary: Builds Docker image for cross-compilation (~800MB download)
+  build:
+    summary: Build the packaged app (a .app and a .dmg on macOS)
     cmds:
-      - task: common:setup:docker
+      - cmd: bash scripts/build-windows.sh
+        platforms: [windows]
+      - cmd: GOFLAGS=-tags=mygo_nowebview,production go tool mygo build
+        platforms: [darwin, linux]
 
-  build:server:
-    summary: Builds the application in server mode (no GUI, HTTP server only)
+  "build:windows":
+    summary: Build the Windows app and installer with the install-scope page
     cmds:
-      - task: common:build:server
-
-  run:server:
-    summary: Runs the application in server mode
-    cmds:
-      - task: common:run:server
-
-  build:docker:
-    summary: Builds a Docker image for server mode deployment
-    cmds:
-      - task: common:build:docker
-
-  run:docker:
-    summary: Builds and runs the Docker image
-    cmds:
-      - task: common:run:docker
-
-  # ---- catdb additions ----
+      - bash scripts/build-windows.sh -platform windows/amd64
 
   test:
     summary: Run Go unit + contract tests (no Docker)
     cmds:
-      - go test ./internal/... ./plugins/... ./wailsbridge/...
+      - go test ./internal/... ./plugins/... ./bridge/... .
 
   "test:integration":
     summary: Run integration tests against real DBs (needs Docker for testcontainers)
     cmds:
       - go test -tags=integration ./internal/... ./plugins/...
 
-  "generate:bindings":
-    summary: Regenerate TypeScript bindings for Wails Services (run after any Service public method change)
+  vet:
+    summary: Run go vet and the native-UI checks
     cmds:
-      - wails3 generate bindings -ts -names ./...
+      - go tool mygo vet .
+      - go vet ./...
 
   tidy:
-    summary: Tidy go.mod and reformat all Go sources
+    summary: Tidy go.mod and format all Go sources
     cmds:
       - go mod tidy
       - gofmt -w .

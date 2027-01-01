@@ -10,7 +10,7 @@ import (
 	"catdb/internal/dbdriver"
 )
 
-// EditService is the IPC entry point for row-level editing on tables. The
+// EditService is the service entry point for row-level editing on tables. The
 // Service stays thin: input validation + driver dispatch. The safety
 // invariants (no keyless writes, parameterized SQL) live in the driver's
 // Editor.
@@ -22,8 +22,6 @@ type EditService struct {
 func NewEditService(mgr *session.Manager) *EditService {
 	return &EditService{mgr: mgr}
 }
-
-func (s *EditService) ServiceName() string { return "EditService" }
 
 func (s *EditService) resolve(ctx context.Context, connID string) (dbdriver.Connection, dbdriver.Editor, error) {
 	if connID == "" {
@@ -44,7 +42,7 @@ func (s *EditService) resolve(ctx context.Context, connID string) (dbdriver.Conn
 }
 
 // GetPrimaryKey returns the primary-key columns (or chosen unique key) for a
-// table. An empty result means the table is editable READ-ONLY: the front-end
+// table. An empty result means the table is editable READ-ONLY: the UI
 // hides the row-edit affordances and shows a banner.
 func (s *EditService) GetPrimaryKey(ctx context.Context, connID, db, schema, table string) ([]string, error) {
 	_, ed, err := s.resolve(ctx, connID)
@@ -54,7 +52,7 @@ func (s *EditService) GetPrimaryKey(ctx context.Context, connID, db, schema, tab
 	return ed.PrimaryKeys(ctx, db, schema, table)
 }
 
-// RowChange is the front-end's request to mutate one row.
+// RowChange is the UI's request to mutate one row.
 //
 // Op selects the operation:
 //
@@ -74,7 +72,7 @@ type RowChange struct {
 }
 
 // RowChangeResult reports what the driver did. RowsAffected==0 on UPDATE/
-// DELETE is the front-end's "stale row" signal (optimistic-lock loss).
+// DELETE is the UI's "stale row" signal (optimistic-lock loss).
 type RowChangeResult struct {
 	RowsAffected int64  `json:"rowsAffected"`
 	LastInsertID int64  `json:"lastInsertId,omitempty"`
@@ -82,7 +80,7 @@ type RowChangeResult struct {
 }
 
 // ApplyChange executes a single RowChange via the driver's Editor. Returns
-// the SQL it issued so the front-end can show the user what really ran.
+// the SQL it issued so the UI can show the user what really ran.
 func (s *EditService) ApplyChange(ctx context.Context, connID string, ch RowChange) (RowChangeResult, error) {
 	var empty RowChangeResult
 	conn, ed, err := s.resolve(ctx, connID)

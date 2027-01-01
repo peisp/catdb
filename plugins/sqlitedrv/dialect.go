@@ -1,6 +1,7 @@
 package sqlitedrv
 
 import (
+	"encoding/hex"
 	"fmt"
 	"strings"
 
@@ -14,6 +15,12 @@ func (dialect) QuoteIdentifier(name string) string {
 	// SQLite standard identifier quoting: double quotes, escape by doubling.
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }
+
+// QuoteString renders a SQLite string literal: single quotes doubled.
+func (dialect) QuoteString(s string) string { return quoteString(s) }
+
+// QuoteBytes renders a SQLite binary literal.
+func (dialect) QuoteBytes(b []byte) string { return "X'" + hex.EncodeToString(b) + "'" }
 
 // DefaultNamespaceSQL: SQLite has no USE/search_path — unqualified names
 // always resolve against "main".
@@ -118,6 +125,11 @@ func (dialect) MapType(nativeType string) dbdriver.LogicalType {
 }
 
 // TruncateTableSQL: SQLite has no TRUNCATE statement.
+func (dialect) RenameTableSQL(db, schema, table, newName string) string {
+	q := dbdriver.QualifyTable(dialect{}, db, schema, table)
+	return "ALTER TABLE " + q + " RENAME TO " + dialect{}.QuoteIdentifier(newName)
+}
+
 func (dialect) TruncateTableSQL(qualified string) string {
 	return "DELETE FROM " + qualified
 }

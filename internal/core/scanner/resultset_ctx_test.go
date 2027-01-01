@@ -3,6 +3,7 @@ package scanner
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"testing"
 
 	"catdb/internal/dbdriver"
@@ -14,7 +15,7 @@ import (
 // streaming fix: a SQLResultSet is bound to the context it was constructed
 // with, so if that context is cancelled while the stream is still open, the
 // next Next() fails. RunQuery must therefore hand a kept-open cursor a context
-// decoupled from the per-call ctx (which Wails cancels on return) — otherwise
+// decoupled from the per-call ctx (which the caller may cancel after RunQuery) — otherwise
 // the first FetchMore hits "context canceled" and the handle is torn down.
 func TestSQLResultSet_ContextTeardown(t *testing.T) {
 	db := seedDB(t, 5)
@@ -91,6 +92,8 @@ func drain(t *testing.T, rs *SQLResultSet, batch int) int {
 type sqliteDialect struct{}
 
 func (sqliteDialect) QuoteIdentifier(s string) string          { return s }
+func (sqliteDialect) QuoteString(s string) string              { return "'" + s + "'" }
+func (sqliteDialect) QuoteBytes(b []byte) string               { return "X'" + hex.EncodeToString(b) + "'" }
 func (sqliteDialect) DefaultNamespaceSQL(string) string        { return "" }
 func (sqliteDialect) ScriptRules() dbdriver.ScriptRules        { return dbdriver.ScriptRules{} }
 func (sqliteDialect) Placeholder(int) string                   { return "?" }
@@ -104,6 +107,9 @@ func (sqliteDialect) GenerateAlterTable(db, schema, table string, cs dbdriver.Ch
 	return nil, nil
 }
 func (sqliteDialect) TruncateTableSQL(qualified string) string { return "DELETE FROM " + qualified }
+func (sqliteDialect) RenameTableSQL(_, _, table, newName string) string {
+	return "ALTER TABLE " + table + " RENAME TO " + newName
+}
 func (sqliteDialect) ReplaceViewSQL(qualified, definition string) []string {
 	return []string{"CREATE VIEW " + qualified + " AS " + definition + ";"}
 }

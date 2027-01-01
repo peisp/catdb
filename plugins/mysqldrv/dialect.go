@@ -1,6 +1,7 @@
 package mysqldrv
 
 import (
+	"encoding/hex"
 	"fmt"
 	"regexp"
 	"strings"
@@ -15,6 +16,14 @@ func (dialect) QuoteIdentifier(name string) string {
 	// MySQL identifiers use backticks; escape embedded backticks by doubling.
 	return "`" + strings.ReplaceAll(name, "`", "``") + "`"
 }
+
+// QuoteString renders a MySQL string literal: single quotes doubled, and a
+// backslash and the control characters escaped, as the server reads them with
+// the default sql_mode.
+func (dialect) QuoteString(s string) string { return quoteString(s) }
+
+// QuoteBytes renders a MySQL binary literal.
+func (dialect) QuoteBytes(b []byte) string { return "X'" + hex.EncodeToString(b) + "'" }
 
 var (
 	reZerofill = regexp.MustCompile(`(?i)\s+ZEROFILL\b`)
@@ -153,6 +162,11 @@ func (dialect) MapType(nativeType string) dbdriver.LogicalType {
 	default:
 		return dbdriver.TypeUnknown
 	}
+}
+
+func (dialect) RenameTableSQL(db, schema, table, newName string) string {
+	q := dbdriver.QualifyTable(dialect{}, db, "", table)
+	return "RENAME TABLE " + q + " TO " + dbdriver.QualifyTable(dialect{}, db, "", newName)
 }
 
 func (dialect) TruncateTableSQL(qualified string) string {

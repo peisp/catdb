@@ -16,21 +16,13 @@ import (
 	"catdb/internal/storage"
 )
 
-// emitter stamps every streamed event of one turn with a monotonically
-// increasing seq. The Wails event channel does not guarantee delivery order;
-// the front-end reassembles by seq (api/agent.ts) — without this, delta text
-// can render scrambled. Mutex-guarded: parallel tool goroutines emit too.
+// emitter forwards one turn's events to the UI. Parallel tool goroutines may
+// emit, so each event carries its call ID and the panel merges by it.
 type emitter struct {
 	emit func(name string, data any)
-	mu   sync.Mutex
-	seq  int
 }
 
 func (em *emitter) send(name string, data map[string]any) {
-	em.mu.Lock()
-	data["seq"] = em.seq
-	em.seq++
-	em.mu.Unlock()
 	em.emit(name, data)
 }
 
@@ -60,6 +52,80 @@ type storedResult struct {
 	CallID  string `json:"callId"`
 	Content string `json:"content"`
 	IsError bool   `json:"isError,omitempty"`
+	// Table is the compact user-facing result table (run_sql only), kept so
+	// reopening a session still shows what the query returned.
+	Table *storedTable `json:"table,omitempty"`
+}
+
+// storedTable is a result table as persisted in message history: the live
+// view shows up to userResultRowCap rows, history keeps a smaller, sanitized
+// copy so sessions stay small.
+type storedTable struct {
+	Columns   []string `json:"columns"`
+	Rows      [][]any  `json:"rows"`
+	Truncated bool     `json:"truncated,omitempty"`
+}
+
+const (
+	historyTableRows = 200
+	historyCellChars = 1000
+)
+
+// resultTableSlot lets a tool hand its user-facing table back to execTools
+// without changing the Tool interface: run_sql records it in the context.
+type resultTableSlot struct{ table *storedTable }
+
+type resultTableKey struct{}
+
+func withResultTable(ctx context.Context, slot *resultTableSlot) context.Context {
+	return context.WithValue(ctx, resultTableKey{}, slot)
+}
+
+// recordResultTable stores the compact history copy of a result set.
+func recordResultTable(ctx context.Context, cols []string, rows [][]any, truncated bool) {
+	slot, ok := ctx.Value(resultTableKey{}).(*resultTableSlot)
+	if !ok || slot == nil {
+		return
+	}
+	kept, omitted := historyTable(rows)
+	slot.table = &storedTable{
+		Columns: append([]string(nil), cols...), Rows: kept,
+		Truncated: truncated || omitted,
+	}
+}
+
+// historyTable sanitizes rows for JSON persistence: bytes become summaries,
+// times a readable string, long strings are cut, and only the first
+// historyTableRows rows are kept.
+func historyTable(rows [][]any) ([][]any, bool) {
+	n := len(rows)
+	if n > historyTableRows {
+		n = historyTableRows
+	}
+	out := make([][]any, n)
+	for i := 0; i < n; i++ {
+		row := rows[i]
+		cp := make([]any, len(row))
+		for j, v := range row {
+			cp[j] = historyCell(v)
+		}
+		out[i] = cp
+	}
+	return out, len(rows) > historyTableRows
+}
+
+func historyCell(v any) any {
+	switch x := v.(type) {
+	case []byte:
+		return fmt.Sprintf("bytes(%d)", len(x))
+	case time.Time:
+		return x.Format("2006-01-02 15:04:05")
+	case string:
+		if len(x) > historyCellChars {
+			return x[:historyCellChars] + "…"
+		}
+	}
+	return v
 }
 
 // msgMentions is the Extra payload of a user message carrying @table mentions
@@ -82,7 +148,7 @@ type mentionTable struct {
 // Send runs one full agent turn for sessID: persists the user message (with
 // any @table mentions, §10.3), then loops model ↔ tools until the model stops
 // or the iteration cap is hit. It blocks until the turn ends; cancelling ctx
-// (front-end promise cancel or Engine.Cancel) aborts both the LLM stream and
+// (Engine.Cancel or a cancelled ctx) aborts both the LLM stream and
 // any in-flight query.
 func (e *Engine) Send(ctx context.Context, sessID, text string, mentions []string) error {
 	if e.txm.get(sessID) != nil {
@@ -139,7 +205,7 @@ func (e *Engine) Resend(ctx context.Context, sessID, msgID, text string, mention
 	return err
 }
 
-func (e *Engine) run(ctx context.Context, sessID, text string, mentions []string) error {
+func (e *Engine) run(ctx context.Context, sessID, text string, mentions []string) (runErr error) {
 	sess, err := e.store.GetAgentSession(ctx, sessID)
 	if err != nil {
 		return fmt.Errorf("agent: load session: %w", err)
@@ -191,7 +257,6 @@ func (e *Engine) run(ctx context.Context, sessID, text string, mentions []string
 			conn: conn, dialect: drv.Dialect(), caps: drv.Capabilities(),
 			rules: drv.Dialect().ScriptRules(), override: override,
 			em: em, e: e,
-			autoVerbs: map[dbdriver.StatementVerb]bool{},
 		}
 		var granted []string
 		for _, g := range sess.Grants {
@@ -233,6 +298,18 @@ func (e *Engine) run(ctx context.Context, sessID, text string, mentions []string
 	}); err != nil {
 		return fmt.Errorf("agent: persist user message: %w", err)
 	}
+	// A stopped reply belongs to this user turn, but its unfinished text
+	// must not become part of the next model request.
+	var partial string
+	defer func() {
+		if errors.Is(runErr, context.Canceled) {
+			saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			defer cancel()
+			if _, err := e.store.AppendAgentMessage(saveCtx, storage.AgentMessage{SessionID: sessID, Role: "notice", Content: mustContent(msgContent{Notice: "canceled", Text: partial})}); err != nil {
+				runErr = errors.Join(runErr, err)
+			}
+		}
+	}()
 	e.trace.Rec(sessID, "user", map[string]any{
 		"text": text, "mentions": mentions, "connId": sess.ConnID, "mode": sess.Mode,
 		"providerId": sess.ProviderID, "model": sess.Model,
@@ -266,6 +343,9 @@ func (e *Engine) run(ctx context.Context, sessID, text string, mentions []string
 		// exceeded — the user raises the budget or compacts, then replies to
 		// continue.
 		if tokenBudget > 0 && sessionTokens >= tokenBudget {
+			if err := e.appendTurnNotice(ctx, sessID, "token_budget"); err != nil {
+				return err
+			}
 			e.emitTxPending(em, sessID)
 			em.send("agent:done", map[string]any{"sessId": sessID, "stopReason": "token_budget"})
 			e.trace.Rec(sessID, "done", map[string]any{"stopReason": "token_budget"})
@@ -296,6 +376,7 @@ func (e *Engine) run(ctx context.Context, sessID, text string, mentions []string
 					}
 				}
 			}
+			partial = turn.text
 			return fmt.Errorf("agent: llm stream: %w", err)
 		}
 
@@ -342,6 +423,9 @@ func (e *Engine) run(ctx context.Context, sessID, text string, mentions []string
 				messages = append(messages, llm.Message{Role: llm.RoleUser, Text: repairMessage(v.Missing)})
 				continue
 			} else if !v.OK {
+				if err := e.appendTurnNotice(ctx, sessID, "delivery-warning"); err != nil {
+					return err
+				}
 				e.emitTxPending(em, sessID)
 				em.send("agent:done", map[string]any{"sessId": sessID, "stopReason": string(turn.stop), "deliveryWarning": true})
 				e.trace.Rec(sessID, "done", map[string]any{"stopReason": string(turn.stop), "deliveryWarning": true})
@@ -371,12 +455,23 @@ func (e *Engine) run(ctx context.Context, sessID, text string, mentions []string
 		}
 	}
 
-	// Iteration cap: not a failure — keep what was produced, the front-end
+	// Iteration cap: not a failure — keep what was produced, the UI
 	// renders the "reply 继续 to keep going" hint off this stop reason (§4.1).
+	if err := e.appendTurnNotice(ctx, sessID, "max_iterations"); err != nil {
+		return err
+	}
 	e.emitTxPending(em, sessID)
 	em.send("agent:done", map[string]any{"sessId": sessID, "stopReason": "max_iterations"})
 	e.trace.Rec(sessID, "done", map[string]any{"stopReason": "max_iterations"})
 	return nil
+}
+
+// Keep turn hints in sequence with the reply, outside the model's context.
+func (e *Engine) appendTurnNotice(ctx context.Context, sessID, kind string) error {
+	_, err := e.store.AppendAgentMessage(ctx, storage.AgentMessage{
+		SessionID: sessID, Role: "notice", Content: mustContent(msgContent{Notice: kind}),
+	})
+	return err
 }
 
 // fetchMentions resolves @table mentions against the session's current
@@ -460,7 +555,7 @@ func (e *Engine) streamTurn(ctx context.Context, em *emitter, p llm.Provider, re
 				"error": err.Error(), "partialText": t.text,
 				"durationMs": time.Since(start).Milliseconds(),
 			})
-			return turnData{}, err
+			return t, err
 		}
 		switch v := ev.(type) {
 		case llm.TextDelta:
@@ -508,11 +603,12 @@ func (e *Engine) execTools(ctx context.Context, em *emitter, sessID string, byNa
 			return
 		}
 		start := time.Now()
-		out, err := tool.Run(withToolCallID(ctx, c.ID), c.Args)
+		slot := &resultTableSlot{}
+		out, err := tool.Run(withToolCallID(withResultTable(ctx, slot), c.ID), c.Args)
 		if err != nil {
 			results[i] = storedResult{CallID: c.ID, Content: err.Error(), IsError: true}
 		} else {
-			results[i] = storedResult{CallID: c.ID, Content: out}
+			results[i] = storedResult{CallID: c.ID, Content: out, Table: slot.table}
 		}
 		e.trace.Rec(sessID, "tool", map[string]any{
 			"callId": c.ID, "name": c.Name, "args": string(c.Args),

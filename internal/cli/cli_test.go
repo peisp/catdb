@@ -560,3 +560,16 @@ func TestAbsAgainst(t *testing.T) {
 		}
 	}
 }
+
+func TestParseArgsFiles(t *testing.T) {
+	req, err := ParseArgs([]string{"-f", "a.sql", "-file", "b.sql"}, nil, "/work")
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	if len(req.Files) != 2 || req.Files[0] != "a.sql" || req.Files[1] != "b.sql" {
+		t.Fatalf("files = %v", req.Files)
+	}
+	if req.IsEmpty() {
+		t.Fatal("a -f-only request must not be empty")
+	}
+}

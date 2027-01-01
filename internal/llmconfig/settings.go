@@ -1,12 +1,11 @@
 package llmconfig
 
-// AI Agent 运行期设置：隐私开关、循环/超时/预算限额、自动压缩、按模型费用单价表。
+// AI Agent 运行期设置：隐私开关、循环/超时/预算限额、自动压缩。
 // 全部存 app_settings（键名风格对齐 ui.locale / agent.provider），读时带默认值。
 // 与 Provider 配置一样，本文件只消费 storage 的 Get/SetSetting，不感知 UI。
 
 import (
 	"context"
-	"encoding/json"
 	"strconv"
 
 	"catdb/internal/storage"
@@ -22,7 +21,6 @@ const (
 	keySessionTokenBudget = "agent.limits.sessionTokenBudget"
 	keyCompactAuto        = "agent.compact.auto"
 	keyCompactThreshold   = "agent.compact.threshold"
-	keyPricing            = "agent.pricing"
 	keyAuditRetention     = "agent.audit.retentionDays"
 )
 
@@ -44,27 +42,18 @@ func clampAuditRetention(n int) int {
 	return n
 }
 
-// ModelPricing 是单个模型的百万 token 单价（用于费用估算，§9）。空表 = 只显示
-// token 不算费用。CacheReadPer1M 对齐 Anthropic prompt caching 的命中价。
-type ModelPricing struct {
-	InputPer1M     float64 `json:"inputPer1M"`
-	OutputPer1M    float64 `json:"outputPer1M"`
-	CacheReadPer1M float64 `json:"cacheReadPer1M"`
-}
-
 // AgentSettings 是 Agent 运行期设置的合集（不含 Provider/默认模型，那两半由
-// Load/GetDefaults 管理）。Pricing 以 modelID 为键。
+// Load/GetDefaults 管理）。
 type AgentSettings struct {
-	PrivacySendRowData bool                    `json:"privacySendRowData"`
-	MaxIterations      int                     `json:"maxIterations"`
-	StmtTimeoutSec     int                     `json:"stmtTimeoutSec"`
-	TxIdleTimeoutSec   int                     `json:"txIdleTimeoutSec"`
-	LLMResultRows      int                     `json:"llmResultRows"`
-	SessionTokenBudget int                     `json:"sessionTokenBudget"`
-	CompactAuto        bool                    `json:"compactAuto"`
-	CompactThreshold   float64                 `json:"compactThreshold"`
-	AuditRetentionDays int                     `json:"auditRetentionDays"`
-	Pricing            map[string]ModelPricing `json:"pricing"`
+	PrivacySendRowData bool    `json:"privacySendRowData"`
+	MaxIterations      int     `json:"maxIterations"`
+	StmtTimeoutSec     int     `json:"stmtTimeoutSec"`
+	TxIdleTimeoutSec   int     `json:"txIdleTimeoutSec"`
+	LLMResultRows      int     `json:"llmResultRows"`
+	SessionTokenBudget int     `json:"sessionTokenBudget"`
+	CompactAuto        bool    `json:"compactAuto"`
+	CompactThreshold   float64 `json:"compactThreshold"`
+	AuditRetentionDays int     `json:"auditRetentionDays"`
 }
 
 // DefaultSettings 是全部键未设置时的出厂默认（AGENT_DESIGN.md §12）。
@@ -79,7 +68,6 @@ func DefaultSettings() AgentSettings {
 		CompactAuto:        true,
 		CompactThreshold:   0.7,
 		AuditRetentionDays: AuditRetentionDefault,
-		Pricing:            map[string]ModelPricing{},
 	}
 }
 
@@ -126,27 +114,12 @@ func LoadSettings(ctx context.Context, store *storage.Store) (AgentSettings, err
 			s.CompactThreshold = f
 		}
 	}
-	if v, err := get(keyPricing); err != nil {
-		return s, err
-	} else if v != "" {
-		var p map[string]ModelPricing
-		if err := json.Unmarshal([]byte(v), &p); err == nil && p != nil {
-			s.Pricing = p
-		}
-	}
 	s.AuditRetentionDays = clampAuditRetention(s.AuditRetentionDays)
 	return s, nil
 }
 
-// SaveSettings 覆盖写全部 Agent 设置键。Pricing 为 nil 时按空表写入。
+// SaveSettings 覆盖写全部 Agent 设置键。
 func SaveSettings(ctx context.Context, store *storage.Store, s AgentSettings) error {
-	if s.Pricing == nil {
-		s.Pricing = map[string]ModelPricing{}
-	}
-	pricingJSON, err := json.Marshal(s.Pricing)
-	if err != nil {
-		return err
-	}
 	pairs := []struct {
 		key, val string
 	}{
@@ -159,7 +132,6 @@ func SaveSettings(ctx context.Context, store *storage.Store, s AgentSettings) er
 		{keyCompactAuto, strconv.FormatBool(s.CompactAuto)},
 		{keyCompactThreshold, strconv.FormatFloat(s.CompactThreshold, 'g', -1, 64)},
 		{keyAuditRetention, strconv.Itoa(clampAuditRetention(s.AuditRetentionDays))},
-		{keyPricing, string(pricingJSON)},
 	}
 	for _, p := range pairs {
 		if err := store.SetSetting(ctx, p.key, p.val); err != nil {

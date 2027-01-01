@@ -3,7 +3,7 @@
 // Persistence is somebody else's problem (storage/). This package only deals
 // with already-saved profiles that the user wants to open right now.
 //
-// Multi-window concurrency note (ARCHITECTURE.md §6.3): right now Manager
+// Multi-window concurrency note (docs/ARCHITECTURE.md §6.3): right now Manager
 // returns one shared Connection per connID. The per-window transaction
 // isolation lives on top of this — Begin() will lease out a dedicated
 // transactional connection — but lands with the query layer in M2/M3.
@@ -30,6 +30,9 @@ type Manager struct {
 
 	mu     sync.Mutex
 	active map[string]dbdriver.Connection
+	// onChange runs after the set of live connections changes, outside the
+	// lock, so listeners can read OpenIDs without deadlocking.
+	onChange func()
 }
 
 // NewManager wires up the dependencies. store + secrets are required —
@@ -39,6 +42,24 @@ func NewManager(store *storage.Store, secrets *storage.Secrets) *Manager {
 		store:   store,
 		secrets: secrets,
 		active:  make(map[string]dbdriver.Connection),
+	}
+}
+
+// SetOnChange registers a callback run after a connection opens or closes.
+// It may be called from any goroutine, so listeners marshal UI work to the
+// main thread themselves.
+func (m *Manager) SetOnChange(fn func()) {
+	m.mu.Lock()
+	m.onChange = fn
+	m.mu.Unlock()
+}
+
+func (m *Manager) changed() {
+	m.mu.Lock()
+	fn := m.onChange
+	m.mu.Unlock()
+	if fn != nil {
+		fn()
 	}
 }
 
@@ -85,13 +106,15 @@ func (m *Manager) Open(ctx context.Context, connID string) (dbdriver.Connection,
 	}
 
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	// Race: another caller may have opened concurrently. Close ours and reuse.
 	if existing, ok := m.active[connID]; ok {
+		m.mu.Unlock()
 		_ = conn.Close()
 		return existing, nil
 	}
 	m.active[connID] = conn
+	m.mu.Unlock()
+	m.changed()
 	return conn, nil
 }
 
@@ -99,7 +122,7 @@ func (m *Manager) Open(ctx context.Context, connID string) (dbdriver.Connection,
 // shared cache. The caller owns the returned Connection and must Close it.
 // Long-running exclusive work (data sync's write transactions, bulk loads)
 // uses this so it never blocks the shared connection other windows are on
-// (CLAUDE.md rule 9).
+// (AGENTS.md).
 func (m *Manager) OpenDedicated(ctx context.Context, connID string) (dbdriver.Connection, error) {
 	prof, err := m.store.GetConnection(ctx, connID)
 	if err != nil {
@@ -155,6 +178,7 @@ func (m *Manager) Close(connID string) error {
 	if !ok {
 		return nil
 	}
+	m.changed()
 	if err := c.Close(); err != nil {
 		return fmt.Errorf("session: close %s: %w", connID, err)
 	}
@@ -168,6 +192,9 @@ func (m *Manager) CloseAll() error {
 	conns := m.active
 	m.active = make(map[string]dbdriver.Connection)
 	m.mu.Unlock()
+	if len(conns) > 0 {
+		m.changed()
+	}
 
 	var firstErr error
 	for id, c := range conns {

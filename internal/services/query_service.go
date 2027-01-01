@@ -22,8 +22,13 @@ import (
 // inline editing on query results. nil means the query is too complex for
 // safe inline editing (multi-table, aggregate, etc.).
 type TableRef struct {
-	DB    string `json:"db"`
-	Table string `json:"table"`
+	DB     string `json:"db"`
+	Schema string `json:"schema,omitempty"`
+	Table  string `json:"table"`
+	// SchemaLevel says the driver addresses tables as schema.table while DB
+	// still selects the database the session runs in (Postgres). Schema-less
+	// drivers (MySQL, SQLite, DM) qualify with DB instead.
+	SchemaLevel bool `json:"schemaLevel,omitempty"`
 }
 
 // DefaultQueryTimeout caps any single RunQuery / Exec call. Streaming a
@@ -35,7 +40,7 @@ const DefaultQueryTimeout = 60 * time.Second
 // defaults to.
 const DefaultBatchSize = 500
 
-// QueryService is the IPC entry point for SQL execution. It is THIN: parses
+// QueryService is the service entry point for SQL execution. It is THIN: parses
 // inputs, picks the right driver via session.Manager, and forwards. Streaming
 // state (open ResultSets) lives in its private registry keyed by handle.
 type QueryService struct {
@@ -57,10 +62,8 @@ func NewQueryService(mgr *session.Manager) *QueryService {
 	}
 }
 
-func (s *QueryService) ServiceName() string { return "QueryService" }
-
-// ServiceShutdown is invoked by Wails on app shutdown — close every dangling
-// result set so we don't leak server cursors.
+// ServiceShutdown runs on app shutdown — close every dangling result set so we
+// don't leak server cursors.
 func (s *QueryService) ServiceShutdown() error {
 	s.mu.Lock()
 	for id, h := range s.handles {
@@ -115,23 +118,28 @@ type openTxn struct {
 
 // QueryOptions tweaks one call's behaviour. All fields optional.
 type QueryOptions struct {
-	BatchSize     int    `json:"batchSize,omitempty"`     // first-batch size (default 500)
-	TimeoutMs     int    `json:"timeoutMs,omitempty"`     // per-call ctx timeout (default 60s)
-	MaxRows       int    `json:"maxRows,omitempty"`       // hard cap for the open handle (0 = unlimited)
-	DefaultSchema string `json:"defaultSchema,omitempty"` // when non-empty, the SQL is run with this database
-	// "selected" (e.g. MySQL `USE db`) so unqualified tables resolve to it.
-	// DefaultDatabase routes the SQL to this database's session on drivers
-	// whose databases are isolation boundaries (Postgres). Empty = the
-	// connection's default database.
+	BatchSize int `json:"batchSize,omitempty"` // first-batch size (default 500)
+	TimeoutMs int `json:"timeoutMs,omitempty"` // per-call ctx timeout (default 60s)
+	MaxRows   int `json:"maxRows,omitempty"`   // hard cap for the open handle (0 = unlimited)
+	// DefaultDatabase addresses the call at this database: it routes the
+	// session on drivers whose databases are isolation boundaries
+	// (Postgres), and becomes the session's default namespace on drivers
+	// without a schema level (MySQL `USE db`, DM `SET SCHEMA`), so
+	// unqualified tables resolve to it. Empty = the connection's default
+	// database.
 	DefaultDatabase string `json:"defaultDatabase,omitempty"`
-	TxnID           string `json:"txnId,omitempty"` // when non-empty, the query runs inside the referenced transaction
+	// DefaultSchema makes schema the session's default namespace
+	// (Postgres `SET search_path`) so unqualified tables resolve to it.
+	// Drivers without a schema level ignore it.
+	DefaultSchema string `json:"defaultSchema,omitempty"`
+	TxnID         string `json:"txnId,omitempty"` // when non-empty, the query runs inside the referenced transaction
 }
 
-// QueryRunResult is what RunQuery / Explain return to the front-end.
+// QueryRunResult is what RunQuery / Explain return to the UI.
 //
 //   - When Done=true, Handle is empty (the result fit in one batch); the
-//     front-end need not call FetchMore or Close.
-//   - When Done=false, Handle is non-empty and the front-end must eventually
+//     UI need not call FetchMore or Close.
+//   - When Done=false, Handle is non-empty and the UI must eventually
 //     call Close to release the cursor.
 type QueryRunResult struct {
 	Handle    string                `json:"handle,omitempty"`
@@ -148,7 +156,7 @@ type QueryRunResult struct {
 	// StatementCount is how many statements the submitted script was split into.
 	StatementCount int `json:"statementCount"`
 	// EditTable is non-nil when the result targets a single identifiable table.
-	// The front-end uses this to enable inline editing on the result grid.
+	// The UI uses this to enable inline editing on the result grid.
 	EditTable *TableRef `json:"editTable,omitempty"`
 }
 
@@ -164,8 +172,8 @@ type QueryBatchResult struct {
 // first batch + column metadata. Behaviour:
 //   - SELECT-like (rows): keeps the cursor open, returns Handle for paging.
 //   - Non-SELECT: returns ExecResult, no Handle.
-//   - Cancellation: the Wails CancellablePromise on the front-end cancels
-//     ctx; QueryContext aborts the query server-side.
+//   - Cancellation: the UI cancels ctx; QueryContext aborts the query
+//     server-side.
 //   - Timeout: capped at QueryOptions.TimeoutMs (default 60s).
 func (s *QueryService) RunQuery(ctx context.Context, connID, sqlText string, opts QueryOptions) (QueryRunResult, error) {
 	var empty QueryRunResult
@@ -208,11 +216,10 @@ func (s *QueryService) RunQuery(ctx context.Context, connID, sqlText string, opt
 	}
 
 	// runCtx drives the initial execution. It is decoupled from the per-call
-	// ctx's lifetime: Wails cancels the call ctx when RunQuery returns, and a
-	// kept-open streaming ResultSet (and its tx) are bound to whatever context
-	// created them — so binding them to the call ctx would tear the cursor down
-	// the instant we return the handle. During the initial run we still honor
-	// frontend cancellation and the timeout by cancelling runCtx when the
+	// ctx's lifetime: a kept-open streaming ResultSet (and its tx) are bound to
+	// whatever context created them, so binding them to the call ctx would tear
+	// the cursor down once RunQuery returns. During the initial run we still
+	// honor UI cancellation and the timeout by cancelling runCtx when the
 	// caller's ctx or the deadline fires (via AfterFunc); once we hand the
 	// cursor to a handle we detach that link and transfer runCancel to Close.
 	runCtx, runCancel := context.WithCancel(context.Background())
@@ -305,7 +312,11 @@ func (s *QueryService) RunQuery(ctx context.Context, connID, sqlText string, opt
 		IsResultSet:    true,
 		StatementCount: len(stmts),
 	}
-	out.EditTable = extractTableRef(final, opts.DefaultSchema)
+	schemas := false
+	if d, derr := s.driverFor(runCtx, connID); derr == nil {
+		schemas = d.Capabilities().Schemas
+	}
+	out.EditTable = extractTableRef(final, opts.DefaultDatabase, opts.DefaultSchema, schemas)
 
 	if maxRows > 0 && !done && len(rows) >= maxRows {
 		out.Truncated = true
@@ -345,7 +356,7 @@ func (s *QueryService) RunQuery(ctx context.Context, connID, sqlText string, opt
 }
 
 // FetchMore reads the next batch from an open handle. Once Done=true the
-// handle is closed automatically — the front-end should drop its reference.
+// handle is closed automatically — the UI should drop its reference.
 func (s *QueryService) FetchMore(ctx context.Context, handle string, batch int) (QueryBatchResult, error) {
 	var empty QueryBatchResult
 	if handle == "" {
@@ -365,7 +376,7 @@ func (s *QueryService) FetchMore(ctx context.Context, handle string, batch int) 
 	}
 
 	// The streaming rows are bound to the handle's own context, not this call's
-	// ctx (see RunQuery). Bridge frontend cancellation / a per-batch timeout to
+	// ctx (see RunQuery). Bridge the UI's cancellation / a per-batch timeout to
 	// it by cancelling the cursor when this call's ctx fires; detach on a normal
 	// batch so the cursor stays open for the next scroll.
 	timeoutCtx, timeoutCancel := context.WithTimeout(ctx, DefaultQueryTimeout)
@@ -436,7 +447,7 @@ func (s *QueryService) Close(_ context.Context, handle string) error {
 // Explain runs EXPLAIN against the SQL and returns the entire plan inline.
 // Caps the rows to DefaultBatchSize — EXPLAIN plans are never huge.
 //
-// Gated by Capabilities.ExplainPlan (the front-end hides the button when the
+// Gated by Capabilities.ExplainPlan (the UI hides the button when the
 // driver doesn't support it).
 func (s *QueryService) Explain(ctx context.Context, connID, sqlText string, opts QueryOptions) (QueryRunResult, error) {
 	var empty QueryRunResult
@@ -505,7 +516,7 @@ func (s *QueryService) Explain(ctx context.Context, connID, sqlText string, opts
 // fires it alongside a streaming RunQuery so the result grid can show
 // "N / total" before the drain finishes. Only statements that can legally sit
 // in a derived table are countable (SELECT / WITH / TABLE / VALUES); anything
-// else errors and the front-end treats the total as unknown.
+// else errors and the UI treats the total as unknown.
 //
 // The count always runs on the pooled connection, never inside an open
 // user transaction — a Tx serializes on one physical connection, which the
@@ -628,8 +639,32 @@ func scalarToInt64(v any) (int64, error) {
 	}
 }
 
+// PreviewTableSQL builds a paginated SELECT for a table, quoting identifiers
+// and limiting rows with the driver's own dialect, so the UI never
+// hardcodes a database's syntax.
+func (s *QueryService) PreviewTableSQL(ctx context.Context, connID, db, schema, table string, limit int) (string, error) {
+	if strings.TrimSpace(table) == "" {
+		return "", fmt.Errorf("QueryService: table is required")
+	}
+	d, err := s.driverFor(ctx, connID)
+	if err != nil {
+		return "", err
+	}
+	dialect := d.Dialect()
+	name := dialect.QuoteIdentifier(table)
+	if schema != "" {
+		name = dialect.QuoteIdentifier(schema) + "." + name
+	} else if db != "" {
+		name = dialect.QuoteIdentifier(db) + "." + name
+	}
+	if limit <= 0 {
+		limit = 200
+	}
+	return dialect.Paginate("SELECT * FROM "+name, limit, 0), nil
+}
+
 // CapabilitiesFor returns the registered driver's Capabilities for the given
-// connID, so the front-end can render UI gates without going through the
+// connID, so the UI can render UI gates without going through the
 // active connection.
 func (s *QueryService) CapabilitiesFor(_ context.Context, driverName string) (dbdriver.Capabilities, error) {
 	d, err := registry.Get(driverName)
@@ -640,7 +675,7 @@ func (s *QueryService) CapabilitiesFor(_ context.Context, driverName string) (db
 }
 
 // BeginTransaction opens a new transaction on the connection. Returns a
-// transaction ID the front-end passes to RunQuery (via QueryOptions.TxnID),
+// transaction ID the UI passes to RunQuery (via QueryOptions.TxnID),
 // CommitTransaction, or RollbackTransaction.
 func (s *QueryService) BeginTransaction(ctx context.Context, connID string, db string) (string, error) {
 	conn, err := s.mgr.Get(connID)
@@ -727,6 +762,20 @@ func (s *QueryService) acquireQuerier(
 	conn dbdriver.Connection,
 	connID, db, schema, txnID string,
 ) (dbdriver.Querier, dbdriver.Tx, error) {
+	// Resolve the session-default statement for the chosen namespace. The
+	// schema is the namespace on schema-exposing drivers; on MySQL — which
+	// has no schema level — the chosen database is, so a query tab that
+	// picked a database runs its unqualified SQL against it instead of
+	// failing with "No database selected".
+	var stmt string
+	if db != "" || schema != "" {
+		d, err := s.driverFor(ctx, connID)
+		if err != nil {
+			return nil, nil, err
+		}
+		stmt = namespaceStatement(d, db, schema)
+	}
+
 	// If a transaction is specified, use its Querier directly (no tx to release).
 	if txnID != "" {
 		s.txnMu.Lock()
@@ -735,36 +784,16 @@ func (s *QueryService) acquireQuerier(
 		if !ok {
 			return nil, nil, fmt.Errorf("QueryService: unknown transaction %s", txnID)
 		}
-		// Set the default schema on the transaction's connection when needed.
-		if schema != "" {
-			d, err := s.driverFor(ctx, connID)
-			if err != nil {
+		// Set the default namespace on the transaction's connection when needed.
+		if stmt != "" {
+			if _, err := t.tx.Exec(ctx, stmt); err != nil {
 				return nil, nil, err
-			}
-			if stmt := d.Dialect().DefaultNamespaceSQL(schema); stmt != "" {
-				if _, err := t.tx.Exec(ctx, stmt); err != nil {
-					return nil, nil, err
-				}
 			}
 		}
 		return t.tx, nil, nil
 	}
 
-	if schema == "" {
-		q, err := dbdriver.RouteQuerier(ctx, conn, db)
-		if err != nil {
-			return nil, nil, err
-		}
-		return q, nil, nil
-	}
-
-	d, err := s.driverFor(ctx, connID)
-	if err != nil {
-		return nil, nil, err
-	}
-	stmt := d.Dialect().DefaultNamespaceSQL(schema)
 	if stmt == "" {
-		// The database has no session-default statement; callers must qualify.
 		q, err := dbdriver.RouteQuerier(ctx, conn, db)
 		if err != nil {
 			return nil, nil, err
@@ -774,13 +803,24 @@ func (s *QueryService) acquireQuerier(
 
 	tx, err := dbdriver.RouteBegin(beginCtx, conn, db, nil)
 	if err != nil {
-		return nil, nil, fmt.Errorf("QueryService: begin tx for default schema: %w", err)
+		return nil, nil, fmt.Errorf("QueryService: begin tx for default namespace: %w", err)
 	}
 	if _, err := tx.Exec(ctx, stmt); err != nil {
 		_ = tx.Rollback()
 		return nil, nil, err
 	}
 	return tx, tx, nil
+}
+
+// namespaceStatement returns the statement that makes (db, schema) the
+// session's default namespace, or "" when the driver has none to apply.
+// dbdriver.NamespaceName picks which of the two matters for the driver.
+func namespaceStatement(d dbdriver.Driver, db, schema string) string {
+	name := dbdriver.NamespaceName(d.Capabilities(), db, schema)
+	if name == "" {
+		return ""
+	}
+	return d.Dialect().DefaultNamespaceSQL(name)
 }
 
 // scriptRulesFor resolves the lexical script-splitting rules for connID's
@@ -867,18 +907,16 @@ func looksLikeRowsQuery(s string) bool {
 //
 // ponytail: keyword scanner — false negatives just mean "no edit toolbar",
 // which is safe. False positives are blocked by the conservative reject list.
-func extractTableRef(sql, defaultSchema string) *TableRef {
+func extractTableRef(sql, defaultDatabase, defaultSchema string, schemaLevel bool) *TableRef {
 	s := strings.TrimSpace(sql)
 	if s == "" {
 		return nil
 	}
 	upper := strings.ToUpper(s)
 
-	// Reject multi-table / aggregate patterns.
-	for _, kw := range []string{" JOIN ", " GROUP BY ", " HAVING ", " UNION ", " INTERSECT ", " EXCEPT ", " WITH "} {
-		if strings.Contains(upper, kw) {
-			return nil
-		}
+	// Reject multi-table / aggregate patterns, whatever their spacing.
+	if regexp.MustCompile(`(?i)\b(?:join|group\s+by|having|union|intersect|except|with)\b`).MatchString(s) {
+		return nil
 	}
 
 	// Must start with SELECT (possibly parenthesized).
@@ -931,14 +969,33 @@ func extractTableRef(sql, defaultSchema string) *TableRef {
 	}
 
 	table := parts[len(parts)-1]
-	db := defaultSchema
-	if len(parts) >= 2 {
-		db = parts[0]
+	db, schema := "", ""
+	if schemaLevel {
+		switch len(parts) {
+		case 1:
+			db, schema = defaultDatabase, defaultSchema
+		case 2:
+			db, schema = defaultDatabase, parts[0]
+		default:
+			db, schema = parts[len(parts)-3], parts[len(parts)-2]
+		}
+	} else {
+		switch len(parts) {
+		case 1:
+			db = defaultDatabase
+			if db == "" {
+				db = defaultSchema
+			}
+		case 2:
+			db = parts[0]
+		default:
+			return nil
+		}
 	}
-	if db == "" {
+	if db == "" && schema == "" {
 		return nil
 	}
-	return &TableRef{DB: db, Table: table}
+	return &TableRef{DB: db, Schema: schema, Table: table, SchemaLevel: schemaLevel}
 }
 
 func isIdentChar(b byte) bool {
@@ -953,25 +1010,43 @@ func skipWS(s string, i int) int {
 }
 
 // readQualIdent reads a qualified SQL identifier at position i in s, handling
-// backtick quoting and db.table dot notation. Returns up to 2 parts.
+// backtick, double-quote and bracket quoting and db.schema.table dot notation.
+// Returns up to 4 parts.
 func readQualIdent(s string, i int) []string {
 	var parts []string
-	for len(parts) < 2 && i < len(s) {
+	for len(parts) < 4 && i < len(s) {
 		i = skipWS(s, i)
 		if i >= len(s) {
 			break
 		}
 		var ident string
-		if s[i] == '`' {
+		switch s[i] {
+		case '`', '"':
+			quote := s[i]
 			i++
-			for i < len(s) && s[i] != '`' {
+			for i < len(s) {
+				if s[i] == quote {
+					if i+1 < len(s) && s[i+1] == quote {
+						ident += string(quote)
+						i += 2
+						continue
+					}
+					i++ // skip closing quote
+					break
+				}
+				ident += string(s[i])
+				i++
+			}
+		case '[':
+			i++
+			for i < len(s) && s[i] != ']' {
 				ident += string(s[i])
 				i++
 			}
 			if i < len(s) {
-				i++ // skip closing backtick
+				i++ // skip closing bracket
 			}
-		} else {
+		default:
 			start := i
 			for i < len(s) && isIdentChar(s[i]) {
 				i++

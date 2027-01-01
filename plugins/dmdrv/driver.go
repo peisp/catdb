@@ -49,8 +49,8 @@ func (driver) Capabilities() dbdriver.Capabilities {
 
 func (driver) Dialect() dbdriver.Dialect { return dialect{} }
 
-// ConnectionSchema describes the form fields the front-end renders.
-// Group is a stable key, Label/Help are the English baseline the front-end
+// ConnectionSchema describes the form fields the UI renders.
+// Group is a stable key, Label/Help are the English baseline the UI
 // localizes by field key (falling back to these). No SSL group: the DM
 // driver only accepts certificate *paths* (sslCertPath/sslKeyPath), which
 // doesn't fit the PEM-content SSLConfig contract — revisit when needed.

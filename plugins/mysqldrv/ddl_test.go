@@ -163,3 +163,52 @@ func TestGenerateAlterTableEmpty(t *testing.T) {
 		t.Errorf("empty ChangeSet must yield no statements, got %v", got)
 	}
 }
+
+func TestGenerateAlterTableOptions(t *testing.T) {
+	d := dialect{}
+	cs := dbdriver.ChangeSet{Options: []dbdriver.TableOptionChange{
+		{Name: "engine", Value: "InnoDB"},
+		{Name: "charset", Value: "utf8mb4"},
+		{Name: "collation", Value: "utf8mb4_0900_ai_ci"},
+		{Name: "comment", Value: "hello"},
+	}}
+	got, err := d.GenerateAlterTable("app", "", "orders", cs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"ALTER TABLE `app`.`orders` ENGINE = InnoDB;",
+		"ALTER TABLE `app`.`orders` DEFAULT CHARSET = utf8mb4;",
+		"ALTER TABLE `app`.`orders` COLLATE = utf8mb4_0900_ai_ci;",
+		"ALTER TABLE `app`.`orders` COMMENT = 'hello';",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("mismatch:\ngot  %#v\nwant %#v", got, want)
+	}
+}
+
+func TestGenerateAlterTableRejectsInjection(t *testing.T) {
+	d := dialect{}
+	_, err := d.GenerateAlterTable("app", "", "t", dbdriver.ChangeSet{
+		Options: []dbdriver.TableOptionChange{{Name: "engine", Value: "InnoDB; DROP TABLE t"}},
+	})
+	if err == nil {
+		t.Fatal("expected invalid engine to be rejected")
+	}
+}
+
+func TestGenerateCreateTableWithCollation(t *testing.T) {
+	d := dialect{}
+	got, err := d.GenerateCreateTable(dbdriver.TableSchema{
+		Name:    "t",
+		Columns: []dbdriver.ColumnMeta{{Name: "id", NativeType: "BIGINT"}},
+		Options: map[string]string{"engine": "InnoDB", "charset": "utf8mb4", "collation": "utf8mb4_0900_ai_ci"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "CREATE TABLE `t` (\n  `id` BIGINT NOT NULL\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;"
+	if got != want {
+		t.Errorf("got %q want %q", got, want)
+	}
+}

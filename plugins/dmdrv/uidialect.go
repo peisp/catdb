@@ -3,12 +3,12 @@ package dmdrv
 import "catdb/internal/dbdriver"
 
 // UIDialect is DM's declarative UI descriptor — the single home of DM
-// knowledge the front-end needs (type catalog, completion functions,
+// knowledge the UI needs (type catalog, completion functions,
 // snippets, …). See plugins/mysqldrv/uidialect.go for the field contract.
 func (driver) UIDialect() dbdriver.UIDialect {
 	return dbdriver.UIDialect{
-		// DM's SQL surface is Oracle-shaped; PLSQL is the closest CodeMirror
-		// dialect (see frontend/src/editor/cmDialect.ts).
+		// DM's SQL surface is Oracle-shaped; PLSQL is the closest SQL editor
+		// dialect.
 		EditorDialect:          "plsql",
 		IdentQuote:             `"`,
 		StringBackslashEscapes: false,
@@ -39,6 +39,7 @@ func (driver) UIDialect() dbdriver.UIDialect {
 			MaxPerTable: 1,
 		},
 		PrimaryKeyForcesNotNull: true,
+		Comments:                true,
 		// BTREE is the only method the DDL renderer emits — hide the selector.
 		IndexTypes: nil,
 		// Charset is fixed at instance init time, not a table-level knob.
