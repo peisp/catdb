@@ -532,6 +532,14 @@ func gridRows[T any, V ui.ListValue[T]](rows V) func() []T {
 	return func() []T { return nil }
 }
 
+// GridCheckRows is the single-column, headerless variant for choosing named
+// rows. The checkbox spans the cell so keyboard and pointer use the same action.
+func GridCheckRows(rows *ui.Memo[[]string], checked func(string) *ui.Signal[bool], change func()) *ui.ListElement[string, string] {
+	return ui.List(rows, func(name string) string { return name }, func(name string, _ ui.ListRow) {
+		ui.Checkbox(checked(name), name).Style(gridCellClip(s.Start), s.Padding(0, 10), s.Hover(s.Background(ColorHoverFill))).OnChange(change).Tooltip(name)
+	}).RowHeight(28).RowStyle(s.Padding(0)).Style(s.BorderWidth(1), s.BorderColor(ColorSeparator), s.Radius(5))
+}
+
 // GridView makes a data grid with the shared look: the row height, the
 // stripes and chosen rows when given, the lines between cells, the row
 // numbers unless NoRowHeader is set, and the headers. Callers add their

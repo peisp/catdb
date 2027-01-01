@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -44,14 +45,17 @@ type DataToolState struct {
 
 	mode           int
 	Source, Target toolEndpoint
-	Tables         *ui.Signal[string]
-	TablePick      *ui.Signal[bool]
+	Tables         *ui.Signal[[]string]
+	tableCancel    context.CancelFunc
+	allTables      *ui.Signal[bool]
 	TableOpts      *ui.Signal[[]string]
 	TableChecks    map[string]*ui.Signal[bool]
 	tableSearch    *ui.Signal[string]
 	tableRequest   int
 	tableLoading   *ui.Signal[bool]
 	tableErr       *ui.Signal[string]
+	batchSize      *ui.Signal[float64]
+	stopOnError    *ui.Signal[bool]
 	createTable    *ui.Signal[bool]
 	overwrite      *ui.Signal[bool]
 	allowDelete    *ui.Signal[bool]
@@ -67,7 +71,6 @@ type DataToolState struct {
 	Diffs        *ui.Signal[[]services.DataTableDiff]
 	ObjChecks    map[string]*ui.Signal[bool]
 	DiffChecks   map[string]*ui.Signal[bool]
-	Preview      *ui.Signal[string]
 }
 
 func DataToolDialogs(a *core.App) {
@@ -130,19 +133,21 @@ func NewDataToolState(a *core.App, req *core.DataToolRequest) *DataToolState {
 	if _, ok := labels[src]; !ok && len(ids) > 0 {
 		src = ids[0]
 	}
-	tables := ""
-	if req.Mode == ToolTransfer {
-		tables = req.Table
+	var tables []string
+	if req.Mode == ToolTransfer && req.Table != "" {
+		tables = []string{req.Table}
 	}
 	st := &DataToolState{
 		app: a, sourceSchema: req.SourceSchema, connIDs: ids, labels: labels, mode: req.Mode,
-		Source: newEndpoint(src, req.SourceDB), Target: newEndpoint(src, req.SourceDB),
-		Tables:       ui.NewSignal(tables),
-		TablePick:    ui.NewSignal(false),
+		Source: newEndpoint(src, req.SourceDB), Target: newEndpoint(src, ""),
+		Tables:       ui.NewSignalFunc(tables, slices.Equal[[]string]),
+		allTables:    ui.NewSignal(len(tables) == 0),
 		TableOpts:    ui.NewSignalFunc[[]string](nil, core.EqualSlices[string]),
 		tableSearch:  ui.NewSignal(""),
 		tableLoading: ui.NewSignal(false),
 		tableErr:     ui.NewSignal(""),
+		batchSize:    ui.NewSignal(500.0),
+		stopOnError:  ui.NewSignal(true),
 		createTable:  ui.NewSignal(true),
 		overwrite:    ui.NewSignal(false),
 		allowDelete:  ui.NewSignal(false),
@@ -158,7 +163,6 @@ func NewDataToolState(a *core.App, req *core.DataToolRequest) *DataToolState {
 		Diffs: ui.NewSignalFunc[[]services.DataTableDiff](nil, func(a, b []services.DataTableDiff) bool {
 			return reflect.DeepEqual(a, b)
 		}),
-		Preview: ui.NewSignal(""),
 	}
 	return st
 }
@@ -179,55 +183,200 @@ func (st *DataToolState) view(panel ui.Element) {
 		}
 
 		mode := ui.NewSignal(st.mode)
-		ui.Column().Style(widgets.Gap(12)).Disabled(st.Busy.Get).Children(func() {
-			ui.Tabs(mode, locales.ToolsTransfer(), locales.ToolsStructSync(), locales.ToolsDataSync()).
-				Style(widgets.TabRow).
-				OnChange(func() {
-					st.mode = mode.Peek()
-					st.resetResults()
+		confirm := ui.NewSignal("")
+		ui.DialogFor(confirm, func(message string, panel ui.Element) {
+			panel.Style(widgets.DialogSize(440, 300))
+			ui.Column().Style(widgets.Gap(12)).Children(func() {
+				ui.Text(locales.ToolsApply()).Style(widgets.DialogTitle)
+				ui.Text(message).Selectable()
+				ui.Row().Style(widgets.DialogActions).Children(func() {
+					ui.Button(locales.CommonCancel()).OnClick(func() { confirm.Set("") })
+					ui.PrimaryButton(locales.ToolsApply()).OnClick(func() { confirm.Set(""); st.Apply(mode.Peek()) })
 				})
-
-			endpointRow := func(label string, ep *toolEndpoint) {
-				ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.Text(label).Style(toolLabel)
-					ui.SelectNamed(ep.ConnID, st.connIDs, st.connLabel).Style(s.Width(s.Percent(40)), s.MinWidth(0)).
-						Tooltip(func() string { return st.connLabel(ep.ConnID.Get()) })
-					ui.Text(locales.ToolsDatabase()).Style(toolLabel)
-					ui.Combobox(ep.DB, ep.Databases.Get).Placeholder(locales.ToolsDatabase()).Style(s.Grow(1), s.MinWidth(0))
-				})
-			}
-			endpointRow(locales.ToolsSource(), &st.Source)
-			endpointRow(locales.ToolsTarget(), &st.Target)
-			ui.Show(func() bool { return st.SameEndpoint() }, func() {
-				ui.Text(locales.ToolsSameSourceTarget()).Style(widgets.Fs(11), s.TextColor(widgets.ColorDanger), s.LineHeight(1.35))
-			}, func() {})
-			ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text(locales.ToolsTables()).Style(toolLabel)
-				ui.TextInput(st.Tables).Placeholder(func() string {
-					if mode.Get() == ToolTransfer {
-						return locales.ToolsTablesHintTransfer()
-					}
-					return locales.ToolsTablesHint()
-				}).Style(s.Grow(1))
-				ui.Button(locales.ToolsChooseTables()).Style(s.Height(24), widgets.Fs(11)).
-					OnClick(st.OpenTablePicker)
 			})
-
-			ui.Show(func() bool { return mode.Get() == ToolTransfer }, func() {
-				ui.Row().Style(widgets.Gap(14), s.Align(s.Center), s.Wrap(true)).Children(func() {
-					ui.Checkbox(st.createTable, locales.ToolsCreateTable())
-					ui.Checkbox(st.overwrite, locales.ToolsOverwrite())
-				})
-			}, func() {})
-			ui.Show(func() bool { return mode.Get() == ToolStructureSync }, func() {
-				ui.Checkbox(st.Destructive, locales.ToolsIncludeDestructive())
-			}, func() {})
-			ui.Show(func() bool { return mode.Get() == ToolDataSync }, func() {
-				ui.Checkbox(st.allowDelete, locales.ToolsAllowDelete())
-			}, func() {})
 		})
+		size := ui.Current().Size()
+		ui.ScrollView().Style(s.Width(s.Fill), s.MinHeight(0), s.MaxHeight(func() float32 { return max(100, min(720, size.Get().Height-32)-125) })).Children(func() {
+			ui.Column().Style(widgets.Gap(10), s.Padding(0, 12, 0, 0)).Children(func() {
+				ui.Column().Style(widgets.Gap(12)).Disabled(st.Busy.Get).Children(func() {
+					ui.Tabs(mode, locales.ToolsTransfer(), locales.ToolsStructSync(), locales.ToolsDataSync()).
+						Style(widgets.TabRow).
+						OnChange(func() {
+							st.mode = mode.Peek()
+							st.resetResults()
+						})
 
-		ui.Row().Style(widgets.DialogActions).Children(func() {
+					ui.Row().Style(widgets.Gap(12)).Children(func() {
+						endpoint := func(label string, ep *toolEndpoint) {
+							ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), widgets.Gap(6), widgets.Pad(8, 10), s.Radius(6), s.BorderWidth(1), s.BorderColor(widgets.ColorSeparator)).Children(func() {
+								ui.Text(label).Style(widgets.GroupTitle)
+								ui.SelectNamed(ep.ConnID, st.connIDs, st.connLabel).Style(s.Width(s.Fill)).Tooltip(func() string { return st.connLabel(ep.ConnID.Get()) })
+								ui.Combobox(ep.DB, ep.Databases.Get).Label(locales.ToolsDatabase()).Placeholder(locales.ToolsDatabase()).Style(s.Width(s.Fill))
+							})
+						}
+						endpoint(locales.ToolsSource(), &st.Source)
+						endpoint(locales.ToolsTarget(), &st.Target)
+					})
+					ui.Show(func() bool { return strings.TrimSpace(st.Source.DB.Get()) != "" && st.SameEndpoint() }, func() {
+						ui.Text(locales.ToolsSameSourceTarget()).Style(widgets.Fs(11), s.TextColor(widgets.ColorDanger), s.LineHeight(1.35))
+					}, func() {})
+
+					ui.Show(func() bool { return mode.Get() == ToolTransfer }, func() {
+						ui.Row().Style(widgets.Gap(14), s.Align(s.Center), s.Wrap(true)).Children(func() {
+							ui.Checkbox(st.createTable, locales.ToolsCreateTable())
+							ui.Checkbox(st.overwrite, locales.ToolsOverwrite())
+							st.batchControl()
+						})
+					}, func() {})
+					ui.Show(func() bool { return mode.Get() == ToolStructureSync }, func() {
+						ui.Row().Style(widgets.Gap(14), s.Wrap(true)).Children(func() {
+							ui.Checkbox(st.Destructive, locales.ToolsIncludeDestructive())
+							ui.Checkbox(st.stopOnError, locales.ToolsStopOnError())
+						})
+					}, func() {})
+					ui.Show(func() bool { return mode.Get() == ToolDataSync }, func() {
+						ui.Row().Style(widgets.Gap(14), s.Align(s.Center), s.Wrap(true)).Children(func() {
+							ui.Checkbox(st.allowDelete, locales.ToolsAllowDelete())
+							st.batchControl()
+						})
+					}, func() {})
+					st.tableGrid(mode)
+				})
+
+				ui.Show(func() bool { return st.Status.Get() != "" }, func() {
+					ui.Text(st.Status).Style(widgets.WelcomeHint, s.MaxLines(3)).TooltipTruncated().Selectable()
+				})
+
+				ui.Show(func() bool {
+					return (mode.Get() == ToolStructureSync && len(st.Objects.Get()) > 0) ||
+						(mode.Get() == ToolDataSync && len(st.Diffs.Get()) > 0)
+				}, func() {
+					ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Disabled(st.Busy.Get).Children(func() {
+						ui.Text(func() string {
+							selected, total := st.CheckedCount(mode.Get())
+							return locales.ToolsSelectedOf(strconv.Itoa(selected), strconv.Itoa(total))
+						}).Style(toolLabel, s.Width(s.Auto))
+						ui.Box().Style(s.Grow(1))
+						ui.Button(locales.ObjectTreeSelectAll()).Style(s.Height(24), widgets.Fs(11)).
+							OnClick(func() {
+								if mode.Get() == ToolStructureSync {
+									st.selectObjects(true)
+								} else {
+									st.selectDiffs(true)
+								}
+							})
+						ui.Button(locales.ObjectTreeSelectNone()).Style(s.Height(24), widgets.Fs(11)).
+							OnClick(func() {
+								if mode.Get() == ToolStructureSync {
+									st.selectObjects(false)
+								} else {
+									st.selectDiffs(false)
+								}
+							})
+					})
+				}, func() {})
+
+				ui.Column().Style(widgets.Gap(8)).Hidden(func() bool {
+					return len(st.TransferRows.Get()) == 0 && len(st.Objects.Get()) == 0 && len(st.Diffs.Get()) == 0
+				}).Children(func() {
+					ui.Show(func() bool {
+						return mode.Get() == ToolTransfer && len(st.TransferRows.Get()) > 0
+					}, func() {
+						ui.Table(st.TransferRows, func(r transferRow) string { return r.name }, []ui.TableColumn{
+							{Title: locales.ToolsName(), ID: "name", Width: 220, MinWidth: 100},
+							{Title: locales.ToolsRows(), ID: "rows", Width: 100, Align: s.End},
+							{Title: locales.ToolsError(), ID: "error", Width: 300, MinWidth: 120},
+						}, func(r transferRow, col int) {
+							switch col {
+							case 0:
+								ui.Text(r.name).Style(widgets.GridPreview).TooltipTruncated()
+							case 1:
+								ui.Text(strconv.FormatInt(r.Rows, 10)).Style(widgets.GridCell)
+							case 2:
+								ui.Text(r.err).Style(widgets.GridPreview, s.TextColor(widgets.ColorDanger)).TooltipTruncated()
+							}
+						}).RowHeight(26).Style(s.Height(func() float32 { return float32(34 + min(8, len(st.TransferRows.Get()))*26) }))
+					}, func() {})
+					ui.Show(func() bool {
+						return mode.Get() == ToolStructureSync && len(st.Objects.Get()) > 0
+					}, func() {
+						ui.Table(st.Objects, func(o services.SchemaObjectDiff) string { return o.Kind + ":" + o.Name },
+							[]ui.TableColumn{
+								{Title: "", ID: "sel", Width: 32},
+								{Title: locales.ToolsName(), ID: "name", Width: 220, MinWidth: 100},
+								{Title: locales.ToolsKind(), ID: "kind", Width: 80},
+								{Title: locales.ToolsStatus(), ID: "status", Width: 80},
+								{Title: locales.ToolsDestructive(), ID: "destructive", Width: 100},
+								{Title: locales.ToolsStatements(), ID: "statements", Width: 80, Align: s.End},
+								{Title: locales.ToolsError(), ID: "error", Width: 220, MinWidth: 80},
+							}, func(o services.SchemaObjectDiff, col int) {
+								switch col {
+								case 0:
+									if sig := st.ObjChecks[ObjectKey(o)]; sig != nil {
+										ui.Show(func() bool { return st.objectEligible(o) }, func() { ui.Checkbox(sig, "").Disabled(st.Busy.Get) })
+									}
+								case 1:
+									ui.Text(o.Name).Style(widgets.GridPreview).TooltipTruncated()
+								case 2:
+									ui.Text(o.Kind).Style(widgets.GridCell)
+								case 3:
+									ui.Text(o.Status).Style(widgets.GridCell)
+								case 4:
+									ui.Text(widgets.YesNo(o.Destructive)).Style(widgets.GridCell)
+								case 5:
+									ui.Text(strconv.Itoa(len(o.Statements))).Style(widgets.GridCell)
+								case 6:
+									ui.Text(o.Error).Style(widgets.GridPreview, s.TextColor(widgets.ColorDanger)).TooltipTruncated()
+								}
+							}).RowHeight(26).Style(s.Height(func() float32 { return float32(34 + min(8, len(st.Objects.Get()))*26) }))
+						ui.Text(locales.ToolsSqlPreview()).Style(widgets.SectionTitle)
+						widgets.DDLCode(ui.NewMemo(st.SelectedPreview), locales.ToolsSqlPreview()).
+							Style(s.Width(s.Fill), s.Height(140), s.Radius(6), s.BorderWidth(1),
+								s.BorderColor(widgets.ColorSeparator), s.Overflow(s.Clip))
+					}, func() {})
+					ui.Show(func() bool {
+						return mode.Get() == ToolDataSync && len(st.Diffs.Get()) > 0
+					}, func() {
+						detail := ui.NewSignal[*services.DataTableDiff](nil)
+						dataDiffDialog(detail)
+						ui.Table(st.Diffs, func(d services.DataTableDiff) string { return d.Table }, []ui.TableColumn{
+							{Title: "", ID: "sel", Width: 32},
+							{Title: locales.ToolsName(), ID: "name", Width: 200, MinWidth: 100},
+							{Title: locales.ToolsInserts(), ID: "ins", Width: 70, Align: s.End},
+							{Title: locales.ToolsUpdates(), ID: "upd", Width: 70, Align: s.End},
+							{Title: locales.ToolsDeletes(), ID: "del", Width: 70, Align: s.End},
+							{Title: locales.ToolsSamples(), ID: "samples", Width: 85},
+							{Title: locales.ToolsSkipped(), ID: "skipped", Width: 130},
+							{Title: locales.ToolsError(), ID: "error", Width: 220, MinWidth: 80},
+						}, func(d services.DataTableDiff, col int) {
+							switch col {
+							case 0:
+								if sig := st.DiffChecks[d.Table]; sig != nil {
+									ui.Show(func() bool { return st.diffEligible(d) }, func() { ui.Checkbox(sig, "").Disabled(st.Busy.Get) })
+								}
+							case 1:
+								ui.Text(d.Table).Style(widgets.GridPreview).TooltipTruncated()
+							case 2:
+								ui.Text(strconv.FormatInt(d.Inserts, 10)).Style(widgets.GridCell)
+							case 3:
+								ui.Text(strconv.FormatInt(d.Updates, 10)).Style(widgets.GridCell)
+							case 4:
+								ui.Text(strconv.FormatInt(d.Deletes, 10)).Style(widgets.GridCell)
+							case 5:
+								if len(d.Samples) > 0 {
+									ui.Button(strconv.Itoa(len(d.Samples))).Label(d.Table + " · " + locales.ToolsSamples()).OnClick(func() { detail.Set(&d) })
+								}
+							case 6:
+								ui.Text(skipReason(d.Skipped)).Style(widgets.GridPreview).TooltipTruncated()
+							case 7:
+								ui.Text(d.Error).Style(widgets.GridPreview, s.TextColor(widgets.ColorDanger)).TooltipTruncated()
+							}
+						}).RowHeight(26).Style(s.Height(func() float32 { return float32(34 + min(8, len(st.Diffs.Get()))*26) }))
+					}, func() {})
+				})
+			})
+		})
+		ui.Row().Style(widgets.DialogActions, s.NoShrink(true)).Children(func() {
 			ui.Show(func() bool { return st.Busy.Get() }, func() {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
 				ui.Button(locales.CommonCancel()).OnClick(st.Stop)
@@ -236,145 +385,26 @@ func (st *DataToolState) view(panel ui.Element) {
 			})
 			ui.Show(func() bool { return mode.Get() == ToolTransfer }, func() {
 				ui.PrimaryButton(locales.ToolsStart()).Disabled(func() bool {
-					return st.Busy.Get() || st.SameEndpoint()
+					return !st.ready() || len(st.Tables.Get()) == 0
 				}).OnClick(st.RunTransfer)
 			}, func() {})
 			ui.Show(func() bool { return mode.Get() != ToolTransfer }, func() {
 				ui.Button(locales.ToolsCompare()).Disabled(func() bool {
-					return st.Busy.Get() || st.SameEndpoint()
+					return !st.ready() || (!st.allTables.Get() && len(st.Tables.Get()) == 0)
 				}).OnClick(func() { st.Compare(mode.Peek()) })
 				ui.PrimaryButton(locales.ToolsApply()).Disabled(func() bool {
-					return st.Busy.Get() || st.SameEndpoint() || !st.hasResults(mode.Peek())
-				}).OnClick(func() { st.Apply(mode.Peek()) })
+					selected, _ := st.CheckedCount(mode.Get())
+					return !st.ready() || selected == 0
+				}).OnClick(func() {
+					if message := st.confirmApply(mode.Peek()); message != "" {
+						confirm.Set(message)
+						return
+					}
+					st.Apply(mode.Peek())
+				})
 			}, func() {})
 		})
 
-		ui.Show(func() bool { return st.Status.Get() != "" }, func() {
-			ui.Text(st.Status).Style(widgets.WelcomeHint, s.MaxLines(3)).TooltipTruncated().Selectable()
-		})
-
-		ui.Show(func() bool {
-			return (mode.Get() == ToolStructureSync && len(st.Objects.Get()) > 0) ||
-				(mode.Get() == ToolDataSync && len(st.Diffs.Get()) > 0)
-		}, func() {
-			ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Disabled(st.Busy.Get).Children(func() {
-				ui.Text(func() string {
-					selected, total := st.CheckedCount(mode.Get())
-					return locales.ToolsSelectedOf(strconv.Itoa(selected), strconv.Itoa(total))
-				}).Style(toolLabel, s.Width(s.Auto))
-				ui.Box().Style(s.Grow(1))
-				ui.Button(locales.ObjectTreeSelectAll()).Style(s.Height(24), widgets.Fs(11)).
-					OnClick(func() {
-						if mode.Get() == ToolStructureSync {
-							st.selectObjects(true)
-						} else {
-							st.selectDiffs(true)
-						}
-					})
-				ui.Button(locales.ObjectTreeSelectNone()).Style(s.Height(24), widgets.Fs(11)).
-					OnClick(func() {
-						if mode.Get() == ToolStructureSync {
-							st.selectObjects(false)
-						} else {
-							st.selectDiffs(false)
-						}
-					})
-			})
-		}, func() {})
-
-		ui.ScrollView().Style(s.MaxHeight(320), s.MinHeight(0)).Hidden(func() bool {
-			return len(st.TransferRows.Get()) == 0 && len(st.Objects.Get()) == 0 && len(st.Diffs.Get()) == 0
-		}).Children(func() {
-			ui.Column().Style(widgets.Gap(8)).Children(func() {
-				ui.Show(func() bool {
-					return mode.Get() == ToolTransfer && len(st.TransferRows.Get()) > 0
-				}, func() {
-					ui.Table(st.TransferRows, func(r transferRow) string { return r.name }, []ui.TableColumn{
-						{Title: locales.ToolsName(), ID: "name", Width: 220, MinWidth: 100},
-						{Title: locales.ToolsRows(), ID: "rows", Width: 100, Align: s.End},
-						{Title: locales.ToolsError(), ID: "error", Width: 300, MinWidth: 120},
-					}, func(r transferRow, col int) {
-						switch col {
-						case 0:
-							ui.Text(r.name).Style(widgets.GridPreview).TooltipTruncated()
-						case 1:
-							ui.Text(strconv.FormatInt(r.Rows, 10)).Style(widgets.GridCell)
-						case 2:
-							ui.Text(r.err).Style(widgets.GridPreview, s.TextColor(widgets.ColorDanger)).TooltipTruncated()
-						}
-					}).RowHeight(22)
-				}, func() {})
-				ui.Show(func() bool {
-					return mode.Get() == ToolStructureSync && len(st.Objects.Get()) > 0
-				}, func() {
-					ui.Table(st.Objects, func(o services.SchemaObjectDiff) string { return o.Kind + ":" + o.Name },
-						[]ui.TableColumn{
-							{Title: "", ID: "sel", Width: 32},
-							{Title: locales.ToolsName(), ID: "name", Width: 220, MinWidth: 100},
-							{Title: locales.ToolsKind(), ID: "kind", Width: 80},
-							{Title: locales.ToolsStatus(), ID: "status", Width: 80},
-							{Title: locales.ToolsDestructive(), ID: "destructive", Width: 100},
-							{Title: locales.ToolsStatements(), ID: "statements", Width: 80, Align: s.End},
-							{Title: locales.ToolsError(), ID: "error", Width: 220, MinWidth: 80},
-						}, func(o services.SchemaObjectDiff, col int) {
-							switch col {
-							case 0:
-								if sig := st.ObjChecks[ObjectKey(o)]; sig != nil {
-									ui.Checkbox(sig, "").Disabled(st.Busy.Get)
-								}
-							case 1:
-								ui.Text(o.Name).Style(widgets.GridPreview).TooltipTruncated()
-							case 2:
-								ui.Text(o.Kind).Style(widgets.GridCell)
-							case 3:
-								ui.Text(o.Status).Style(widgets.GridCell)
-							case 4:
-								ui.Text(widgets.YesNo(o.Destructive)).Style(widgets.GridCell)
-							case 5:
-								ui.Text(strconv.Itoa(len(o.Statements))).Style(widgets.GridCell)
-							case 6:
-								ui.Text(o.Error).Style(widgets.GridPreview, s.TextColor(widgets.ColorDanger)).TooltipTruncated()
-							}
-						}).RowHeight(22)
-					ui.Text(locales.ToolsSqlPreview()).Style(widgets.SectionTitle)
-					widgets.DDLCode(st.Preview, locales.ToolsSqlPreview()).
-						Style(s.Width(s.Fill), s.Height(140), s.Radius(6), s.BorderWidth(1),
-							s.BorderColor(widgets.ColorSeparator), s.Overflow(s.Clip))
-				}, func() {})
-				ui.Show(func() bool {
-					return mode.Get() == ToolDataSync && len(st.Diffs.Get()) > 0
-				}, func() {
-					ui.Table(st.Diffs, func(d services.DataTableDiff) string { return d.Table }, []ui.TableColumn{
-						{Title: "", ID: "sel", Width: 32},
-						{Title: locales.ToolsName(), ID: "name", Width: 200, MinWidth: 100},
-						{Title: locales.ToolsInserts(), ID: "ins", Width: 70, Align: s.End},
-						{Title: locales.ToolsUpdates(), ID: "upd", Width: 70, Align: s.End},
-						{Title: locales.ToolsDeletes(), ID: "del", Width: 70, Align: s.End},
-						{Title: locales.ToolsSkipped(), ID: "skipped", Width: 130},
-						{Title: locales.ToolsError(), ID: "error", Width: 220, MinWidth: 80},
-					}, func(d services.DataTableDiff, col int) {
-						switch col {
-						case 0:
-							if sig := st.DiffChecks[d.Table]; sig != nil {
-								ui.Checkbox(sig, "").Disabled(st.Busy.Get)
-							}
-						case 1:
-							ui.Text(d.Table).Style(widgets.GridPreview).TooltipTruncated()
-						case 2:
-							ui.Text(strconv.FormatInt(d.Inserts, 10)).Style(widgets.GridCell)
-						case 3:
-							ui.Text(strconv.FormatInt(d.Updates, 10)).Style(widgets.GridCell)
-						case 4:
-							ui.Text(strconv.FormatInt(d.Deletes, 10)).Style(widgets.GridCell)
-						case 5:
-							ui.Text(d.Skipped).Style(widgets.GridPreview).TooltipTruncated()
-						case 6:
-							ui.Text(d.Error).Style(widgets.GridPreview, s.TextColor(widgets.ColorDanger)).TooltipTruncated()
-						}
-					}).RowHeight(22)
-				}, func() {})
-			})
-		})
 	})
 	st.watchDatabases(&st.Source)
 	st.watchDatabases(&st.Target)
@@ -382,14 +412,56 @@ func (st *DataToolState) view(panel ui.Element) {
 	ui.Watch(st.scope, func(current, previous comparisonScope) {
 		if initial {
 			initial = false
+			st.LoadTableChoices()
 			return
 		}
 		if current.source != previous.source || current.sourceDB != previous.sourceDB {
 			st.clearSourceTables()
+			st.LoadTableChoices()
 		}
 		st.resetResults()
 	})
-	st.tableDialog()
+	ui.OnCleanup(func() {
+		st.tableRequest++
+		if st.tableCancel != nil {
+			st.tableCancel()
+		}
+	})
+}
+
+func dataDiffDialog(detail *ui.Signal[*services.DataTableDiff]) {
+	ui.DialogFor(detail, func(d *services.DataTableDiff, panel ui.Element) {
+		panel.Style(widgets.DialogSize(560, 460))
+		ui.Column().Style(widgets.Gap(10)).Children(func() {
+			ui.Text(d.Table).Style(widgets.DialogTitle).TooltipTruncated()
+			ui.Text(locales.ToolsScanned(strconv.FormatInt(d.ScannedSource, 10), strconv.FormatInt(d.ScannedTarget, 10))).Style(widgets.WelcomeHint)
+			var lines []string
+			for _, sample := range d.Samples {
+				line := fmt.Sprintf("%s  %v", strings.ToUpper(sample.Kind), sample.Key)
+				if len(sample.Columns) > 0 {
+					line += "  ·  " + strings.Join(sample.Columns, ", ")
+				}
+				lines = append(lines, line)
+			}
+			ui.ScrollView().Style(s.MaxHeight(240)).Children(func() { ui.Text(strings.Join(lines, "\n")).Selectable() })
+			ui.Row().Style(widgets.DialogActions).Children(func() { ui.Button(locales.CommonClose()).OnClick(func() { detail.Set(nil) }) })
+		})
+	})
+}
+
+func skipReason(reason string) string {
+	switch reason {
+	case "no-primary-key":
+		return locales.ToolsNoPrimaryKey()
+	case "pk-mismatch":
+		return locales.ToolsKeyMismatch()
+	case "missing-on-target":
+		return locales.ToolsMissingTarget()
+	case "no-common-columns":
+		return locales.ToolsNoCommonColumns()
+	default:
+		return reason
+	}
 }
 
 func (st *DataToolState) connLabel(id string) string { return st.labels[id] }
@@ -405,9 +477,10 @@ func (st *DataToolState) watchDatabases(endpoint *toolEndpoint) {
 
 func (st *DataToolState) clearSourceTables() {
 	st.sourceSchema = ""
-	st.Tables.Set("")
+	st.Tables.Set(nil)
+	st.allTables.Set(true)
 	st.tableRequest++
-	st.TablePick.Set(false)
+	st.tableSearch.Set("")
 	st.TableOpts.Set(nil)
 	st.TableChecks = nil
 }
@@ -433,36 +506,27 @@ func (st *DataToolState) LoadDatabases(endpoint *toolEndpoint) {
 	}()
 }
 
-// OpenTablePicker shows the source database's tables so the user can tick the
-// ones the tool works on.
-func (st *DataToolState) OpenTablePicker() {
-	if st.Busy.Peek() {
-		return
+func (st *DataToolState) LoadTableChoices() {
+	if st.tableCancel != nil {
+		st.tableCancel()
+		st.tableCancel = nil
 	}
-	st.tableSearch.Set("")
-	st.TablePick.Set(true)
-	st.loadTableChoices()
-}
-
-func (st *DataToolState) loadTableChoices() {
+	st.tableErr.Set("")
 	st.tableRequest++
 	request := st.tableRequest
 	st.TableOpts.Set(nil)
 	st.tableLoading.Set(false)
 	connID, db := st.Source.ConnID.Peek(), strings.TrimSpace(st.Source.DB.Peek())
 	if connID == "" || db == "" || st.app.Deps.Metadata == nil {
-		st.tableErr.Set(locales.ToolsNeedDB())
 		return
 	}
-	chosen := map[string]bool{}
-	for _, name := range st.tableNames() {
-		chosen[name] = true
-	}
 	st.tableLoading.Set(true)
-	st.tableErr.Set("")
 	meta, schema := st.app.Deps.Metadata, st.sourceSchema
+	ctx, cancel := context.WithCancel(context.Background())
+	st.tableCancel = cancel
 	go func() {
-		tables, err := meta.ListTables(context.Background(), connID, db, schema)
+		defer cancel()
+		tables, err := meta.ListTables(ctx, connID, db, schema)
 		core.Post(st.app, func() {
 			if request != st.tableRequest {
 				return
@@ -471,6 +535,10 @@ func (st *DataToolState) loadTableChoices() {
 			if err != nil {
 				st.tableErr.Set(err.Error())
 				return
+			}
+			chosen := map[string]bool{}
+			for _, name := range st.Tables.Peek() {
+				chosen[name] = true
 			}
 			names := make([]string, 0, len(tables))
 			st.TableChecks = map[string]*ui.Signal[bool]{}
@@ -483,70 +551,68 @@ func (st *DataToolState) loadTableChoices() {
 	}()
 }
 
-// tableDialog lets the user choose tables from the source database.
-func (st *DataToolState) tableDialog() {
-	ui.DialogFor(st.TablePick, func(_ bool, panel ui.Element) {
-		panel.Style(widgets.DialogSize(440, 600))
-		ui.Column().Style(widgets.Gap(12)).Children(func() {
-			ui.Row().Style(s.Align(s.Center), widgets.Gap(8)).Children(func() {
-				ui.Text(locales.ToolsTablePicker()).Style(widgets.DialogTitle, s.Grow(1))
-				ui.Text(func() string {
-					names := st.TableOpts.Get()
-					n := 0
-					for _, name := range names {
-						if st.TableChecks[name].Get() {
-							n++
+// tableGrid edits the task scope directly. Search only changes the visible rows.
+func (st *DataToolState) tableGrid(mode *ui.Signal[int]) {
+	matches := ui.NewMemoFunc(st.filteredTableChoices, core.EqualSlices[string])
+	size := ui.Current().Size()
+	ui.Column().Style(widgets.Gap(6)).Children(func() {
+		ui.Row().Style(widgets.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			ui.Text(locales.ToolsTables()).Style(widgets.GroupTitle)
+			ui.Show(func() bool { return mode.Get() != ToolTransfer }, func() {
+				ui.Checkbox(st.allTables, locales.ToolsAllScope()).OnChange(func() {
+					if st.allTables.Peek() {
+						for _, sig := range st.TableChecks {
+							sig.Set(false)
 						}
+						st.Tables.Set(nil)
 					}
-					return locales.ToolsSelectedOf(strconv.Itoa(n), strconv.Itoa(len(names)))
-				}).Style(widgets.ViewStatus)
-			})
-			widgets.SearchField(st.tableSearch, locales.ToolsSearchTables(), locales.ToolsSearchTables(), s.Width(s.Fill), s.Height(28)).Focus()
-			ui.Show(func() bool { return st.tableLoading.Get() }, func() {
-				ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.Spinner().Style(s.Width(12), s.Height(12))
-					ui.Text(locales.ObjectTreeLoading()).Style(widgets.WelcomeHint)
 				})
-			}, func() {})
-			ui.Show(func() bool { return st.tableErr.Get() != "" }, func() {
-				ui.Text(func() string { return st.tableErr.Get() }).Style(widgets.Fs(11), s.TextColor(widgets.ColorDanger), s.NoWrap(false), s.SingleLine(true)).TooltipTruncated()
-			}, func() {})
-			matches := ui.NewMemoFunc(st.filteredTableChoices, core.EqualSlices[string])
-			ui.List(matches.Get, func(name string) string { return name }, func(name string, _ ui.ListRow) {
-				ui.Checkbox(st.TableChecks[name], name).Style(s.Width(s.Fill), s.Height(28), widgets.Pad(0, 6), s.Radius(6),
-					s.Hover(s.Background(widgets.ColorHoverFill))).Tooltip(name)
-			}).RowHeight(28).Style(s.Width(s.Fill), s.MaxHeight(308))
+			})
+			widgets.SearchField(st.tableSearch, locales.ToolsSearchTables(), locales.ToolsSearchTables(), s.MinWidth(110), s.Width(160), s.Grow(1))
+			filtered := func() bool { return len(matches.Get()) < len(st.TableOpts.Get()) }
 			empty := func() bool { return len(matches.Get()) == 0 }
-			ui.Show(func() bool {
-				return !st.tableLoading.Get() && st.tableErr.Get() == "" && empty()
-			}, func() {
-				ui.Text(func() string {
-					if len(st.TableOpts.Get()) == 0 {
-						return locales.ToolsNoTables()
-					}
+			ui.Button(func() string {
+				if filtered() {
+					return locales.ObjectTreeSelectMatches()
+				}
+				return locales.ToolsSelectTables()
+			}).Disabled(empty).OnClick(func() { st.CheckAllTables(true) })
+			ui.Button(func() string {
+				if filtered() {
+					return locales.ObjectTreeClearMatches()
+				}
+				return locales.ToolsClearTables()
+			}).Disabled(empty).OnClick(func() { st.CheckAllTables(false) })
+		})
+		ui.Show(func() bool { return len(matches.Get()) > 0 }, func() {
+			widgets.GridCheckRows(matches, func(name string) *ui.Signal[bool] { return st.TableChecks[name] }, st.applyTableChoices).
+				Style(s.Width(s.Fill), s.Height(func() float32 {
+					visible := min(6, max(2, int((size.Get().Height-420)/28)))
+					return float32(2 + 28*min(visible, len(matches.Get())))
+				}))
+
+		})
+		ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Show(st.tableLoading.Get, func() { ui.Spinner().Style(s.Width(12), s.Height(12)) })
+			ui.Text(func() string {
+				switch {
+				case st.tableLoading.Get():
+					return locales.ObjectTreeLoading()
+				case st.tableErr.Get() != "":
+					return st.tableErr.Get()
+				case strings.TrimSpace(st.Source.DB.Get()) == "":
+					return locales.ToolsPickSourceDB()
+				case len(st.TableOpts.Get()) == 0:
+					return locales.ToolsNoTables()
+				case len(matches.Get()) == 0:
 					return locales.CommonNoMatches()
-				}).Style(widgets.WelcomeHint)
-			})
-			ui.Row().Style(widgets.DialogActions).Children(func() {
-				filtered := func() bool { return len(matches.Get()) < len(st.TableOpts.Get()) }
-				ui.Button(func() string {
-					if filtered() {
-						return locales.ObjectTreeSelectMatches()
-					}
-					return locales.ObjectTreeSelectAll()
-				}).Disabled(empty).
-					OnClick(func() { st.CheckAllTables(true) })
-				ui.Button(func() string {
-					if filtered() {
-						return locales.ObjectTreeClearMatches()
-					}
-					return locales.ObjectTreeSelectNone()
-				}).Disabled(empty).
-					OnClick(func() { st.CheckAllTables(false) })
-				ui.Box().Style(s.Grow(1))
-				ui.Button(locales.CommonCancel()).OnClick(func() { st.TablePick.Set(false) })
-				ui.PrimaryButton(locales.CommonApply()).Disabled(func() bool { return st.tableLoading.Get() || st.tableErr.Get() != "" || len(st.TableOpts.Get()) == 0 }).OnClick(st.ApplyTableChoices)
-			})
+				case mode.Get() != ToolTransfer && st.allTables.Get():
+					return locales.ToolsAllScopeHint()
+				default:
+					return locales.ToolsSelectedOf(strconv.Itoa(len(st.Tables.Get())), strconv.Itoa(len(st.TableOpts.Get())))
+				}
+			}).Style(widgets.ViewStatus, s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
+			ui.Show(func() bool { return st.tableErr.Get() != "" }, func() { ui.Button(locales.CtxRefresh()).OnClick(st.LoadTableChoices) })
 		})
 	})
 }
@@ -574,16 +640,18 @@ func (st *DataToolState) CheckAllTables(on bool) {
 			sig.Set(on)
 		}
 	}
+	st.applyTableChoices()
 }
 
 var toolLabel = s.Of(s.Width(64), widgets.Fs(12), s.TextColor(widgets.ColorTextSecondary), s.NoWrap(true))
 
 type comparisonScope struct {
 	source, sourceDB, target, targetDB, tables string
+	all                                        bool
 }
 
 func (st *DataToolState) scope() comparisonScope {
-	return comparisonScope{st.Source.ConnID.Get(), st.Source.DB.Get(), st.Target.ConnID.Get(), st.Target.DB.Get(), st.Tables.Get()}
+	return comparisonScope{st.Source.ConnID.Get(), st.Source.DB.Get(), st.Target.ConnID.Get(), st.Target.DB.Get(), strings.Join(st.Tables.Get(), "\x00"), st.allTables.Get()}
 }
 
 func (st *DataToolState) resetResults() {
@@ -592,24 +660,20 @@ func (st *DataToolState) resetResults() {
 	st.TransferRows.Set(nil)
 	st.Objects.Set(nil)
 	st.Diffs.Set(nil)
-	st.Preview.Set("")
 	st.Status.Set("")
 }
 
-func (st *DataToolState) hasResults(mode int) bool {
-	switch mode {
-	case ToolStructureSync:
-		return len(st.Objects.Get()) > 0
-	case ToolDataSync:
-		return len(st.Diffs.Get()) > 0
-	}
-	return false
+func (st *DataToolState) batchControl() {
+	ui.Row().Style(widgets.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Text(locales.ToolsBatchSize()).Style(widgets.GroupTitle)
+		input := ui.NumberInput(st.batchSize, 1, 10000, 1).Label(locales.ToolsBatchSize())
+		input.Input().Style(s.MinWidth(80), s.NoShrink(true))
+	})
 }
 
-func (st *DataToolState) tableNames() []string {
-	return strings.FieldsFunc(st.Tables.Peek(), func(r rune) bool {
-		return r == ',' || r == '\n' || r == '\t' || r == ' '
-	})
+func (st *DataToolState) ready() bool {
+	return !st.Busy.Get() && st.Source.ConnID.Get() != "" && st.Target.ConnID.Get() != "" &&
+		strings.TrimSpace(st.Source.DB.Get()) != "" && strings.TrimSpace(st.Target.DB.Get()) != "" && !st.SameEndpoint()
 }
 
 // SameEndpoint reports that the source and target name the same connection
@@ -621,7 +685,7 @@ func (st *DataToolState) SameEndpoint() bool {
 }
 
 func (st *DataToolState) RunTransfer() {
-	if st.Busy.Peek() {
+	if st.Busy.Peek() || st.SameEndpoint() {
 		return
 	}
 	src, tgt := st.Source.ConnID.Peek(), st.Target.ConnID.Peek()
@@ -634,7 +698,7 @@ func (st *DataToolState) RunTransfer() {
 		st.Status.Set(locales.ToolsNeedDB())
 		return
 	}
-	tables := st.tableNames()
+	tables := st.Tables.Peek()
 	if len(tables) == 0 {
 		st.Status.Set(locales.ToolsNeedTables())
 		return
@@ -646,8 +710,9 @@ func (st *DataToolState) RunTransfer() {
 	req := services.DataTransferRequest{
 		SourceConnID: src, SourceDB: srcDB, SourceSchema: st.sourceSchema,
 		TargetConnID: tgt, TargetDB: tgtDB, Tables: tables,
-		CreateTable: st.createTable.Peek(), TransferMode: mode, BatchSize: 500,
+		CreateTable: st.createTable.Peek(), TransferMode: mode, BatchSize: int(st.batchSize.Peek()),
 	}
+	st.TransferRows.Set(nil)
 	ctx := st.Begin()
 	transfer := st.app.Deps.Transfer
 	go func() {
@@ -696,7 +761,11 @@ func (st *DataToolState) Compare(mode int) {
 		st.Status.Set(locales.ToolsNeedDB())
 		return
 	}
-	tables := st.tableNames()
+	tables := st.Tables.Peek()
+	if len(tables) == 0 && !st.allTables.Peek() {
+		st.Status.Set(locales.ToolsNeedTables())
+		return
+	}
 	st.resetResults()
 	version, scope := st.resultVersion, st.scope()
 	ctx := st.Begin()
@@ -725,7 +794,6 @@ func (st *DataToolState) Compare(mode int) {
 					return
 				}
 				st.SetObjects(res.Objects)
-				st.Preview.Set(st.structurePreview(res.Objects))
 				st.Status.Set(locales.ToolsCompared(strconv.Itoa(len(res.Objects))))
 			})
 		}()
@@ -733,7 +801,7 @@ func (st *DataToolState) Compare(mode int) {
 	}
 	req := services.DataCompareRequest{
 		SourceConnID: src, SourceDB: srcDB, SourceSchema: st.sourceSchema,
-		TargetConnID: tgt, TargetDB: tgtDB, Tables: tables, BatchSize: 500,
+		TargetConnID: tgt, TargetDB: tgtDB, Tables: tables, BatchSize: int(st.batchSize.Peek()),
 	}
 	go func() {
 		res, err := sync.CompareData(ctx, req)
@@ -759,15 +827,37 @@ func (st *DataToolState) Compare(mode int) {
 	}()
 }
 
-func (st *DataToolState) structurePreview(objs []services.SchemaObjectDiff) string {
+func (st *DataToolState) SelectedPreview() string {
 	var b strings.Builder
-	for _, o := range objs {
-		if len(o.Statements) == 0 || o.Error != "" {
+	for _, o := range st.Objects.Get() {
+		if !st.objectEligible(o) || !st.ObjChecks[ObjectKey(o)].Get() {
 			continue
 		}
 		fmt.Fprintf(&b, "-- %s (%s)\n%s\n\n", o.Name, o.Status, strings.Join(o.Statements, ";\n"))
 	}
 	return b.String()
+}
+
+func (st *DataToolState) confirmApply(mode int) string {
+	target := st.connLabel(st.Target.ConnID.Peek()) + " / " + strings.TrimSpace(st.Target.DB.Peek())
+	if mode == ToolStructureSync {
+		for _, o := range st.Objects.Peek() {
+			if o.Destructive && st.objectEligible(o) && st.ObjectChecked(o) {
+				return locales.ToolsConfirmDestructive(target)
+			}
+		}
+	} else if st.allowDelete.Peek() {
+		var deletes int64
+		for _, d := range st.Diffs.Peek() {
+			if st.diffEligible(d) && st.DiffChecked(d) {
+				deletes += d.Deletes
+			}
+		}
+		if deletes > 0 {
+			return locales.ToolsConfirmDeletes(strconv.FormatInt(deletes, 10), target)
+		}
+	}
+	return ""
 }
 
 func (st *DataToolState) Apply(mode int) {
@@ -787,10 +877,7 @@ func (st *DataToolState) Apply(mode int) {
 	if mode == ToolStructureSync {
 		var statements []string
 		for _, o := range st.Objects.Peek() {
-			if o.Error != "" || o.Status == "same" || len(o.Statements) == 0 || !st.ObjectChecked(o) {
-				continue
-			}
-			if o.Destructive && !st.Destructive.Peek() {
+			if !st.objectEligible(o) || !st.ObjectChecked(o) {
 				continue
 			}
 			statements = append(statements, o.Statements...)
@@ -799,7 +886,7 @@ func (st *DataToolState) Apply(mode int) {
 			st.Status.Set(locales.ToolsNothing())
 			return
 		}
-		req := services.SchemaSyncExecRequest{TargetConnID: tgt, TargetDB: tgtDB, Statements: statements}
+		req := services.SchemaSyncExecRequest{TargetConnID: tgt, TargetDB: tgtDB, Statements: statements, StopOnError: st.stopOnError.Peek()}
 		ctx := st.Begin()
 		sync := st.app.Deps.Sync
 		go func() {
@@ -826,10 +913,7 @@ func (st *DataToolState) Apply(mode int) {
 
 	var tables []string
 	for _, d := range st.Diffs.Peek() {
-		if d.Skipped != "" || d.Error != "" || !st.DiffChecked(d) {
-			continue
-		}
-		if d.Inserts+d.Updates+d.Deletes == 0 {
+		if !st.diffEligible(d) || !st.DiffChecked(d) {
 			continue
 		}
 		tables = append(tables, d.Table)
@@ -843,7 +927,7 @@ func (st *DataToolState) Apply(mode int) {
 	req := services.DataSyncExecRequest{
 		SourceConnID: src, SourceDB: srcDB, SourceSchema: st.sourceSchema,
 		TargetConnID: tgt, TargetDB: tgtDB, Tables: tables,
-		AllowDelete: st.allowDelete.Peek(), BatchSize: 500,
+		AllowDelete: st.allowDelete.Peek(), BatchSize: int(st.batchSize.Peek()),
 	}
 	ctx := st.Begin()
 	sync := st.app.Deps.Sync
@@ -913,7 +997,7 @@ func (st *DataToolState) subscribe() {
 	on("sync:data-progress", func(m map[string]any) {
 		switch agent.StrOf(m["phase"]) {
 		case "table-start", "progress":
-			st.Status.Set(locales.ToolsDataProgress(agent.StrOf(m["table"])))
+			st.Status.Set(agent.StrOf(m["table"]) + " · " + locales.ToolsScanned(fmt.Sprint(agent.Int64Of(m["scannedSource"])), fmt.Sprint(agent.Int64Of(m["scannedTarget"]))))
 		}
 	})
 }
@@ -1002,23 +1086,22 @@ func (st *DataToolState) DiffChecked(d services.DataTableDiff) bool {
 
 // selectObjects marks every selectable object or none of them.
 func (st *DataToolState) selectObjects(on bool) {
-	for key, sig := range st.ObjChecks {
-		if !on {
-			sig.Set(false)
-			continue
-		}
-		for _, o := range st.Objects.Peek() {
-			if ObjectKey(o) == key {
-				sig.Set(o.Error == "" && o.Status != "same" && len(o.Statements) > 0)
-				break
-			}
-		}
+	for _, o := range st.Objects.Peek() {
+		st.ObjChecks[ObjectKey(o)].Set(on && st.objectEligible(o))
 	}
 }
 
+func (st *DataToolState) objectEligible(o services.SchemaObjectDiff) bool {
+	return o.Error == "" && o.Status != "same" && len(o.Statements) > 0 && (!o.Destructive || st.Destructive.Get())
+}
+
+func (st *DataToolState) diffEligible(d services.DataTableDiff) bool {
+	return d.Error == "" && d.Skipped == "" && (d.Inserts > 0 || d.Updates > 0 || (d.Deletes > 0 && st.allowDelete.Get()))
+}
+
 func (st *DataToolState) selectDiffs(on bool) {
-	for _, sig := range st.DiffChecks {
-		sig.Set(on)
+	for _, d := range st.Diffs.Peek() {
+		st.DiffChecks[d.Table].Set(on && st.diffEligible(d))
 	}
 }
 
@@ -1027,7 +1110,7 @@ func (st *DataToolState) CheckedCount(mode int) (selected, total int) {
 	if mode == ToolStructureSync {
 		objects := st.Objects.Get()
 		for _, o := range objects {
-			if st.ObjChecks[ObjectKey(o)].Get() {
+			if st.objectEligible(o) && st.ObjChecks[ObjectKey(o)].Get() {
 				selected++
 			}
 		}
@@ -1035,7 +1118,7 @@ func (st *DataToolState) CheckedCount(mode int) (selected, total int) {
 	}
 	diffs := st.Diffs.Get()
 	for _, d := range diffs {
-		if st.DiffChecks[d.Table].Get() {
+		if st.diffEligible(d) && st.DiffChecks[d.Table].Get() {
 			selected++
 		}
 	}
@@ -1048,14 +1131,13 @@ func (st *DataToolState) resetSelections() {
 	st.DiffChecks = nil
 }
 
-// ApplyTableChoices writes the checked tables into the tables field.
-func (st *DataToolState) ApplyTableChoices() {
+func (st *DataToolState) applyTableChoices() {
 	var names []string
 	for _, name := range st.TableOpts.Peek() {
 		if sig := st.TableChecks[name]; sig != nil && sig.Peek() {
 			names = append(names, name)
 		}
 	}
-	st.Tables.Set(strings.Join(names, ", "))
-	st.TablePick.Set(false)
+	st.allTables.Set(false)
+	st.Tables.Set(names)
 }

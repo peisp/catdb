@@ -26,7 +26,10 @@ func RefreshEditorCommands(st *editor.State) {
 // highlighting: every DDL preview shares it, so MySQL, PostgreSQL, SQLite
 // and DM statements read alike. It has no line numbers, folds or active
 // line, wraps its lines, and follows the text signal as it loads.
-func DDLCode(text *ui.Signal[string], label string) ui.Element {
+func DDLCode(text interface {
+	Get() string
+	Peek() string
+}, label string) ui.Element {
 	buf := editor.NewBuffer(text.Peek())
 	buf.SetLanguage(editor.LanguageFor("query.sql"))
 	st := &editor.State{

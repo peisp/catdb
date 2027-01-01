@@ -9790,6 +9790,126 @@ func (msgs Messages) ToolsAllowDelete() string {
 	return Catalog.Format(msgs.locale, "tools_allowDelete", nil)
 }
 
+// ToolsConfirmDestructive says "Apply the selected destructive SQL to {target}?"
+// in the language the app shows.
+func ToolsConfirmDestructive(target string) string {
+	return Catalog.Say("tools_confirmDestructive", map[string]any{"target": target})
+}
+
+// ToolsConfirmDestructive says "Apply the selected destructive SQL to {target}?"
+// in the language of msgs.
+func (msgs Messages) ToolsConfirmDestructive(target string) string {
+	return Catalog.Format(msgs.locale, "tools_confirmDestructive", map[string]any{"target": target})
+}
+
+// ToolsConfirmDeletes says "Comparison found {n} target-only rows in the selected tables. Delete target-only rows from {target}?"
+// in the language the app shows.
+func ToolsConfirmDeletes(n string, target string) string {
+	return Catalog.Say("tools_confirmDeletes", map[string]any{"n": n, "target": target})
+}
+
+// ToolsConfirmDeletes says "Comparison found {n} target-only rows in the selected tables. Delete target-only rows from {target}?"
+// in the language of msgs.
+func (msgs Messages) ToolsConfirmDeletes(n string, target string) string {
+	return Catalog.Format(msgs.locale, "tools_confirmDeletes", map[string]any{"n": n, "target": target})
+}
+
+// ToolsBatchSize says "Rows per batch"
+// in the language the app shows.
+func ToolsBatchSize() string {
+	return Catalog.Say("tools_batchSize", nil)
+}
+
+// ToolsBatchSize says "Rows per batch"
+// in the language of msgs.
+func (msgs Messages) ToolsBatchSize() string {
+	return Catalog.Format(msgs.locale, "tools_batchSize", nil)
+}
+
+// ToolsStopOnError says "Stop on first error"
+// in the language the app shows.
+func ToolsStopOnError() string {
+	return Catalog.Say("tools_stopOnError", nil)
+}
+
+// ToolsStopOnError says "Stop on first error"
+// in the language of msgs.
+func (msgs Messages) ToolsStopOnError() string {
+	return Catalog.Format(msgs.locale, "tools_stopOnError", nil)
+}
+
+// ToolsSamples says "Samples"
+// in the language the app shows.
+func ToolsSamples() string {
+	return Catalog.Say("tools_samples", nil)
+}
+
+// ToolsSamples says "Samples"
+// in the language of msgs.
+func (msgs Messages) ToolsSamples() string {
+	return Catalog.Format(msgs.locale, "tools_samples", nil)
+}
+
+// ToolsScanned says "Source rows scanned: {src} · Target rows scanned: {tgt}"
+// in the language the app shows.
+func ToolsScanned(src string, tgt string) string {
+	return Catalog.Say("tools_scanned", map[string]any{"src": src, "tgt": tgt})
+}
+
+// ToolsScanned says "Source rows scanned: {src} · Target rows scanned: {tgt}"
+// in the language of msgs.
+func (msgs Messages) ToolsScanned(src string, tgt string) string {
+	return Catalog.Format(msgs.locale, "tools_scanned", map[string]any{"src": src, "tgt": tgt})
+}
+
+// ToolsNoPrimaryKey says "No primary key"
+// in the language the app shows.
+func ToolsNoPrimaryKey() string {
+	return Catalog.Say("tools_noPrimaryKey", nil)
+}
+
+// ToolsNoPrimaryKey says "No primary key"
+// in the language of msgs.
+func (msgs Messages) ToolsNoPrimaryKey() string {
+	return Catalog.Format(msgs.locale, "tools_noPrimaryKey", nil)
+}
+
+// ToolsKeyMismatch says "Primary keys differ"
+// in the language the app shows.
+func ToolsKeyMismatch() string {
+	return Catalog.Say("tools_keyMismatch", nil)
+}
+
+// ToolsKeyMismatch says "Primary keys differ"
+// in the language of msgs.
+func (msgs Messages) ToolsKeyMismatch() string {
+	return Catalog.Format(msgs.locale, "tools_keyMismatch", nil)
+}
+
+// ToolsMissingTarget says "Missing on target"
+// in the language the app shows.
+func ToolsMissingTarget() string {
+	return Catalog.Say("tools_missingTarget", nil)
+}
+
+// ToolsMissingTarget says "Missing on target"
+// in the language of msgs.
+func (msgs Messages) ToolsMissingTarget() string {
+	return Catalog.Format(msgs.locale, "tools_missingTarget", nil)
+}
+
+// ToolsNoCommonColumns says "No shared columns"
+// in the language the app shows.
+func ToolsNoCommonColumns() string {
+	return Catalog.Say("tools_noCommonColumns", nil)
+}
+
+// ToolsNoCommonColumns says "No shared columns"
+// in the language of msgs.
+func (msgs Messages) ToolsNoCommonColumns() string {
+	return Catalog.Format(msgs.locale, "tools_noCommonColumns", nil)
+}
+
 // ToolsApply says "Apply"
 // in the language the app shows.
 func ToolsApply() string {
@@ -10292,6 +10412,66 @@ func ToolsTablePicker() string {
 // in the language of msgs.
 func (msgs Messages) ToolsTablePicker() string {
 	return Catalog.Format(msgs.locale, "tools_tablePicker", nil)
+}
+
+// ToolsPickSourceDB says "Select a source database to load its tables."
+// in the language the app shows.
+func ToolsPickSourceDB() string {
+	return Catalog.Say("tools_pickSourceDB", nil)
+}
+
+// ToolsPickSourceDB says "Select a source database to load its tables."
+// in the language of msgs.
+func (msgs Messages) ToolsPickSourceDB() string {
+	return Catalog.Format(msgs.locale, "tools_pickSourceDB", nil)
+}
+
+// ToolsAllScope says "All tables"
+// in the language the app shows.
+func ToolsAllScope() string {
+	return Catalog.Say("tools_allScope", nil)
+}
+
+// ToolsAllScope says "All tables"
+// in the language of msgs.
+func (msgs Messages) ToolsAllScope() string {
+	return Catalog.Format(msgs.locale, "tools_allScope", nil)
+}
+
+// ToolsAllScopeHint says "The comparison covers the entire database."
+// in the language the app shows.
+func ToolsAllScopeHint() string {
+	return Catalog.Say("tools_allScopeHint", nil)
+}
+
+// ToolsAllScopeHint says "The comparison covers the entire database."
+// in the language of msgs.
+func (msgs Messages) ToolsAllScopeHint() string {
+	return Catalog.Format(msgs.locale, "tools_allScopeHint", nil)
+}
+
+// ToolsSelectTables says "Select tables"
+// in the language the app shows.
+func ToolsSelectTables() string {
+	return Catalog.Say("tools_selectTables", nil)
+}
+
+// ToolsSelectTables says "Select tables"
+// in the language of msgs.
+func (msgs Messages) ToolsSelectTables() string {
+	return Catalog.Format(msgs.locale, "tools_selectTables", nil)
+}
+
+// ToolsClearTables says "Clear selection"
+// in the language the app shows.
+func ToolsClearTables() string {
+	return Catalog.Say("tools_clearTables", nil)
+}
+
+// ToolsClearTables says "Clear selection"
+// in the language of msgs.
+func (msgs Messages) ToolsClearTables() string {
+	return Catalog.Format(msgs.locale, "tools_clearTables", nil)
 }
 
 // ToolsTables says "Tables"

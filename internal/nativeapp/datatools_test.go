@@ -2,6 +2,7 @@ package nativeapp
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -55,8 +56,8 @@ func TestDataToolSwitchSameNamedConnections(t *testing.T) {
 	tt := tester(a)
 	a.DataTool.Set(&core.DataToolRequest{SourceConnID: "1", SourceDB: "db-1"})
 	tt.Frame()
-	if !tt.HasText(locales.ToolsSameSourceTarget()) {
-		t.Fatal("expected warning for the prefilled source and target")
+	if tt.HasText(locales.ToolsSameSourceTarget()) {
+		t.Fatal("unexpected warning before choosing a target")
 	}
 	for _, label := range []string{"Dev · mysql (1)", "Dev · mysql (2)"} {
 		if err := tt.Click(label); err != nil {
@@ -112,6 +113,7 @@ func TestDataToolStructureCompareAndApply(t *testing.T) {
 	a, tt := dataToolApp(t)
 	st := datatools.NewDataToolState(a, &core.DataToolRequest{Mode: datatools.ToolStructureSync, SourceConnID: "1", SourceDB: "db"})
 	fs := a.Deps.Sync.(*fakeSync)
+	st.Target.DB.Set("dest")
 	fs.schemaRes = services.SchemaCompareResult{Objects: []services.SchemaObjectDiff{
 		{Name: "t", Kind: "table", Status: "alter", Statements: []string{"ALTER TABLE t ADD c int"}},
 		{Name: "old", Kind: "table", Status: "drop", Destructive: true, Statements: []string{"DROP TABLE old"}},
@@ -124,8 +126,8 @@ func TestDataToolStructureCompareAndApply(t *testing.T) {
 			break
 		}
 	}
-	if len(st.Objects.Peek()) != 2 || st.Preview.Peek() == "" {
-		t.Fatalf("objects = %+v preview=%q", st.Objects.Peek(), st.Preview.Peek())
+	if len(st.Objects.Peek()) != 2 || st.SelectedPreview() == "" {
+		t.Fatalf("objects = %+v preview=%q", st.Objects.Peek(), st.SelectedPreview())
 	}
 	st.Apply(datatools.ToolStructureSync)
 	deadline = time.Now().Add(2 * time.Second)
@@ -138,7 +140,7 @@ func TestDataToolStructureCompareAndApply(t *testing.T) {
 	if len(fs.execSchemaReq.Statements) != 1 || fs.execSchemaReq.Statements[0] != "ALTER TABLE t ADD c int" {
 		t.Fatalf("statements = %+v", fs.execSchemaReq.Statements)
 	}
-	if fs.execSchemaReq.TargetConnID != "1" || fs.execSchemaReq.TargetDB != "db" {
+	if fs.execSchemaReq.TargetConnID != "1" || fs.execSchemaReq.TargetDB != "dest" {
 		t.Fatalf("exec request = %+v", fs.execSchemaReq)
 	}
 
@@ -165,6 +167,7 @@ func TestDataToolDataCompareAndApply(t *testing.T) {
 	a, tt := dataToolApp(t)
 	st := datatools.NewDataToolState(a, &core.DataToolRequest{Mode: datatools.ToolDataSync, SourceConnID: "1", SourceDB: "db"})
 	fs := a.Deps.Sync.(*fakeSync)
+	st.Target.DB.Set("dest")
 	fs.dataRes = services.DataCompareResult{Tables: []services.DataTableDiff{
 		{Table: "t", Inserts: 2, Updates: 1},
 		{Table: "same"},
@@ -196,8 +199,8 @@ func TestDataToolDataCompareAndApply(t *testing.T) {
 func TestDataToolRejectsSameSourceAndTarget(t *testing.T) {
 	a, _ := dataToolApp(t)
 	st := datatools.NewDataToolState(a, &core.DataToolRequest{Mode: datatools.ToolTransfer, SourceConnID: "1", SourceDB: "db", Table: "t"})
-	if !st.SameEndpoint() {
-		t.Fatal("the prefilled target names the source")
+	if st.Target.DB.Peek() != "" {
+		t.Fatal("target database should await selection")
 	}
 	st.Target.DB.Set("db2")
 	if st.SameEndpoint() {
@@ -292,7 +295,7 @@ func TestDataToolDatabaseAndTablePickers(t *testing.T) {
 		t.Fatalf("databases = %+v", got)
 	}
 
-	st.OpenTablePicker()
+	st.LoadTableChoices()
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
@@ -304,12 +307,8 @@ func TestDataToolDatabaseAndTablePickers(t *testing.T) {
 		t.Fatalf("initial checks wrong")
 	}
 	st.CheckAllTables(true)
-	st.ApplyTableChoices()
-	if got := st.Tables.Peek(); got != "users, orders" {
+	if got := st.Tables.Peek(); !slices.Equal(got, []string{"users", "orders"}) {
 		t.Fatalf("tables = %q", got)
-	}
-	if st.TablePick.Peek() {
-		t.Fatal("picker did not close")
 	}
 }
 
