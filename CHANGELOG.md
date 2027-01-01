@@ -15,6 +15,18 @@ For each new release, add a section at the top using this format.
 - Describe the same changes in English.
 -->
 
+## 0.3.1
+
+### 中文
+
+- 检查更新时，双语发布说明只显示与应用界面语言对应的小节。旧版本只有一种语言的说明时，显示原文。
+- 数据工具统一了选表交互，并改善了同步窗口的布局稳定性。
+
+### English
+
+- When you check for updates, bilingual release notes appear in the app’s display language. Older notes published in a single language appear as written.
+- Data tools now use a consistent table picker, and the sync window keeps its layout stable.
+
 ## 0.3.0
 
 ### 中文

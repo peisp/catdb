@@ -48,7 +48,9 @@ func machineUpdatePrompt(release machineUpdateRelease, respond func(bool)) {
 			if release.notes == "" {
 				ui.Text(locales.SettingsUpdateNoReleaseNotes()).Style(s.TextColor(s.Palette.TextMuted))
 			} else {
-				markdown.View(release.notes, nil)
+				ui.Dynamic(func() {
+					markdown.View(localizedNotes(release.notes, mygo.App.Locale()), nil)
+				})
 			}
 		})
 		ui.Row().Style(s.Gap(8), s.NoShrink(true)).Children(func() {

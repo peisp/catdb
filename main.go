@@ -18,7 +18,6 @@ import (
 	"path/filepath"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/updater"
 
 	"catdb/bridge"
 	"catdb/internal/agent"
@@ -44,7 +43,7 @@ func main() {
 		}
 		return
 	}
-	mygo.Use(updater.Plugin)
+	mygo.Use(bridge.UpdatePlugin())
 	if !mygo.App.RequestSingleInstanceLock() {
 		return // the running instance takes the command line
 	}
