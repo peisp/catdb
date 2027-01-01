@@ -15,6 +15,23 @@ For each new release, add a section at the top using this format.
 - Describe the same changes in English.
 -->
 
+## 0.3.0
+
+### 中文
+
+- CatDB 改用 MyGo 原生界面，窄窗口下可收起侧栏，在连接列表和编辑器之间切换。
+- 支持 MySQL、MariaDB、PostgreSQL、SQLite 和达梦，可浏览数据库对象、执行 SQL、查看表数据和编辑表结构。
+- 应用内提供稳定版和测试版两个签名更新渠道。
+
+### English
+
+- CatDB now uses a native MyGo interface. In narrow windows, collapse the sidebar to switch between the connection list and the editor.
+- MySQL, MariaDB, PostgreSQL, SQLite and DM drivers, with a connection
+  sidebar, object tree, query workspace, table browser and table structure
+  editor.
+- Signed in-app updates through MyGo's updater, with a stable and a beta
+  channel.
+
 ## 0.3.0-beta.13
 
 ### 中文
@@ -61,15 +78,6 @@ For each new release, add a section at the top using this format.
 ## 0.3.0-beta.1
 
 - First beta of the MyGo native build, replacing the Wails web UI.
-- MySQL, MariaDB, PostgreSQL, SQLite and DM drivers, with a connection
-  sidebar, object tree, query workspace, table browser and table structure
-  editor.
-- Signed in-app updates through MyGo's updater, with a stable and a beta
-  channel.
-
-## 0.3.0
-
-- Native MyGo interface replacing the Wails web UI.
 - MySQL, MariaDB, PostgreSQL, SQLite and DM drivers, with a connection
   sidebar, object tree, query workspace, table browser and table structure
   editor.
