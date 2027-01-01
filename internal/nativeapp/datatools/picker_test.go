@@ -101,6 +101,13 @@ func TestSourcePrefillAndReactiveSelection(t *testing.T) {
 		if !tt.HasText(locales.ToolsSelectedOf("0", "1")) {
 			t.Fatal("selection count did not update")
 		}
+		if err := tt.Click(locales.ToolsBackToTables()); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if _, ok := tt.AccessByRole(ui.RoleButton, locales.ToolsCompare()); !ok {
+			t.Fatal("missing compare action after returning to tables")
+		}
 	}
 	st.Target.DB.Set("another")
 	tt.Frame()

@@ -825,6 +825,8 @@
   "tools_apply": "Apply",
   "tools_canceled": "Canceled",
   "tools_chooseTables": "Choose…",
+  "tools_backToTables": "Back to tables",
+  "tools_serverVersion": "Server version {version}",
   "tools_compare": "Compare",
   "tools_compareFailed": "Compare failed: {error}",
   "tools_compareObject": "Comparing {name}…",

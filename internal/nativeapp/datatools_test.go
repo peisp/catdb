@@ -35,7 +35,7 @@ func TestDataToolDialogOpens(t *testing.T) {
 	datatools.OpenDataTool(a, datatools.ToolDataSync)
 	tt.Frame()
 	for _, want := range []string{locales.ToolsTitle(), locales.ToolsDataSync(),
-		locales.ToolsSource(), locales.ToolsTarget(), locales.ToolsCompare(), locales.ToolsApply()} {
+		locales.ToolsSource(), locales.ToolsTarget(), locales.ToolsCompare()} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in data tools dialog: %q", want, tt.Texts())
 		}
@@ -257,7 +257,7 @@ func TestDataToolPerObjectSelection(t *testing.T) {
 	if got := fs.execSchemaReq.Statements; len(got) != 1 || got[0] != "ALTER TABLE t ADD c int" {
 		t.Fatalf("statements = %+v", got)
 	}
-	if selected, total := st.CheckedCount(datatools.ToolStructureSync); selected != 1 || total != 2 {
+	if selected, total := st.CheckedCount(datatools.ToolStructureSync); selected != 1 || total != 1 {
 		t.Fatalf("checked = %d/%d", selected, total)
 	}
 }

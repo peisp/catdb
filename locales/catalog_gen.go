@@ -9946,6 +9946,30 @@ func (msgs Messages) ToolsChooseTables() string {
 	return Catalog.Format(msgs.locale, "tools_chooseTables", nil)
 }
 
+// ToolsBackToTables says "Back to tables"
+// in the language the app shows.
+func ToolsBackToTables() string {
+	return Catalog.Say("tools_backToTables", nil)
+}
+
+// ToolsBackToTables says "Back to tables"
+// in the language of msgs.
+func (msgs Messages) ToolsBackToTables() string {
+	return Catalog.Format(msgs.locale, "tools_backToTables", nil)
+}
+
+// ToolsServerVersion says "Server version {version}"
+// in the language the app shows.
+func ToolsServerVersion(version string) string {
+	return Catalog.Say("tools_serverVersion", map[string]any{"version": version})
+}
+
+// ToolsServerVersion says "Server version {version}"
+// in the language of msgs.
+func (msgs Messages) ToolsServerVersion(version string) string {
+	return Catalog.Format(msgs.locale, "tools_serverVersion", map[string]any{"version": version})
+}
+
 // ToolsCompare says "Compare"
 // in the language the app shows.
 func ToolsCompare() string {

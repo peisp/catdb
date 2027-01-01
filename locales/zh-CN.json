@@ -825,6 +825,8 @@
   "tools_apply": "应用",
   "tools_canceled": "已取消",
   "tools_chooseTables": "选择…",
+  "tools_backToTables": "返回选表",
+  "tools_serverVersion": "服务端版本 {version}",
   "tools_compare": "比较",
   "tools_compareFailed": "比较失败：{error}",
   "tools_compareObject": "正在比较 {name}…",
