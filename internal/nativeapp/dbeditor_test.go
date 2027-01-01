@@ -91,7 +91,7 @@ func TestDatabaseEditorCreate(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if meta.dbCreateReq != "" && a.DBEditor.Peek() == nil {
+		if a.DBEditor.Peek() == nil {
 			break
 		}
 	}
@@ -127,7 +127,7 @@ func TestDatabaseEditorEditSendsChangedOptionsOnly(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if meta.dbAlterReq != "" {
+		if a.DBEditor.Peek() == nil {
 			break
 		}
 	}
@@ -188,7 +188,7 @@ func TestTruncateTableDialogAndApply(t *testing.T) {
 	req := a.TableTrunc.Peek()
 	tbl.TruncateTable(a, req)
 	waitManage(t, tt, func() bool {
-		return meta.truncatedTbl == "t" && a.TableTrunc.Peek() == nil
+		return tt.HasText(locales.TableTruncated("t"))
 	})
 	if meta.truncatedTbl != "t" {
 		t.Fatalf("truncated = %q", meta.truncatedTbl)

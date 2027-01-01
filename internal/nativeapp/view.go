@@ -32,8 +32,8 @@ var (
 		s.Background(widgets.ColorContent))
 	toolbarStyle = s.Of(s.Height(core.ToolbarHeight), s.NoShrink(true), s.Align(s.Center), widgets.Gap(2), s.Background(widgets.ColorChrome),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
-	toolbarBtn   = s.Of(widgets.ButtonStyle, s.Height(28), widgets.Pad(0, 8))
-	toolbarIcon  = s.Of(s.Width(14), s.Height(14))
+	toolbarBtn   = s.Of(widgets.ButtonStyle, s.Height(28), s.NoShrink(true), widgets.Pad(0, 8))
+	toolbarIcon  = s.Of(s.Width(15), s.Height(15), s.NoShrink(true))
 	toolbarSpace = s.Grow(1)
 
 	welcomeBox  = s.Of(s.Grow(1), s.MinWidth(0), widgets.Pad(20), widgets.Gap(12), s.Align(s.Center), s.Justify(s.Center))
@@ -52,7 +52,7 @@ func view(a *core.App) { viewFor(a, runtime.GOOS == "darwin") }
 // in the shell is the room the sidebar leaves above its connections.
 func viewFor(a *core.App, mac bool) {
 	c := ui.Current()
-	a.Ctx = c
+	a.Ctx.Store(c)
 
 	vibrant := c.Vibrancy()
 	bar := c.TitleBar()
@@ -81,7 +81,7 @@ func viewFor(a *core.App, mac bool) {
 		ui.Row().Style(rootRow).Children(func() {
 			sidepane.SidebarPane(a, vibrant, active, closed, mac)
 			ui.Column().Style(mainColumn, s.MinWidth(func() float32 {
-				return toolbarContentWidth(c, bar.Get(), a.SidebarWidth.Get(), closed.Get())
+				return mainPaneMin(c, bar.Get(), a.SidebarWidth.Get(), closed.Get())
 			})).Children(func() {
 				toolbar(a, bar, closed)
 				mainContent(a)
@@ -101,60 +101,107 @@ func viewFor(a *core.App, mac bool) {
 		}
 		return struct{}{}
 	}, func(struct{}, struct{}) {
-		keepMainPaneWidth(a, bar, closed)
+		keepMainPaneWidth(a, bar)
 	}, nil)
 
 	// Tabs the workspace does not preserve (table edits) feed the window's
 	// close guard; query tabs come back dirty from the workspace snapshot.
 	ui.Effect(func() { bridge.SetDirtyTabs(query.UnsavedTabCount(a)) })
-	ui.Shortcut(ui.Cmd, ui.KeyS, func() { query.SaveActiveQuery(a) })
-	ui.Shortcut(ui.Cmd, ui.KeyC, func() { wspace.CopyGridSelection(a) })
-	ui.Shortcut(ui.Cmd, ui.KeyEnter, func() { query.RunQuery(a, core.ActiveTab(a), true) })
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter, func() { query.RunQuery(a, core.ActiveTab(a), false) })
+	ui.Shortcut(ui.Cmd, ui.KeyS, workspaceAction(a, func() { query.SaveActiveQuery(a) }))
+	ui.Shortcut(ui.Cmd, ui.KeyC, workspaceAction(a, func() { wspace.CopyGridSelection(a) }))
+	ui.Shortcut(ui.Cmd, ui.KeyEnter, workspaceAction(a, func() { query.RunActiveQuery(a, true) }))
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter, workspaceAction(a, func() { query.RunActiveQuery(a, false) }))
 }
 
-// mainContent is the workspace and the status bar, without the toolbar.
+// Scope window and native menu accelerators alike. In particular, Enter
+// with a modifier in the chat composer must never execute SQL behind it.
+func workspaceAction(a *core.App, action func()) func() {
+	return func() {
+		if a.AgentOpen.Peek() && a.AgentOwnsInput != nil && a.AgentOwnsInput() {
+			return
+		}
+		action()
+	}
+}
+
 func mainContent(a *core.App) {
-	ui.Show(a.AgentOpen.Get, func() {
-		ui.Split(a.AgentWidth,
-			func() {
-				ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Height(s.Fill)).Children(func() {
-					ui.Show(func() bool { _, ok := a.M.Selected(); return ok }, func() { wspace.Workspace(a) }, func() { welcome(a) })
-				})
-			},
-			func() { agent.AgentPane(a) },
-		).Second().Reset(380).
-			Limits(ui.SplitLimits{SecondMin: 300, SecondMax: 620}).
-			Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
-	}, func() {
-		ui.Show(func() bool { _, ok := a.M.Selected(); return ok }, func() {
+	// Keep the editor, grid and their scroll positions mounted when the
+	// drawer toggles. Below the two panes' minimums, give chat the whole area.
+	body := ui.Column().Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0))
+	size := body.Size()
+	const workspaceMin, chatMin = 360, 300
+	compact := func() bool { return a.AgentOpen.Get() && size.Get().Width < workspaceMin+chatMin+1 }
+	// An explicit tab change (for example, New Query) must reveal the
+	// destination even when chat occupies the entire main pane.
+	ui.Watch(a.ActiveTabID.Get, func(id, previous string) {
+		if previous != "" && id != "" && compact() {
+			agent.CloseAgent(a)
+		}
+	})
+	var chat ui.Element
+	a.AgentOwnsInput = func() bool { return compact() || chat.FocusWithin() }
+	showChat := func() {
+		chat = ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { agent.AgentPane(a) })
+	}
+	body.Children(func() {
+		sideBySide := func() bool { return a.AgentOpen.Get() && !compact() }
+		ui.Split(a.AgentWidth, func() {
 			ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Height(s.Fill)).Children(func() {
-				wspace.Workspace(a)
+				ui.Show(func() bool { _, ok := a.M.Selected(); return ok }, func() { wspace.Workspace(a) }, func() { welcome(a) })
 			})
-		}, func() {
-			welcome(a)
-		})
+		}, func() { ui.Show(sideBySide, showChat) }).Second().Reset(380).
+			Limits(ui.SplitLimits{FirstMin: workspaceMin, SecondMin: chatMin, SecondMax: 620}).
+			Collapsed(func() bool { return !sideBySide() }).
+			Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Hidden(compact)
+		ui.Show(compact, showChat)
 	})
 	statusBar(a)
 }
 
 func toolbar(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
-	ui.Row().Style(s.Dynamic(func() s.Attr {
+	row := ui.Row().Style(s.Dynamic(func() s.Attr {
 		left, right := toolbarInsets(bar.Get(), a.SidebarWidth.Get(), closed.Get())
 		return s.Of(toolbarStyle, s.PaddingLeft(left), s.PaddingRight(right))
-	})).Role(ui.RoleToolbar).FocusGroup(ui.Horizontal).DragWindow().Children(func() {
+	})).Role(ui.RoleToolbar).FocusGroup(ui.Horizontal).DragWindow()
+	size := row.Size()
+	c := ui.Current()
+	// Measure localized labels only on theme changes. Collapse the three
+	// transfer/sync labels together before hiding the two creation labels.
+	thresholds := ui.NewMemo(func() [2]float32 {
+		theme := c.Theme()
+		font := s.FontSize(theme.Rem(12.0 / 13))
+		w := compactToolbarWidth(theme) + 12
+		var result [2]float32
+		for i, labels := range [][]string{
+			{locales.ToolbarNewConnection(), locales.ToolbarNewQuery()},
+			{locales.ToolbarDataTransfer(), locales.ToolbarStructureSync(), locales.ToolbarDataSync()},
+		} {
+			for _, label := range labels {
+				w += 15 + theme.Space(21.0/4) + c.ShapeText(label, font, 0).Width - 28
+			}
+			result[i] = w
+		}
+		return result
+	})
+	hide := func(group int) func() bool {
+		return func() bool {
+			left, right := toolbarInsets(bar.Get(), a.SidebarWidth.Get(), closed.Get())
+			return size.Get().Width-left-right < thresholds.Get()[group]
+		}
+	}
+	row.Children(func() {
 		sidepane.SidebarToggle(a)
-		toolbarButton(a, widgets.Icons.Unplug, locales.ToolbarNewConnection(), func() {
+		toolbarButton(hide(0), widgets.Icons.Unplug, locales.ToolbarNewConnection(), func() {
 			conneditor.Open(a, "", "")
 		}).Tooltip(locales.ToolbarNewConnection() + "  " + ui.ShortcutText(ui.Cmd, ui.KeyN))
-		toolbarButton(a, widgets.Icons.NewQuery, locales.ToolbarNewQuery(), func() { query.NewQueryForSelected(a) }).Disabled(func() bool {
+		toolbarButton(hide(0), widgets.Icons.NewQuery, locales.ToolbarNewQuery(), func() { query.NewQueryForSelected(a) }).Disabled(func() bool {
 			_, ok := a.M.Selected()
 			return !ok
 		}).Tooltip(locales.ToolbarNewQuery() + "  " + ui.ShortcutText(ui.Cmd, ui.KeyT))
 		ui.Box().Style(widgets.StatusSep)
-		toolbarButton(a, widgets.Icons.Transfer, locales.ToolbarDataTransfer(), func() { datatools.OpenDataTool(a, datatools.ToolTransfer) })
-		toolbarButton(a, widgets.Icons.StructureSync, locales.ToolbarStructureSync(), func() { datatools.OpenDataTool(a, datatools.ToolStructureSync) })
-		toolbarButton(a, widgets.Icons.DataSync, locales.ToolbarDataSync(), func() { datatools.OpenDataTool(a, datatools.ToolDataSync) })
+		toolbarButton(hide(1), widgets.Icons.Transfer, locales.ToolbarDataTransfer(), func() { datatools.OpenDataTool(a, datatools.ToolTransfer) })
+		toolbarButton(hide(1), widgets.Icons.StructureSync, locales.ToolbarStructureSync(), func() { datatools.OpenDataTool(a, datatools.ToolStructureSync) })
+		toolbarButton(hide(1), widgets.Icons.DataSync, locales.ToolbarDataSync(), func() { datatools.OpenDataTool(a, datatools.ToolDataSync) })
 		ui.Box().Style(toolbarSpace)
 		toolbarIconButton(a, widgets.Icons.Agent, locales.ToolbarAgent(), func() { agent.ToggleAgent(a) }).Expanded(a.AgentOpen).Style(s.When(a.AgentOpen.Get, widgets.ActiveTool))
 		toolbarIconButton(a, widgets.Icons.Settings, locales.ToolbarSettings(), func() { settings.OpenSettings(a) }).Tooltip(locales.ToolbarSettings() + "  " + ui.ShortcutText(ui.Cmd, ui.KeyComma))
@@ -174,48 +221,25 @@ func toolbarInsets(bar ui.TitleBar, sidebar, closed float32) (left, right float3
 	return left, bar.Right + 8
 }
 
-// toolbarContentWidth is the width the toolbar's controls need, with their
-// gaps and the room for the window controls. The main pane never narrows
-// below it, so the toolbar keeps its content.
-func toolbarContentWidth(c toolbarMeasure, bar ui.TitleBar, sidebar, closed float32) float32 {
-	labels := []string{
-		locales.ToolbarNewConnection(),
-		locales.ToolbarDataTransfer(),
-		locales.ToolbarStructureSync(),
-		locales.ToolbarDataSync(),
-		locales.ToolbarNewQuery(),
-	}
-	return ui.Untrack(func() float32 {
-		theme := c.Theme()
-		font := s.Of(s.FontSize(theme.Rem(12.0 / 13.0)))
-		pad := theme.Space(8.0 / 4)
-		btnGap := theme.Space(5.0 / 4)
-		rowGap := theme.Space(2.0 / 4)
-		// The sidebar toggle and the two icons at the other end of the bar,
-		// the separator and the gaps between the ten children.
-		w := float32(24+24+24+1) + 9*rowGap
-		for _, label := range labels {
-			// The icon, the gap to the label, the label and the button's
-			// horizontal padding.
-			w += 14 + btnGap + c.ShapeText(label, font, 0).Width + 2*pad
-		}
-		left, right := toolbarInsets(bar, sidebar, closed)
-		return w + left + right
-	})
+func compactToolbarWidth(theme *ui.Theme) float32 {
+	// Three fixed icon buttons, five compact actions, separator and gaps.
+	return 3*24 + 5*28 + 1 + 9*theme.Space(.5)
 }
 
-// toolbarMeasure is what measuring the toolbar needs from the window's
-// context: its theme and text shaping.
-type toolbarMeasure interface {
-	Theme() *ui.Theme
-	ShapeText(string, s.Attr, float32) *ui.TextLayout
+func toolbarContentWidth(c *ui.Context, bar ui.TitleBar, sidebar, closed float32) float32 {
+	left, right := toolbarInsets(bar, sidebar, closed)
+	return compactToolbarWidth(c.Theme()) + left + right
+}
+
+func mainPaneMin(c *ui.Context, bar ui.TitleBar, sidebar, closed float32) float32 {
+	return max(360, toolbarContentWidth(c, bar, sidebar, closed))
 }
 
 // keepMainPaneWidth holds the window's minimum width at the sidebar plus
 // the main pane's minimum: the main pane never narrows below the toolbar's
 // content. The sidebar cannot be dragged past that bound either, and a
 // window that is somehow smaller grows back to it.
-func keepMainPaneWidth(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Animated) {
+func keepMainPaneWidth(a *core.App, bar ui.Reader[ui.TitleBar]) {
 	c := ui.Current()
 	size := c.Size().Get()
 	collapsed := a.Collapsed.Get()
@@ -225,14 +249,17 @@ func keepMainPaneWidth(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Anima
 		closedAtRest = sidebar
 		sidebar = 0
 	}
-	mainMin := toolbarContentWidth(c, bar.Get(), a.SidebarWidth.Get(), closedAtRest)
+	mainMin := mainPaneMin(c, bar.Get(), a.SidebarWidth.Get(), closedAtRest)
+	need := mainMin
 	if !collapsed {
-		if max := size.Width - mainMin; max >= core.SidebarMin && a.SidebarWidth.Peek() > max {
-			a.SidebarWidth.Set(max)
-			return
+		// Keep the window resizable even after the divider has been dragged.
+		// The sidebar yields first, down to its minimum plus the 1 DIP divider.
+		need += core.SidebarMin + 1
+		if limit := max(core.SidebarMin, size.Width-mainMin-1); sidebar > limit {
+			a.SidebarWidth.Set(limit)
 		}
 	}
-	need := mainMin + sidebar
+	need = max(need, core.MinWidth)
 	if w := a.Win; w != nil {
 		// The window's own sizes are in window DIPs, which the content's
 		// zoom scales.
@@ -244,11 +271,11 @@ func keepMainPaneWidth(a *core.App, bar ui.Reader[ui.TitleBar], closed *ui.Anima
 	}
 }
 
-func toolbarButton(a *core.App, icon *ui.SVG, label string, onClick func()) ui.Element {
-	el := ui.Row().Style(toolbarBtn).Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).OnClick(onClick)
+func toolbarButton(compact func() bool, icon *ui.SVG, label string, onClick func()) ui.Element {
+	el := ui.Row().Style(toolbarBtn, s.When(compact, s.Width(28), s.Padding(0), s.Justify(s.Center))).Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).OnClick(onClick)
 	el.Children(func() {
 		ui.Icon(icon).Style(toolbarIcon)
-		ui.Text(label).Style(s.NoWrap(true))
+		ui.Text(label).Style(s.NoWrap(true)).Hidden(compact)
 	})
 	return el
 }
@@ -294,7 +321,19 @@ func connectionSwitcher(a *core.App) {
 	})
 	anchor := ui.Row().Style(widgets.ButtonStyle, widgets.Pad(0, 4), s.MinWidth(0), s.MaxWidth(s.Percent(30)),
 		s.When(open.Get, widgets.ActiveTool)).Role(ui.RoleButton).Focusable().Expanded(open).
-		Label(locales.StatusSwitchConnection()).Tooltip(locales.StatusSwitchConnection() + "  " + ui.ShortcutText(ui.Cmd, ui.KeyK)).
+		Label(locales.StatusSwitchConnection()).Tooltip(func() string {
+		label := locales.StatusSwitchConnection() + "  " + ui.ShortcutText(ui.Cmd, ui.KeyK)
+		if conn, ok := a.M.Selected(); ok {
+			label += "\n" + conn.Name
+		}
+		if info := a.M.Server.Get(); info != nil && info.Version != "" {
+			label += "\n" + info.Version
+			if info.User != "" {
+				label += " · " + info.User
+			}
+		}
+		return label
+	}).
 		Disabled(func() bool { return !available() }).OnClick(func() { open.Set(!open.Peek()) }).
 		Children(func() {
 			ui.Show(func() bool { return a.M.Sel.Get() != "" }, func() {
@@ -342,7 +381,9 @@ func connectionSwitcher(a *core.App) {
 
 func statusBar(a *core.App) {
 	version := versionLabel()
-	ui.Row().Style(statusBarStyle).Children(func() {
+	bar := ui.Row().Style(statusBarStyle)
+	size := bar.Size()
+	bar.Children(func() {
 		connectionSwitcher(a)
 		ui.Show(func() bool { return a.M.Sel.Get() != "" }, func() {
 			ui.Text(func() string {
@@ -358,7 +399,7 @@ func statusBar(a *core.App) {
 
 		ui.Show(func() bool {
 			info := a.M.Server.Get()
-			return info != nil && info.Version != ""
+			return size.Get().Width >= 520 && info != nil && info.Version != ""
 		}, func() {
 			ui.Box().Style(widgets.StatusSep)
 			ui.Text(func() string {
@@ -403,7 +444,7 @@ func statusBar(a *core.App) {
 			ui.Show(func() bool { return a.UpdateVersion.Get() != "" }, func() {
 				ui.Box().Style(s.Width(6), s.Height(6), s.NoShrink(true), s.Radius(3), s.Background(widgets.ColorAccent))
 			}, func() {})
-			ui.Text(version).Style(statusMono, s.MaxWidth(220))
+			ui.Text(version).Style(statusMono, s.MaxWidth(func() float32 { return min(220, size.Get().Width*.3) }))
 		})
 	})
 }
@@ -426,7 +467,7 @@ func themeButton(a *core.App) {
 			return locales.StatusThemeDark()
 		default:
 			mode := locales.StatusThemeLight()
-			if a.Ctx != nil && a.Ctx.Theme().Dark {
+			if c := a.Ctx.Load(); c != nil && c.Theme().Dark {
 				mode = locales.StatusThemeDark()
 			}
 			return locales.StatusThemeSystemWith(mode)

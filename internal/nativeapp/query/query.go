@@ -108,6 +108,7 @@ func RunQuery(a *core.App, t *wtab.WorkspaceTab, selectionOnly bool) {
 	if t.Status.Peek() == int(queryRunning) {
 		return
 	}
+	dismissCompletion(t)
 	sql := t.Buffer.String()
 	if selectionOnly {
 		if sel := t.State.SelectedText(); strings.TrimSpace(sel) != "" {
@@ -216,6 +217,7 @@ func ExplainQuery(a *core.App, t *wtab.WorkspaceTab) {
 	if t == nil || t.Kind != wtab.TabQuery || a.Deps.Query == nil || t.Status.Peek() == int(queryRunning) {
 		return
 	}
+	dismissCompletion(t)
 	sql := t.Buffer.String()
 	if sel := t.State.SelectedText(); strings.TrimSpace(sel) != "" {
 		sql = sel

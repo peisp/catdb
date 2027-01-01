@@ -356,7 +356,7 @@ func TestSidebarStopsAtToolbarWidth(t *testing.T) {
 	tt.Frame()
 	tt.Drag(ui.Point{X: core.DefaultSidebar, Y: 300}, ui.Point{X: 480, Y: 300})
 	tt.Frame()
-	mainMin := toolbarContentWidth(a.Ctx, ui.TitleBar{}, core.DefaultSidebar, 0)
+	mainMin := toolbarContentWidth(a.Ctx.Load(), ui.TitleBar{}, core.DefaultSidebar, 0)
 	want := float32(width) - mainMin
 	if got := a.SidebarWidth.Peek(); got > want+0.5 {
 		t.Fatalf("sidebar width = %v, want at most %v to keep the main pane %v wide", got, want, mainMin)
@@ -377,8 +377,8 @@ func TestToolbarMinimumLeavesWindowsButtonsRoom(t *testing.T) {
 	tt.Frame()
 	tt.Drag(ui.Point{X: core.DefaultSidebar, Y: 300}, ui.Point{X: 480, Y: 300})
 	tt.Frame()
-	withButtons := toolbarContentWidth(a.Ctx, bar, core.DefaultSidebar, 0)
-	withoutButtons := toolbarContentWidth(a.Ctx, ui.TitleBar{}, core.DefaultSidebar, 0)
+	withButtons := toolbarContentWidth(a.Ctx.Load(), bar, core.DefaultSidebar, 0)
+	withoutButtons := toolbarContentWidth(a.Ctx.Load(), ui.TitleBar{}, core.DefaultSidebar, 0)
 	if withButtons < withoutButtons+buttons-0.5 {
 		t.Fatalf("main minimum %v leaves no room for the %v window buttons beside %v",
 			withButtons, buttons, withoutButtons)

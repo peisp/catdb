@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -953,7 +954,7 @@ func newTestApp(t *testing.T, conns *fakeConnections) *core.App {
 		Traces:        &fakeTrace{},
 	})
 	loadDrivers(a)
-	a.M.Set(conns.conns, conns.groups, conns.live)
+	a.M.Set(slices.Clone(conns.conns), conns.groups, conns.live)
 	return a
 }
 

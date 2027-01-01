@@ -12,13 +12,13 @@ import (
 
 // Post runs fn on the UI thread when the window is up.
 func Post(a *App, fn func()) {
-	if c := a.Ctx; c != nil {
+	if c := a.Ctx.Load(); c != nil {
 		c.Post(fn)
 	}
 }
 
 func Toast(a *App, message string) {
-	if c := a.Ctx; c != nil {
+	if c := a.Ctx.Load(); c != nil {
 		c.Toast(message)
 	}
 }
@@ -96,12 +96,12 @@ func TabByID(a *App, id string) *wtab.WorkspaceTab {
 // color, with Copy for the whole message: a driver's error can be longer
 // than what the screen shows, and the report is what a user needs.
 func ToastError(a *App, message string) {
-	if c := a.Ctx; c != nil {
+	if c := a.Ctx.Load(); c != nil {
 		c.AddToast(ui.Toast{
-			Title:    message,
-			Type:     "error",
-			Timeout:  6 * time.Second,
-			Action:   locales.CommonCopy(),
+			Title:   message,
+			Type:    "error",
+			Timeout: 6 * time.Second,
+			Action:  locales.CommonCopy(),
 			OnAction: func() {
 				ui.Current().Clipboard().SetText(message)
 				Toast(a, locales.CommonCopied())

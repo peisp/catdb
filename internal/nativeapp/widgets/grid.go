@@ -65,7 +65,10 @@ func gridHeaderMinWidth(c dbdriver.ColumnMeta, sort bool) float32 {
 			// The gap before the arrows and the arrows themselves.
 			total += 4 + 24
 		}
-		return total
+		// Generated aliases and enum declarations can span thousands of
+		// characters. Keep adjacent columns reachable. The header retains
+		// the full text in its tooltip and can still be widened by hand.
+		return min(total, theme.Rem(280.0/13))
 	})
 }
 
@@ -88,8 +91,8 @@ func gridColumnMinWidth(c GridColumn, sort bool) float32 {
 }
 
 var (
-	gridHeaderName = s.Of(Fs(12), s.FontWeight(s.Semibold), s.TextColor(ColorTextSecondary), s.NoWrap(true))
-	gridHeaderType = s.Of(Fs(10), s.TextColor(ColorTextTertiary), s.NoWrap(true))
+	gridHeaderName = s.Of(Fs(12), s.FontWeight(s.Semibold), s.TextColor(ColorTextPrimary), s.SingleLine(true), s.MaxWidth(s.Fill))
+	gridHeaderType = s.Of(Fs(10), s.TextColor(ColorTextSecondary), s.SingleLine(true), s.MaxWidth(s.Fill))
 )
 
 // GridSort is how a grid's headers read and change the sort order: a
@@ -212,7 +215,7 @@ func gridColumnDetail(c dbdriver.ColumnMeta) string {
 // so its content reaches the column's edges and its divider lines up with
 // the rows', and a pointer with a hover for a column that chooses.
 func gridHeaderStyle(clickable bool) []s.Attr {
-	st := []s.Attr{s.Padding(0), s.Gap(0)}
+	st := []s.Attr{s.Padding(0), s.Gap(0), s.Background(ColorChrome)}
 	if clickable {
 		st = append(st, s.Cursor(s.CursorPointer), s.Hover(s.Background(ColorHoverFill)))
 	}
@@ -233,7 +236,7 @@ type gridHeaderCell struct {
 // line stays on the edge whatever its column's alignment.
 func gridCellFrame(align s.Alignment) s.Attr {
 	return s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Margin(0, -10), s.Padding(0, 10),
-		s.BorderWidth(0, 1, 0, 0), s.BorderColor(ColorSeparator),
+		s.BorderWidth(0, 1, 0, 0), s.BorderColor(ColorSeparator.Alpha(.68)),
 		s.Align(s.Center), s.Justify(align))
 }
 

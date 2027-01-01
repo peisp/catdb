@@ -13,16 +13,16 @@ import (
 	"catdb/locales"
 )
 
-var // Sidebar: 28px rows, 11px section labels. Over the window material it
+var // Sidebar: 30px rows, 11px section labels. Over the window material it
 // draws no background; the divider beside it is its right edge.
 sidebarColumn = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical))
 
 var groupHeader = s.Of(widgets.Pad(8, 10, 4, 10), widgets.Gap(2))
-var connRowStyle = s.Of(s.Height(28), widgets.Pad(0, 10), widgets.Gap(6), s.Radius(6), s.Align(s.Center))
+var connRowStyle = s.Of(s.Height(30), widgets.Pad(0, 8), widgets.Gap(6), s.Radius(6), s.Align(s.Center))
 
 var connName = s.Of(widgets.Fs(13), s.TextColor(widgets.ColorTextPrimary), s.SingleLine(true), s.MinWidth(0), s.Grow(1))
 
-var connDriver = s.Of(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true), s.NoShrink(true))
+var connDriver = s.Of(widgets.Fs(11), s.SingleLine(true), s.MinWidth(0), s.MaxWidth(s.Percent(30)))
 
 var // sidebarMotion closes and opens the sidebar: quick, as macOS's sidebar
 // control, and in place where the desktop asks for less motion.
@@ -185,34 +185,28 @@ func sidebar(a *core.App, vibrant ui.Reader[bool], active ui.Reader[bool], mac b
 		}, func() {})
 
 		ui.Show(func() bool { return a.M.ConnErr.Get() != "" }, func() {
-			ui.Column().Style(widgets.Pad(8, 10), widgets.Gap(6), s.NoShrink(true),
-				s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator)).Children(func() {
-				ui.Text(func() string {
-					return locales.DetailFailed(a.M.ConnErr.Get())
-				}).Style(widgets.Fs(11), s.TextColor(widgets.ColorDanger), s.LineHeight(1.35)).Selectable()
-				ui.Row().Style(widgets.Gap(6)).Children(func() {
-					label := locales.DetailConnect()
-					action := func() { a.Actions.ConnectSelected() }
-					if conn, ok := a.M.Selected(); ok && a.M.Live.PeekHas(conn.ID) {
-						label = locales.DetailDisconnect()
-						action = func() { a.Actions.DisconnectSelected() }
+			live := func() bool { return a.M.Live.Has(a.M.Sel.Get()) }
+			widgets.SidebarError(func() string { return locales.DetailFailed(a.M.ConnErr.Get()) }, func() {
+				ui.Button(func() string {
+					if live() {
+						return locales.DetailDisconnect()
 					}
-					ui.Button(label).Style(s.Height(22), widgets.Fs(11)).OnClick(action)
-					ui.Button(locales.CommonClose()).Style(s.Height(22), widgets.Fs(11)).OnClick(func() {
-						a.M.ConnErr.Set("")
-					})
+					return locales.DetailConnect()
+				}).Style(s.Height(24), widgets.Fs(11)).Disabled(a.M.Connecting).OnClick(func() {
+					if live() {
+						a.Actions.DisconnectSelected()
+					} else {
+						a.Actions.ConnectSelected()
+					}
 				})
+				widgets.ToolButton(widgets.Icons.Close, locales.CommonClose(), func() { a.M.ConnErr.Set("") })
 			})
-		}, func() {})
-
+		})
 		ui.Show(func() bool { return a.M.LoadErr.Get() != "" }, func() {
-			ui.Column().Style(widgets.Pad(8, 10), widgets.Gap(6)).Children(func() {
-				ui.Text(func() string {
-					return locales.SidebarLoadFailed(a.M.LoadErr.Get())
-				}).Style(widgets.Fs(11), s.TextColor(widgets.ColorDanger), s.LineHeight(1.35))
-				ui.Button(locales.SidebarRetry()).Style(s.Height(22), widgets.Fs(11)).OnClick(func() { a.Actions.Refresh() })
+			widgets.SidebarError(func() string { return locales.SidebarLoadFailed(a.M.LoadErr.Get()) }, func() {
+				ui.Button(locales.SidebarRetry()).Style(s.Height(24), widgets.Fs(11)).OnClick(a.Actions.Refresh)
 			})
-		}, func() {})
+		})
 	})
 }
 
@@ -268,7 +262,7 @@ func connRow(a *core.App, r core.SidebarRow, active ui.Reader[bool]) {
 	selected := func() bool { return a.M.Sel.Get() == id }
 	highlighted := func() bool { return selected() && row.Focused() && active.Get() }
 	row.Checked(selected).Style(
-		s.When(func() bool { return !selected() }, s.Hover(s.Background(widgets.ColorHoverFill))),
+		s.When(func() bool { return !selected() }, s.Hover(s.Background(widgets.ColorHoverFill)), widgets.KeyboardFocus),
 		s.When(highlighted, s.Background(widgets.ColorSelectionFocused)),
 		s.When(func() bool { return selected() && !highlighted() }, s.Background(widgets.ColorSelectionUnfocused)),
 		s.When(func() bool { return dragging.Get() }, s.Opacity(0.5)),
@@ -305,27 +299,30 @@ func connRow(a *core.App, r core.SidebarRow, active ui.Reader[bool]) {
 		}
 		return true
 	}).Children(func() {
-		ui.Box().Style(widgets.StatusDot, s.Background(func() s.Color {
-			switch {
-			case highlighted():
-				if a.M.Live.Has(id) {
-					return widgets.ColorTextOnAccent
-				}
-				return widgets.ColorTextOnAccentMuted
-			case a.M.Live.Has(id):
-				return widgets.ColorSuccess
-			default:
-				return widgets.ColorTextTertiary
-			}
-		}))
+		ui.Box().Style(s.Width(12), s.Height(12), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Show(func() bool { return a.M.ConnectingID.Get() == id }, func() {
+				ui.Spinner().Style(s.Width(12), s.Height(12), s.TextColor(label(widgets.ColorTextSecondary, widgets.ColorTextOnAccent)))
+			}, func() {
+				ui.Box().Style(widgets.StatusDot, s.Background(func() s.Color {
+					switch {
+					case highlighted():
+						if a.M.Live.Has(id) {
+							return widgets.ColorTextOnAccent
+						}
+						return widgets.ColorTextOnAccentMuted
+					case a.M.Live.Has(id):
+						return widgets.ColorSuccess
+					default:
+						return widgets.ColorTextTertiary
+					}
+				}))
+			})
+		})
 		ui.Icon(widgets.DriverIcon(r.Conn.Driver)).Style(s.Width(16), s.Height(16), s.NoShrink(true),
 			s.TextColor(label(widgets.ColorTextSecondary, widgets.ColorTextOnAccentMuted)))
 		ui.Text(r.Conn.Name).Style(connName, s.TextColor(label(widgets.ColorTextPrimary, widgets.ColorTextOnAccent))).TooltipTruncated()
-		ui.Text(r.Conn.Driver).Style(connDriver, s.TextColor(label(widgets.ColorTextSecondary, widgets.ColorTextOnAccentMuted)))
-		ui.Show(func() bool { return a.M.ConnectingID.Get() == id }, func() {
-			ui.Spinner().Style(s.Width(13), s.Height(13), s.NoShrink(true),
-				s.TextColor(label(widgets.ColorTextSecondary, widgets.ColorTextOnAccent)))
-		}, func() {})
+		ui.Text(r.Conn.Driver).Style(connDriver, s.TextColor(label(widgets.ColorTextSecondary, widgets.ColorTextOnAccentMuted))).TooltipTruncated()
+
 	})
 }
 

@@ -29,19 +29,19 @@ import (
 // under the system's window controls.
 var (
 	editorRoot   = s.Of(s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(s.Fill), s.Background(widgets.ColorContent))
-	editorMain   = s.Of(s.Direction(s.Vertical), s.Grow(1), s.MinWidth(0))
-	editorHeader = s.Of(s.NoShrink(true), widgets.Pad(2, 24, 10, 24), widgets.Gap(10))
+	editorMain   = s.Of(s.Direction(s.Vertical), s.Grow(1), s.MinWidth(0), s.Gap(0))
+	editorHeader = s.Of(s.NoShrink(true), widgets.Pad(8, 22, 14), widgets.Gap(10))
 	editorTabs   = s.Of(s.Height(core.TabStripHeight), s.NoShrink(true), s.Align(s.Stretch), widgets.Gap(2), widgets.Pad(0, 12),
 		s.Background(widgets.ColorChrome), s.BorderWidth(0, 0, 1, 0), s.BorderColor(widgets.ColorSeparator))
 	editorBody      = s.Of(s.Grow(1), s.MinHeight(0), s.MinWidth(0))
-	editorPaneStyle = s.Of(s.Grow(1), widgets.Pad(10, 24, 16, 24))
-	editorAction    = s.Of(s.NoShrink(true), widgets.Pad(10, 16), widgets.Gap(8), s.Background(widgets.ColorChrome),
+	editorPaneStyle = s.Of(s.Grow(1), widgets.Pad(14, 22, 16))
+	editorAction    = s.Of(s.NoShrink(true), widgets.Pad(10, 22), widgets.Gap(8), s.Background(widgets.ColorChrome),
 		s.BorderWidth(1, 0, 0, 0), s.BorderColor(widgets.ColorSeparator))
 	editorRail = s.Of(s.Width(152), s.NoShrink(true), widgets.Pad(0, 8, 16, 8), widgets.Gap(2),
 		s.Background(widgets.ColorSidebar), s.BorderWidth(0, 1, 0, 0), s.BorderColor(widgets.ColorSeparator))
-	railLabel  = s.Of(widgets.GroupTitle, widgets.Pad(0, 6, 6, 6))
-	railItem   = s.Of(s.Height(28), widgets.Pad(0, 6), s.Radius(6), widgets.Gap(8), s.Align(s.Center))
-	railName   = s.Of(widgets.Fs(13), s.NoWrap(true), s.Grow(1))
+	railLabel  = s.Of(widgets.GroupTitle, widgets.Pad(0, 6, 8, 6))
+	railItem   = s.Of(s.Height(30), widgets.Pad(0, 8), s.Radius(6), widgets.Gap(8), s.Align(s.Center))
+	railName   = s.Of(widgets.Fs(13), s.SingleLine(true), s.MinWidth(0), s.Grow(1))
 	editorHint = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary), s.LineHeight(1.35))
 	linkButton = s.Of(s.Height(18), widgets.Pad(0, 2), s.Background(s.Transparent), s.BorderWidth(0),
 		widgets.Fs(11), s.TextColor(widgets.ColorAccent), s.Hover(s.Opacity(0.8)))
@@ -61,6 +61,7 @@ type EditorField struct {
 	flag          *ui.Signal[bool]
 	cleared       *ui.Signal[bool] // password fields only
 	savedPassword string
+	input         ui.Element
 }
 
 func (f *EditorField) isSecret() bool { return f.def.Type == "password" }
@@ -82,12 +83,14 @@ type ConnectionEditor struct {
 	envKeys    []string
 	envLabels  []string
 
-	driver    *ui.Signal[string]
-	Name      *ui.Signal[string]
-	group     *ui.Signal[string]
-	envLabel  *ui.Signal[string]
-	groupIdx  *ui.Signal[int]
-	nameError *ui.Signal[string]
+	driver     *ui.Signal[string]
+	Name       *ui.Signal[string]
+	group      *ui.Signal[string]
+	envLabel   *ui.Signal[string]
+	groupIdx   *ui.Signal[int]
+	nameError  *ui.Signal[string]
+	nameInput  ui.Element
+	focusField *EditorField
 
 	TestState   *ui.Signal[int]
 	TestMessage *ui.Signal[string]
@@ -209,6 +212,9 @@ func (ed *ConnectionEditor) resetFields(driverName string) {
 	groupSet := map[string]bool{}
 	for i := range info.Schema {
 		def := info.Schema[i]
+		if def.Group == "" {
+			def.Group = "general"
+		}
 		fv := &EditorField{def: def}
 		switch def.Type {
 		case "bool":
@@ -221,9 +227,6 @@ func (ed *ConnectionEditor) resetFields(driverName string) {
 		}
 		ed.fields = append(ed.fields, fv)
 		group := def.Group
-		if group == "" {
-			group = "general"
-		}
 		if !groupSet[group] {
 			groupSet[group] = true
 			ed.groupKeys = append(ed.groupKeys, group)
@@ -505,6 +508,9 @@ func (ed *ConnectionEditor) selectDriver(name string) {
 		return
 	}
 	ed.resetFields(name)
+	if ed.win != nil {
+		ed.win.SetTitle(locales.WindowNewConnection() + " — " + name)
+	}
 }
 
 // test runs the draft against the server, with a cancelable context.
@@ -554,6 +560,7 @@ func (ed *ConnectionEditor) Save() {
 	}
 	if strings.TrimSpace(ed.Name.Peek()) == "" {
 		ed.nameError.Set(locales.ConnectionFormNameRequired())
+		ed.nameInput.Focus()
 		return
 	}
 	ed.nameError.Set("")
@@ -565,6 +572,14 @@ func (ed *ConnectionEditor) Save() {
 	// them to be whole numbers.
 	for _, f := range ed.fields {
 		if f.def.Type == "number" && ed.numberError(f) != "" {
+			// TabPanels mounts only the selected page. Focus the input as
+			// it mounts when a different section contains the invalid field.
+			if f.input.Valid() {
+				f.input.Focus()
+			} else if idx := slices.Index(ed.groupKeys, f.def.Group); idx >= 0 {
+				ed.focusField = f
+				ed.groupIdx.Set(idx)
+			}
 			return
 		}
 	}
@@ -638,12 +653,15 @@ func (ed *ConnectionEditor) open() {
 func (ed *ConnectionEditor) View() {
 	c := ui.Current()
 	ed.ctx = c
+	ui.OnCleanup(ed.cancelRunningTest)
 	c.Root().Style(s.Background(widgets.ColorContent))
 
 	bar := c.TitleBar()
 	ui.Box().Style(editorRoot).Children(func() {
 		ed.driverRail(bar)
-		ui.Column().Style(editorMain).Children(func() {
+		// One native form aligns the profile and driver fields across
+		// the tab bar while only the driver fields scroll.
+		ui.Form(func() {
 			// The band the window controls take is the drag handle.
 			ui.Box().Style(s.Dynamic(func() s.Attr {
 				return s.Of(s.Height(bar.Get().Bottom), s.NoShrink(true))
@@ -654,7 +672,7 @@ func (ed *ConnectionEditor) View() {
 				ui.DynamicOn(func() string { return ed.driver.Get() }, func(string) { ed.fieldsArea() })
 			})
 			ed.actionBar()
-		})
+		}).Style(editorMain)
 	})
 	// Editing any value makes an earlier test result stale.
 	ui.WatchFunc(func() string {
@@ -762,22 +780,28 @@ func (ed *ConnectionEditor) headerForm() {
 		groupIDs = append(groupIDs, g.ID)
 		counts[g.Name]++
 	}
-	ui.Form(func() {
-		ui.Field(locales.ConnectionFormName()+" *", func() {
-			ui.TextInput(ed.Name).Placeholder("My Database").Focus()
-		}).Error(ed.nameError)
-		ui.Field(locales.ConnectionFormGroup(), func() {
-			ui.SelectNamed(ed.group, groupIDs, func(id string) string {
-				label := ed.groupNameByID(id)
-				if id != "" && counts[label] > 1 {
-					return label + " (" + id + ")"
-				}
-				return label
-			})
+
+	ui.Field(locales.ConnectionFormName()+" *", func() {
+		input := ui.TextInput(ed.Name).Placeholder("My Database")
+		input.Ref(&ed.nameInput)
+		input.OnChange(func() {
+			if strings.TrimSpace(ed.Name.Peek()) != "" {
+				ed.nameError.Set("")
+			}
 		})
-		ui.Field(locales.ConnectionFormEnvironment(), func() {
-			ui.Select(ed.envLabel, ed.envLabels)
+		input.Focus()
+	}).Error(ed.nameError)
+	ui.Field(locales.ConnectionFormGroup(), func() {
+		ui.SelectNamed(ed.group, groupIDs, func(id string) string {
+			label := ed.groupNameByID(id)
+			if id != "" && counts[label] > 1 {
+				return label + " (" + id + ")"
+			}
+			return label
 		})
+	})
+	ui.Field(locales.ConnectionFormEnvironment(), func() {
+		ui.Select(ed.envLabel, ed.envLabels)
 	})
 }
 
@@ -810,16 +834,11 @@ func (ed *ConnectionEditor) fieldsArea() {
 
 func (ed *ConnectionEditor) fieldsPane(groupKey string) {
 	ui.ScrollView().Style(editorPaneStyle, s.Grow(1)).Children(func() {
-		ui.Form(func() {
+		ui.Column().Style(widgets.Gap(10)).Children(func() {
 			for _, f := range ed.fields {
-				key := f.def.Group
-				if key == "" {
-					key = "general"
+				if f.def.Group == groupKey {
+					ed.fieldRow(f)
 				}
-				if key != groupKey {
-					continue
-				}
-				ed.fieldRow(f)
 			}
 		})
 	})
@@ -839,7 +858,12 @@ func (ed *ConnectionEditor) fieldRow(f *EditorField) {
 		case "password":
 			ed.secretField(f)
 		default:
-			ui.TextInput(f.Text)
+			input := ui.TextInput(f.Text)
+			input.Ref(&f.input)
+			if ed.focusField == f {
+				ed.focusField = nil
+				input.Focus()
+			}
 		}
 	})
 	if f.def.Type == "number" {

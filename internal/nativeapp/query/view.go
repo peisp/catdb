@@ -33,7 +33,15 @@ func QueryPane(a *core.App, t *wtab.WorkspaceTab) {
 func editorPane(a *core.App, t *wtab.WorkspaceTab) {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical)).Children(func() {
 		queryToolbar(a, t)
-		editor.View(t.State).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Focus()
+		input := editor.View(t.State).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
+		input.Focus()
+		ui.Watch(a.AgentOpen.Get, func(open, wasOpen bool) {
+			if open {
+				dismissCompletion(t)
+			} else if wasOpen {
+				input.Focus(ui.FocusOptions{PreventScroll: true})
+			}
+		})
 		ui.Effect(func() {
 			t.State.Version()
 			t.State.Cursor()
@@ -52,10 +60,11 @@ func queryToolbar(a *core.App, t *wtab.WorkspaceTab) {
 		queryToolButton(widgets.Icons.TextSelect, locales.WorkspaceRunSelection(), func() bool {
 			return running() || t.State.SelectedText() == ""
 		}, func() { RunQuery(a, t, true) }).Tooltip(locales.WorkspaceRunSelection() + "  " + ui.ShortcutText(ui.Cmd, ui.KeyEnter))
-		ui.Show(func() bool { return running() || t.Fetching.Get() }, func() {
-			queryToolButton(widgets.Icons.CircleStop, locales.WorkspaceCancel(), nil,
-				func() { cancelQueryWork(a, t) }).Style(widgets.DangerAction)
-		}, func() {})
+		// Keep the cancel target in place while a run starts and ends.
+		cancellable := func() bool { return running() || t.Fetching.Get() }
+		queryToolButton(widgets.Icons.CircleStop, locales.WorkspaceCancel(), func() bool { return !cancellable() },
+			func() { cancelQueryWork(a, t) }).Style(s.When(cancellable, widgets.DangerAction)).
+			Tooltip(locales.WorkspaceCancel() + "  " + ui.ShortcutText(ui.Cmd, ui.KeyPeriod))
 		ui.Box().Style(widgets.StatusSep)
 		if caps.ExplainPlan {
 			queryToolButton(widgets.Icons.ListTree, locales.MenuExplain(), running,
@@ -496,7 +505,7 @@ func resultFooter(a *core.App, t *wtab.WorkspaceTab) {
 		}
 		GoResultPage(a, t, n)
 	}
-	ui.Row().Style(widgets.ResultFooterBar).Children(func() {
+	widgets.ResultFooter(func() {
 		ui.Box().Style(widgets.ResultFooterPagerButton).Role(ui.RoleButton).Focusable().
 			Label(locales.ResultFooterPrevPage()).Tooltip(locales.ResultFooterPrevPage()).
 			Disabled(func() bool { return t.Page.Get() <= 1 || !paged() }).

@@ -237,11 +237,11 @@ func TestTreeDatabaseFilter(t *testing.T) {
 
 func TestTreeDatabaseFilterLoads(t *testing.T) {
 	a := newTestApp(t, &fakeConnections{conns: []storage.ConnectionProfile{testConn("1", "Local", "")}, live: []string{"1"}})
+	settings := a.Deps.Settings.(*fakeSettings)
+	settings.treeDBs = `["zoo"]`
 	selectConn(a, "1")
 	a.Tree.Reset("1", "mysql")
 	a.Tree.Roots.Set(objtree.BuildRoots(a, []string{"app", "zoo"}))
-	settings := a.Deps.Settings.(*fakeSettings)
-	settings.treeDBs = `["zoo"]`
 	tt := tester(a)
 	objtree.LoadTreeDatabases(a, "1")
 	deadline := time.Now().Add(2 * time.Second)

@@ -21,6 +21,13 @@ func buildMenu(a *core.App) {
 	checkUpdateItem := updater.MenuItem()
 	checkUpdateItem.Click = click(func() { checkUpdates(a) })
 
+	workspaceClick := func(fn func()) func(*mygo.MenuItem, *mygo.Window) {
+		return func(_ *mygo.MenuItem, win *mygo.Window) {
+			if win == nil || win == a.Win {
+				workspaceAction(a, fn)()
+			}
+		}
+	}
 	menu := mygo.NewMenu([]*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
 			{Role: mygo.RoleAbout},
@@ -40,23 +47,23 @@ func buildMenu(a *core.App) {
 			})},
 			{Label: locales.MenuNewQuery(), Accelerator: "CmdOrCtrl+T", Click: click(func() { query.NewQueryForSelected(a) })},
 			mygo.Separator(),
-			{Label: locales.MenuSaveSql(), Accelerator: "CmdOrCtrl+S", Click: click(func() { query.SaveActiveQuery(a) })},
-			{Label: locales.MenuCloseTab(), Accelerator: "CmdOrCtrl+W", Click: click(func() {
+			{Label: locales.MenuSaveSql(), Accelerator: "CmdOrCtrl+S", Click: workspaceClick(func() { query.SaveActiveQuery(a) })},
+			{Label: locales.MenuCloseTab(), Accelerator: "CmdOrCtrl+W", Click: workspaceClick(func() {
 				query.RequestCloseTab(a, core.ActiveTab(a))
 			})},
 		}},
 		{Role: mygo.RoleEditMenu},
 		{Label: locales.MenuQuery(), Submenu: []*mygo.MenuItem{
-			{Label: locales.MenuRun(), Accelerator: "CmdOrCtrl+Enter", Click: click(func() {
+			{Label: locales.MenuRun(), Accelerator: "CmdOrCtrl+Enter", Click: workspaceClick(func() {
 				query.RunActiveQuery(a, true)
 			})},
-			{Label: locales.MenuRunAll(), Accelerator: "CmdOrCtrl+Shift+Enter", Click: click(func() {
+			{Label: locales.MenuRunAll(), Accelerator: "CmdOrCtrl+Shift+Enter", Click: workspaceClick(func() {
 				query.RunActiveQuery(a, false)
 			})},
 			mygo.Separator(),
-			{Label: locales.MenuExplain(), Accelerator: "CmdOrCtrl+E", Click: click(func() { query.ExplainQuery(a, core.ActiveTab(a)) })},
-			{Label: locales.WorkspaceFormat(), Click: click(func() { query.FormatQuery(a, core.ActiveTab(a)) })},
-			{Label: locales.MenuCancel(), Accelerator: "CmdOrCtrl+.", Click: click(func() { query.CancelActiveQuery(a) })},
+			{Label: locales.MenuExplain(), Accelerator: "CmdOrCtrl+E", Click: workspaceClick(func() { query.ExplainQuery(a, core.ActiveTab(a)) })},
+			{Label: locales.WorkspaceFormat(), Click: workspaceClick(func() { query.FormatQuery(a, core.ActiveTab(a)) })},
+			{Label: locales.MenuCancel(), Accelerator: "CmdOrCtrl+.", Click: workspaceClick(func() { query.CancelActiveQuery(a) })},
 		}},
 		{Label: locales.MenuView(), Submenu: []*mygo.MenuItem{
 			{Label: locales.MenuToggleSidebar(), Accelerator: "CmdOrCtrl+\\", Click: click(func() { toggleSidebar(a) })},

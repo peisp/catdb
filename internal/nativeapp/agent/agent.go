@@ -281,7 +281,11 @@ func AgentPane(a *core.App) {
 		return
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(widgets.ColorContent)).Children(func() {
-		panel(a).View()
+		w := panel(a)
+		w.View()
+		if !w.HistoryOpen.Peek() && w.TxStmts.Peek() == nil {
+			w.focusComposer()
+		}
 	})
 }
 

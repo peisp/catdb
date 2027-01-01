@@ -92,7 +92,7 @@ func TestDataToolTransfer(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if ft.transferReq.SourceConnID != "" && !st.Busy.Peek() && len(st.TransferRows.Peek()) > 0 {
+		if !st.Busy.Peek() && len(st.TransferRows.Peek()) > 0 {
 			break
 		}
 	}
@@ -131,7 +131,7 @@ func TestDataToolStructureCompareAndApply(t *testing.T) {
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(fs.execSchemaReq.Statements) > 0 {
+		if !st.Busy.Peek() {
 			break
 		}
 	}
@@ -140,12 +140,6 @@ func TestDataToolStructureCompareAndApply(t *testing.T) {
 	}
 	if fs.execSchemaReq.TargetConnID != "1" || fs.execSchemaReq.TargetDB != "db" {
 		t.Fatalf("exec request = %+v", fs.execSchemaReq)
-	}
-	for time.Now().Before(deadline) {
-		tt.Advance(2 * time.Millisecond)
-		if !st.Busy.Peek() {
-			break
-		}
 	}
 
 	st.Destructive.Set(true)
@@ -158,7 +152,7 @@ func TestDataToolStructureCompareAndApply(t *testing.T) {
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(fs.execSchemaReq.Statements) == 2 {
+		if !st.Busy.Peek() {
 			break
 		}
 	}
@@ -187,7 +181,7 @@ func TestDataToolDataCompareAndApply(t *testing.T) {
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(fs.execDataReq.Tables) > 0 {
+		if !st.Busy.Peek() {
 			break
 		}
 	}
@@ -253,7 +247,7 @@ func TestDataToolPerObjectSelection(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(fs.execSchemaReq.Statements) > 0 {
+		if !st.Busy.Peek() {
 			break
 		}
 	}

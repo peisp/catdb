@@ -4,12 +4,15 @@ import (
 	s "github.com/egoist/mygo/style"
 )
 
-var IconButton = s.Of(s.Width(24), s.Height(24), s.NoShrink(true), s.Radius(6), s.Align(s.Center), s.Justify(s.Center),
+// Supplement the native focus ring on compact, borderless controls.
+var KeyboardFocus = s.FocusVisible(s.Background(ColorAccent.Alpha(.13)), s.TextColor(ColorTextPrimary))
+
+var IconButton = s.Of(KeyboardFocus, s.Width(24), s.Height(24), s.NoShrink(true), s.Radius(6), s.Align(s.Center), s.Justify(s.Center),
 	s.TextColor(ColorTextSecondary), s.Hover(s.Background(ColorHoverFill)),
 	s.Pressed(s.Background(ColorPressedFill)), s.Disabled(s.Opacity(0.4)))
 
 var PrimaryIconButton = s.Of(IconButton, s.Background(ColorAccent), s.TextColor(ColorTextOnAccent),
-	s.Hover(s.Background(s.Palette.AccentHover)), s.Pressed(s.Background(s.Palette.AccentPressed)))
+	s.FocusVisible(s.Background(ColorAccent), s.TextColor(ColorTextOnAccent)), s.Hover(s.Background(s.Palette.AccentHover)), s.Pressed(s.Background(s.Palette.AccentPressed)))
 
 var ActiveTool = s.Of(s.Background(ColorAccentSoft), s.TextColor(ColorAccent),
 	s.Hover(s.Background(ColorAccent.Alpha(.22))), s.Pressed(s.Background(ColorAccent.Alpha(.30))))
@@ -26,7 +29,9 @@ var WelcomeHint = s.Of(Fs(12), s.TextColor(ColorTextSecondary), s.LineHeight(1.5
 
 var GridCell = s.Of(Fs(12), s.Font("monospace"), s.TextColor(ColorTextPrimary), s.NoWrap(true))
 
-var GridRowNum = s.Of(Fs(11), s.Font("monospace"), s.TextColor(ColorTextTertiary), s.NoWrap(true))
+var GridPreview = s.Of(GridCell, s.NoWrap(false), s.SingleLine(true), s.MinWidth(0))
+
+var GridRowNum = s.Of(Fs(11), s.Font("monospace"), s.TextColor(ColorTextSecondary), s.NoWrap(true))
 
 var FieldTypeStyle = s.Of(Fs(10), s.TextColor(ColorTextTertiary), s.NoWrap(true), s.MaxLines(1))
 
@@ -43,23 +48,23 @@ var ResultFooterStyle = s.Of(s.Height(28), s.NoShrink(true), Pad(0, 10), Gap(8),
 // The data grids' footer strip: the compact pager and status at the start,
 // the page size (and the query footer's export) at its end.
 var (
-	ResultFooterBar         = s.Of(ResultFooterStyle, s.Height(26), Pad(0, 6), Gap(4))
+	ResultFooterBar         = s.Of(ResultFooterStyle, s.Height(30), Pad(0, 8), Gap(6))
 	ResultFooterPagerButton = s.Of(IconButton, s.Width(18), s.Height(18), s.Radius(4))
 	ResultFooterPageField   = s.Of(s.Width(30), s.MinWidth(0), s.Height(18), s.MinHeight(0),
 		Fs(10), s.Padding(0, 2), s.TextAlign(s.Center))
-	ResultFooterTotalText = s.Of(Fs(10), s.TextColor(ColorTextSecondary), s.NoWrap(true))
+	ResultFooterTotalText = s.Of(Fs(11), s.TextColor(ColorTextSecondary), s.NoWrap(true))
 	ResultFooterAction    = s.Of(ButtonStyle, s.Height(18), Pad(0, 4), s.NoShrink(true), Fs(10))
-	ResultFooterSizePick  = s.Of(s.Width(80), s.MinWidth(80), s.Height(20), Fs(10))
-	ResultFooterExport    = s.Of(DropdownStyle, s.Height(20), Pad(0, 4), Fs(10))
+	ResultFooterSizePick  = s.Of(s.Width(80), s.MinWidth(80), s.Height(22), Fs(11))
+	ResultFooterExport    = s.Of(DropdownStyle, s.Height(22), Pad(0, 6), Fs(11))
 	// The footer's SQL preview: one clipped line with the whole statement on
 	// hover and a Copy action, as the legacy result footer had.
-	FooterSQLBox   = s.Of(s.Grow(1), s.MinWidth(0), s.Align(s.Center), Gap(6))
-	FooterSQLLines = s.Of(s.Grow(1), s.MinWidth(0), s.Direction(s.Vertical), Gap(1))
+	FooterSQLBox   = s.Of(s.Width(0), s.Grow(1), s.MinWidth(56), s.Align(s.Center), Gap(6), s.PaddingLeft(Space(8)), s.BorderWidth(0, 0, 0, 1), s.BorderColor(ColorSeparator))
+	FooterSQLLines = s.Of(s.Grow(1), s.MinWidth(0), s.Overflow(s.Clip), s.Direction(s.Vertical), Gap(1))
 	FooterSQLLine  = s.Of(s.Align(s.Center), Gap(4), s.MinWidth(0))
 	FooterSQLTag   = s.Of(Fs(10), s.TextColor(ColorTextSecondary), s.NoWrap(true), s.NoShrink(true))
-	FooterSQLText  = s.Of(Fs(10.5), s.Font("monospace"), s.TextColor(ColorTextSecondary),
+	FooterSQLText  = s.Of(Fs(11), s.Font("monospace"), s.TextColor(ColorTextSecondary),
 		s.LineHeight(1.1), s.SingleLine(true), s.MinWidth(0))
-	FooterSQLCopy = s.Of(ButtonStyle, s.Height(18), Pad(0, 6), s.NoShrink(true), Fs(10))
+	FooterSQLCopy = s.Of(ButtonStyle, s.Height(22), Pad(0, 4), s.NoShrink(true), Fs(11))
 )
 
 var ResultHintBox = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), Gap(8), Pad(20))

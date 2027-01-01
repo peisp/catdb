@@ -420,6 +420,13 @@ func TestSettingsAppearanceAndSidebar(t *testing.T) {
 	prefs := a.Deps.Settings.(*fakeSettings)
 	sw := settings.NewSettingsWindow(a)
 	tt := ui.NewTester(sw.View, 680, 460)
+	tt.SetTitleBar(ui.TitleBar{Height: 28, Left: 82, Bottom: 25})
+	img := tt.Image()
+	// Sample the content margin above and below the window controls.
+	x := img.Bounds().Max.X - 12
+	if img.RGBAAt(x, 2) != img.RGBAAt(x, 40) {
+		t.Fatal("settings pane background changes below the window controls")
+	}
 	if tt.HasText(locales.SettingsTitle()) {
 		t.Fatal("window title repeated in sidebar")
 	}

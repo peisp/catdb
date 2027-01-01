@@ -378,9 +378,9 @@ func treeMenu(a *core.App, n *core.TreeNode) func(*ui.Menu) {
 var (
 	treeHeaderStyle = s.Of(s.Height(28), s.NoShrink(true), widgets.Pad(0, 8, 0, 10), widgets.Gap(2), s.Align(s.Center))
 	treeRowStyle    = s.Of(s.Height(24), widgets.Pad(0, 6), widgets.Gap(6), s.Align(s.Center))
-	treeName        = s.Of(widgets.Fs(13), s.TextColor(widgets.ColorTextPrimary), s.NoWrap(true), s.Grow(1))
+	treeName        = s.Of(widgets.Fs(13), s.SingleLine(true), s.MinWidth(0), s.Grow(1))
 	treeCount       = s.Of(widgets.Fs(11), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true))
-	treeColumnType  = s.Of(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.NoWrap(true), s.MaxWidth(96))
+	treeColumnType  = s.Of(widgets.Fs(10), s.TextColor(widgets.ColorTextTertiary), s.SingleLine(true), s.MinWidth(0), s.MaxWidth(s.Percent(40)))
 )
 
 func treeIcon(kind core.TreeKind) *ui.SVG {
@@ -410,6 +410,7 @@ func treeIcon(kind core.TreeKind) *ui.SVG {
 // ObjectTree shows the tree of the selected live connection.
 func ObjectTree(a *core.App) {
 	t := a.Tree
+	var filterButton ui.Element
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical)).Children(func() {
 		ui.Row().Style(treeHeaderStyle).Children(func() {
 			ui.Text(locales.ObjectTreeTitle()).Style(widgets.SidebarTitle, s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
@@ -426,7 +427,7 @@ func ObjectTree(a *core.App) {
 					ui.Icon(widgets.Icons.Plus).Style(s.Width(13), s.Height(13))
 				})
 			}, func() {})
-			widgets.PanelToggle(widgets.Icons.Search, locales.ObjectTreeFilter(), t.FilterOpen, func() {
+			filterButton = widgets.PanelToggle(widgets.Icons.Search, locales.ObjectTreeFilter(), t.FilterOpen, func() {
 				if t.FilterOpen.Peek() {
 					t.Filter.Set("")
 				}
@@ -447,6 +448,7 @@ func ObjectTree(a *core.App) {
 				search.OnKey(func(k ui.KeyEvent) bool {
 					if k.Key == ui.KeyEscape && k.Mods == 0 && t.Filter.Peek() == "" && !search.Composing() {
 						t.FilterOpen.Set(false)
+						filterButton.Focus()
 						return true
 					}
 					return false
@@ -457,15 +459,12 @@ func ObjectTree(a *core.App) {
 		ui.Show(func() bool { return t.Loading.Get() }, func() {
 			ui.Row().Style(widgets.Pad(8, 10), widgets.Gap(6), s.Align(s.Center)).Children(func() {
 				ui.Spinner().Style(s.Width(12), s.Height(12))
-				ui.Text(locales.ObjectTreeLoading()).Style(widgets.GroupEmpty)
+				ui.Text(locales.ObjectTreeLoading()).Style(widgets.ViewStatus)
 			})
 		}, func() {
 			ui.Show(func() bool { return t.Err.Get() != "" }, func() {
-				ui.Column().Style(widgets.Pad(8, 10), widgets.Gap(6)).Children(func() {
-					ui.Text(func() string {
-						return locales.ObjectTreeLoadFailed(t.Err.Get())
-					}).Style(widgets.Fs(11), s.TextColor(widgets.ColorDanger), s.LineHeight(1.35))
-					ui.Button(locales.SidebarRetry()).Style(s.Height(22), widgets.Fs(11)).OnClick(func() { RefreshTree(a) })
+				widgets.SidebarError(func() string { return locales.ObjectTreeLoadFailed(t.Err.Get()) }, func() {
+					ui.Button(locales.SidebarRetry()).Style(s.Height(24), widgets.Fs(11)).OnClick(func() { RefreshTree(a) })
 				})
 			}, func() {
 				ui.Show(func() bool {
@@ -507,7 +506,7 @@ func ObjectTree(a *core.App) {
 					ui.Tree(func() []*core.TreeNode { return t.VisibleRoots() },
 						func(n *core.TreeNode) string { return n.Key },
 						func(n *core.TreeNode) []*core.TreeNode { return t.Children(n) },
-						func(n *core.TreeNode, _ ui.TreeRow) { treeNodeRow(a, n) },
+						func(n *core.TreeNode, r ui.TreeRow) { treeNodeRow(a, n, r) },
 					).Select(t.Sel).Expanded(t.Open).RowHeight(24).
 						OnActivate(func(n *core.TreeNode) { activateTree(a, n) }).
 						RowLabel(func(n *core.TreeNode) string { return n.Label }).
@@ -519,7 +518,10 @@ func ObjectTree(a *core.App) {
 	})
 }
 
-func treeNodeRow(a *core.App, n *core.TreeNode) {
+func treeNodeRow(a *core.App, n *core.TreeNode, r ui.TreeRow) {
+	// The name inherits MyGo's selection foreground. Muted metadata
+	// needs the same contrast when the tree has keyboard focus.
+	selected := s.When(r.Focused, s.TextColor(widgets.ColorTextOnAccentMuted))
 	row := ui.Row().Style(treeRowStyle).ContextMenu(treeMenu(a, n))
 	if n.Kind == core.TreeLoading {
 		row.Children(func() {
@@ -536,20 +538,24 @@ func treeNodeRow(a *core.App, n *core.TreeNode) {
 	}
 	row.Children(func() {
 		if icon := treeIcon(n.Kind); icon != nil {
-			ui.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(widgets.ColorTextSecondary))
+			ui.Icon(icon).Style(s.Width(14), s.Height(14), s.NoShrink(true), s.TextColor(widgets.ColorTextSecondary), selected)
 		}
-		ui.Text(n.Label).Style(treeName)
+		ui.Text(n.Label).Style(treeName).TooltipTruncated()
 		if n.Kind == core.TreeColumn {
 			if n.Column.IsPrimaryKey {
-				ui.Text("PK").Style(widgets.TreeBadge)
+				ui.Text("PK").Style(widgets.TreeBadge, selected)
 			}
-			ui.Box().Style(s.Grow(1))
-			ui.Text(n.Column.NativeType).Style(treeColumnType).Tooltip(n.Column.Comment)
+			typ := ui.Text(n.Column.NativeType).Style(treeColumnType, selected)
+			if n.Column.Comment != "" {
+				typ.Tooltip(n.Column.NativeType + " · " + n.Column.Comment)
+			} else {
+				typ.TooltipTruncated()
+			}
 			return
 		}
 		if n.GroupKind() && n.Count != nil {
 			ui.Show(func() bool { return n.Count.Get() > 0 }, func() {
-				ui.Text(func() string { return fmt.Sprint(n.Count.Get()) }).Style(treeCount)
+				ui.Text(func() string { return fmt.Sprint(n.Count.Get()) }).Style(treeCount, selected)
 			}, func() {})
 		}
 	})
@@ -683,7 +689,7 @@ func databaseFilter(a *core.App) {
 			}
 		}
 		ui.Row().Style(s.Align(s.Center), widgets.Gap(6), widgets.Pad(0, 3)).Children(func() {
-			ui.Icon(widgets.Icons.Database).Style(s.Width(14), s.Height(14), s.TextColor(widgets.ColorTextSecondary))
+			ui.Icon(widgets.Icons.Database).Style(s.Width(14), s.Height(14), s.NoShrink(true), s.TextColor(widgets.ColorTextSecondary))
 			ui.Text(locales.ToolsDatabase()).Style(widgets.SectionTitle, s.Grow(1))
 			ui.Text(func() string { return fmt.Sprintf("%d / %d", count(), len(dbs)) }).Style(
 				widgets.Fs(11), s.TextColor(widgets.ColorAccent), s.Background(widgets.ColorAccentSoft), widgets.Pad(2, 7), s.Radius(9))

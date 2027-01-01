@@ -186,7 +186,7 @@ func TestPasteEmptyStringOverNullAndSetNullClearsIt(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(edit.changes) > 0 && !table.Applying.Peek() {
+		if !table.Applying.Peek() && len(edit.changes) > 0 {
 			break
 		}
 	}

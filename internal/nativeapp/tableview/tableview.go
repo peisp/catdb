@@ -423,7 +423,9 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 			if di < len(r.Cells) {
 				v = r.Cells[di]
 			}
-			cell := t.CellFor(r.Index, di+1, v, br.Columns[di])
+			// Capture the cell once for this row; its editable state and
+			// original value belong to the row created by the virtual grid.
+			cell := ui.Untrack(func() *wtab.TableCell { return t.CellFor(r.Index, di+1, v, br.Columns[di]) })
 			// value reads the row as it is now: a reload replaces the rows
 			// under the elements the grid keeps, so a cell reads the data at
 			// paint time rather than the copy it was built with.
@@ -483,7 +485,7 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 						input.Focus()
 						input.SetTextSelection(0, len([]rune(t.EditDraft.Peek())))
 					}, func() {
-						if t.IsNewRow(r.Index) {
+						if ui.Untrack(func() bool { return t.IsNewRow(r.Index) }) {
 							ui.Text(func() string { return wtab.GridText(cell.Text.Get()) }).
 								Style(widgets.GridCell, s.Grow(1), s.TextAlign(align))
 							return
@@ -532,7 +534,9 @@ func tableGrid(a *core.App, t *wtab.TableState) {
 				return
 			}
 			v := cur.Rows[r.Index][di]
-			cell := t.CellFor(r.Index, di+1, v, br.Columns[di])
+			// Capture the cell once for this row; its editable state and
+			// original value belong to the row created by the virtual grid.
+			cell := ui.Untrack(func() *wtab.TableCell { return t.CellFor(r.Index, di+1, v, br.Columns[di]) })
 			m.Item(locales.CommonCopy()).Shortcut(ui.Cmd, ui.KeyC).OnClick(func() {
 				if text := t.SelectionText(); text != "" {
 					ui.Current().Clipboard().SetText(text)
@@ -723,7 +727,7 @@ func tableFooter(a *core.App, t *wtab.TableState) {
 		t.Page.Set(n)
 		tbl.LoadTableData(a, t)
 	}
-	ui.Row().Style(widgets.ResultFooterBar).Children(func() {
+	widgets.ResultFooter(func() {
 		ui.Box().Style(widgets.ResultFooterPagerButton).Role(ui.RoleButton).Focusable().
 			Label(locales.ResultFooterPrevPage()).Tooltip(locales.ResultFooterPrevPage()).
 			Disabled(func() bool { return t.Page.Get() <= 1 || t.PageSize.Get() == wtab.TableAllRows || t.PendingCount() > 0 }).

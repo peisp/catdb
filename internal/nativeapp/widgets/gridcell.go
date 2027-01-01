@@ -26,6 +26,6 @@ func GridCellDisplay(null, dirty func() bool, text func() string, align s.Alignm
 			ui.Text("NULL").Style(GridNullBadge)
 		})
 	}, func() {
-		ui.Text(text).Style(GridCell, s.Grow(1), s.TextAlign(align), s.Background(background))
+		ui.Text(text).Style(GridPreview, s.Grow(1), s.TextAlign(align), s.Background(background)).TooltipTruncated()
 	})
 }

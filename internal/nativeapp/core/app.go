@@ -1,6 +1,8 @@
 package core
 
 import (
+	"sync/atomic"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
@@ -58,7 +60,8 @@ type App struct {
 	M    *Model
 
 	Win *mygo.Window
-	Ctx *ui.Context
+	// Background completions can arrive as the main view mounts or changes language.
+	Ctx atomic.Pointer[ui.Context]
 
 	Collapsed    *ui.Signal[bool]
 	SidebarWidth *ui.Signal[float32]
@@ -69,13 +72,14 @@ type App struct {
 	DriverList []services.DriverInfo
 
 	// The connection editor window, when open; the settings window too.
-	Editor        editorHandle
-	Settings      settingsHandle
-	Agent         agentHandle
-	AgentOpen     *ui.Signal[bool]
-	AgentWidth    *ui.Signal[float32]
-	UpdateVersion *ui.Signal[string]
-	UpdatesReady  bool
+	Editor         editorHandle
+	Settings       settingsHandle
+	Agent          agentHandle
+	AgentOpen      *ui.Signal[bool]
+	AgentWidth     *ui.Signal[float32]
+	AgentOwnsInput func() bool
+	UpdateVersion  *ui.Signal[string]
+	UpdatesReady   bool
 	// The object tree's state for the selected connection.
 	Tree      *TreeState
 	TreeSplit *ui.Signal[float32]

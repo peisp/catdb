@@ -98,7 +98,7 @@ func TestTableBrowseAndSaveEdits(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(edit.changes) > 0 && !tab.Table.Applying.Peek() {
+		if !tab.Table.Applying.Peek() && len(edit.changes) > 0 {
 			break
 		}
 	}
@@ -582,7 +582,7 @@ func TestAddRowSavesInlineInsert(t *testing.T) {
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if len(edit.changes) > 0 && !tst.Applying.Peek() && !tst.Loading.Peek() {
+		if !tst.Applying.Peek() && len(edit.changes) > 0 && !tst.Loading.Peek() {
 			break
 		}
 		tt.Advance(2 * time.Millisecond)
@@ -662,7 +662,7 @@ func TestAddRowSavesWhileEditing(t *testing.T) {
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if len(edit.changes) > 0 && !tst.Applying.Peek() && !tst.Loading.Peek() {
+		if !tst.Applying.Peek() && len(edit.changes) > 0 && !tst.Loading.Peek() {
 			break
 		}
 		tt.Advance(2 * time.Millisecond)
@@ -695,7 +695,7 @@ func TestAddRowInsertFailureKeepsTheDraft(t *testing.T) {
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if len(edit.changes) > 0 && !tst.Applying.Peek() {
+		if !tst.Applying.Peek() && len(edit.changes) > 0 {
 			break
 		}
 		tt.Advance(2 * time.Millisecond)
@@ -754,7 +754,7 @@ func TestDeleteRowPendingAndSave(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(edit.changes) > 0 && !tst.Applying.Peek() {
+		if !tst.Applying.Peek() && len(edit.changes) > 0 {
 			break
 		}
 	}
@@ -799,7 +799,7 @@ func TestSetCellNull(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(edit.changes) > 0 && !tst.Applying.Peek() {
+		if !tst.Applying.Peek() && len(edit.changes) > 0 {
 			break
 		}
 	}
@@ -2008,7 +2008,7 @@ func TestTableFooterShowsTheLastSavedDML(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(edit.changes) > 0 && !tst.Applying.Peek() && !tst.Loading.Peek() && tst.Dml.Peek() != "" {
+		if !tst.Applying.Peek() && len(edit.changes) > 0 && !tst.Loading.Peek() && tst.Dml.Peek() != "" {
 			break
 		}
 	}

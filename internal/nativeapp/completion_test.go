@@ -10,6 +10,7 @@ import (
 	"catdb/internal/nativeapp/query"
 	wtab "catdb/internal/nativeapp/tab"
 	"catdb/internal/storage"
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
 
@@ -293,6 +294,12 @@ func TestCompletionAutoOpensAfterSpace(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("users") {
 		t.Fatalf("no users completion after typing the prefix: %q", tt.Texts())
+	}
+	tt.Key(ui.Cmd, ui.KeyEnter)
+	tt.Frame()
+	tt.Frame()
+	if tab.RunSeq == 0 || tab.Completion.Pending != nil || tt.HasText("users") {
+		t.Fatal("running SQL left the suggestion menu or a pending request open")
 	}
 }
 

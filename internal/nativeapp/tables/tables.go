@@ -378,14 +378,14 @@ func tablesGrid(a *core.App, t *wtab.TablesState) {
 	}
 	sortState := widgets.GridSort{
 		Order: func(id string) (int, bool) {
-			o := t.Sort.Peek()
+			o := t.Sort.Get()
 			if o.Column == id {
 				return 1, o.Descending
 			}
 			return 0, false
 		},
 		Total: func() int {
-			if t.Sort.Peek().Column == "" {
+			if t.Sort.Get().Column == "" {
 				return 0
 			}
 			return 1
@@ -414,7 +414,7 @@ func tablesGrid(a *core.App, t *wtab.TablesState) {
 			info := r.info
 			switch col - 1 {
 			case 0:
-				ui.Text(info.Name).Style(widgets.GridCell)
+				ui.Text(info.Name).Style(widgets.GridPreview).TooltipTruncated()
 			case 1:
 				ui.Text(info.Options["engine"]).Style(widgets.GridCell)
 			case 2:
@@ -424,7 +424,7 @@ func tablesGrid(a *core.App, t *wtab.TablesState) {
 			case 4:
 				ui.Text(formatBytes(info.DataLength)).Style(widgets.GridCell)
 			case 5:
-				ui.Text(info.Comment).Style(widgets.GridCell)
+				ui.Text(info.Comment).Style(widgets.GridPreview).TooltipTruncated()
 			case 6:
 				ui.Text(info.CreateTime).Style(widgets.GridCell)
 			case 7:

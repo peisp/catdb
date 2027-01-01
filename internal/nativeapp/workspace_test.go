@@ -425,7 +425,7 @@ func TestQueryManualTransaction(t *testing.T) {
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(q.ranSQL) == 1 && tab.Status.Peek() == int(query.QueryDone) {
+		if tab.Status.Peek() == int(query.QueryDone) && len(q.ranSQL) == 1 {
 			break
 		}
 	}
@@ -437,7 +437,7 @@ func TestQueryManualTransaction(t *testing.T) {
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(q.committed) == 1 && tab.TxnID == "" {
+		if tab.TxnID == "" && len(q.committed) == 1 {
 			break
 		}
 	}
@@ -494,8 +494,8 @@ func TestQueryNamespaceUsesConnectionDatabase(t *testing.T) {
 	conn := testConn("1", "Local MySQL", "")
 	conn.Database = "sales"
 	a := newTestApp(t, &fakeConnections{conns: []storage.ConnectionProfile{conn}, live: []string{"1"}})
-	selectConn(a, "1")
 	a.Deps.Metadata.(*fakeMetadata).dbs = []string{"accounting", "sales"}
+	selectConn(a, "1")
 	tt := tester(a)
 	tab := query.NewQueryTab(a, "1", "", "", "", "", "", "")
 	deadline := time.Now().Add(2 * time.Second)
@@ -764,7 +764,7 @@ func TestRunQueryAsksToConnectWhenDisconnected(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(q.ranSQL) == 1 && tab.Status.Peek() == int(query.QueryDone) {
+		if tab.Status.Peek() == int(query.QueryDone) && len(q.ranSQL) == 1 {
 			break
 		}
 	}
@@ -979,8 +979,8 @@ func TestResultGridKeepsColumnsWithoutRows(t *testing.T) {
 
 func TestQueryNamespaceSchemas(t *testing.T) {
 	a := liveApp(t)
-	meta := a.Deps.Metadata.(*fakeMetadata)
-	meta.dbs = []string{"db1", "db2"}
+	meta := &fakeMetadata{dbs: []string{"db1", "db2"}}
+	a.Deps.Metadata = meta
 	meta.schemas = map[string][]string{"db1": {"public", "sales"}}
 	driver := a.Drivers["mysql"]
 	driver.Capabilities.Schemas = true
@@ -1318,7 +1318,7 @@ func TestQueryToolbarIconsKeepNames(t *testing.T) {
 
 func TestQueryNamespaceSearchAndKeyboard(t *testing.T) {
 	a := liveApp(t)
-	a.Deps.Metadata.(*fakeMetadata).dbs = []string{"analytics", "demo", "warehouse", "sales"}
+	a.Deps.Metadata = &fakeMetadata{dbs: []string{"analytics", "demo", "warehouse", "sales"}}
 	tt := tester(a)
 	tab := query.NewQueryTab(a, "1", "SELECT 1", "", "demo", "", "", "")
 	deadline := time.Now().Add(2 * time.Second)

@@ -157,20 +157,19 @@ func (sw *SettingsWindow) open() {
 		vibrancy = mygo.VibrancySidebar
 	}
 	sw.win = mygo.NewWindow(mygo.WindowOptions{
-		Vibrancy:  vibrancy,
-		Title:     locales.SettingsTitle(),
-		Width:     780,
-		Height:    640,
-		MinWidth:  680,
-		MinHeight: 460,
+		Vibrancy:      vibrancy,
+		Title:         locales.SettingsTitle(),
+		TitleBarStyle: mygo.TitleBarHiddenInset,
+		Width:         780,
+		Height:        640,
+		MinWidth:      680,
+		MinHeight:     460,
 		// Independent of the main window: as a MyGo child window it would
 		// be ordered above the main window again whenever that one came in
 		// front, so a click on the main window could not bring it forward.
 		StateKey: "settings-window",
 		Content:  ui.View(sw.View),
 	})
-	// An empty WindowOptions.Title defaults to the app name.
-	sw.win.SetTitle("")
 	sw.win.OnClosed(func() {
 		if sw.Ai.cancelAudit != nil {
 			sw.Ai.cancelAudit()
@@ -215,15 +214,23 @@ func (sw *SettingsWindow) View() {
 			ui.SidebarItem(p.id, p.icon, p.name).Style(widgets.Pad(8, 9))
 		}
 	}
-	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+	bar := c.TitleBar()
+	ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Sidebar(sw.section, func() {
 			items(pages[:3])
 			ui.SidebarSection(locales.AgentTitle(), nil, func() { items(pages[3:]) })
-		}).Style(s.Width(180), s.Height(s.Fill), widgets.Pad(14, 10), s.Background(s.Transparent),
+		}).Style(s.Width(180), s.Height(s.Fill), widgets.Pad(14, 10), s.PaddingTop(func() float32 {
+			if controls := bar.Get(); controls.Left > 0 {
+				return controls.Bottom + c.Theme().Space(3.5)
+			}
+			return c.Theme().Space(3.5)
+		}), s.Background(s.Transparent),
 			s.BorderWidth(0, 0, 0, 1), s.BorderColor(widgets.ColorSeparator.Alpha(.65)))
 		ui.DynamicOn(sw.section.Get, func(page string) {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Background(settingsPane)).Children(func() {
-				ui.Row().Style(s.Align(s.Center), widgets.Pad(14, 22), s.NoShrink(true)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), widgets.Pad(14, 22), s.PaddingRight(func() float32 {
+					return bar.Get().Right + c.Theme().Space(5.5)
+				}), s.NoShrink(true)).DragWindow().Children(func() {
 					for _, p := range pages {
 						if p.id == page {
 							ui.Text(p.name).Style(widgets.Fs(18), s.FontWeight(s.Semibold), s.TextColor(widgets.ColorTextPrimary), s.Grow(1), s.LineHeight(1.55))

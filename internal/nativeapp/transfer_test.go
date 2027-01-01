@@ -22,7 +22,7 @@ func TestExportTable(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if ft.exportTable > 0 {
+		if tt.HasText(locales.ExportDone("2", "/tmp/out.csv")) {
 			break
 		}
 	}
@@ -49,7 +49,7 @@ func TestExportQuery(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if ft.exportQuery > 0 {
+		if tt.HasText(locales.ExportDone("0", "/tmp/out.json")) {
 			break
 		}
 	}

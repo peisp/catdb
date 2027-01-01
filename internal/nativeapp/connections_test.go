@@ -21,11 +21,11 @@ func TestMoveConnectionToGroup(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if len(conns.conns) > 0 && conns.conns[0].GroupID == "g1" {
+		if a.M.Conns.Peek()[0].GroupID == "g1" {
 			return
 		}
 	}
-	t.Fatalf("group = %q", conns.conns[0].GroupID)
+	t.Fatalf("group = %q", a.M.Conns.Peek()[0].GroupID)
 }
 
 func TestDragConnectionToGroup(t *testing.T) {
@@ -48,9 +48,9 @@ func TestDragConnectionToGroup(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(2 * time.Millisecond)
-		if conns.conns[0].GroupID == "g1" {
+		if a.M.Conns.Peek()[0].GroupID == "g1" {
 			return
 		}
 	}
-	t.Fatalf("group after drop = %q", conns.conns[0].GroupID)
+	t.Fatalf("group after drop = %q", a.M.Conns.Peek()[0].GroupID)
 }

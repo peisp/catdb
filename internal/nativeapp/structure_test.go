@@ -447,7 +447,8 @@ func TestStructureInlineColumnEditRefreshesLiveSQL(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("display_name")
 	awaitStructure(t, tt, "plan after typing a column name", func() bool {
-		return meta.alterReq != nil && len(meta.alterReq.Draft.Columns) > 1 &&
+		return !tst.Planning.Peek() && tst.StructurePlan.Peek() != nil && len(tst.StructurePlan.Peek().All) > 0 &&
+			meta.alterReq != nil && len(meta.alterReq.Draft.Columns) > 1 &&
 			meta.alterReq.Draft.Columns[1].Name == "display_name"
 	})
 	awaitStructure(t, tt, "updated live SQL", func() bool {
@@ -484,7 +485,8 @@ func TestStructurePlanUsesUnflushedInlineColumnEdits(t *testing.T) {
 	meta.alterPlan = services.AlterPlanResult{All: []string{"ALTER TABLE `t` RENAME COLUMN `id` TO `renamed_id`"}}
 	tst.OptComment.Set("trigger the plan")
 	awaitStructure(t, tt, "plan with unflushed column edit", func() bool {
-		return meta.alterReq != nil && len(meta.alterReq.Draft.Columns) > 0 &&
+		return !tst.Planning.Peek() && tst.StructurePlan.Peek() != nil && len(tst.StructurePlan.Peek().All) > 0 &&
+			meta.alterReq != nil && len(meta.alterReq.Draft.Columns) > 0 &&
 			meta.alterReq.Draft.Columns[0].Name == "renamed_id" &&
 			meta.alterReq.Draft.Comment == "trigger the plan"
 	})
@@ -511,7 +513,8 @@ func TestStructurePlanUsesUnflushedInlineIndexAndFKEdits(t *testing.T) {
 	meta.alterPlan = services.AlterPlanResult{All: []string{"ALTER TABLE `t` ADD INDEX `idx_renamed` (`name`, `id` DESC)"}}
 	tst.OptComment.Set("trigger the plan")
 	awaitStructure(t, tt, "plan with unflushed index and FK edits", func() bool {
-		return meta.alterReq != nil && len(meta.alterReq.Draft.Indexes) > 0 &&
+		return !tst.Planning.Peek() && tst.StructurePlan.Peek() != nil && len(tst.StructurePlan.Peek().All) > 0 &&
+			meta.alterReq != nil && len(meta.alterReq.Draft.Indexes) > 0 &&
 			len(meta.alterReq.Draft.ForeignKeys) > 0 &&
 			meta.alterReq.Draft.Indexes[0].Name == "idx_renamed" &&
 			meta.alterReq.Draft.ForeignKeys[0].ReferencedTable == "users"

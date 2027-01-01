@@ -108,6 +108,15 @@ func installCompletion(a *core.App, t *wtab.WorkspaceTab) {
 	t.State.OnCompletion = func(r editor.CompletionRequest) { complete(a, t, r) }
 }
 
+// Dismiss the menu and forget its request together. Metadata arriving
+// after Run or Explain must not reopen suggestions over the results.
+func dismissCompletion(t *wtab.WorkspaceTab) {
+	if t.Completion != nil {
+		t.Completion.Pending = nil
+	}
+	t.State.ShowCompletions(-1, nil)
+}
+
 // installCompletionTriggers opens completions after separators the editor
 // does not trigger on by itself (space, comma, parenthesis, equals), and
 // after Enter/Tab accepts a completion or a keyword, when the new context
@@ -139,7 +148,12 @@ func installCompletionTriggers(a *core.App, t *wtab.WorkspaceTab) {
 			trigger = ev.Mods == 0 && (ev.Key == ui.KeyEnter || ev.Key == ui.KeyTab)
 		}
 		if trigger {
-			core.Post(a, func() { autoOpenCompletion(a, t) })
+			seq := t.RunSeq
+			core.Post(a, func() {
+				if seq == t.RunSeq {
+					autoOpenCompletion(a, t)
+				}
+			})
 		}
 		return false
 	}
@@ -173,7 +187,7 @@ func loadCompletionTables(a *core.App, t *wtab.WorkspaceTab) {
 // loadCompletionScope reads a scope's tables and views once, then asks for
 // completion again when a request is still waiting for them.
 func loadCompletionScope(a *core.App, t *wtab.WorkspaceTab, db, schema string) {
-	if a.Deps.Metadata == nil || t == nil || t.ConnID == "" || a.Ctx == nil || !a.M.Live.PeekHas(t.ConnID) {
+	if a.Deps.Metadata == nil || t == nil || t.ConnID == "" || a.Ctx.Load() == nil || !a.M.Live.PeekHas(t.ConnID) {
 		return
 	}
 	if t.Completion == nil {
@@ -224,7 +238,7 @@ func loadCompletionScope(a *core.App, t *wtab.WorkspaceTab, db, schema string) {
 
 // loadCompletionColumns reads one table's columns once.
 func loadCompletionColumns(a *core.App, t *wtab.WorkspaceTab, db, schema, table string) {
-	if a.Deps.Metadata == nil || t == nil || t.ConnID == "" || a.Ctx == nil || !a.M.Live.PeekHas(t.ConnID) {
+	if a.Deps.Metadata == nil || t == nil || t.ConnID == "" || a.Ctx.Load() == nil || !a.M.Live.PeekHas(t.ConnID) {
 		return
 	}
 	if t.Completion == nil {

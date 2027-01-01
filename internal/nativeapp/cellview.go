@@ -16,13 +16,13 @@ import (
 // cellViewDialogs shows the value the grids asked to see.
 func cellViewDialogs(a *core.App) {
 	ui.DialogFor(a.CellView, func(req *core.CellViewReq, panel ui.Element) {
-		panel.Style(s.Width(560))
+		panel.Style(widgets.DialogSize(560, 520))
 		close := func() { a.CellView.Set(nil) }
 		ui.Column().Style(widgets.Gap(12)).Children(func() {
 			ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text(req.Column).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.NoWrap(true))
+				ui.Text(req.Column).Style(widgets.DialogTitle, s.SingleLine(true), s.MinWidth(0)).TooltipTruncated()
 				if req.Row > 0 {
-					ui.Text(locales.WorkspaceCellRow(strconv.Itoa(req.Row))).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary))
+					ui.Text(locales.WorkspaceCellRow(strconv.Itoa(req.Row))).Style(widgets.ViewStatus, s.NoShrink(true))
 				}
 			})
 			if req.Null {
@@ -34,7 +34,7 @@ func cellViewDialogs(a *core.App) {
 					ui.Text(req.Value).Style(widgets.Fs(12), s.Font("monospace"), s.LineHeight(1.5)).Selectable()
 				})
 			}
-			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.DialogActions).Children(func() {
 				ui.Button(locales.CommonCopy()).OnClick(func() {
 					ui.Current().Clipboard().SetText(req.Value)
 					close()
@@ -53,7 +53,7 @@ func cellEditDialogs(a *core.App) {
 		if t == nil {
 			return
 		}
-		panel.Style(s.Width(560))
+		panel.Style(widgets.DialogSize(560, 520))
 		// Seed from the whole value, not the grid's one-line preview: the
 		// dialog exists for the text a cell cannot show.
 		initial := wtab.CopyCell(req.Cell.Orig)
@@ -84,13 +84,13 @@ func cellEditDialogs(a *core.App) {
 		}
 		ui.Column().Style(widgets.Gap(12)).Children(func() {
 			ui.Row().Style(widgets.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text(req.Column).Style(widgets.Fs(15), s.FontWeight(s.Semibold), s.NoWrap(true))
-				ui.Text(locales.WorkspaceCellRow(strconv.Itoa(req.Row))).Style(widgets.Fs(11), s.TextColor(widgets.ColorTextSecondary))
+				ui.Text(req.Column).Style(widgets.DialogTitle, s.SingleLine(true), s.MinWidth(0)).TooltipTruncated()
+				ui.Text(locales.WorkspaceCellRow(strconv.Itoa(req.Row))).Style(widgets.ViewStatus, s.NoShrink(true))
 			})
 			area := ui.TextArea(draft).Lines(8, 16).Label(locales.TableEditValue())
 			area.Style(s.Width(s.Fill), s.MinHeight(180), s.Font("monospace"), widgets.Fs(12))
 			area.Focus()
-			ui.Row().Style(widgets.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(widgets.DialogActions).Children(func() {
 				ui.Button(locales.CommonCancel()).OnClick(close)
 				ui.Button(locales.TableSetNull()).OnClick(func() {
 					tbl.SetCellNull(a, t, req.Cell)

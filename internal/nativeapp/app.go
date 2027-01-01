@@ -146,7 +146,7 @@ func fetch(a *core.App, ctx context.Context) ([]storage.ConnectionProfile, []sto
 // toastSuccess confirms an action that has no visible result of its own,
 // as connecting does.
 func toastSuccess(a *core.App, message string) {
-	if c := a.Ctx; c != nil {
+	if c := a.Ctx.Load(); c != nil {
 		c.AddToast(ui.Toast{Title: message, Type: "success", Timeout: 3 * time.Second})
 	}
 }
@@ -491,7 +491,7 @@ func HandleLaunch(a *core.App, out services.LaunchOutcome) {
 	if a == nil || len(out.ConnectionIDs)+len(out.ConsoleIDs)+len(out.Files)+len(out.Errors) == 0 {
 		return
 	}
-	if a.Ctx == nil {
+	if a.Ctx.Load() == nil {
 		// The window is still being created; Start's first refresh applies it.
 		a.PendingLaunch = &out
 		return

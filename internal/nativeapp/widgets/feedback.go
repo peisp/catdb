@@ -79,3 +79,23 @@ func EmptyGrid(hint string) {
 		}
 	})
 }
+
+// SidebarError bounds the message independently of its recovery controls.
+// A verbose driver diagnostic scrolls without displacing the object tree.
+func SidebarError(message func() string, actions func()) {
+	ui.Column().Style(Pad(8, 10), Gap(6), s.NoShrink(true),
+		s.BorderWidth(1, 0, 0, 0), s.BorderColor(ColorSeparator), s.Background(ColorDanger.Alpha(.05))).Children(func() {
+		ui.ScrollView().Style(s.MaxHeight(Space(70)), s.MinHeight(0)).Children(func() {
+			ui.Text(message).Style(Fs(12), s.TextColor(ColorTextPrimary), s.LineHeight(1.4)).Selectable()
+		})
+		ui.Row().Style(s.Align(s.Center), Gap(4)).Children(func() {
+			actions()
+			ui.Box().Style(s.Grow(1))
+			ToolButton(Icons.Copy, locales.CommonCopy(), func() {
+				c := ui.Current()
+				c.Clipboard().SetText(message())
+				c.Toast(locales.CommonCopied())
+			})
+		})
+	})
+}
